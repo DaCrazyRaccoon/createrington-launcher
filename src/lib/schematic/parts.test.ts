@@ -6,6 +6,7 @@ import {
   objVariantsMesh,
   partsMesh,
   partsTag,
+  shiftOf,
   swapTextures,
   textureSwaps,
   type MeshPiece,
@@ -194,6 +195,7 @@ describe("partsTag", () => {
       properties: {},
       materials: {},
       swappedTextures: {},
+      shift: null,
       listedAs: null,
     };
     expect(partsTag({ ...block, parts: [] })).toBeUndefined();
@@ -203,6 +205,22 @@ describe("partsTag", () => {
         parts: [{ model: "create:block/shaft", transform: moved(0, 0, 0) }],
       }),
     ).toBeDefined();
+  });
+});
+
+describe("shiftOf", () => {
+  it("moves only a block that is drawn out of its place", () => {
+    const block = {
+      name: "createmoregirder:iron_truss_strut",
+      properties: {},
+      materials: {},
+      parts: [],
+      swappedTextures: {},
+      listedAs: null,
+    };
+    expect(shiftOf({ ...block, shift: null })).toBeNull();
+    const shift = shiftOf({ ...block, shift: [0, -0.0625, 0] });
+    expect([...(shift ?? [])].slice(12, 15)).toEqual([0, -0.0625, 0]);
   });
 });
 

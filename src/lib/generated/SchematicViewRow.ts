@@ -64,7 +64,7 @@ export type SchematicViewRow = {
    */
   icons: { [key in string]: string };
   /**
-   * The triangles of every part model the game reads from an OBJ file, by full ID, as stretches of `mesh_data`. An OBJ model only a blockstate names is not drawn, so it is left out.
+   * The triangles of every part model that is not made of boxes, by full ID, as stretches of `mesh_data`: one the game reads from an OBJ file, and the beams of a strut, which the launcher builds as the strut's mod does. An OBJ model only a blockstate names is not drawn, so it is left out.
    */
   meshes: { [key in string]: Array<MeshGroup> };
   /**

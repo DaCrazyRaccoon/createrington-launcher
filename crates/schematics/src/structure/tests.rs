@@ -1106,3 +1106,115 @@ fn a_file_that_nests_without_end_is_refused_before_the_stack_runs_out() {
     }
     assert_eq!(read(&bytes), Err(NbtError::TooDeep));
 }
+
+fn connections(beams: &[([i32; 3], Option<i32>, Option<i32>)]) -> Vec<u8> {
+    let beams: Vec<Vec<u8>> = beams
+        .iter()
+        .map(|([x, y, z], cost, facing)| {
+            let mut beam = vec![
+                entry(INT, "X", &x.to_be_bytes()),
+                entry(INT, "Y", &y.to_be_bytes()),
+                entry(INT, "Z", &z.to_be_bytes()),
+            ];
+            beam.extend(cost.map(|cost| entry(INT, "Cost", &cost.to_be_bytes())));
+            beam.extend(facing.map(|facing| entry(INT, "Facing", &facing.to_be_bytes())));
+            compound(&beam)
+        })
+        .collect();
+    list_of_compounds(&beams)
+}
+
+#[test]
+fn a_strut_keeps_its_beams_and_reads_their_other_ends_from_the_blocks_around_it() {
+    let strut = |beams: &[([i32; 3], Option<i32>, Option<i32>)]| {
+        compound(&[
+            entry(STRING, "id", &string("createmoregirder:girder_strut")),
+            entry(INT, "StoredFacing", &1i32.to_be_bytes()),
+            entry(LIST, "Connections", &connections(beams)),
+        ])
+    };
+    let palette = list_of_compounds(&[
+        state(
+            "createmoregirder:brass_truss_strut",
+            &[("facing", "up"), ("reference_facing", "north")],
+        ),
+        state(
+            "createmoregirder:brass_truss",
+            &[("x", "true"), ("z", "false")],
+        ),
+        state("bits_n_bobs:cable_girder_strut", &[("facing", "west")]),
+        state("minecraft:stone", &[]),
+    ]);
+    let mut cable = compound(&[
+        entry(STRING, "id", &string("bits_n_bobs:girder_strut")),
+        entry(
+            LIST,
+            "Connections",
+            &connections(&[([-2, 2, 0], None, Some(5))]),
+        ),
+        entry(
+            LIST,
+            "TensionedConnections",
+            &connections(&[([-2, 2, 0], None, None)]),
+        ),
+    ]);
+    cable.truncate(cable.len() - 1);
+    cable.extend(entry(LIST, "Unknown", &ints(&[1, 2])));
+    cable.push(END);
+    let blocks = list_of_compounds(&[
+        block([0, 0, 0], 1, false),
+        copycat([0, 1, 0], 0, &strut(&[([3, 0, 0], Some(3), None)])),
+        copycat([3, 1, 0], 0, &strut(&[([-3, 0, 0], Some(3), None)])),
+        copycat([3, 0, 2], 2, &cable),
+        copycat([0, 0, 2], 3, &strut(&[([1, 0, 0], Some(9), None)])),
+        copycat([1, 1, 2], 0, &strut(&[])),
+    ]);
+    let mut root = vec![COMPOUND, 0, 0];
+    root.extend(entry(LIST, "size", &ints(&[4, 2, 3])));
+    root.extend(entry(LIST, "palette", &palette));
+    root.extend(entry(LIST, "blocks", &blocks));
+    root.push(END);
+    let structure = read(&root).unwrap();
+    let entries: Vec<usize> = structure
+        .blocks
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|[.., entry]| *entry as usize)
+        .collect();
+    assert_eq!(entries, [1, 4, 5, 6, 3, 0]);
+    let on_the_girder = structure.palette[4].strut.as_ref().unwrap();
+    assert!(on_the_girder.sunk);
+    assert_eq!(on_the_girder.beams.len(), 1);
+    assert_eq!(on_the_girder.beams[0].offset, [3, 0, 0]);
+    assert_eq!(on_the_girder.beams[0].cost, 3);
+    assert_eq!(
+        on_the_girder.beams[0].peer,
+        Some(Peer {
+            facing: Facing::Up,
+            sunk: false
+        })
+    );
+    let other = structure.palette[5].strut.as_ref().unwrap();
+    assert!(!other.sunk);
+    assert_eq!(
+        other.beams[0].peer,
+        Some(Peer {
+            facing: Facing::Up,
+            sunk: true
+        })
+    );
+    let cable = structure.palette[6].strut.as_ref().unwrap();
+    assert_eq!(cable.beams[0].offset, [-2, 2, 0]);
+    assert!(cable.beams[0].taut);
+    assert_eq!(
+        cable.beams[0].peer,
+        Some(Peer {
+            facing: Facing::East,
+            sunk: false
+        })
+    );
+    assert!(structure.palette[3].strut.is_none());
+    assert!(structure.palette[0].strut.is_none());
+    assert_eq!(structure.palette.len(), 7);
+}

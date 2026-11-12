@@ -125,12 +125,13 @@ pub(super) fn textures_of_model(model: &Value) -> Vec<String> {
 }
 
 /// A model with what it takes from its parents: the texture names, the child's winning, and the first elements up the chain.
-pub(super) struct Flattened {
-    pub(super) textures: BTreeMap<String, String>,
-    pub(super) elements: Option<Vec<Value>>,
+pub(crate) struct Flattened {
+    pub(crate) textures: BTreeMap<String, String>,
+    pub(crate) elements: Option<Vec<Value>>,
 }
 
-pub(super) fn flattened(model: &str, models: &BTreeMap<String, Value>) -> Option<Flattened> {
+/// The model of an ID flattened over its parents, or `None` when it is not among `models`.
+pub(crate) fn flattened(model: &str, models: &BTreeMap<String, Value>) -> Option<Flattened> {
     let mut textures: BTreeMap<String, String> = BTreeMap::new();
     let mut elements = None;
     models.get(&full_id(model))?;

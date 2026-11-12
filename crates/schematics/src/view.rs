@@ -10,7 +10,9 @@ use crate::{
     assets::{self, Index, Items},
     atlas, belts, bogeys, checklist, flaps, frogports,
     kept::{Kept, Key},
-    obj, read_structure_bytes, structure, swap, SchematicsError, Swaps,
+    obj,
+    pose::Pose,
+    read_structure_bytes, structure, struts, swap, SchematicsError, Swaps,
 };
 
 const MAX_MESH_NUMBERS: usize = 64 * 1024 * 1024;
@@ -24,8 +26,10 @@ pub struct PaletteBlock {
     pub properties: BTreeMap<String, String>,
     /// For a copycat, the block it copies by part: under `material` when it has one part, else under each part's property.
     pub materials: BTreeMap<String, Material>,
-    /// The models its mod draws for the block in code, such as a train bogey's frame and wheels.
+    /// The models its mod draws for the block in code, such as a train bogey's frame and wheels, or the beams a strut holds.
     pub parts: Vec<Part>,
+    /// How far the block and its parts are drawn from its place, in blocks along x, y and z, or `None` when they are drawn in it: a strut on the long side of a lying girder sits a sixteenth deeper in that girder.
+    pub shift: Option<[f32; 3]>,
     /// The textures its mod draws in place of others on the block and its parts, by the texture a model names, such as a dyed belt's colour.
     pub swapped_textures: BTreeMap<String, String>,
     /// The item of the view's `items` its blocks are listed under. `None` for a block the schematicannon cannot place, which takes no item, and for an entry no block uses.
@@ -112,7 +116,7 @@ pub struct SchematicView {
     pub names: BTreeMap<String, String>,
     /// The texture that stands for each block ID and item ID in a list, one of `textures`.
     pub icons: BTreeMap<String, String>,
-    /// The triangles of every part model the game reads from an OBJ file, by full ID, as stretches of `mesh_data`. An OBJ model only a blockstate names is not drawn, so it is left out.
+    /// The triangles of every part model that is not made of boxes, by full ID, as stretches of `mesh_data`: one the game reads from an OBJ file, and the beams of a strut, which the launcher builds as the strut's mod does. An OBJ model only a blockstate names is not drawn, so it is left out.
     pub meshes: BTreeMap<String, Vec<MeshGroup>>,
     /// The key of the numbers of every mesh, kept in the cache as 32-bit little-endian floats, or `None` when the view has no mesh. The window reads them as they are.
     pub mesh_data: Option<String>,
@@ -192,7 +196,7 @@ pub(super) fn view(
                 .map(|material| material.name.clone()),
         );
     }
-    let parts: Vec<Vec<Part>> = structure
+    let mut parts: Vec<Vec<Part>> = structure
         .palette
         .iter()
         .map(|state| {
@@ -218,14 +222,42 @@ pub(super) fn view(
         .iter()
         .map(|state| belts::swapped_textures(&state.name, state.belt.as_ref()))
         .collect();
-    let part_models: BTreeSet<String> = used
+    let mut part_models: BTreeSet<String> = used
         .iter()
         .flat_map(|index| parts[*index].iter().map(|part| part.model.clone()))
         .collect();
-    let swapped_in: BTreeSet<String> = used
+    let mut swapped_in: BTreeSet<String> = used
         .iter()
         .flat_map(|index| swapped[*index].values().cloned())
         .collect();
+    let shifts: Vec<Option<[f32; 3]>> = structure
+        .palette
+        .iter()
+        .map(|state| struts::shift_of(&state.properties, state.strut.as_ref()?))
+        .collect();
+    let with_beams: Vec<usize> = used
+        .iter()
+        .copied()
+        .filter(|index| {
+            let state = &structure.palette[*index];
+            let drawn = state
+                .strut
+                .as_ref()
+                .is_some_and(|strut| strut.beams.iter().any(|beam| beam.peer.is_some()));
+            drawn && struts::look_of(&state.name).is_some()
+        })
+        .collect();
+    for index in &with_beams {
+        if let Some(look) = struts::look_of(&structure.palette[*index].name) {
+            part_models.insert(look.segment);
+            swapped_in.insert(look.cap);
+        }
+        let [x, y, z] = shifts[*index].unwrap_or_default();
+        parts[*index].push(Part {
+            model: beams_id(*index),
+            transform: Pose::IDENTITY.translate(-x, -y, -z).columns().to_vec(),
+        });
+    }
     let mut item_ids = Items::of(index);
     let mut checklist = checklist::of(&structure.palette, &[&structure.blocks], &mut |id| {
         item_ids.has(id)
@@ -263,7 +295,7 @@ pub(super) fn view(
             orientation: part.orientation,
         })
         .collect();
-    let resolved = assets::resolve(
+    let mut resolved = assets::resolve(
         item_ids,
         &names,
         &drawn_as_items(&structure, &parts),
@@ -272,6 +304,13 @@ pub(super) fn view(
         &swapped_in,
         &listed,
     );
+    for index in with_beams {
+        let state = &structure.palette[index];
+        if let Some(strut) = &state.strut {
+            let beams = struts::mesh(&state.name, &state.properties, strut, &resolved.models);
+            resolved.meshes.insert(beams_id(index), beams);
+        }
+    }
     let atlas = atlas::build(&resolved.textures);
     let mut opaque = Vec::new();
     let mut translucent = Vec::new();
@@ -316,9 +355,11 @@ pub(super) fn view(
             .zip(parts)
             .zip(swapped)
             .zip(rows)
+            .zip(shifts)
             .map(
-                |(((state, parts), swapped_textures), listed_as)| PaletteBlock {
+                |((((state, parts), swapped_textures), listed_as), shift)| PaletteBlock {
                     parts,
+                    shift,
                     listed_as,
                     swapped_textures: swapped_textures
                         .into_iter()
@@ -364,6 +405,10 @@ pub(super) fn view(
         meshes,
         mesh_data,
     })
+}
+
+fn beams_id(palette_index: usize) -> String {
+    format!("launcher:strut_beams/{palette_index}")
 }
 
 type PackedMeshes = (BTreeMap<String, Vec<MeshGroup>>, Option<String>);

@@ -157,6 +157,7 @@ const VIEW: SchematicView = {
       materials: {},
       parts: [],
       swappedTextures: {},
+      shift: null,
       listedAs: "create:shaft",
     },
     {
@@ -165,6 +166,7 @@ const VIEW: SchematicView = {
       materials: {},
       parts: [],
       swappedTextures: {},
+      shift: null,
       listedAs: null,
     },
     {
@@ -173,6 +175,7 @@ const VIEW: SchematicView = {
       materials: {},
       parts: [],
       swappedTextures: {},
+      shift: null,
       listedAs: "create:shaft",
     },
     {
@@ -181,6 +184,7 @@ const VIEW: SchematicView = {
       materials: {},
       parts: [],
       swappedTextures: {},
+      shift: null,
       listedAs: "copycats:copycat_layer",
     },
     {
@@ -189,6 +193,7 @@ const VIEW: SchematicView = {
       materials: {},
       parts: [],
       swappedTextures: {},
+      shift: null,
       listedAs: "create:shaft",
     },
     {
@@ -197,6 +202,7 @@ const VIEW: SchematicView = {
       materials: {},
       parts: [],
       swappedTextures: {},
+      shift: null,
       listedAs: null,
     },
   ],
@@ -226,6 +232,7 @@ const TURRET_STATE = {
   materials: {},
   parts: [],
   swappedTextures: {},
+  shift: null,
 };
 
 const MOVING: SchematicView = {

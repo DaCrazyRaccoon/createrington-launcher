@@ -12,6 +12,7 @@ mod nbt;
 mod obj;
 mod pose;
 mod structure;
+mod struts;
 mod swap;
 mod view;
 

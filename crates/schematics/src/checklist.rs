@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
-use crate::structure::{Entity, State};
+use crate::{
+    structure::{Entity, State},
+    struts,
+};
 
 const GLUES: [(&str, u32); 2] = [("create:super_glue", 99), ("simulated:honey_glue", 100)];
 const FRAMES: [&str; 2] = ["minecraft:item_frame", "minecraft:glow_item_frame"];
@@ -226,6 +229,9 @@ fn mod_rule(state: &State) -> Option<Vec<(String, u32)>> {
             items(&["simulated:white_symmetric_sail"])
         }
         ("struts", "girder_strut_structure") => Vec::new(),
+        ("createmoregirder", _) if struts::is_strut(&state.name) => {
+            itself(state.strut.as_ref().map_or(1, struts::items))
+        }
         ("aeronautics", "envelope_encased_shaft") => items(&[WHITE_ENVELOPE, SHAFT]),
         ("aeronautics", envelope) if envelope.ends_with("_envelope") => items(&[WHITE_ENVELOPE]),
         (_, shaft) if shaft.ends_with("_encased_shaft") => items(&[SHAFT]),
@@ -650,6 +656,43 @@ mod tests {
                 "simulated:white_symmetric_sail",
                 "simulated:white_symmetric_sail",
                 "aeronautics:white_envelope",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_more_girder_strut_asks_for_its_share_of_its_beams() {
+        use crate::struts::{Beam, Strut};
+        let strut = |beams: &[([i32; 3], u32)]| {
+            let mut strut = state("createmoregirder:iron_truss_strut", &[("facing", "up")]);
+            strut.strut = Some(Strut {
+                sunk: false,
+                beams: beams
+                    .iter()
+                    .map(|(offset, cost)| Beam {
+                        offset: *offset,
+                        cost: *cost,
+                        peer: None,
+                        taut: false,
+                    })
+                    .collect(),
+            });
+            strut
+        };
+        let mut cable = state("bits_n_bobs:cable_girder_strut", &[]);
+        cable.strut = strut(&[([4, 0, 0], 9)]).strut;
+        let found = checklist(&[
+            (strut(&[([6, 0, 0], 7)]), 1),
+            (strut(&[([-6, 0, 0], 7)]), 1),
+            (strut(&[([0, 0, 3], 3), ([0, -4, 0], 4)]), 2),
+            (state("createmoregirder:iron_truss_strut", &[]), 1),
+            (cable, 2),
+        ]);
+        assert_eq!(
+            items(&found),
+            [
+                ("bits_n_bobs:cable_girder_strut", 2),
+                ("createmoregirder:iron_truss_strut", 4 + 3 + 2 * 4 + 1),
             ]
         );
     }

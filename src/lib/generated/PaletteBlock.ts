@@ -13,9 +13,13 @@ export type PaletteBlock = {
    */
   materials: { [key in string]: Material };
   /**
-   * The models its mod draws for the block in code, such as a train bogey's frame and wheels.
+   * The models its mod draws for the block in code, such as a train bogey's frame and wheels, or the beams a strut holds.
    */
   parts: Array<Part>;
+  /**
+   * How far the block and its parts are drawn from its place, in blocks along x, y and z, or `None` when they are drawn in it: a strut on the long side of a lying girder sits a sixteenth deeper in that girder.
+   */
+  shift: [number, number, number] | null;
   /**
    * The textures its mod draws in place of others on the block and its parts, by the texture a model names, such as a dyed belt's colour.
    */

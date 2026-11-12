@@ -37,6 +37,10 @@ export function partsTag(block: PaletteBlock): NbtCompound | undefined {
     : undefined;
 }
 
+export function shiftOf(block: PaletteBlock): mat4 | null {
+  return block.shift ? mat4.fromTranslation(mat4.create(), block.shift) : null;
+}
+
 export function meshPieces(
   meshes: Record<string, MeshGroup[]>,
   data: ArrayBuffer | null,
