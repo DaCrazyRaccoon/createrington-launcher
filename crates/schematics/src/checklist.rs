@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
-use crate::structure::{Entity, State};
+use crate::{
+    structure::{Entity, State, MATERIAL},
+    struts,
+};
 
 const GLUES: [(&str, u32); 2] = [("create:super_glue", 99), ("simulated:honey_glue", 100)];
 const FRAMES: [&str; 2] = ["minecraft:item_frame", "minecraft:glow_item_frame"];
@@ -178,6 +181,15 @@ fn mod_rule(state: &State) -> Option<Vec<(String, u32)>> {
     };
     let itself = |count: u32| vec![(state.name.clone(), count)];
     let items = |ids: &[&str]| ids.iter().map(|id| ((*id).to_owned(), 1)).collect();
+    let with_what_it_copies = |mut asked: Vec<(String, u32)>, count: u32| {
+        asked.extend(
+            state
+                .materials
+                .get(MATERIAL)
+                .map(|copied| (copied.name.clone(), count)),
+        );
+        asked
+    };
     let asked: Vec<(String, u32)> = match (namespace, path) {
         ("create", "belt") => match property("part") {
             Some("middle") => Vec::new(),
@@ -226,6 +238,16 @@ fn mod_rule(state: &State) -> Option<Vec<(String, u32)>> {
             items(&["simulated:white_symmetric_sail"])
         }
         ("struts", "girder_strut_structure") => Vec::new(),
+        ("createmoregirder", _) if struts::is_strut(&state.name) => {
+            let count = state.strut.as_ref().map_or(1, struts::items);
+            with_what_it_copies(itself(count), count)
+        }
+        ("createmoregirder", encased) if encased.ends_with("_encased_shaft") => {
+            let girder = encased.strip_suffix("_encased_shaft").unwrap_or(encased);
+            let girder = format!("{namespace}:{girder}");
+            with_what_it_copies(items(&[SHAFT, &girder]), 1)
+        }
+        ("createmoregirder", "copycat_truss" | "copycat_beam") => with_what_it_copies(itself(1), 1),
         ("aeronautics", "envelope_encased_shaft") => items(&[WHITE_ENVELOPE, SHAFT]),
         ("aeronautics", envelope) if envelope.ends_with("_envelope") => items(&[WHITE_ENVELOPE]),
         (_, shaft) if shaft.ends_with("_encased_shaft") => items(&[SHAFT]),
@@ -650,6 +672,121 @@ mod tests {
                 "simulated:white_symmetric_sail",
                 "simulated:white_symmetric_sail",
                 "aeronautics:white_envelope",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_more_girder_strut_asks_for_its_share_of_its_beams() {
+        use crate::struts::{Beam, Strut};
+        let strut = |beams: &[([i32; 3], u32)]| {
+            let mut strut = state("createmoregirder:iron_truss_strut", &[("facing", "up")]);
+            strut.strut = Some(Strut {
+                sunk: false,
+                beams: beams
+                    .iter()
+                    .map(|(offset, cost)| Beam {
+                        offset: *offset,
+                        cost: *cost,
+                        peer: None,
+                        taut: false,
+                    })
+                    .collect(),
+            });
+            strut
+        };
+        let mut cable = state("bits_n_bobs:cable_girder_strut", &[]);
+        cable.strut = strut(&[([4, 0, 0], 9)]).strut;
+        let found = checklist(&[
+            (strut(&[([6, 0, 0], 7)]), 1),
+            (strut(&[([-6, 0, 0], 7)]), 1),
+            (strut(&[([0, 0, 3], 3), ([0, -4, 0], 4)]), 2),
+            (state("createmoregirder:iron_truss_strut", &[]), 1),
+            (cable, 2),
+        ]);
+        assert_eq!(
+            items(&found),
+            [
+                ("bits_n_bobs:cable_girder_strut", 2),
+                ("createmoregirder:iron_truss_strut", 4 + 3 + 2 * 4 + 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn more_girder_asks_for_the_girder_around_a_shaft_and_for_what_a_copycat_copies() {
+        use crate::{
+            structure::Material,
+            struts::{Beam, Strut},
+        };
+        let copying = |name: &str, copied: &str| {
+            let mut copycat = state(name, &[]);
+            copycat.materials.insert(
+                MATERIAL.to_owned(),
+                Material {
+                    name: copied.to_owned(),
+                    properties: BTreeMap::new(),
+                },
+            );
+            copycat
+        };
+        let mut strut = copying("createmoregirder:copycat_truss_strut", "minecraft:oak_log");
+        strut.strut = Some(Strut {
+            sunk: false,
+            beams: vec![Beam {
+                offset: [5, 0, 0],
+                cost: 7,
+                peer: None,
+                taut: false,
+            }],
+        });
+        let mut shaft = state("create:shaft", &[]);
+        shaft
+            .held
+            .insert("createmoregirder:brass_bracket".to_owned(), 1);
+        let found = checklist(&[
+            (
+                state("createmoregirder:waxed_copper_truss_encased_shaft", &[]),
+                2,
+            ),
+            (
+                copying(
+                    "createmoregirder:copycat_beam_encased_shaft",
+                    "minecraft:oak_planks",
+                ),
+                1,
+            ),
+            (
+                copying("createmoregirder:copycat_truss", "minecraft:stone"),
+                3,
+            ),
+            (state("createmoregirder:copycat_beam", &[]), 1),
+            (strut, 1),
+            (shaft, 2),
+        ]);
+        assert_eq!(
+            items(&found),
+            [
+                ("create:shaft", 5),
+                ("createmoregirder:brass_bracket", 2),
+                ("createmoregirder:copycat_beam", 2),
+                ("createmoregirder:copycat_truss", 3),
+                ("createmoregirder:copycat_truss_strut", 4),
+                ("createmoregirder:waxed_copper_truss", 2),
+                ("minecraft:oak_log", 4),
+                ("minecraft:oak_planks", 1),
+                ("minecraft:stone", 3),
+            ]
+        );
+        assert_eq!(
+            rows(&found),
+            [
+                "create:shaft",
+                "create:shaft",
+                "createmoregirder:copycat_truss",
+                "createmoregirder:copycat_beam",
+                "createmoregirder:copycat_truss_strut",
+                "create:shaft",
             ]
         );
     }

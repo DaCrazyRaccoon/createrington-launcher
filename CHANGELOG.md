@@ -1,3 +1,14 @@
+## v0.5.2 (2026-11-12)
+
+### schematics
+
+- [add] Draw the beams between the struts of Create: More Girder and Bits 'n Bobs, cut at the face a strut hangs on and with a slight sag on Bits 'n Bobs cables, and count each More Girder strut's share of its beams in the materials list
+- [add] Draw the end brackets of lying girders, stacked More Girder beam poles, the shaft inside a girder around a shaft, and the brackets that hold shafts, cogwheels and pipes
+- [add] Paint More Girder's copycat girders, struts and brackets with the textures of the block they copy
+- [fix] Count More Girder blocks the way the schematicannon does: a girder around a shaft asks for the shaft and the girder, a copycat also asks for the block it copies, and a held shaft, cogwheel or pipe asks for its bracket
+- [refactor] Build chunk meshes from per-block templates cached by culled sides and keep them across animations, so a schematic opens faster and an animation no longer rebuilds every chunk
+- [fix] Free the chunk buffers, texture atlas, floor and outline lines and shader programs of a closed schematic instead of keeping them on the GPU until the viewer closes
+
 ## v0.5.1 (2026-11-11)
 
 ### accounts

@@ -5,6 +5,11 @@ use std::{
 
 use flate2::read::GzDecoder;
 
+use crate::{
+    girders::Girder,
+    struts::{self, Beam, Facing, Peer, Strut},
+};
+
 mod entities;
 
 pub(crate) use entities::Entity;
@@ -69,9 +74,12 @@ pub enum NbtError {
 
 /// The key a copycat with one material stores it under; a copycat of several parts keys each part by its property.
 pub(crate) const MATERIAL: &str = "material";
+/// The key the block a copycat bracket copies is stored under, next to the materials of the block the bracket holds.
+pub(crate) const BRACKET_MATERIAL: &str = "bracket";
 const NO_MATERIAL: &str = "create:copycat_base";
+const COPYCAT_BRACKET: &str = "createmoregirder:copycat_bracket";
 
-/// One block state of the palette: a block ID and its properties. A copycat also names the blocks it copies, by part, and a train bogey, a belt and a Frogport what their block data says of their look.
+/// One block state of the palette: a block ID and its properties. A copycat also names the blocks it copies, by part, and a train bogey, a belt, a Frogport and a strut what their block data says of their look.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct State {
     pub(crate) name: String,
@@ -82,6 +90,14 @@ pub(crate) struct State {
     pub(crate) frogport: Option<Frogport>,
     /// For a belt tunnel, the sides with flaps: one bit per direction number the game stores.
     pub(crate) flaps: Option<u8>,
+    /// For a strut, the beams it holds.
+    pub(crate) strut: Option<Strut>,
+    /// For a girder, what the blocks around it add to its look.
+    pub(crate) girder: Option<Girder>,
+    /// The bracket that holds a shaft, a cogwheel or a pipe, as the block state its data names.
+    pub(crate) bracket: Option<Material>,
+    /// Which way a More Girder copycat turns the faces of the block it copies, and its copycat bracket those of its own: two numbers of 0 to 5.
+    pub(crate) turns: [u8; 2],
     /// The items its block data holds that the game asks for on top of the block: what a copycat used up to copy its material, and the gauges of a factory gauge block.
     pub(crate) held: BTreeMap<String, u32>,
 }
@@ -153,6 +169,9 @@ struct Data {
     belt: Option<Belt>,
     frogport: Option<Frogport>,
     flaps: Option<u8>,
+    strut: Option<Strut>,
+    bracket: Option<Material>,
+    turns: [u8; 2],
     held: BTreeMap<String, u32>,
 }
 
@@ -163,6 +182,8 @@ impl Data {
             && self.belt.is_none()
             && self.frogport.is_none()
             && self.flaps.is_none()
+            && self.strut.is_none()
+            && self.bracket.is_none()
             && self.held.is_empty()
     }
 }
@@ -387,6 +408,19 @@ impl Placing {
             .collect();
         let first = self.palette.len();
         self.palette.extend(states);
+        let has_struts = raw_blocks.iter().any(|block| block.data.strut.is_some());
+        let around: HashMap<[i32; 3], usize> = raw_blocks
+            .iter()
+            .filter(|_| has_struts)
+            .filter_map(|block| {
+                let [x, y, z, state] = block.at;
+                let own = usize::try_from(state)
+                    .ok()
+                    .filter(|own| *own < empty.len())?;
+                struts::shapes_a_strut(&self.palette[first + own].name)
+                    .then_some(([x, y, z], first + own))
+            })
+            .collect();
         let mut blocks = Vec::new();
         let mut with_data: HashMap<(usize, Data), usize> = HashMap::new();
         for block in raw_blocks {
@@ -408,23 +442,35 @@ impl Placing {
             if block.entity && !self.block_entities.contains(&self.palette[index].name) {
                 self.block_entities.insert(self.palette[index].name.clone());
             }
-            if !block.data.is_empty() {
+            let mut data = block.data;
+            if let Some(read) = data.strut.take() {
+                let state = &self.palette[index];
+                let block_at = |at: [i32; 3]| {
+                    let state = &self.palette[*around.get(&at)?];
+                    Some((state.name.as_str(), &state.properties))
+                };
+                data.strut =
+                    struts::settled(read, &state.name, &state.properties, [x, y, z], &block_at);
+            }
+            if !data.is_empty() {
                 let palette = &mut self.palette;
-                index =
-                    *with_data
-                        .entry((index, block.data))
-                        .or_insert_with_key(|(index, data)| {
-                            palette.push(State {
-                                materials: data.materials.clone(),
-                                bogey: data.bogey.clone(),
-                                belt: data.belt.clone(),
-                                frogport: data.frogport,
-                                flaps: data.flaps,
-                                held: data.held.clone(),
-                                ..palette[*index].clone()
-                            });
-                            palette.len() - 1
+                index = *with_data
+                    .entry((index, data))
+                    .or_insert_with_key(|(index, data)| {
+                        palette.push(State {
+                            materials: data.materials.clone(),
+                            bogey: data.bogey.clone(),
+                            belt: data.belt.clone(),
+                            frogport: data.frogport,
+                            flaps: data.flaps,
+                            strut: data.strut.clone(),
+                            bracket: data.bracket.clone(),
+                            turns: data.turns,
+                            held: data.held.clone(),
+                            ..palette[*index].clone()
                         });
+                        palette.len() - 1
+                    });
             }
             blocks.extend([x as u32, y as u32, z as u32, index as u32]);
         }
@@ -646,6 +692,11 @@ impl Reader<'_> {
         let mut held: BTreeMap<String, u32> = BTreeMap::new();
         let mut used_up = None;
         let mut gauges = 0;
+        let mut beams = Vec::new();
+        let mut taut = Vec::new();
+        let mut bracket = None;
+        let mut turns = [0u8; 2];
+        let turn_of = |number: i32| number.rem_euclid(6) as u8;
         while let Some((kind, name)) = self.entry()? {
             match (kind, name.as_str()) {
                 (STRING, "id") => id = Some(self.string()?),
@@ -655,6 +706,8 @@ impl Reader<'_> {
                     self.skip(kind, 4)?;
                 }
                 (LIST, "Flaps") => flaps = self.directions(4)?,
+                (LIST, "Connections") => beams = self.beams(4)?,
+                (LIST, "TensionedConnections") => taut = self.beams(4)?,
                 (STRING, "Casing") => {
                     belt.casing = match self.string()?.as_str() {
                         "ANDESITE" => Casing::Andesite,
@@ -672,8 +725,21 @@ impl Reader<'_> {
                 (FLOAT, "PlacedYaw") => placed_yaw = self.f32()?,
                 (BYTE, "Goggles") => goggles = self.u8()? != 0,
                 (COMPOUND, "Target") => target = self.target()?,
-                (COMPOUND, "Material") => {
+                (COMPOUND, "Material" | "MimickedState") => {
                     materials.insert(MATERIAL.to_owned(), self.material(4)?);
+                }
+                (INT, "FaceRotation") => turns[0] = turn_of(self.i32()?),
+                (COMPOUND, "Bracket") => bracket = Some(self.material(4)?),
+                (COMPOUND, "CMGMimickedBracket") => {
+                    while let Some((kind, key)) = self.entry()? {
+                        match (kind, key.as_str()) {
+                            (COMPOUND, "MimickedState") => {
+                                materials.insert(BRACKET_MATERIAL.to_owned(), self.material(5)?);
+                            }
+                            (INT, "FaceRotation") => turns[1] = turn_of(self.i32()?),
+                            _ => self.skip(kind, 5)?,
+                        }
+                    }
                 }
                 (COMPOUND, "BogeyData") => bogey = Some(self.bogey()?),
                 (COMPOUND, "material_data") => {
@@ -706,7 +772,25 @@ impl Reader<'_> {
         if id.as_deref() == Some(FACTORY_PANEL) && gauges > 0 {
             held.insert(FACTORY_GAUGE.to_owned(), gauges);
         }
-        materials.retain(|_, material| material.name != NO_MATERIAL);
+        materials.retain(|_, material| material.name != NO_MATERIAL && material.name != AIR);
+        let bracket = bracket.filter(|bracket| bracket.name != AIR);
+        if bracket
+            .as_ref()
+            .is_none_or(|bracket| bracket.name != COPYCAT_BRACKET)
+        {
+            materials.remove(BRACKET_MATERIAL);
+            turns[1] = 0;
+        }
+        if !materials.contains_key(MATERIAL) {
+            turns[0] = 0;
+        }
+        for item in bracket
+            .iter()
+            .chain(materials.get(BRACKET_MATERIAL))
+            .map(|block| &block.name)
+        {
+            *held.entry(item.clone()).or_default() += 1;
+        }
         let belt = (id.as_deref() == Some(BELT) && belt != Belt::default()).then_some(belt);
         let frogport = (id.as_deref() == Some(FROGPORT)).then(|| {
             Frogport::new(
@@ -718,14 +802,55 @@ impl Reader<'_> {
             .as_deref()
             .is_some_and(|id| crate::flaps::TUNNELS.contains(&id));
         let flaps = (tunnel && flaps != 0).then_some(flaps);
+        for beam in &mut beams {
+            beam.taut = taut.iter().any(|tight| tight.offset == beam.offset);
+        }
+        let strut = (!beams.is_empty()).then_some(Strut { sunk: false, beams });
         Ok(Data {
             materials,
             bogey,
             belt,
             frogport,
             flaps,
+            strut,
+            bracket,
+            turns,
             held,
         })
+    }
+
+    fn beams(&mut self, depth: usize) -> Result<Vec<Beam>, NbtError> {
+        let (item, count) = self.list_header()?;
+        let mut beams = Vec::new();
+        for _ in 0..count {
+            if item != COMPOUND {
+                self.skip(item, depth + 1)?;
+                continue;
+            }
+            let mut offset = [0; 3];
+            let mut cost = 0;
+            let mut facing = None;
+            while let Some((kind, name)) = self.entry()? {
+                match (kind, name.as_str()) {
+                    (INT, "X") => offset[0] = self.i32()?,
+                    (INT, "Y") => offset[1] = self.i32()?,
+                    (INT, "Z") => offset[2] = self.i32()?,
+                    (INT, "Cost") => cost = self.i32()?,
+                    (INT, "Facing") => facing = Some(Facing::numbered(self.i32()?)),
+                    _ => self.skip(kind, depth + 2)?,
+                }
+            }
+            beams.push(Beam {
+                offset,
+                cost: u32::try_from(cost).unwrap_or(0),
+                peer: facing.map(|facing| Peer {
+                    facing,
+                    sunk: false,
+                }),
+                taut: false,
+            });
+        }
+        Ok(beams)
     }
 
     fn directions(&mut self, depth: usize) -> Result<u8, NbtError> {

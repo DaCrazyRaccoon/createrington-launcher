@@ -8,9 +8,11 @@ use serde_json::Value;
 
 use crate::{
     assets::{self, Index, Items},
-    atlas, belts, bogeys, checklist, flaps, frogports,
+    atlas, belts, bogeys, checklist, flaps, frogports, girders,
     kept::{Kept, Key},
-    obj, read_structure_bytes, structure, swap, SchematicsError, Swaps,
+    mimic, obj,
+    pose::Pose,
+    read_structure_bytes, structure, struts, swap, SchematicsError, Swaps,
 };
 
 const MAX_MESH_NUMBERS: usize = 64 * 1024 * 1024;
@@ -22,10 +24,14 @@ const MAX_MESH_NUMBERS: usize = 64 * 1024 * 1024;
 pub struct PaletteBlock {
     pub name: String,
     pub properties: BTreeMap<String, String>,
-    /// For a copycat, the block it copies by part: under `material` when it has one part, else under each part's property.
+    /// For a copycat, the block it copies by part: under `material` when it has one part, else under each part's property. A block held by a copycat bracket names under `bracket` what that bracket copies.
     pub materials: BTreeMap<String, Material>,
-    /// The models its mod draws for the block in code, such as a train bogey's frame and wheels.
+    /// The models its mod draws for the block in code, such as a train bogey's frame and wheels, the beams a strut holds, or the bracket under a shaft.
     pub parts: Vec<Part>,
+    /// Whether its parts draw all of it, so the models its blockstate names are left out: a pole in a stack of beam girders wears a model of its own, and a More Girder copycat is painted with the faces of the block it copies.
+    pub parts_only: bool,
+    /// How far the block and its parts are drawn from its place, in blocks along x, y and z, or `None` when they are drawn in it: a strut on the long side of a lying girder sits a sixteenth deeper in that girder.
+    pub shift: Option<[f32; 3]>,
     /// The textures its mod draws in place of others on the block and its parts, by the texture a model names, such as a dyed belt's colour.
     pub swapped_textures: BTreeMap<String, String>,
     /// The item of the view's `items` its blocks are listed under. `None` for a block the schematicannon cannot place, which takes no item, and for an entry no block uses.
@@ -104,7 +110,7 @@ pub struct SchematicView {
     pub missing: Vec<String>,
     /// The parts of the build that move on their own, each drawn where the file places it: the sub-levels, then the blocks of the contraptions, those of a contraption inside a sub-level placed and turned with it. A contraption is drawn when it hangs on a bearing, a piston, a pulley, a gantry or a cannon mount, or is a loose one of Create; one of another kind, and one that rides a cart, is left out.
     pub sub_levels: Vec<SubLevel>,
-    /// What the schematic takes to build, counted as the schematicannon's material checklist counts it: a copycat with what it copies, a double slab as two, a door or a bed once, a block no item places not at all, and for the entities of the main structure an item frame with its item, an armor stand with what it wears, a blueprint, a diagram, and glue by its durability. None of the sub-levels and none of what a contraption carries: the cannon prints neither.
+    /// What the schematic takes to build, counted as the schematicannon's material checklist counts it: a copycat with what it copies, a shaft or a pipe with the bracket that holds it, a strut by the length of its beams, a double slab as two, a door or a bed once, a block no item places not at all, and for the entities of the main structure an item frame with its item, an armor stand with what it wears, a blueprint, a diagram, and glue by its durability. None of the sub-levels and none of what a contraption carries: the cannon prints neither.
     pub items: Vec<ItemCount>,
     /// What the sub-levels and the contraptions take to build together, their blocks and the entities of the sub-levels, counted by the same rules as `items`.
     pub sub_level_items: Vec<ItemCount>,
@@ -112,7 +118,7 @@ pub struct SchematicView {
     pub names: BTreeMap<String, String>,
     /// The texture that stands for each block ID and item ID in a list, one of `textures`.
     pub icons: BTreeMap<String, String>,
-    /// The triangles of every part model the game reads from an OBJ file, by full ID, as stretches of `mesh_data`. An OBJ model only a blockstate names is not drawn, so it is left out.
+    /// The triangles of every part model the window is not handed as boxes, by full ID, as stretches of `mesh_data`: one the game reads from an OBJ file, and what the launcher builds as a mod does in code, the beams of a strut and a More Girder copycat painted with what it copies. An OBJ model only a blockstate names is not drawn, so it is left out.
     pub meshes: BTreeMap<String, Vec<MeshGroup>>,
     /// The key of the numbers of every mesh, kept in the cache as 32-bit little-endian floats, or `None` when the view has no mesh. The window reads them as they are.
     pub mesh_data: Option<String>,
@@ -170,6 +176,8 @@ pub(super) fn view(
     if !swaps.is_empty() {
         swap::apply(&mut structure, swaps, &targets(index, swaps));
     }
+    let mut item_ids = Items::of(index);
+    girders::settle(&mut structure, &mut |name| item_ids.is_whole_cube(name));
     let moving = structure.moving_blocks();
     let used: BTreeSet<usize> = std::iter::once(structure.blocks.as_slice())
         .chain(moving.iter().copied())
@@ -192,7 +200,7 @@ pub(super) fn view(
                 .map(|material| material.name.clone()),
         );
     }
-    let parts: Vec<Vec<Part>> = structure
+    let mut parts: Vec<Vec<Part>> = structure
         .palette
         .iter()
         .map(|state| {
@@ -218,15 +226,77 @@ pub(super) fn view(
         .iter()
         .map(|state| belts::swapped_textures(&state.name, state.belt.as_ref()))
         .collect();
-    let part_models: BTreeSet<String> = used
+    let mut part_models: BTreeSet<String> = used
         .iter()
         .flat_map(|index| parts[*index].iter().map(|part| part.model.clone()))
         .collect();
-    let swapped_in: BTreeSet<String> = used
+    let mut swapped_in: BTreeSet<String> = used
         .iter()
         .flat_map(|index| swapped[*index].values().cloned())
         .collect();
-    let mut item_ids = Items::of(index);
+    let shifts: Vec<Option<[f32; 3]>> = structure
+        .palette
+        .iter()
+        .map(|state| struts::shift_of(&state.name, &state.properties, state.strut.as_ref()?))
+        .collect();
+    let with_beams: Vec<usize> = used
+        .iter()
+        .copied()
+        .filter(|index| {
+            let state = &structure.palette[*index];
+            let drawn = state
+                .strut
+                .as_ref()
+                .is_some_and(|strut| strut.beams.iter().any(|beam| beam.peer.is_some()));
+            drawn && struts::look_of(&state.name).is_some()
+        })
+        .collect();
+    for index in &with_beams {
+        if let Some(look) = struts::look_of(&structure.palette[*index].name) {
+            part_models.insert(look.segment);
+            swapped_in.insert(look.cap);
+        }
+        let [x, y, z] = shifts[*index].unwrap_or_default();
+        parts[*index].push(Part {
+            model: beams_id(*index),
+            transform: Pose::IDENTITY.translate(-x, -y, -z).columns().to_vec(),
+        });
+    }
+    let as_items = drawn_as_items(&structure, &parts);
+    let mut holders: Vec<Vec<assets::Variant>> = Vec::with_capacity(structure.palette.len());
+    for (index, state) in structure.palette.iter().enumerate() {
+        let holder: Vec<assets::Variant> = state
+            .bracket
+            .iter()
+            .flat_map(|bracket| item_ids.variants(&bracket.name, &bracket.properties))
+            .map(|variant| assets::Variant {
+                model: assets::full_id(&variant.model),
+                ..variant
+            })
+            .collect();
+        let held_by = holder.iter().map(|variant| {
+            let pose = Pose::IDENTITY
+                .center()
+                .rotate_y(-variant.y)
+                .rotate_x(-variant.x)
+                .uncenter();
+            (variant.model.clone(), pose)
+        });
+        let added: Vec<Part> =
+            girders::parts(&state.name, &state.properties, state.girder.as_ref())
+                .into_iter()
+                .chain(held_by)
+                .map(|(model, pose)| Part {
+                    model,
+                    transform: pose.columns().to_vec(),
+                })
+                .collect();
+        if used.contains(&index) {
+            part_models.extend(added.iter().map(|part| part.model.clone()));
+        }
+        parts[index].extend(added);
+        holders.push(holder);
+    }
     let mut checklist = checklist::of(&structure.palette, &[&structure.blocks], &mut |id| {
         item_ids.has(id)
     });
@@ -263,15 +333,89 @@ pub(super) fn view(
             orientation: part.orientation,
         })
         .collect();
-    let resolved = assets::resolve(
+    let mut resolved = assets::resolve(
         item_ids,
         &names,
-        &drawn_as_items(&structure, &parts),
+        &as_items,
         &used_states,
         &part_models,
         &swapped_in,
         &listed,
     );
+    let mut parts_only: Vec<bool> = structure
+        .palette
+        .iter()
+        .map(|state| girders::replaces_own_models(state.girder.as_ref()))
+        .collect();
+    for index in used.iter().copied() {
+        let state = &structure.palette[index];
+        let faces_of = |part: &str, turn: u8| {
+            let copied = state.materials.get(part)?;
+            mimic::faces_of(copied, turn, &resolved.blockstates, &resolved.models)
+        };
+        let own = faces_of(structure::MATERIAL, state.turns[0])
+            .filter(|_| mimic::is_copycat(&state.name));
+        if let Some(strut) = state.strut.as_ref().filter(|_| with_beams.contains(&index)) {
+            let beams = struts::mesh(
+                &state.name,
+                &state.properties,
+                strut,
+                &resolved.models,
+                own.as_ref(),
+            );
+            resolved.meshes.insert(beams_id(index), beams);
+        }
+        let painted_part = |id: String| Part {
+            model: id,
+            transform: Pose::IDENTITY.columns().to_vec(),
+        };
+        if let Some(faces) = &own {
+            let brackets = girders::brackets(&state.name, state.girder.as_ref());
+            let pieces: Vec<mimic::Piece> = resolved
+                .blockstates
+                .get(&state.name)
+                .map(|own| assets::variants_for(own, &state.properties))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|variant| mimic::Piece {
+                    model: variant.model,
+                    x: variant.x,
+                    y: variant.y,
+                    every_face: true,
+                })
+                .chain(brackets.iter().map(|model| mimic::Piece {
+                    model: model.clone(),
+                    x: 0.0,
+                    y: 0.0,
+                    every_face: false,
+                }))
+                .collect();
+            let painted = mimic::painted(&pieces, faces, &resolved.models);
+            if !painted.is_empty() {
+                parts[index].retain(|part| !brackets.contains(&part.model));
+                parts[index].push(painted_part(painted_id(index)));
+                resolved.meshes.insert(painted_id(index), painted);
+                parts_only[index] = true;
+            }
+        }
+        if let Some(faces) = faces_of(structure::BRACKET_MATERIAL, state.turns[1]) {
+            let pieces: Vec<mimic::Piece> = holders[index]
+                .iter()
+                .map(|variant| mimic::Piece {
+                    model: variant.model.clone(),
+                    x: variant.x,
+                    y: variant.y,
+                    every_face: true,
+                })
+                .collect();
+            let painted = mimic::painted(&pieces, &faces, &resolved.models);
+            if !painted.is_empty() {
+                parts[index].retain(|part| pieces.iter().all(|piece| piece.model != part.model));
+                parts[index].push(painted_part(painted_bracket_id(index)));
+                resolved.meshes.insert(painted_bracket_id(index), painted);
+            }
+        }
+    }
     let atlas = atlas::build(&resolved.textures);
     let mut opaque = Vec::new();
     let mut translucent = Vec::new();
@@ -316,31 +460,37 @@ pub(super) fn view(
             .zip(parts)
             .zip(swapped)
             .zip(rows)
+            .zip(shifts)
+            .zip(parts_only)
             .map(
-                |(((state, parts), swapped_textures), listed_as)| PaletteBlock {
-                    parts,
-                    listed_as,
-                    swapped_textures: swapped_textures
-                        .into_iter()
-                        .filter(|(from, to)| {
-                            atlas.uv.contains_key(from) && atlas.uv.contains_key(to)
-                        })
-                        .collect(),
-                    name: state.name,
-                    properties: state.properties,
-                    materials: state
-                        .materials
-                        .into_iter()
-                        .map(|(part, material)| {
-                            (
-                                part,
-                                Material {
-                                    name: material.name,
-                                    properties: material.properties,
-                                },
-                            )
-                        })
-                        .collect(),
+                |(((((state, parts), swapped_textures), listed_as), shift), parts_only)| {
+                    PaletteBlock {
+                        parts,
+                        parts_only,
+                        shift,
+                        listed_as,
+                        swapped_textures: swapped_textures
+                            .into_iter()
+                            .filter(|(from, to)| {
+                                atlas.uv.contains_key(from) && atlas.uv.contains_key(to)
+                            })
+                            .collect(),
+                        name: state.name,
+                        properties: state.properties,
+                        materials: state
+                            .materials
+                            .into_iter()
+                            .map(|(part, material)| {
+                                (
+                                    part,
+                                    Material {
+                                        name: material.name,
+                                        properties: material.properties,
+                                    },
+                                )
+                            })
+                            .collect(),
+                    }
                 },
             )
             .collect(),
@@ -364,6 +514,18 @@ pub(super) fn view(
         meshes,
         mesh_data,
     })
+}
+
+fn beams_id(palette_index: usize) -> String {
+    format!("launcher:strut_beams/{palette_index}")
+}
+
+fn painted_id(palette_index: usize) -> String {
+    format!("launcher:painted/{palette_index}")
+}
+
+fn painted_bracket_id(palette_index: usize) -> String {
+    format!("launcher:painted_bracket/{palette_index}")
 }
 
 type PackedMeshes = (BTreeMap<String, Vec<MeshGroup>>, Option<String>);

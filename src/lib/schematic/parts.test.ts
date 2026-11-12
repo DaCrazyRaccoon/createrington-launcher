@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { BlockDefinition, BlockModel, Cull } from "deepslate/render";
 import { BlockState, Identifier } from "deepslate/core";
 import {
+  drawnName,
   meshPieces,
   objVariantsMesh,
   partsMesh,
   partsTag,
+  shiftOf,
   swapTextures,
   textureSwaps,
   type MeshPiece,
@@ -194,6 +196,8 @@ describe("partsTag", () => {
       properties: {},
       materials: {},
       swappedTextures: {},
+      shift: null,
+      partsOnly: false,
       listedAs: null,
     };
     expect(partsTag({ ...block, parts: [] })).toBeUndefined();
@@ -203,6 +207,43 @@ describe("partsTag", () => {
         parts: [{ model: "create:block/shaft", transform: moved(0, 0, 0) }],
       }),
     ).toBeDefined();
+  });
+});
+
+describe("shiftOf", () => {
+  it("moves only a block that is drawn out of its place", () => {
+    const block = {
+      name: "createmoregirder:iron_truss_strut",
+      properties: {},
+      materials: {},
+      parts: [],
+      swappedTextures: {},
+      partsOnly: false,
+      listedAs: null,
+    };
+    expect(shiftOf({ ...block, shift: null })).toBeNull();
+    const shift = shiftOf({ ...block, shift: [0, -0.0625, 0] });
+    expect([...(shift ?? [])].slice(12, 15)).toEqual([0, -0.0625, 0]);
+  });
+});
+
+describe("drawnName", () => {
+  it("names no blockstate for a block its parts draw all of", () => {
+    const block = {
+      name: "createmoregirder:brass_beam",
+      properties: {},
+      materials: {},
+      parts: [],
+      swappedTextures: {},
+      shift: null,
+      listedAs: null,
+    };
+    expect(drawnName({ ...block, partsOnly: false }, block.name)).toBe(
+      "createmoregirder:brass_beam",
+    );
+    expect(drawnName({ ...block, partsOnly: true }, block.name)).toBe(
+      "createmoregirder:brass_beam/parts",
+    );
   });
 });
 

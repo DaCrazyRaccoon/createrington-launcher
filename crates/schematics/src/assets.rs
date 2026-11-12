@@ -8,10 +8,12 @@ mod jars;
 mod models;
 
 pub(crate) use jars::{stamps, Index};
-pub(crate) use models::{block_models, cube_textures, model_textures};
+pub(crate) use models::{
+    block_models, cube_textures, flattened, model_textures, variants_for, Flattened, Variant,
+};
 
 use jars::Files;
-use models::{flattened, models_for, models_of_blockstate, textures_of_model, Flattened};
+use models::{models_for, models_of_blockstate, textures_of_model};
 
 const MAX_PARENTS: usize = 32;
 const DRAWN_TEXTURES: [&str; 4] = [
@@ -60,11 +62,13 @@ pub(crate) struct Resolved {
     pub(crate) item_icons: BTreeMap<String, String>,
 }
 
-/// The jars as they are opened for one view, each once, and which IDs an item goes by, as their item models tell.
+/// The jars as they are opened for one view, each once, and what is asked of them before the blocks are looked up: which IDs an item goes by, as their item models tell, which blocks fill their whole space, and what a blockstate draws for a state.
 pub(crate) struct Items<'a> {
     index: &'a Index,
     files: Files,
     known: HashMap<String, bool>,
+    whole: HashMap<String, bool>,
+    blockstates: HashMap<String, Option<Value>>,
 }
 
 impl<'a> Items<'a> {
@@ -75,7 +79,59 @@ impl<'a> Items<'a> {
                 open: HashMap::new(),
             },
             known: HashMap::new(),
+            whole: HashMap::new(),
+            blockstates: HashMap::new(),
         }
+    }
+
+    fn blockstate(&mut self, block: &str) -> Option<&Value> {
+        let Self {
+            index,
+            files,
+            blockstates,
+            ..
+        } = self;
+        blockstates
+            .entry(block.to_owned())
+            .or_insert_with(|| {
+                files
+                    .read(index, block, "blockstates", "json")
+                    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            })
+            .as_ref()
+    }
+
+    /// Whether a block fills its whole space: every model its blockstate names draws a whole cube. A block no jar describes does not.
+    pub(crate) fn is_whole_cube(&mut self, block: &str) -> bool {
+        if let Some(whole) = self.whole.get(block) {
+            return *whole;
+        }
+        let wanted = self.blockstate(block).map(block_models).unwrap_or_default();
+        let mut models = BTreeMap::new();
+        read_models(
+            self.index,
+            &mut self.files,
+            wanted.clone(),
+            &mut models,
+            &mut BTreeSet::new(),
+        );
+        let whole = !wanted.is_empty()
+            && wanted
+                .iter()
+                .all(|model| cube_textures(model, &models).is_some());
+        self.whole.insert(block.to_owned(), whole);
+        whole
+    }
+
+    /// The models the blockstate of a block draws for a set of properties, each with its turns. Nothing for a block no jar describes.
+    pub(crate) fn variants(
+        &mut self,
+        block: &str,
+        properties: &BTreeMap<String, String>,
+    ) -> Vec<Variant> {
+        self.blockstate(block)
+            .map(|state| variants_for(state, properties))
+            .unwrap_or_default()
     }
 
     /// Whether an item goes by the ID. One of a namespace no jar has assets for is taken to have one.
@@ -100,7 +156,7 @@ pub(crate) fn full_id(id: &str) -> String {
 /// The property sets each block of a schematic is used with, by block ID.
 pub(crate) type UsedStates = BTreeMap<String, BTreeSet<BTreeMap<String, String>>>;
 
-/// Looks up the blockstate of every block, the models its variants name and the `parts` models with their parents, every texture those name, and the `swapped_in` textures a mod draws in place of some of them. A block of `entities` draws its item model in place of a model its blockstate names when the item model has every box of that model and more. Meshes are built for the OBJ models among the parts and among the models the `used` states draw. An item of `listed` that is none of the blocks is looked up for its name and its picture only: as a block when it is one, else by its item model.
+/// Looks up the blockstate of every block, the models its variants name and the `parts` models with their parents, every texture those name, and the `swapped_in` textures a mod draws in code, in place of some of them or on a mesh the launcher builds. A block of `entities` draws its item model in place of a model its blockstate names when the item model has every box of that model and more. Meshes are built for the OBJ models among the parts and among the models the `used` states draw. An item of `listed` that is none of the blocks is looked up for its name and its picture only: as a block when it is one, else by its item model.
 pub(crate) fn resolve(
     jars: Items<'_>,
     blocks: &BTreeSet<String>,
@@ -448,7 +504,8 @@ fn obj_mesh(
     Some(groups)
 }
 
-fn follow(reference: &str, textures: &BTreeMap<String, String>) -> Option<String> {
+/// The texture ID behind a face's texture, with every `#` reference followed through the model's texture names.
+pub(crate) fn follow(reference: &str, textures: &BTreeMap<String, String>) -> Option<String> {
     let mut reference = reference.to_owned();
     for _ in 0..MAX_PARENTS {
         match reference.strip_prefix('#') {

@@ -1106,3 +1106,226 @@ fn a_file_that_nests_without_end_is_refused_before_the_stack_runs_out() {
     }
     assert_eq!(read(&bytes), Err(NbtError::TooDeep));
 }
+
+fn connections(beams: &[([i32; 3], Option<i32>, Option<i32>)]) -> Vec<u8> {
+    let beams: Vec<Vec<u8>> = beams
+        .iter()
+        .map(|([x, y, z], cost, facing)| {
+            let mut beam = vec![
+                entry(INT, "X", &x.to_be_bytes()),
+                entry(INT, "Y", &y.to_be_bytes()),
+                entry(INT, "Z", &z.to_be_bytes()),
+            ];
+            beam.extend(cost.map(|cost| entry(INT, "Cost", &cost.to_be_bytes())));
+            beam.extend(facing.map(|facing| entry(INT, "Facing", &facing.to_be_bytes())));
+            compound(&beam)
+        })
+        .collect();
+    list_of_compounds(&beams)
+}
+
+#[test]
+fn a_strut_keeps_its_beams_and_reads_their_other_ends_from_the_blocks_around_it() {
+    let strut = |beams: &[([i32; 3], Option<i32>, Option<i32>)]| {
+        compound(&[
+            entry(STRING, "id", &string("createmoregirder:girder_strut")),
+            entry(INT, "StoredFacing", &1i32.to_be_bytes()),
+            entry(LIST, "Connections", &connections(beams)),
+        ])
+    };
+    let palette = list_of_compounds(&[
+        state(
+            "createmoregirder:brass_truss_strut",
+            &[("facing", "up"), ("reference_facing", "north")],
+        ),
+        state(
+            "createmoregirder:brass_truss",
+            &[("x", "true"), ("z", "false")],
+        ),
+        state("bits_n_bobs:cable_girder_strut", &[("facing", "west")]),
+        state("minecraft:stone", &[]),
+    ]);
+    let mut cable = compound(&[
+        entry(STRING, "id", &string("bits_n_bobs:girder_strut")),
+        entry(
+            LIST,
+            "Connections",
+            &connections(&[([-2, 2, 0], None, Some(5))]),
+        ),
+        entry(
+            LIST,
+            "TensionedConnections",
+            &connections(&[([-2, 2, 0], None, None)]),
+        ),
+    ]);
+    cable.truncate(cable.len() - 1);
+    cable.extend(entry(LIST, "Unknown", &ints(&[1, 2])));
+    cable.push(END);
+    let blocks = list_of_compounds(&[
+        block([0, 0, 0], 1, false),
+        copycat([0, 1, 0], 0, &strut(&[([3, 0, 0], Some(3), None)])),
+        copycat([3, 1, 0], 0, &strut(&[([-3, 0, 0], Some(3), None)])),
+        copycat([3, 0, 2], 2, &cable),
+        copycat([0, 0, 2], 3, &strut(&[([1, 0, 0], Some(9), None)])),
+        copycat([1, 1, 2], 0, &strut(&[])),
+    ]);
+    let mut root = vec![COMPOUND, 0, 0];
+    root.extend(entry(LIST, "size", &ints(&[4, 2, 3])));
+    root.extend(entry(LIST, "palette", &palette));
+    root.extend(entry(LIST, "blocks", &blocks));
+    root.push(END);
+    let structure = read(&root).unwrap();
+    let entries: Vec<usize> = structure
+        .blocks
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|[.., entry]| *entry as usize)
+        .collect();
+    assert_eq!(entries, [1, 4, 5, 6, 3, 0]);
+    let on_the_girder = structure.palette[4].strut.as_ref().unwrap();
+    assert!(on_the_girder.sunk);
+    assert_eq!(on_the_girder.beams.len(), 1);
+    assert_eq!(on_the_girder.beams[0].offset, [3, 0, 0]);
+    assert_eq!(on_the_girder.beams[0].cost, 3);
+    assert_eq!(
+        on_the_girder.beams[0].peer,
+        Some(Peer {
+            facing: Facing::Up,
+            sunk: false
+        })
+    );
+    let other = structure.palette[5].strut.as_ref().unwrap();
+    assert!(!other.sunk);
+    assert_eq!(
+        other.beams[0].peer,
+        Some(Peer {
+            facing: Facing::Up,
+            sunk: true
+        })
+    );
+    let cable = structure.palette[6].strut.as_ref().unwrap();
+    assert_eq!(cable.beams[0].offset, [-2, 2, 0]);
+    assert!(cable.beams[0].taut);
+    assert_eq!(
+        cable.beams[0].peer,
+        Some(Peer {
+            facing: Facing::East,
+            sunk: false
+        })
+    );
+    assert!(structure.palette[3].strut.is_none());
+    assert!(structure.palette[0].strut.is_none());
+    assert_eq!(structure.palette.len(), 7);
+}
+
+#[test]
+fn a_copycat_of_more_girder_and_a_bracket_keep_what_they_copy_and_how_it_is_turned() {
+    let planks = compound(&[entry(STRING, "Name", &string("minecraft:oak_planks"))]);
+    let air = compound(&[entry(STRING, "Name", &string("minecraft:air"))]);
+    let bracket = |name: &str| {
+        compound(&[
+            entry(STRING, "Name", &string(name)),
+            entry(
+                COMPOUND,
+                "Properties",
+                &compound(&[entry(STRING, "type", &string("shaft"))]),
+            ),
+        ])
+    };
+    let copied_by_the_bracket = compound(&[
+        entry(COMPOUND, "MimickedState", &planks),
+        entry(INT, "FaceRotation", &4i32.to_be_bytes()),
+    ]);
+    let palette = list_of_compounds(&[
+        state("createmoregirder:copycat_truss", &[("x", "true")]),
+        state("create:shaft", &[("axis", "x")]),
+    ]);
+    let blocks = list_of_compounds(&[
+        copycat(
+            [0, 0, 0],
+            0,
+            &compound(&[
+                entry(COMPOUND, "MimickedState", &planks),
+                entry(INT, "FaceRotation", &8i32.to_be_bytes()),
+            ]),
+        ),
+        copycat(
+            [1, 0, 0],
+            0,
+            &compound(&[
+                entry(COMPOUND, "MimickedState", &air),
+                entry(INT, "FaceRotation", &3i32.to_be_bytes()),
+            ]),
+        ),
+        copycat(
+            [2, 0, 0],
+            1,
+            &compound(&[
+                entry(
+                    COMPOUND,
+                    "Bracket",
+                    &bracket("createmoregirder:copycat_bracket"),
+                ),
+                entry(COMPOUND, "CMGMimickedBracket", &copied_by_the_bracket),
+            ]),
+        ),
+        copycat(
+            [3, 0, 0],
+            1,
+            &compound(&[
+                entry(COMPOUND, "Bracket", &bracket("create:metal_bracket")),
+                entry(COMPOUND, "CMGMimickedBracket", &copied_by_the_bracket),
+            ]),
+        ),
+    ]);
+    let mut root = vec![COMPOUND, 0, 0];
+    root.extend(entry(LIST, "size", &ints(&[4, 1, 1])));
+    root.extend(entry(LIST, "palette", &palette));
+    root.extend(entry(LIST, "blocks", &blocks));
+    root.push(END);
+    let structure = read(&root).unwrap();
+    let entries: Vec<usize> = structure
+        .blocks
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|[.., entry]| *entry as usize)
+        .collect();
+    assert_eq!(entries, [2, 0, 3, 4]);
+    let girder = &structure.palette[2];
+    assert_eq!(girder.materials[MATERIAL].name, "minecraft:oak_planks");
+    assert_eq!(girder.turns, [2, 0]);
+    assert!(girder.held.is_empty());
+    let copying = &structure.palette[3];
+    assert_eq!(
+        copying
+            .bracket
+            .as_ref()
+            .map(|bracket| bracket.name.as_str()),
+        Some("createmoregirder:copycat_bracket")
+    );
+    assert_eq!(
+        copying.bracket.as_ref().unwrap().properties["type"],
+        "shaft"
+    );
+    assert_eq!(
+        copying.materials[BRACKET_MATERIAL].name,
+        "minecraft:oak_planks"
+    );
+    assert_eq!(copying.turns, [0, 4]);
+    assert_eq!(
+        copying.held.iter().collect::<Vec<_>>(),
+        [
+            (&"createmoregirder:copycat_bracket".to_owned(), &1),
+            (&"minecraft:oak_planks".to_owned(), &1)
+        ]
+    );
+    let plain = &structure.palette[4];
+    assert!(plain.materials.is_empty());
+    assert_eq!(plain.turns, [0, 0]);
+    assert_eq!(
+        plain.held.iter().collect::<Vec<_>>(),
+        [(&"create:metal_bracket".to_owned(), &1)]
+    );
+}

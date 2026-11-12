@@ -7,11 +7,14 @@ mod checklist;
 mod error;
 mod flaps;
 mod frogports;
+mod girders;
 mod kept;
+mod mimic;
 mod nbt;
 mod obj;
 mod pose;
 mod structure;
+mod struts;
 mod swap;
 mod view;
 

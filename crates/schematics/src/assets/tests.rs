@@ -633,3 +633,74 @@ fn an_id_that_climbs_out_of_its_folder_is_never_read() {
         .is_none());
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_jars_tell_which_blocks_fill_their_space_and_what_a_state_draws() {
+    let dir = scratch("whole");
+    let client = dir.join("client.jar");
+    jar(
+        &client,
+        &[
+            (
+                "assets/minecraft/blockstates/stone.json",
+                br#"{"variants":{"":{"model":"block/stone"}}}"#,
+            ),
+            (
+                "assets/minecraft/models/block/stone.json",
+                br##"{"parent":"block/cube","textures":{"all":"block/stone"}}"##,
+            ),
+            (
+                "assets/minecraft/models/block/cube.json",
+                br##"{"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"down":{"texture":"#all"},"up":{"texture":"#all"},"north":{"texture":"#all"},"south":{"texture":"#all"},"west":{"texture":"#all"},"east":{"texture":"#all"}}}]}"##,
+            ),
+            (
+                "assets/minecraft/blockstates/stone_slab.json",
+                br#"{"variants":{"type=bottom":{"model":"block/slab"},"type=double":{"model":"block/stone"}}}"#,
+            ),
+            (
+                "assets/minecraft/models/block/slab.json",
+                br##"{"textures":{"all":"block/stone"},"elements":[{"from":[0,0,0],"to":[16,8,16],"faces":{"up":{"texture":"#all"}}}]}"##,
+            ),
+            (
+                "assets/create/blockstates/metal_bracket.json",
+                br#"{"variants":{"facing=up,type=shaft":{"model":"create:block/bracket/shaft/ground_metal"},"facing=north,type=shaft":{"model":"create:block/bracket/shaft/wall_metal","x":90,"y":270}}}"#,
+            ),
+        ],
+    );
+    let index = Index::of(stamps(&client, &dir.join("mods")));
+    let mut jars = Items::of(&index);
+    assert!(jars.is_whole_cube("minecraft:stone"));
+    assert!(jars.is_whole_cube("minecraft:stone"));
+    assert!(!jars.is_whole_cube("minecraft:stone_slab"));
+    assert!(!jars.is_whole_cube("create:metal_bracket"));
+    assert!(!jars.is_whole_cube("minecraft:unknown"));
+    let properties = |facing: &str| -> BTreeMap<String, String> {
+        [("facing", facing), ("type", "shaft")]
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect()
+    };
+    assert_eq!(
+        jars.variants("create:metal_bracket", &properties("north")),
+        [Variant {
+            model: "create:block/bracket/shaft/wall_metal".to_owned(),
+            x: 90.0,
+            y: 270.0
+        }]
+    );
+    assert_eq!(
+        jars.variants("create:metal_bracket", &properties("up")),
+        [Variant {
+            model: "create:block/bracket/shaft/ground_metal".to_owned(),
+            x: 0.0,
+            y: 0.0
+        }]
+    );
+    assert!(jars
+        .variants("create:metal_bracket", &properties("east"))
+        .is_empty());
+    assert!(jars
+        .variants("create:unknown", &properties("up"))
+        .is_empty());
+    let _ = fs::remove_dir_all(&dir);
+}

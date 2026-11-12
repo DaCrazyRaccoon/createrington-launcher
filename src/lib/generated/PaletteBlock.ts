@@ -9,13 +9,21 @@ export type PaletteBlock = {
   name: string;
   properties: { [key in string]: string };
   /**
-   * For a copycat, the block it copies by part: under `material` when it has one part, else under each part's property.
+   * For a copycat, the block it copies by part: under `material` when it has one part, else under each part's property. A block held by a copycat bracket names under `bracket` what that bracket copies.
    */
   materials: { [key in string]: Material };
   /**
-   * The models its mod draws for the block in code, such as a train bogey's frame and wheels.
+   * The models its mod draws for the block in code, such as a train bogey's frame and wheels, the beams a strut holds, or the bracket under a shaft.
    */
   parts: Array<Part>;
+  /**
+   * Whether its parts draw all of it, so the models its blockstate names are left out: a pole in a stack of beam girders wears a model of its own, and a More Girder copycat is painted with the faces of the block it copies.
+   */
+  partsOnly: boolean;
+  /**
+   * How far the block and its parts are drawn from its place, in blocks along x, y and z, or `None` when they are drawn in it: a strut on the long side of a lying girder sits a sixteenth deeper in that girder.
+   */
+  shift: [number, number, number] | null;
   /**
    * The textures its mod draws in place of others on the block and its parts, by the texture a model names, such as a dyed belt's colour.
    */

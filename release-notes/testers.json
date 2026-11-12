@@ -1,5 +1,42 @@
 [
   {
+    "version": "0.5.2",
+    "date": "2026-11-12",
+    "summary": "Create: More Girder builds look like they do in the game, and schematics open faster.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Struts and beams in schematics",
+        "description": "The schematic viewer now draws the beams between Create: More Girder and Bits 'n Bobs struts, including the slight sag of a loose cable."
+      },
+      {
+        "type": "added",
+        "title": "Girder details in schematics",
+        "description": "Girders show their end brackets, stacked beams join up, and shafts, cogwheels and pipes show the brackets that hold them."
+      },
+      {
+        "type": "added",
+        "title": "Copycat girders take on their block",
+        "description": "Copycat girders, struts and brackets from Create: More Girder now show the textures of the block they copy."
+      },
+      {
+        "type": "fixed",
+        "title": "More Girder materials match the game",
+        "description": "The materials list now counts Create: More Girder blocks the way the schematicannon does, including shafts, brackets and the blocks copycats copy."
+      },
+      {
+        "type": "improved",
+        "title": "Faster schematic viewer",
+        "description": "Schematics open faster, and animations no longer cause the whole build to be redrawn from scratch."
+      },
+      {
+        "type": "fixed",
+        "title": "Lower memory use when browsing schematics",
+        "description": "Closing a schematic or moving to the next one now frees its graphics memory right away instead of holding on to it until the viewer is closed."
+      }
+    ]
+  },
+  {
     "version": "0.5.1",
     "date": "2026-11-11",
     "summary": "Play while Microsoft is down, resume dropped downloads, see more of your schematics and get better help when something goes wrong.",
