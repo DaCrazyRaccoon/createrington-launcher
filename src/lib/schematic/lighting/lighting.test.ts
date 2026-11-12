@@ -1,26 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { mat4, vec3 } from "gl-matrix";
-import { BlockState, Direction, type BlockPos } from "deepslate/core";
+import { vec3 } from "gl-matrix";
+import { BlockState, type BlockPos } from "deepslate/core";
 import { Vector } from "deepslate/math";
 import {
+  BlockDefinition,
   BlockModel,
-  ChunkBuilder,
   Mesh,
   Quad,
   type Resources,
 } from "deepslate/render";
 import {
+  ChunkMesher,
   SUN,
   daylight,
-  finishWith,
   occludeMesh,
   shadowMapSize,
   soakedWater,
   sunFrame,
   type Extent,
+  type MeshedBlock,
   type OpaqueAt,
   type Water,
 } from ".";
+import { FastMesh, type Packed } from "./mesh";
 
 function face(points: [number, number, number][]): Quad {
   const [a, b, c, d] = points.map(([x, y, z]) => new Vector(x, y, z));
@@ -152,107 +154,330 @@ describe("soakedWater", () => {
 
 const WATER_TILE: [number, number, number, number] = [0, 0, 0.5, 0.5];
 const STONE_TILE: [number, number, number, number] = [0.5, 0.5, 1, 1];
-const TILED = {
+const STONE = "test:stone";
+const SLAB = "test:slab";
+const STAIRS = "test:stairs";
+const KELP = "minecraft:kelp";
+const SIDES = ["up", "down", "north", "south", "east", "west"];
+
+function boxModel(height: number, culled: boolean): BlockModel {
+  const faces = Object.fromEntries(
+    SIDES.map((side) => [
+      side,
+      culled && (side !== "up" || height === 16)
+        ? { texture: "#all", cullface: side }
+        : { texture: "#all" },
+    ]),
+  );
+  return BlockModel.fromJson({
+    textures: { all: "test:block/stone" },
+    elements: [{ from: [0, 0, 0], to: [16, height, 16], faces }],
+  });
+}
+
+const MODELS: Record<string, BlockModel> = {
+  [STONE]: boxModel(16, true),
+  [SLAB]: boxModel(8, true),
+  [STAIRS]: boxModel(16, true),
+  [KELP]: boxModel(16, false),
+};
+
+const BLOCKS = {
   getTextureUV: (id: { path: string }) =>
     id.path.startsWith("block/water") ? WATER_TILE : STONE_TILE,
   getPixelSize: () => 1 / 32,
+  getBlockDefinition: (id: { toString(): string }) =>
+    id.toString() in MODELS
+      ? BlockDefinition.fromJson({ variants: { "": { model: id.toString() } } })
+      : null,
+  getBlockModel: (id: { toString(): string }) => MODELS[id.toString()] ?? null,
+  getBlockFlags: (id: { toString(): string }) => ({
+    opaque: id.toString() === STONE,
+  }),
+  getBlockProperties: () => null,
+  getDefaultBlockProperties: () => null,
 } as unknown as Resources;
 
-function blockMesh(texture: string, height: number): Mesh {
-  return new BlockModel(undefined, { all: texture }, [
-    {
-      from: [0, 0, 0],
-      to: [16, height, 16],
-      faces: {
-        up: { texture: "#all" },
-        north: { texture: "#all", cullface: Direction.NORTH },
-      },
-    },
-  ])
-    .getMesh(TILED, {})
-    .transform(mat4.fromScaling(mat4.create(), [1 / 16, 1 / 16, 1 / 16]));
+interface Put {
+  pos: BlockPos;
+  name: string;
+  properties?: Record<string, string>;
 }
 
-function isWaterQuad(quad: Quad): boolean {
-  const [u, v] = quad.v1.texture ?? [NaN, NaN];
-  return u < 0.5 && v < 0.5;
-}
-
-interface Hooked {
-  finishChunkMesh(mesh: Mesh, pos: BlockPos): void;
-  needsCull(
-    block: { pos: BlockPos; state: BlockState },
-    dir: Direction,
-  ): boolean;
-}
-
-function hookedBuilder(water: Water, opaqueAt: OpaqueAt) {
-  const translucent = new Mesh();
-  const builder = {
-    chunkSize: [8, 8, 8],
-    getChunk: () => ({ mesh: new Mesh(), transparentMesh: translucent }),
-    finishChunkMesh(mesh: Mesh, pos: BlockPos) {
-      mesh.transform(mat4.fromTranslation(mat4.create(), pos));
-      for (const quad of mesh.quads) {
-        const normal = quad.normal();
-        quad.forEach((vertex) => (vertex.normal = normal));
-      }
-    },
-    needsCull: () => true,
-  };
-  finishWith(builder as unknown as ChunkBuilder, TILED, {
-    opaqueAt,
-    materialAt: () => 0,
+function meshing(puts: Put[], water?: Water) {
+  const states = puts.map(
+    (put) => new BlockState(put.name, put.properties ?? {}),
+  );
+  const blocks: MeshedBlock[] = puts.map((put, palette) => ({
+    pos: put.pos,
+    state: states[palette],
+    palette,
+  }));
+  const placed = new Map(puts.map((put, at) => [put.pos.join(","), at]));
+  const paletteAt = (x: number, y: number, z: number) =>
+    placed.get(`${x},${y},${z}`) ?? -1;
+  const mesher = new ChunkMesher(BLOCKS, {
+    opaqueAt: (x, y, z) => puts[paletteAt(x, y, z)]?.name === STONE,
+    paletteAt,
+    stateOf: (palette) => states[palette],
+    materialOf: (palette) => palette + 10,
+    cellOf: (x, y, z) => x * 100 + y * 10 + z,
     water,
   });
-  return { hooked: builder as unknown as Hooked, translucent };
+  return { mesher, blocks };
 }
 
-describe("finishWith", () => {
-  const stairs = solidAt([4, 2, 7], [5, 2, 7]);
-  const water: Water = {
-    wetAt: solidAt([4, 2, 7], [5, 2, 7], [9, 2, 7]),
-    soakedAt: stairs,
+interface Kept {
+  count: number;
+  pos: number[];
+  color: number[];
+  texture: number[];
+  limit: number[];
+  normal: number[];
+  material: number[];
+  cell: number[];
+}
+
+function kept(packed: Packed): Kept {
+  const { count } = packed;
+  return {
+    count,
+    pos: Array.from(packed.pos.subarray(0, count * 12)),
+    color: Array.from(packed.color.subarray(0, count * 12)),
+    texture: Array.from(packed.texture.subarray(0, count * 8)),
+    limit: Array.from(packed.limit.subarray(0, count * 16)),
+    normal: Array.from(packed.normal.subarray(0, count * 12)),
+    material: Array.from(packed.material.subarray(0, count)),
+    cell: Array.from(packed.cell.subarray(0, count)),
+  };
+}
+
+function facing(packed: Packed, [x, y, z]: [number, number, number]): number {
+  let found = 0;
+  for (let quad = 0; quad < packed.count; quad++) {
+    const at = quad * 12;
+    const length = Math.hypot(
+      packed.normal[at],
+      packed.normal[at + 1],
+      packed.normal[at + 2],
+    );
+    const toward =
+      (packed.normal[at] * x +
+        packed.normal[at + 1] * y +
+        packed.normal[at + 2] * z) /
+      length;
+    if (toward > 0.99) found++;
+  }
+  return found;
+}
+
+function waterQuads(packed: Packed): number {
+  let found = 0;
+  for (let quad = 0; quad < packed.count; quad++) {
+    const at = quad * 8;
+    const u = (packed.texture[at] + packed.texture[at + 4]) / 2;
+    const v = (packed.texture[at + 1] + packed.texture[at + 5]) / 2;
+    if (u < 0.5 && v < 0.5) found++;
+  }
+  return found;
+}
+
+describe("ChunkMesher", () => {
+  const stairsAt: [number, number, number][] = [
+    [4, 2, 7],
+    [5, 2, 7],
+  ];
+  const soaking: Water = {
+    wetAt: solidAt(...stairsAt),
+    soakedAt: solidAt(...stairsAt),
     tiles: [WATER_TILE],
   };
-  const stair = new BlockState("create:stairs", { waterlogged: "true" });
+  const flooded: Put[] = [
+    { pos: [4, 2, 7], name: STAIRS, properties: { waterlogged: "true" } },
+    { pos: [5, 2, 7], name: STAIRS, properties: { waterlogged: "true" } },
+    { pos: [4, 1, 7], name: STONE },
+  ];
 
   it("culls a waterlogged block's own faces only toward full blocks", () => {
-    const { hooked } = hookedBuilder(water, solidAt([4, 1, 7]));
-    const at = (pos: BlockPos, dir: Direction) =>
-      hooked.needsCull({ pos, state: stair }, dir);
-    expect(at([4, 2, 7], Direction.EAST)).toBe(false);
-    expect(at([5, 2, 7], Direction.WEST)).toBe(false);
-    expect(at([4, 2, 7], Direction.DOWN)).toBe(true);
-    expect(at([0, 0, 0], Direction.EAST)).toBe(true);
+    const { mesher, blocks } = meshing(flooded, soaking);
+    const { opaque } = mesher.mesh([blocks[0]], false);
+    expect(opaque.count).toBe(5);
+    expect(facing(opaque, [1, 0, 0])).toBe(1);
+    expect(facing(opaque, [0, -1, 0])).toBe(0);
+  });
+
+  it("culls a dry block's face toward a full block", () => {
+    const { mesher, blocks } = meshing([
+      { pos: [0, 0, 0], name: STONE },
+      { pos: [1, 0, 0], name: STONE },
+    ]);
+    const { opaque } = mesher.mesh([blocks[0]], false);
+    expect(opaque.count).toBe(5);
+    expect(facing(opaque, [1, 0, 0])).toBe(0);
   });
 
   it("replaces deepslate's water of a waterlogged block and draws it translucent", () => {
-    const { hooked, translucent } = hookedBuilder(water, solidAt());
-    const mesh = blockMesh("block/stone", 8).merge(
-      blockMesh("block/water_still", 16),
-    );
-    hooked.finishChunkMesh(mesh, [4, 2, 7]);
-    expect(mesh.quads).toHaveLength(2);
-    expect(mesh.quads.some(isWaterQuad)).toBe(false);
-    expect(translucent.quads).toHaveLength(5);
-    expect(translucent.quads.every(isWaterQuad)).toBe(true);
-    const xs = translucent.quads.flatMap((quad) =>
-      quad.vertices().map((vertex) => vertex.pos.x),
-    );
+    const { mesher, blocks } = meshing(flooded, soaking);
+    const { opaque, translucent } = mesher.mesh([blocks[0]], false);
+    expect(waterQuads(opaque)).toBe(0);
+    expect(translucent.count).toBe(4);
+    expect(waterQuads(translucent)).toBe(4);
+    const xs = kept(translucent).pos.filter((_, at) => at % 3 === 0);
     expect(Math.min(...xs)).toBeGreaterThan(4);
     expect(Math.max(...xs)).toBe(5);
   });
 
   it("moves the water of a block that always stands in water, such as kelp", () => {
-    const { hooked, translucent } = hookedBuilder(water, solidAt());
-    const mesh = blockMesh("block/kelp", 16).merge(
-      blockMesh("block/water_still", 14),
-    );
-    hooked.finishChunkMesh(mesh, [9, 2, 7]);
-    expect(mesh.quads).toHaveLength(2);
-    expect(mesh.quads.some(isWaterQuad)).toBe(false);
-    expect(translucent.quads).toHaveLength(2);
+    const { mesher, blocks } = meshing([{ pos: [9, 2, 7], name: KELP }], {
+      wetAt: solidAt([9, 2, 7]),
+      soakedAt: () => false,
+      tiles: [WATER_TILE],
+    });
+    const { opaque, translucent } = mesher.mesh(blocks, false);
+    expect(opaque.count).toBe(6);
+    expect(waterQuads(opaque)).toBe(0);
+    expect(translucent.count).toBe(6);
+    expect(waterQuads(translucent)).toBe(6);
+  });
+
+  const cluster: Put[] = [
+    { pos: [1, 1, 1], name: STONE },
+    { pos: [2, 1, 1], name: STONE },
+    { pos: [1, 2, 1], name: STONE },
+    { pos: [2, 2, 2], name: STONE },
+    { pos: [1, 1, 2], name: SLAB },
+    { pos: [3, 1, 1], name: SLAB },
+    { pos: [40, 7, 113], name: STONE },
+    { pos: [40, 7, 114], name: SLAB },
+  ];
+
+  it.each([false, true])(
+    "places a block it has drawn before exactly as one built on its own (every face: %s)",
+    (everyFace) => {
+      const cached = meshing(cluster);
+      const built = meshing(cluster, {
+        wetAt: () => true,
+        soakedAt: () => false,
+        tiles: [],
+      });
+      const one = kept(cached.mesher.mesh(cached.blocks, everyFace).opaque);
+      const other = kept(built.mesher.mesh(built.blocks, everyFace).opaque);
+      expect(one.count).toBeGreaterThan(20);
+      expect(one).toEqual(other);
+    },
+  );
+
+  it("keeps every face and leaves the shading out when asked to", () => {
+    const { mesher, blocks } = meshing([
+      { pos: [1, 1, 1], name: STONE },
+      { pos: [2, 1, 1], name: STONE },
+      { pos: [0, 1, 1], name: STONE },
+      { pos: [1, 2, 1], name: STONE },
+      { pos: [1, 0, 1], name: STONE },
+      { pos: [1, 1, 2], name: STONE },
+      { pos: [1, 1, 0], name: STONE },
+    ]);
+    expect(mesher.mesh([blocks[0]], false).opaque.count).toBe(0);
+    const whole = kept(mesher.mesh([blocks[0]], true).opaque);
+    expect(whole.count).toBe(6);
+    for (let at = 0; at < whole.normal.length; at += 3) {
+      expect(Math.hypot(...whole.normal.slice(at, at + 3))).toBeCloseTo(1);
+    }
+  });
+
+  it("darkens the corners of a face next to a block beside it", () => {
+    const { mesher, blocks } = meshing([
+      { pos: [0, 0, 0], name: STONE },
+      { pos: [1, 1, 0], name: STONE },
+    ]);
+    const { normal, count } = kept(mesher.mesh([blocks[0]], false).opaque);
+    const tops: number[] = [];
+    for (let quad = 0; quad < count; quad++) {
+      for (let corner = 0; corner < 4; corner++) {
+        const at = (quad * 4 + corner) * 3;
+        if (normal[at + 1] > 0.5) tops.push(normal[at + 1]);
+      }
+    }
+    expect(tops.sort()).toEqual([
+      expect.closeTo(0.8),
+      expect.closeTo(0.8),
+      expect.closeTo(1),
+      expect.closeTo(1),
+    ]);
+  });
+
+  it("writes the block's material and cell on each of its quads", () => {
+    const { mesher, blocks } = meshing([
+      { pos: [9, 9, 9], name: STONE },
+      { pos: [1, 2, 3], name: SLAB },
+    ]);
+    const { material, cell } = kept(mesher.mesh(blocks, false).opaque);
+    expect(material).toEqual([...Array(6).fill(10), ...Array(6).fill(11)]);
+    expect(cell).toEqual([...Array(6).fill(999), ...Array(6).fill(123)]);
+  });
+});
+
+function recordingGl() {
+  const uploads: number[][] = [];
+  const deleted: unknown[] = [];
+  const gl = {
+    ARRAY_BUFFER: 1,
+    STATIC_DRAW: 2,
+    createBuffer: () => ({}),
+    bindBuffer: () => undefined,
+    bufferData: (_target: number, data: Float32Array) => {
+      uploads.push(Array.from(data));
+    },
+    deleteBuffer: (buffer: unknown) => {
+      deleted.push(buffer);
+    },
+  } as unknown as WebGLRenderingContext;
+  return { gl, uploads, deleted };
+}
+
+describe("FastMesh", () => {
+  const { mesher, blocks } = meshing([{ pos: [1, 2, 3], name: STONE }]);
+  const INDICES = {} as WebGLBuffer;
+
+  it("draws the quads it was filled with without keeping them", () => {
+    const { gl, uploads } = recordingGl();
+    const mesh = new FastMesh();
+    expect(mesh.isEmpty()).toBe(true);
+    mesh.fill(gl, mesher.mesh(blocks, false).opaque, 2, 5, INDICES);
+    expect(mesh.isEmpty()).toBe(false);
+    expect(mesh.quadVertices()).toBe(12);
+    expect(mesh.quadIndices()).toBe(18);
+    expect(mesh.quads).toHaveLength(0);
+    expect(mesh.indexBuffer).toBe(INDICES);
+    expect(uploads.map((data) => data.length)).toEqual([
+      36, 36, 24, 48, 36, 36,
+    ]);
+  });
+
+  it("writes when each block appears and writes it again for another order", () => {
+    const { gl, uploads } = recordingGl();
+    const mesh = new FastMesh();
+    mesh.appear = new Float32Array(200);
+    mesh.appear[123] = 0.25;
+    mesh.fill(gl, mesher.mesh(blocks, false).opaque, 0, 1, INDICES);
+    expect(uploads[uploads.length - 1]).toEqual([
+      10, 123, 0.25, 10, 123, 0.25, 10, 123, 0.25, 10, 123, 0.25,
+    ]);
+    mesh.appear = new Float32Array(200).fill(0.5);
+    mesh.refreshAppear(gl);
+    expect(uploads[uploads.length - 1]).toEqual([
+      10, 123, 0.5, 10, 123, 0.5, 10, 123, 0.5, 10, 123, 0.5,
+    ]);
+  });
+
+  it("gives its buffers back", () => {
+    const { gl, deleted } = recordingGl();
+    const mesh = new FastMesh();
+    mesh.fill(gl, mesher.mesh(blocks, false).opaque, 0, 6, INDICES);
+    mesh.free(gl);
+    expect(deleted).toHaveLength(6);
+    expect(mesh.isEmpty()).toBe(true);
+    expect(mesh.bytes()).toBe(0);
   });
 });
 
