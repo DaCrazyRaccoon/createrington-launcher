@@ -9,7 +9,7 @@ export type PaletteBlock = {
   name: string;
   properties: { [key in string]: string };
   /**
-   * For a copycat, the block it copies by part: under `material` when it has one part, else under each part's property.
+   * For a copycat, the block it copies by part: under `material` when it has one part, else under each part's property. A block held by a copycat bracket names under `bracket` what that bracket copies.
    */
   materials: { [key in string]: Material };
   /**

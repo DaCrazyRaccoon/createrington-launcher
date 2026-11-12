@@ -1218,3 +1218,114 @@ fn a_strut_keeps_its_beams_and_reads_their_other_ends_from_the_blocks_around_it(
     assert!(structure.palette[0].strut.is_none());
     assert_eq!(structure.palette.len(), 7);
 }
+
+#[test]
+fn a_copycat_of_more_girder_and_a_bracket_keep_what_they_copy_and_how_it_is_turned() {
+    let planks = compound(&[entry(STRING, "Name", &string("minecraft:oak_planks"))]);
+    let air = compound(&[entry(STRING, "Name", &string("minecraft:air"))]);
+    let bracket = |name: &str| {
+        compound(&[
+            entry(STRING, "Name", &string(name)),
+            entry(
+                COMPOUND,
+                "Properties",
+                &compound(&[entry(STRING, "type", &string("shaft"))]),
+            ),
+        ])
+    };
+    let copied_by_the_bracket = compound(&[
+        entry(COMPOUND, "MimickedState", &planks),
+        entry(INT, "FaceRotation", &4i32.to_be_bytes()),
+    ]);
+    let palette = list_of_compounds(&[
+        state("createmoregirder:copycat_truss", &[("x", "true")]),
+        state("create:shaft", &[("axis", "x")]),
+    ]);
+    let blocks = list_of_compounds(&[
+        copycat(
+            [0, 0, 0],
+            0,
+            &compound(&[
+                entry(COMPOUND, "MimickedState", &planks),
+                entry(INT, "FaceRotation", &8i32.to_be_bytes()),
+            ]),
+        ),
+        copycat(
+            [1, 0, 0],
+            0,
+            &compound(&[
+                entry(COMPOUND, "MimickedState", &air),
+                entry(INT, "FaceRotation", &3i32.to_be_bytes()),
+            ]),
+        ),
+        copycat(
+            [2, 0, 0],
+            1,
+            &compound(&[
+                entry(
+                    COMPOUND,
+                    "Bracket",
+                    &bracket("createmoregirder:copycat_bracket"),
+                ),
+                entry(COMPOUND, "CMGMimickedBracket", &copied_by_the_bracket),
+            ]),
+        ),
+        copycat(
+            [3, 0, 0],
+            1,
+            &compound(&[
+                entry(COMPOUND, "Bracket", &bracket("create:metal_bracket")),
+                entry(COMPOUND, "CMGMimickedBracket", &copied_by_the_bracket),
+            ]),
+        ),
+    ]);
+    let mut root = vec![COMPOUND, 0, 0];
+    root.extend(entry(LIST, "size", &ints(&[4, 1, 1])));
+    root.extend(entry(LIST, "palette", &palette));
+    root.extend(entry(LIST, "blocks", &blocks));
+    root.push(END);
+    let structure = read(&root).unwrap();
+    let entries: Vec<usize> = structure
+        .blocks
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|[.., entry]| *entry as usize)
+        .collect();
+    assert_eq!(entries, [2, 0, 3, 4]);
+    let girder = &structure.palette[2];
+    assert_eq!(girder.materials[MATERIAL].name, "minecraft:oak_planks");
+    assert_eq!(girder.turns, [2, 0]);
+    assert!(girder.held.is_empty());
+    let copying = &structure.palette[3];
+    assert_eq!(
+        copying
+            .bracket
+            .as_ref()
+            .map(|bracket| bracket.name.as_str()),
+        Some("createmoregirder:copycat_bracket")
+    );
+    assert_eq!(
+        copying.bracket.as_ref().unwrap().properties["type"],
+        "shaft"
+    );
+    assert_eq!(
+        copying.materials[BRACKET_MATERIAL].name,
+        "minecraft:oak_planks"
+    );
+    assert_eq!(copying.turns, [0, 4]);
+    assert_eq!(
+        copying.held.iter().collect::<Vec<_>>(),
+        [
+            (&"createmoregirder:copycat_bracket".to_owned(), &1),
+            (&"minecraft:oak_planks".to_owned(), &1)
+        ]
+    );
+    let plain = &structure.palette[4];
+    assert!(plain.materials.is_empty());
+    assert_eq!(plain.turns, [0, 0]);
+    assert_eq!(
+        plain.held.iter().collect::<Vec<_>>(),
+        [(&"create:metal_bracket".to_owned(), &1)]
+    );
+}

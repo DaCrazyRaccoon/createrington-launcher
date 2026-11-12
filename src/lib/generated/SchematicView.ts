@@ -50,7 +50,7 @@ export type SchematicView = {
    */
   subLevels: Array<SubLevel>;
   /**
-   * What the schematic takes to build, counted as the schematicannon's material checklist counts it: a copycat with what it copies, a double slab as two, a door or a bed once, a block no item places not at all, and for the entities of the main structure an item frame with its item, an armor stand with what it wears, a blueprint, a diagram, and glue by its durability. None of the sub-levels and none of what a contraption carries: the cannon prints neither.
+   * What the schematic takes to build, counted as the schematicannon's material checklist counts it: a copycat with what it copies, a shaft or a pipe with the bracket that holds it, a strut by the length of its beams, a double slab as two, a door or a bed once, a block no item places not at all, and for the entities of the main structure an item frame with its item, an armor stand with what it wears, a blueprint, a diagram, and glue by its durability. None of the sub-levels and none of what a contraption carries: the cannon prints neither.
    */
   items: Array<ItemCount>;
   /**

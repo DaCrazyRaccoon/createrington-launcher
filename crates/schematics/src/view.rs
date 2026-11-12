@@ -24,7 +24,7 @@ const MAX_MESH_NUMBERS: usize = 64 * 1024 * 1024;
 pub struct PaletteBlock {
     pub name: String,
     pub properties: BTreeMap<String, String>,
-    /// For a copycat, the block it copies by part: under `material` when it has one part, else under each part's property.
+    /// For a copycat, the block it copies by part: under `material` when it has one part, else under each part's property. A block held by a copycat bracket names under `bracket` what that bracket copies.
     pub materials: BTreeMap<String, Material>,
     /// The models its mod draws for the block in code, such as a train bogey's frame and wheels, or the beams a strut holds.
     pub parts: Vec<Part>,
@@ -108,7 +108,7 @@ pub struct SchematicView {
     pub missing: Vec<String>,
     /// The parts of the build that move on their own, each drawn where the file places it: the sub-levels, then the blocks of the contraptions, those of a contraption inside a sub-level placed and turned with it. A contraption is drawn when it hangs on a bearing, a piston, a pulley, a gantry or a cannon mount, or is a loose one of Create; one of another kind, and one that rides a cart, is left out.
     pub sub_levels: Vec<SubLevel>,
-    /// What the schematic takes to build, counted as the schematicannon's material checklist counts it: a copycat with what it copies, a double slab as two, a door or a bed once, a block no item places not at all, and for the entities of the main structure an item frame with its item, an armor stand with what it wears, a blueprint, a diagram, and glue by its durability. None of the sub-levels and none of what a contraption carries: the cannon prints neither.
+    /// What the schematic takes to build, counted as the schematicannon's material checklist counts it: a copycat with what it copies, a shaft or a pipe with the bracket that holds it, a strut by the length of its beams, a double slab as two, a door or a bed once, a block no item places not at all, and for the entities of the main structure an item frame with its item, an armor stand with what it wears, a blueprint, a diagram, and glue by its durability. None of the sub-levels and none of what a contraption carries: the cannon prints neither.
     pub items: Vec<ItemCount>,
     /// What the sub-levels and the contraptions take to build together, their blocks and the entities of the sub-levels, counted by the same rules as `items`.
     pub sub_level_items: Vec<ItemCount>,

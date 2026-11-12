@@ -71,7 +71,10 @@ pub enum NbtError {
 
 /// The key a copycat with one material stores it under; a copycat of several parts keys each part by its property.
 pub(crate) const MATERIAL: &str = "material";
+/// The key the block a copycat bracket copies is stored under, next to the materials of the block the bracket holds.
+pub(crate) const BRACKET_MATERIAL: &str = "bracket";
 const NO_MATERIAL: &str = "create:copycat_base";
+const COPYCAT_BRACKET: &str = "createmoregirder:copycat_bracket";
 
 /// One block state of the palette: a block ID and its properties. A copycat also names the blocks it copies, by part, and a train bogey, a belt, a Frogport and a strut what their block data says of their look.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -86,6 +89,10 @@ pub(crate) struct State {
     pub(crate) flaps: Option<u8>,
     /// For a strut, the beams it holds.
     pub(crate) strut: Option<Strut>,
+    /// The bracket that holds a shaft, a cogwheel or a pipe, as the block state its data names.
+    pub(crate) bracket: Option<Material>,
+    /// Which way a More Girder copycat turns the faces of the block it copies, and its copycat bracket those of its own: two numbers of 0 to 5.
+    pub(crate) turns: [u8; 2],
     /// The items its block data holds that the game asks for on top of the block: what a copycat used up to copy its material, and the gauges of a factory gauge block.
     pub(crate) held: BTreeMap<String, u32>,
 }
@@ -158,6 +165,8 @@ struct Data {
     frogport: Option<Frogport>,
     flaps: Option<u8>,
     strut: Option<Strut>,
+    bracket: Option<Material>,
+    turns: [u8; 2],
     held: BTreeMap<String, u32>,
 }
 
@@ -169,6 +178,7 @@ impl Data {
             && self.frogport.is_none()
             && self.flaps.is_none()
             && self.strut.is_none()
+            && self.bracket.is_none()
             && self.held.is_empty()
     }
 }
@@ -449,6 +459,8 @@ impl Placing {
                             frogport: data.frogport,
                             flaps: data.flaps,
                             strut: data.strut.clone(),
+                            bracket: data.bracket.clone(),
+                            turns: data.turns,
                             held: data.held.clone(),
                             ..palette[*index].clone()
                         });
@@ -677,6 +689,9 @@ impl Reader<'_> {
         let mut gauges = 0;
         let mut beams = Vec::new();
         let mut taut = Vec::new();
+        let mut bracket = None;
+        let mut turns = [0u8; 2];
+        let turn_of = |number: i32| number.rem_euclid(6) as u8;
         while let Some((kind, name)) = self.entry()? {
             match (kind, name.as_str()) {
                 (STRING, "id") => id = Some(self.string()?),
@@ -705,8 +720,21 @@ impl Reader<'_> {
                 (FLOAT, "PlacedYaw") => placed_yaw = self.f32()?,
                 (BYTE, "Goggles") => goggles = self.u8()? != 0,
                 (COMPOUND, "Target") => target = self.target()?,
-                (COMPOUND, "Material") => {
+                (COMPOUND, "Material" | "MimickedState") => {
                     materials.insert(MATERIAL.to_owned(), self.material(4)?);
+                }
+                (INT, "FaceRotation") => turns[0] = turn_of(self.i32()?),
+                (COMPOUND, "Bracket") => bracket = Some(self.material(4)?),
+                (COMPOUND, "CMGMimickedBracket") => {
+                    while let Some((kind, key)) = self.entry()? {
+                        match (kind, key.as_str()) {
+                            (COMPOUND, "MimickedState") => {
+                                materials.insert(BRACKET_MATERIAL.to_owned(), self.material(5)?);
+                            }
+                            (INT, "FaceRotation") => turns[1] = turn_of(self.i32()?),
+                            _ => self.skip(kind, 5)?,
+                        }
+                    }
                 }
                 (COMPOUND, "BogeyData") => bogey = Some(self.bogey()?),
                 (COMPOUND, "material_data") => {
@@ -739,7 +767,25 @@ impl Reader<'_> {
         if id.as_deref() == Some(FACTORY_PANEL) && gauges > 0 {
             held.insert(FACTORY_GAUGE.to_owned(), gauges);
         }
-        materials.retain(|_, material| material.name != NO_MATERIAL);
+        materials.retain(|_, material| material.name != NO_MATERIAL && material.name != AIR);
+        let bracket = bracket.filter(|bracket| bracket.name != AIR);
+        if bracket
+            .as_ref()
+            .is_none_or(|bracket| bracket.name != COPYCAT_BRACKET)
+        {
+            materials.remove(BRACKET_MATERIAL);
+            turns[1] = 0;
+        }
+        if !materials.contains_key(MATERIAL) {
+            turns[0] = 0;
+        }
+        for item in bracket
+            .iter()
+            .chain(materials.get(BRACKET_MATERIAL))
+            .map(|block| &block.name)
+        {
+            *held.entry(item.clone()).or_default() += 1;
+        }
         let belt = (id.as_deref() == Some(BELT) && belt != Belt::default()).then_some(belt);
         let frogport = (id.as_deref() == Some(FROGPORT)).then(|| {
             Frogport::new(
@@ -762,6 +808,8 @@ impl Reader<'_> {
             frogport,
             flaps,
             strut,
+            bracket,
+            turns,
             held,
         })
     }
