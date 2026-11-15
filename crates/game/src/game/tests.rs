@@ -1314,6 +1314,28 @@ async fn the_game_starts_through_the_wrapper_and_a_failing_post_exit_command_is_
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_wrapper_still_open_for_writing_starts_the_game_once_it_is_closed() {
+    let (game, instance, profile, dir) = game("play-wrapper-busy").await;
+    let wrapper = wrapper_script(&dir);
+    set_launcher_hooks(&game, "", &format!("\"{wrapper}\""), "").await;
+    let held = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&wrapper)
+        .unwrap();
+    let playing = game.play(&instance, &profile, player("matej"), None, || {});
+    let releasing = async {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        drop(held);
+    };
+
+    let (exit, ()) = tokio::join!(playing, releasing);
+
+    assert_eq!(exit.unwrap().code, Some(0));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn a_wrapper_that_cannot_be_started_is_named_instead_of_the_game() {
     let (game, instance, profile, dir) = game("play-wrapper-missing").await;
