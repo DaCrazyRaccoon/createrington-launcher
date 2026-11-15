@@ -61,9 +61,14 @@ interface Shown {
 const UNKNOWN_FAILURE = "The site could not be asked.";
 const ADD_FAILURE = "The modpack could not be added.";
 const NONE_ANSWERED: ReadonlyMap<string, PackHits> = new Map();
+const NONE_LISTED: ReadonlyMap<ContentSite, ContentCategory[]> = new Map();
 
 function messageOf(error: unknown, fallback: string): string {
   return isFailure(error) ? error.message : fallback;
+}
+
+function searchedSiteOf(packSite: PackSite): ContentSite {
+  return packSite === "createrington" ? "modrinth" : packSite;
 }
 
 function wasCancelled(error: unknown): boolean {
@@ -86,17 +91,15 @@ export function useAddInstance(
   const [installing, setInstalling] = useState<string | null>(null);
   const [sort, setSortState] = useState<ContentSort | null>(null);
   const [narrowing, setNarrowing] = useState(NO_NARROWING);
-  const [categoryList, setCategoryList] = useState<ContentCategory[] | null>(
+  const [categoryLists, setCategoryLists] = useState(NONE_LISTED);
+  const [categoriesFailed, setCategoriesFailed] = useState<ContentSite | null>(
     null,
   );
-  const [categoriesFailed, setCategoriesFailed] = useState(false);
   const [minecraftVersions, setMinecraftVersions] = useState<string[] | null>(
     null,
   );
-  const [categoriesRound, setCategoriesRound] = useState(0);
   const mounted = useRef(true);
-  const site: ContentSite =
-    packSite === "createrington" ? "modrinth" : packSite;
+  const site = searchedSiteOf(packSite);
   const searching = packSite !== "createrington" && packSite !== blockedSite;
   const filters = useMemo(
     () => filtersFor(narrowing, sort, site, "modpack"),
@@ -131,21 +134,20 @@ export function useAddInstance(
   }, [searching, site, query, filters, page, key, answered, searchFailure]);
 
   useEffect(() => {
-    if (categoryList !== null || categoriesFailed || site === blockedSite) {
-      return;
-    }
+    if (categoryLists.has(site) || categoriesFailed === site) return;
+    if (site === blockedSite) return;
     let stale = false;
     getContentCategories(site, "modpack")
       .then((list) => {
-        if (!stale) setCategoryList(list);
+        if (!stale) setCategoryLists((now) => new Map(now).set(site, list));
       })
       .catch(() => {
-        if (!stale) setCategoriesFailed(true);
+        if (!stale) setCategoriesFailed(site);
       });
     return () => {
       stale = true;
     };
-  }, [site, blockedSite, categoryList, categoriesFailed, categoriesRound]);
+  }, [site, blockedSite, categoryLists, categoriesFailed]);
 
   useEffect(() => {
     let stale = false;
@@ -159,11 +161,17 @@ export function useAddInstance(
     };
   }, []);
 
-  const setPackSite = useCallback((next: PackSite) => {
-    setPackSiteState(next);
-    setPage(0);
-    setShown(null);
-  }, []);
+  const setPackSite = useCallback(
+    (next: PackSite) => {
+      setPackSiteState(next);
+      setPage(0);
+      setShown(null);
+      if (searchedSiteOf(next) === site) return;
+      setNarrowing(NO_NARROWING);
+      setCategoriesFailed(null);
+    },
+    [site],
+  );
 
   const setSort = useCallback((next: ContentSort) => {
     setSortState(next);
@@ -182,8 +190,7 @@ export function useAddInstance(
   );
 
   const retryCategories = useCallback(() => {
-    setCategoriesFailed(false);
-    setCategoriesRound((round) => round + 1);
+    setCategoriesFailed(null);
   }, []);
 
   const changeText = useCallback((next: string) => {
@@ -259,8 +266,8 @@ export function useAddInstance(
     installFailure,
     installing,
     sort: sort ?? (query ? "relevance" : "downloads"),
-    categoryList,
-    categoriesFailed,
+    categoryList: categoryLists.get(site) ?? null,
+    categoriesFailed: categoriesFailed === site,
     narrowing,
     filterCount: activeFilters(filters),
     setSort,
