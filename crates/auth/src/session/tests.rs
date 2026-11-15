@@ -1943,6 +1943,58 @@ async fn sign_in_keeps_the_tokens_of_the_account_it_enters() {
     assert_eq!(accounts.saved().active.as_deref(), Some("abc"));
 }
 
+struct ListWatchingStore {
+    accounts: MemoryAccounts,
+    listed_at_save: Arc<StdMutex<Vec<bool>>>,
+}
+
+impl TokenStore for ListWatchingStore {
+    fn load(&self) -> Result<Option<String>, StoreError> {
+        Ok(None)
+    }
+
+    fn save(&self, _token: &str) -> Result<(), StoreError> {
+        let listed = !self.accounts.saved().is_empty();
+        self.listed_at_save.lock().unwrap().push(listed);
+        Ok(())
+    }
+
+    fn clear(&self) -> Result<(), StoreError> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn sign_in_keeps_its_tokens_before_the_account_can_be_signed_out() {
+    let (server, _) = app_answering(SIGN_IN_CHAIN.to_vec()).await;
+    let vault = MemoryVault::default();
+    let accounts = MemoryAccounts::default();
+    let listed_at_save = Arc::new(StdMutex::new(Vec::new()));
+    for entries in [&vault.xbox, &vault.xsts, &vault.minecraft] {
+        let store = ListWatchingStore {
+            accounts: accounts.clone(),
+            listed_at_save: Arc::clone(&listed_at_save),
+        };
+        entries
+            .lock()
+            .unwrap()
+            .insert("abc".into(), Arc::new(store));
+    }
+    let auth = Arc::new(nobody_listed(
+        &server,
+        UNREACHABLE_APP,
+        vault.clone(),
+        accounts.clone(),
+    ));
+
+    let (flow, url) = waiting_sign_in(&auth).await;
+    browser_comes_back(&url).await;
+
+    flow.await.unwrap().unwrap();
+    assert_eq!(*listed_at_save.lock().unwrap(), [false, false, false]);
+    assert_eq!(accounts.saved().active.as_deref(), Some("abc"));
+}
+
 #[tokio::test]
 async fn sign_in_the_app_refuses_for_the_version_keeps_no_token() {
     let mut answers = SIGN_IN_CHAIN.to_vec();

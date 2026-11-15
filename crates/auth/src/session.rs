@@ -434,9 +434,8 @@ impl Auth {
             .await?;
         let uuid = session.owner();
         self.save_refresh_token(&uuid, tokens.refresh_token).await?;
-        let profile = self.enter(session).await;
         self.keep_chain(&uuid, &chain).await;
-        Ok(profile)
+        Ok(self.enter(session).await)
     }
 
     async fn enter(&self, session: Session) -> Profile {
