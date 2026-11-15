@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { Membership } from "@/lib/auth";
+import type { Instance } from "@/lib/instances";
 import type { PackHits } from "@/lib/modpacks";
 import type { FeaturedPack } from "@/lib/packs";
 import { DEFAULT_CONTENT } from "@/lib/settings";
@@ -39,6 +40,7 @@ interface Setup {
   membership?: Membership;
   featuredFailed?: boolean;
   onInstallPack?: (pack: FeaturedPack) => Promise<void>;
+  onCreated?: (instance: Instance) => Promise<void>;
   commands?: Commands;
 }
 
@@ -46,6 +48,7 @@ function renderDialog({
   membership = "member",
   featuredFailed = false,
   onInstallPack = () => Promise.resolve(),
+  onCreated = () => Promise.resolve(),
   commands = {},
 }: Setup = {}) {
   return renderWith(
@@ -57,7 +60,7 @@ function renderDialog({
       curseforge="app"
       content={DEFAULT_CONTENT}
       onInstallPack={onInstallPack}
-      onCreated={() => Promise.resolve()}
+      onCreated={onCreated}
       onImported={() => Promise.resolve()}
       onClose={() => undefined}
       onOpenSettings={() => undefined}
@@ -182,9 +185,25 @@ describe("AddInstanceDialog", () => {
     expect(screen.queryByText("The versions could not be loaded.")).toBeNull();
   });
 
+  test("hands a created instance on", async () => {
+    const onCreated = vi.fn(() => Promise.resolve());
+    const survival = { id: "survival", name: "Survival" };
+    const { create, user } = await openCustom({
+      onCreated,
+      commands: { instance_create_custom: survival },
+    });
+    await waitFor(() => expect(create).toHaveProperty("disabled", false));
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Survival");
+
+    await user.click(create);
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(survival));
+  });
+
   test("names a failed create and lets the player dismiss it", async () => {
-    const onCreated = vi.fn();
+    const onCreated = vi.fn(() => Promise.resolve());
     const { create, user, backend } = await openCustom({
+      onCreated,
       commands: {
         instance_create_custom: fails({
           kind: "io",
