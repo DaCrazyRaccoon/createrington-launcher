@@ -28,10 +28,12 @@ impl Game {
         Opening::of(launcher.last_view, launcher.start_page)
     }
 
-    /// Stores what the window shows now, for the next start.
+    /// Stores what the window shows now, for the next start. The window stores this by itself, so settings that hold nothing valid are refused like ones that cannot be read, and stay where they are.
     pub async fn set_last_view(&self, view: LastView) -> Result<(), GameError> {
         let _saving = self.saving.lock().await;
-        let mut launcher = self.launcher_settings_to_change().await?;
+        let mut launcher: LauncherSettings = settings::load_untouched(&self.settings)
+            .await
+            .map_err(GameError::UnreadableSettings)?;
         if launcher.last_view != view {
             launcher.last_view = view;
             settings::save(&self.settings, &launcher)

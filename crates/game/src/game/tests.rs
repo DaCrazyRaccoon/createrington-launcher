@@ -978,9 +978,22 @@ async fn only_a_change_sets_launcher_settings_that_are_not_valid_aside() {
     assert_eq!(std::fs::read(&launcher_file).unwrap(), broken);
     assert!(!set_aside.exists());
 
+    let shown = LastView::Instance {
+        id: instance.id.clone(),
+    };
+    let unstored = game.set_last_view(shown.clone()).await;
+    assert!(
+        matches!(unstored, Err(GameError::UnreadableSettings(_))),
+        "{unstored:?}"
+    );
+    assert_eq!(std::fs::read(&launcher_file).unwrap(), broken);
+    assert!(!set_aside.exists());
+
     set_launcher_memory(&game, 2048).await.unwrap();
     assert_eq!(std::fs::read(&set_aside).unwrap(), broken);
     assert_eq!(game.memory(&instance).await.launcher_mb, 2048);
+    game.set_last_view(shown.clone()).await.unwrap();
+    assert_eq!(game.opening().await.last, shown);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
