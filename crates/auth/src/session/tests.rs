@@ -1839,6 +1839,164 @@ async fn cancel_is_kept_for_a_step_that_has_not_started_waiting() {
     assert!(matches!(step, Err(AuthError::Cancelled)));
 }
 
+const SIGN_IN_CHAIN: [(u16, &str); 5] = [
+    (200, MICROSOFT_TOKENS),
+    (200, XBOX_USER_TIMED),
+    (200, XSTS_TIMED),
+    (200, MINECRAFT_LOGIN),
+    (200, MINECRAFT_PROFILE),
+];
+
+fn nobody_listed(
+    services: &str,
+    app_url: &str,
+    vault: MemoryVault,
+    accounts: MemoryAccounts,
+) -> Auth {
+    let mut auth = Auth::new(
+        Some("client"),
+        app_url,
+        &build(),
+        vault,
+        accounts,
+        MemoryMembership::default(),
+    )
+    .unwrap();
+    auth.services = Services::at(services);
+    auth
+}
+
+async fn never_answering() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((stream, _)) = listener.accept().await {
+            held.push(stream);
+        }
+    });
+    format!("http://{address}")
+}
+
+async fn browser_comes_back(sign_in_url: &str) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let sign_in_url = url::Url::parse(sign_in_url).unwrap();
+    let query: HashMap<_, _> = sign_in_url.query_pairs().into_owned().collect();
+    let port: u16 = query["redirect_uri"]
+        .rsplit(':')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .unwrap();
+    let request = format!(
+        "GET /?code=code&state={} HTTP/1.1\r\nHost: localhost\r\n\r\n",
+        query["state"]
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut page = String::new();
+    stream.read_to_string(&mut page).await.unwrap();
+}
+
+fn stored_for(vault: &MemoryVault, uuid: &str) -> Vec<&'static str> {
+    [
+        ("microsoft", vault.microsoft(uuid)),
+        ("app", vault.app(uuid)),
+        ("minecraft", vault.minecraft(uuid)),
+        ("xsts", vault.xsts(uuid)),
+        ("xbox", vault.xbox(uuid)),
+    ]
+    .into_iter()
+    .filter(|(_, store)| store.load().unwrap().is_some())
+    .map(|(name, _)| name)
+    .collect()
+}
+
+#[tokio::test]
+async fn sign_in_keeps_the_tokens_of_the_account_it_enters() {
+    let (server, _) = app_answering(SIGN_IN_CHAIN.to_vec()).await;
+    let vault = MemoryVault::default();
+    let accounts = MemoryAccounts::default();
+    let auth = Arc::new(nobody_listed(
+        &server,
+        UNREACHABLE_APP,
+        vault.clone(),
+        accounts.clone(),
+    ));
+
+    let (flow, url) = waiting_sign_in(&auth).await;
+    browser_comes_back(&url).await;
+
+    assert_eq!(flow.await.unwrap().unwrap().name, "Steve");
+    assert_eq!(
+        stored_for(&vault, "abc"),
+        ["microsoft", "minecraft", "xsts", "xbox"]
+    );
+    assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token-2"));
+    assert_eq!(
+        vault.minecraft_token_of("abc").unwrap().0,
+        "minecraft-token-2"
+    );
+    assert_eq!(accounts.saved().active.as_deref(), Some("abc"));
+}
+
+#[tokio::test]
+async fn sign_in_the_app_refuses_for_the_version_keeps_no_token() {
+    let mut answers = SIGN_IN_CHAIN.to_vec();
+    answers.push((426, UPDATE_REQUIRED));
+    let (server, asked) = app_answering(answers).await;
+    let vault = MemoryVault::default();
+    let accounts = MemoryAccounts::default();
+    let auth = Arc::new(nobody_listed(
+        &server,
+        &server,
+        vault.clone(),
+        accounts.clone(),
+    ));
+
+    let (flow, url) = waiting_sign_in(&auth).await;
+    browser_comes_back(&url).await;
+
+    let result = flow.await.unwrap();
+    assert!(
+        matches!(result, Err(AuthError::UpdateRequired)),
+        "{result:?}"
+    );
+    assert_eq!(asked.lock().unwrap().len(), 6);
+    assert_eq!(stored_for(&vault, "abc"), [""; 0]);
+    assert!(accounts.saved().is_empty());
+    assert_eq!(auth.profile().await, None);
+}
+
+#[tokio::test]
+async fn sign_in_cancelled_while_the_app_is_asked_keeps_no_token() {
+    let (server, _) = app_answering(SIGN_IN_CHAIN.to_vec()).await;
+    let vault = MemoryVault::default();
+    let accounts = MemoryAccounts::default();
+    let auth = Arc::new(nobody_listed(
+        &server,
+        &never_answering().await,
+        vault.clone(),
+        accounts.clone(),
+    ));
+    let mut steps = auth.step_changes();
+
+    let (flow, url) = waiting_sign_in(&auth).await;
+    browser_comes_back(&url).await;
+    steps
+        .wait_for(|step| *step == Some(SignInStep::Membership))
+        .await
+        .unwrap();
+    auth.cancel_sign_in();
+
+    assert!(matches!(flow.await.unwrap(), Err(AuthError::Cancelled)));
+    assert_eq!(stored_for(&vault, "abc"), [""; 0]);
+    assert!(accounts.saved().is_empty());
+}
+
 fn alex() -> Profile {
     Profile {
         name: "Alex".into(),

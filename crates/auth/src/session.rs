@@ -429,12 +429,14 @@ impl Auth {
             ))
             .await?;
 
-        let session = self
-            .unless_cancelled(self.derive_session(&tokens.access_token))
+        let (session, chain) = self
+            .unless_cancelled(self.derive_unkept_session(&tokens.access_token))
             .await?;
         let uuid = session.owner();
         self.save_refresh_token(&uuid, tokens.refresh_token).await?;
-        Ok(self.enter(session).await)
+        let profile = self.enter(session).await;
+        self.keep_chain(&uuid, &chain).await;
+        Ok(profile)
     }
 
     async fn enter(&self, session: Session) -> Profile {

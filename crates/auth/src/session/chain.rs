@@ -10,10 +10,16 @@ use crate::{
     membership::plain_uuid,
     minecraft::{self, MinecraftToken, Profile},
     store::TokenStore,
-    xbox::{self, XstsToken},
+    xbox::{self, UserToken, XstsToken},
 };
 
 const KEPT_MARGIN: Duration = Duration::from_secs(10 * 60);
+
+pub(super) struct Chain {
+    user: UserToken,
+    xsts: XstsToken,
+    minecraft: MinecraftToken,
+}
 
 impl Auth {
     pub(super) async fn kept_session(
@@ -112,9 +118,20 @@ impl Auth {
         }
     }
 
+    async fn keep_xbox(&self, uuid: &str, user: &UserToken) {
+        let store = self.vault.xbox(uuid);
+        self.keep(&store, &user.token, None, user.lifetime).await;
+    }
+
     async fn keep_xsts(&self, uuid: &str, xsts: &XstsToken) {
         let store = self.vault.xsts(uuid);
         self.keep(&store, &xsts.token, Some(&xsts.user_hash), xsts.lifetime)
+            .await;
+    }
+
+    async fn keep_minecraft(&self, uuid: &str, minecraft: &MinecraftToken) {
+        let store = self.vault.minecraft(uuid);
+        self.keep(&store, &minecraft.access_token, None, minecraft.lifetime)
             .await;
     }
 
@@ -147,18 +164,44 @@ impl Auth {
         self.admit(minecraft, profile).await
     }
 
+    pub(super) async fn derive_unkept_session(
+        &self,
+        microsoft_token: &str,
+    ) -> Result<(Session, Chain), AuthError> {
+        let (chain, profile) = self.chain(microsoft_token).await?;
+        let expires_at = Instant::now() + chain.minecraft.lifetime;
+        let access_token = chain.minecraft.access_token.clone();
+        let session = self.open_session(access_token, expires_at, profile).await?;
+        Ok((session, chain))
+    }
+
+    pub(super) async fn keep_chain(&self, uuid: &str, chain: &Chain) {
+        self.keep_xbox(uuid, &chain.user).await;
+        self.keep_xsts(uuid, &chain.xsts).await;
+        self.keep_minecraft(uuid, &chain.minecraft).await;
+    }
+
     pub(super) async fn minecraft_session(
         &self,
         microsoft_token: &str,
     ) -> Result<(MinecraftToken, Profile), AuthError> {
+        let (chain, profile) = self.chain(microsoft_token).await?;
+        self.keep_xbox(&profile.uuid, &chain.user).await;
+        self.keep_xsts(&profile.uuid, &chain.xsts).await;
+        Ok((chain.minecraft, profile))
+    }
+
+    async fn chain(&self, microsoft_token: &str) -> Result<(Chain, Profile), AuthError> {
         self.reach(SignInStep::XboxLive);
         let user =
             xbox::authenticate(&self.http, &self.services.xbox_user, microsoft_token).await?;
         let (xsts, minecraft, profile) = self.with_user_token(&user.token).await?;
-        let store = self.vault.xbox(&profile.uuid);
-        self.keep(&store, &user.token, None, user.lifetime).await;
-        self.keep_xsts(&profile.uuid, &xsts).await;
-        Ok((minecraft, profile))
+        let chain = Chain {
+            user,
+            xsts,
+            minecraft,
+        };
+        Ok((chain, profile))
     }
 
     async fn with_user_token(
@@ -189,9 +232,7 @@ impl Auth {
         minecraft: MinecraftToken,
         profile: Profile,
     ) -> Result<Session, AuthError> {
-        let store = self.vault.minecraft(&profile.uuid);
-        self.keep(&store, &minecraft.access_token, None, minecraft.lifetime)
-            .await;
+        self.keep_minecraft(&profile.uuid, &minecraft).await;
         let expires_at = Instant::now() + minecraft.lifetime;
         self.open_session(minecraft.access_token, expires_at, profile)
             .await
