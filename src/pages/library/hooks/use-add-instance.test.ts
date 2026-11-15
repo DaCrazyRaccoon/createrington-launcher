@@ -107,4 +107,14 @@ describe("useAddInstance", () => {
     );
     expect(result.current.categoriesFailed).toBe(false);
   });
+
+  test("names the sort each site gives a search without a text", async () => {
+    const { result } = start("curseforge");
+    expect(result.current.sort).toBe("relevance");
+
+    act(() => result.current.setPackSite("modrinth"));
+
+    expect(result.current.sort).toBe("downloads");
+    await waitFor(() => expect(result.current.loading).toBe(false));
+  });
 });

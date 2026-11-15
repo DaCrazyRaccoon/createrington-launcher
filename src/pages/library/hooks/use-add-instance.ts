@@ -265,7 +265,7 @@ export function useAddInstance(
     failure: searchFailure?.key === key ? searchFailure.message : null,
     installFailure,
     installing,
-    sort: sort ?? (query ? "relevance" : "downloads"),
+    sort: sort ?? (query || site === "curseforge" ? "relevance" : "downloads"),
     categoryList: categoryLists.get(site) ?? null,
     categoriesFailed: categoriesFailed === site,
     narrowing,
