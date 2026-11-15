@@ -107,9 +107,23 @@ describe("Sidebar, the tooltip of a section", () => {
     ).toBeTruthy();
   });
 
-  test("still names the newer version on Versions", async () => {
+  test("stays the name for Versions with a newer version on a collapsed sidebar", async () => {
+    const tooltipOf = renderSidebar({ collapsed: true, behind: true });
+
+    expect(await tooltipOf(/^Versions/)).toBe("Versions");
+  });
+
+  test("does not show for Versions with a newer version on an open sidebar", async () => {
     const tooltipOf = renderSidebar({ behind: true });
 
-    expect(await tooltipOf(/^Versions/)).toBe("Versions: Update available");
+    expect(await tooltipOf(/^Versions/)).toBeNull();
+  });
+
+  test("still tells a screen reader that Versions has a newer one", () => {
+    renderSidebar({ behind: true });
+
+    expect(
+      screen.getByRole("button", { name: "Versions: Update available" }),
+    ).toBeTruthy();
   });
 });
