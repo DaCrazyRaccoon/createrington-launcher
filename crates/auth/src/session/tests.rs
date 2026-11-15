@@ -1273,12 +1273,17 @@ async fn renewal_microsoft_cannot_answer_keeps_the_player_signed_in_offline_and_
 async fn renewal_that_ends_the_sign_in_and_fails_after_is_a_lost_sign_in() {
     let dead_grant = r#"{"error":"invalid_grant","error_description":"expired"}"#;
     let (server, asked) = app_answering(vec![(400, dead_grant)]).await;
+    let vault = MemoryVault::holding(MemoryStore::holding("refresh-token"), BrokenStore);
+    MemoryVault::put_ran_out(&vault.minecraft, "stored-minecraft-token");
+    MemoryVault::put_ran_out(&vault.xsts, "xsts-token");
+    MemoryVault::put_ran_out(&vault.xbox, "xbox-user-token");
+    let accounts = MemoryAccounts::listing(&[steve()]);
     let mut auth = Auth::new(
         Some("client"),
         &server,
         &build(),
-        MemoryVault::holding(MemoryStore::holding("refresh-token"), BrokenStore),
-        MemoryAccounts::listing(&[steve()]),
+        vault.clone(),
+        accounts.clone(),
         MemoryMembership::default(),
     )
     .unwrap();
@@ -1306,6 +1311,11 @@ async fn renewal_that_ends_the_sign_in_and_fails_after_is_a_lost_sign_in() {
     );
     assert_eq!(asked.lock().unwrap().len(), 1);
     assert_eq!(auth.profile().await, None);
+    assert!(accounts.saved().is_empty());
+    assert_eq!(vault.token_of("abc"), None);
+    assert_eq!(vault.minecraft("abc").load().unwrap(), None);
+    assert_eq!(vault.xsts("abc").load().unwrap(), None);
+    assert_eq!(vault.xbox("abc").load().unwrap(), None);
 }
 
 #[tokio::test]

@@ -856,16 +856,20 @@ impl Auth {
             }
         }
         self.persist().await;
+        let mut result = Ok(());
         for store in [
             self.vault.app(&uuid),
             self.vault.minecraft(&uuid),
             self.vault.xsts(&uuid),
             self.vault.xbox(&uuid),
+            self.vault.microsoft(&uuid),
         ] {
-            self.with_store(&store, |store| store.clear()).await?;
+            let cleared = self.with_store(&store, |store| store.clear()).await;
+            if result.is_ok() {
+                result = cleared;
+            }
         }
-        self.with_store(&self.vault.microsoft(&uuid), |store| store.clear())
-            .await
+        result
     }
 
     async fn forget_nobody(&self) {
