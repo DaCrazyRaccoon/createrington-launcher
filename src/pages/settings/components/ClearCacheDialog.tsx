@@ -15,6 +15,7 @@ const CACHE_LINES: { name: string; of: (usage: CacheUsage) => number }[] = [
   { name: "What the content sites said about projects", of: (u) => u.projects },
   { name: "The web cache of the window", of: (u) => u.webview },
   { name: "Leftover downloads", of: (u) => u.leftovers },
+  { name: "Thumbnails of screenshots and schematics", of: (u) => u.previews },
 ];
 
 interface ClearCacheDialogProps {
