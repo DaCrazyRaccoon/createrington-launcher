@@ -205,6 +205,10 @@ export function packLine(found: FoundInstance): string {
   return pack.version ? `${name} ${pack.version}` : name;
 }
 
+export function installsModpack(found: FoundInstance): boolean {
+  return found.createrington === null && found.pack !== null;
+}
+
 export function becomesLine(found: FoundInstance, installs: boolean): string {
   const unchanged = `Nothing in ${IN_LAUNCHER[found.launcher]} changes.`;
   if (found.createrington) {

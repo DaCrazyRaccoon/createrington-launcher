@@ -7,6 +7,7 @@ import {
   gameLine,
   holdingAmount,
   holdingLine,
+  installsModpack,
   packLine,
   lastPlayedLabel,
   summaryLine,
@@ -91,6 +92,12 @@ describe("found instances", () => {
     expect(becomesLine(UNLINKED, true)).toBe(
       "No modpack is linked to it, so the launcher makes a custom instance with NeoForge 21.1.222 for Minecraft 1.21.1 and copies what you tick into it. Nothing in the Modrinth App changes.",
     );
+  });
+
+  it("install a modpack only when one of a site is linked", () => {
+    expect(installsModpack({ ...RAILS, createrington: null })).toBe(true);
+    expect(installsModpack(RAILS)).toBe(false);
+    expect(installsModpack(UNLINKED)).toBe(false);
   });
 
   it("are searched by name and modpack", () => {
