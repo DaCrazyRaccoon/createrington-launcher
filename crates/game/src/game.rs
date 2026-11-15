@@ -132,7 +132,7 @@ pub struct Game {
     running: watch::Sender<Option<InstanceId>>,
     pub(crate) saving: tokio::sync::Mutex<()>,
     pub(crate) java: JavaProbe,
-    has_window: fn(u32) -> bool,
+    has_window: fn(&[u32]) -> bool,
     playtime_save: Duration,
 }
 
@@ -167,7 +167,7 @@ impl Game {
     }
 
     #[cfg(test)]
-    fn seeing_windows(mut self, has_window: fn(u32) -> bool) -> Self {
+    fn seeing_windows(mut self, has_window: fn(&[u32]) -> bool) -> Self {
         self.has_window = has_window;
         self
     }

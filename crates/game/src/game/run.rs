@@ -19,6 +19,7 @@ use crate::{
     game_window::GameWindow,
     hooks::{self, Hook, HookContext, HookFailure, Hooks, Ran},
     memory,
+    process_tree::ProcessTree,
 };
 
 const WINDOW_POLL: Duration = Duration::from_millis(500);
@@ -154,7 +155,7 @@ impl Game {
             }
             None => Command::new(&jvm.java),
         };
-        let mut game = command
+        command
             .args(arguments(
                 profile, &player, folder, memory_mb, &jvm.flags, quick_play, &window,
             ))
@@ -163,21 +164,21 @@ impl Game {
             .current_dir(folder)
             .stdin(Stdio::null())
             .stdout(output)
-            .stderr(errors)
-            .spawn()
-            .map_err(|error| match wrapper.is_empty() {
-                true => GameError::Start(error),
-                false => GameError::Hook(HookFailure {
-                    hook: Hook::Wrapper,
-                    problem: format!("The wrapper command could not be started: {error}."),
-                    output: String::new(),
-                }),
-            })?;
+            .stderr(errors);
+        ProcessTree::prepare(&mut command);
+        let mut game = command.spawn().map_err(|error| match wrapper.is_empty() {
+            true => GameError::Start(error),
+            false => GameError::Hook(HookFailure {
+                hook: Hook::Wrapper,
+                problem: format!("The wrapper command could not be started: {error}."),
+                output: String::new(),
+            }),
+        })?;
+        let tree = ProcessTree::of(&game);
         drop(player);
         log::info!("{headline}");
         self.note_played(instance).await;
 
-        let process = game.id();
         let mut on_window = Some(on_window);
         let mut poll = tokio::time::interval(WINDOW_POLL);
         let give_up = Instant::now() + WINDOW_WAIT;
@@ -193,13 +194,13 @@ impl Game {
                         continue;
                     }
                     on_window = None;
-                    match game.start_kill() {
+                    match tree.end(&mut game) {
                         Ok(()) => stopped = true,
                         Err(error) => log::warn!("could not end Minecraft: {error}"),
                     }
                 }
                 _ = poll.tick(), if on_window.is_some() => {
-                    let shown = process.is_some_and(self.has_window);
+                    let shown = (self.has_window)(&tree.processes());
                     if shown || Instant::now() > give_up {
                         if let Some(on_window) = on_window.take().filter(|_| shown) {
                             counted = Some(Counted::now());

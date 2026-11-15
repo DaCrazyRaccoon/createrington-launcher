@@ -13,6 +13,7 @@ mod memory;
 mod notices;
 mod overrides;
 mod preferences;
+mod process_tree;
 mod settings;
 mod share;
 mod sources;
@@ -93,12 +94,12 @@ pub(crate) mod testing {
     #[cfg(windows)]
     const WRAPPER_SCRIPT: (&str, &str) = (
         "wrap.cmd",
-        "@echo off\r\necho wrapped for %INST_NAME%\r\ncall %*\r\nexit /b %errorlevel%\r\n",
+        "@echo off\r\necho wrapped for %INST_NAME%\r\ncmd /s /c \"%*\"\r\nexit /b %errorlevel%\r\n",
     );
     #[cfg(not(windows))]
     const WRAPPER_SCRIPT: (&str, &str) = (
         "wrap.sh",
-        "#!/bin/sh\necho \"wrapped for $INST_NAME\"\nexec \"$@\"\n",
+        "#!/bin/sh\necho \"wrapped for $INST_NAME\"\n\"$@\"\nexit $?\n",
     );
 
     /// A script in `dir` that prints where it ran, fails with `fail`, waits with `sleep`, leaves a process behind with `linger` and creates its second argument with `touch`. Answers with its path.
@@ -106,7 +107,7 @@ pub(crate) mod testing {
         script(dir, HOOK_SCRIPT)
     }
 
-    /// A script in `dir` that says it ran and then starts its arguments. Answers with its path.
+    /// A script in `dir` that says it ran, starts its arguments as a process of their own and waits for it. Answers with its path.
     pub(crate) fn wrapper_script(dir: &Path) -> String {
         script(dir, WRAPPER_SCRIPT)
     }
