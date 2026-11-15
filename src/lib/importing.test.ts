@@ -139,6 +139,12 @@ describe("holdings", () => {
     );
     const memory = holding("memory", [], { count: 8192 });
     expect(holdingLine(memory, "modrinth")).toBe("8 GB of memory");
+    expect(
+      holdingLine(holding("memory", [], { count: 6000 }), "modrinth"),
+    ).toBe("5.9 GB of memory");
+    expect(
+      holdingLine(holding("memory", [], { count: 2560 }), "modrinth"),
+    ).toBe("2.5 GB of memory");
     expect(holdingLine(holding("memory", [], { count: null }), "prism")).toBe(
       "Not set in Prism Launcher",
     );

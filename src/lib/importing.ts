@@ -144,7 +144,7 @@ export function holdingLine(
         ? `Mods you added, ${holding.off} switched off`
         : "Mods you added";
     case "memory":
-      return `${count / MB_PER_GB} GB of memory`;
+      return `${Number((count / MB_PER_GB).toFixed(1))} GB of memory`;
     case "other":
     case "maps":
       return namesLine(holding.names, holding.entries.length);
