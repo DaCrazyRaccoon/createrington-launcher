@@ -11,8 +11,26 @@ pub(crate) fn is_zip(file: &str) -> bool {
     file.to_ascii_lowercase().ends_with(ZIP)
 }
 
-fn is_automatic(file: &str) -> bool {
-    file.to_ascii_lowercase().ends_with(AUTO_SUFFIX)
+fn is_automatic(file: &str, folder: &str) -> bool {
+    let named = file
+        .len()
+        .checked_sub(AUTO_SUFFIX.len())
+        .and_then(|at| file.split_at_checked(at))
+        .filter(|(_, ending)| ending.eq_ignore_ascii_case(AUTO_SUFFIX));
+    let Some((stem, _)) = named else {
+        return false;
+    };
+    [stem, without_count(stem)].iter().any(|stem| {
+        stem.strip_suffix(folder)
+            .is_some_and(|date| date.ends_with('_'))
+    })
+}
+
+fn without_count(stem: &str) -> &str {
+    stem.strip_suffix(')')
+        .and_then(|counted| counted.rsplit_once(" ("))
+        .filter(|(_, count)| !count.is_empty() && count.bytes().all(|byte| byte.is_ascii_digit()))
+        .map_or(stem, |(name, _)| name)
 }
 
 pub(crate) fn stamp_now() -> String {
@@ -122,6 +140,10 @@ fn backup_of(path: &Path, file: String) -> Option<Backup> {
         log::debug!("the backup {file} is not a zip the launcher can read: {error}");
         None
     });
+    let automatic = layout
+        .as_ref()
+        .and_then(|layout| layout.folder.as_deref())
+        .is_some_and(|folder| is_automatic(&file, folder));
     let folder = layout.as_ref().map(|layout| {
         layout
             .folder
@@ -133,7 +155,40 @@ fn backup_of(path: &Path, file: String) -> Option<Backup> {
         folder,
         made_at: modified_at(&metadata),
         bytes: metadata.len(),
-        automatic: is_automatic(&file),
+        automatic,
         file,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_name_the_launcher_gives_a_backup_of_that_world_is_automatic() {
+        for (file, folder) in [
+            ("2026-11-15_10-00-00_Base.auto.zip", "Base"),
+            ("2026-11-15_10-00-00_Base (1).auto.zip", "Base"),
+            ("2026-11-15_10-00-00_Base (1).auto.zip", "Base (1)"),
+            ("2026-11-15_10-00-00_Base (1) (2).auto.zip", "Base (1)"),
+            ("2026-11-15_10-00-00_Base.auto.auto.zip", "Base.auto"),
+            ("2026-11-15_10-00-00_Base.AUTO.ZIP", "Base"),
+            ("2026-11-15_10-00-00_Žula.auto.zip", "Žula"),
+        ] {
+            assert!(is_automatic(file, folder), "{file} of {folder}");
+        }
+        for (file, folder) in [
+            ("2026-11-15_10-00-00_Base.zip", "Base"),
+            ("2026-11-15_10-00-00_Base.auto.zip", "Base.auto"),
+            ("2026-11-15_10-00-00_Base.auto (1).zip", "Base.auto"),
+            ("2026-11-15_10-00-00_Base.auto.zip", "Other"),
+            ("2026-11-15_10-00-00_Base (x).auto.zip", "Base"),
+            ("Base.auto.zip", "Base"),
+            (".auto.zip", ""),
+            ("auto.zip", "Base"),
+            ("Ž.zip", "Base"),
+        ] {
+            assert!(!is_automatic(file, folder), "{file} of {folder}");
+        }
+    }
 }
