@@ -79,12 +79,12 @@ fn player(name: &str) -> Player {
 #[cfg(windows)]
 const FAKE_JAVA: (&str, &str) = (
     "java.cmd",
-    "@echo off\r\necho game output\r\necho %* | findstr /C:\"sleeper\" >nul && ping -n 3 127.0.0.1 >nul\r\necho %* | findstr /C:\"crasher\" >nul && exit /b 3\r\necho %* | findstr /C:\"hungry\" >nul && echo java.lang.OutOfMemoryError: Java heap space&& exit /b 1\r\nexit /b 0\r\n",
+    "@echo off\r\necho game output\r\necho %* | findstr /C:\"sleeper\" >nul && (ping -n 3 127.0.0.1 >nul & echo awake)\r\necho %* | findstr /C:\"crasher\" >nul && exit /b 3\r\necho %* | findstr /C:\"hungry\" >nul && echo java.lang.OutOfMemoryError: Java heap space&& exit /b 1\r\nexit /b 0\r\n",
 );
 #[cfg(not(windows))]
 const FAKE_JAVA: (&str, &str) = (
     "java.sh",
-    "#!/bin/sh\necho game output\ncase \"$*\" in *sleeper*) sleep 2;; esac\ncase \"$*\" in *crasher*) exit 3;; esac\ncase \"$*\" in *hungry*) echo \"java.lang.OutOfMemoryError: Java heap space\"; exit 1;; esac\nexit 0\n",
+    "#!/bin/sh\necho game output\ncase \"$*\" in *sleeper*) sleep 2; echo awake;; esac\ncase \"$*\" in *crasher*) exit 3;; esac\ncase \"$*\" in *hungry*) echo \"java.lang.OutOfMemoryError: Java heap space\"; exit 1;; esac\nexit 0\n",
 );
 
 fn fake_java() -> PathBuf {
@@ -1335,6 +1335,68 @@ async fn a_wrapper_that_cannot_be_started_is_named_instead_of_the_game() {
         "{}",
         failure.problem
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn stop_ends_the_game_a_wrapper_started_and_not_only_the_wrapper() {
+    let (game, instance, profile, dir) = game("play-wrapper-stop").await;
+    let wrapper = wrapper_script(&dir);
+    set_launcher_hooks(&game, "", &format!("\"{wrapper}\""), "").await;
+    let game = std::sync::Arc::new(game);
+    let read_log = || std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap_or_default();
+
+    let run = tokio::spawn({
+        let (game, instance, profile) = (game.clone(), instance.clone(), profile.clone());
+        async move {
+            game.play(&instance, &profile, player("sleeper"), None, || {})
+                .await
+        }
+    });
+    let started = async {
+        while !read_log().contains("game output") {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), started)
+        .await
+        .unwrap();
+    assert!(game.stop(&instance.id));
+    let exit = tokio::time::timeout(Duration::from_secs(10), run)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(exit.stopped);
+    assert!(!exit.crashed);
+
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let log = read_log();
+    assert!(!log.contains("awake"), "{log}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[tokio::test]
+async fn the_window_of_a_game_a_wrapper_started_is_looked_for_beyond_the_wrapper() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static SHOWN: AtomicBool = AtomicBool::new(false);
+
+    let (game, instance, profile, dir) = game("play-wrapper-window").await;
+    let wrapper = wrapper_script(&dir);
+    set_launcher_hooks(&game, "", &format!("\"{wrapper}\""), "").await;
+    let game = game.seeing_windows(|processes| processes.len() > 1);
+
+    let exit = game
+        .play(&instance, &profile, player("sleeper"), None, || {
+            SHOWN.store(true, Ordering::SeqCst)
+        })
+        .await
+        .unwrap();
+
+    assert!(!exit.crashed);
+    assert!(SHOWN.load(Ordering::SeqCst));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -2557,6 +2557,7 @@ dependencies = [
  "launcher-auth",
  "launcher-core",
  "launcher-install",
+ "libc",
  "log",
  "reqwest",
  "serde",
