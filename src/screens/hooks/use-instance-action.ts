@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { useMainAction, type MainAction } from "@/hooks/use-main-action";
 import type { Navigation } from "@/hooks/use-navigation";
 import { useProgressAnnouncement } from "@/hooks/use-progress-announcement";
@@ -34,6 +34,10 @@ export function useInstanceAction({
   onInstanceRemoved,
   onInstanceDescribed,
 }: InstanceActionInput): MainAction {
+  const open = useRef(instance.id);
+  useEffect(() => {
+    open.current = instance.id;
+  });
   const action = useMainAction(
     instance.id,
     instance.origin.source === "createrington",
@@ -44,11 +48,13 @@ export function useInstanceAction({
       if (removed === instance.id) navigation.go("library");
       return onInstanceRemoved();
     },
-    (finished) =>
+    (finished) => {
+      const finishedFor = instance.id;
       showFinished(finished, modpack.name, () => {
         const now = latest.current;
-        if (now && !now.busy) now.run();
-      }),
+        if (now && open.current === finishedFor && !now.busy) now.run();
+      });
+    },
     (made) => showBackedUp(made, modpack.name),
     onInstanceDescribed,
   );
