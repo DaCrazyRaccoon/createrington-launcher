@@ -957,6 +957,58 @@ async fn a_start_leaves_launcher_settings_it_cannot_read_as_they_are() {
 }
 
 #[tokio::test]
+async fn only_a_change_sets_launcher_settings_that_are_not_valid_aside() {
+    let (game, instance, profile, dir) = game("read-invalid-launcher").await;
+    let launcher_file = dir.join("settings.json");
+    let set_aside = dir.join("settings.json.broken");
+    let broken = br#"{"memoryMb":4096,"#;
+    std::fs::write(&launcher_file, broken).unwrap();
+
+    assert_eq!(game.memory(&instance).await.custom_mb, None);
+    assert!(!game.content_management(&instance).await);
+    assert_eq!(game.playtime(&instance).await.played_seconds, 0);
+    let _ = game.auto_backups(&instance).await;
+    assert_eq!(std::fs::read(&launcher_file).unwrap(), broken);
+    assert!(!set_aside.exists());
+
+    game.play(&instance, &profile, player("matej"), None, || {})
+        .await
+        .unwrap();
+    assert!(game.last_played(&instance).await.is_some());
+    assert_eq!(std::fs::read(&launcher_file).unwrap(), broken);
+    assert!(!set_aside.exists());
+
+    set_launcher_memory(&game, 2048).await.unwrap();
+    assert_eq!(std::fs::read(&set_aside).unwrap(), broken);
+    assert_eq!(game.memory(&instance).await.launcher_mb, 2048);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn memory_waits_in_the_instance_while_the_launcher_settings_are_not_valid() {
+    let (game, instance, profile, dir) = game("read-invalid-launcher-older").await;
+    let launcher_file = dir.join("settings.json");
+    let broken = br#"{"memoryMb":4096,"#;
+    std::fs::write(&launcher_file, broken).unwrap();
+    let instance_file = instance.folder().join("launcher.json");
+    let older = br#"{"memoryMb":3072}"#;
+    std::fs::write(&instance_file, older).unwrap();
+
+    let waiting = game.memory(&instance).await;
+    assert_eq!(waiting.launcher_mb, 3072);
+    assert_eq!(waiting.custom_mb, None);
+    game.play(&instance, &profile, player("matej"), None, || {})
+        .await
+        .unwrap();
+
+    assert_eq!(std::fs::read(&launcher_file).unwrap(), broken);
+    assert!(!dir.join("settings.json.broken").exists());
+    assert_eq!(std::fs::read(&instance_file).unwrap(), older);
+    assert_eq!(game.last_played(&instance).await, None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn a_setting_is_not_stored_over_settings_that_cannot_be_read() {
     let (game, instance, _profile, dir) = game("settings-unreadable").await;
     let launcher_file = dir.join("settings.json");
