@@ -17,6 +17,7 @@ import {
   shadeAt,
   type Shades,
 } from "./smooth";
+import { logError } from "../../uiLog";
 import type { MeshedBlock, PartLighting } from "./types";
 import { soakedWater, takeWater } from "./water";
 
@@ -223,7 +224,7 @@ export class ChunkMesher {
       mesh = this.blockMesh(block, kind, cullOf(mask));
       if (!mesh.isEmpty()) this.lighting.adjust?.(mesh, block.palette);
     } catch (error) {
-      console.error(`Error rendering block ${kind.text}`, error);
+      logError("warn", "schematic", error, `\nBlock: ${kind.text}`);
       mesh = new Mesh();
     }
     const template = templateOf(mesh);
@@ -358,7 +359,7 @@ export class ChunkMesher {
       const out = kind.translucent ? this.translucent : this.opaque;
       out.add(mesh.quads, material, cell);
     } catch (error) {
-      console.error(`Error rendering block ${kind.text}`, error);
+      logError("warn", "schematic", error, `\nBlock: ${kind.text}`);
     }
   }
 }
