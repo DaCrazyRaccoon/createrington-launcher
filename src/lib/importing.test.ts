@@ -7,6 +7,7 @@ import {
   gameLine,
   holdingAmount,
   holdingLine,
+  installsModpack,
   packLine,
   lastPlayedLabel,
   summaryLine,
@@ -93,6 +94,12 @@ describe("found instances", () => {
     );
   });
 
+  it("install a modpack only when one of a site is linked", () => {
+    expect(installsModpack({ ...RAILS, createrington: null })).toBe(true);
+    expect(installsModpack(RAILS)).toBe(false);
+    expect(installsModpack(UNLINKED)).toBe(false);
+  });
+
   it("are searched by name and modpack", () => {
     expect(foundMatches(RAILS, "rails")).toBe(true);
     expect(foundMatches(RAILS, " 1.5.2 ")).toBe(true);
@@ -139,6 +146,12 @@ describe("holdings", () => {
     );
     const memory = holding("memory", [], { count: 8192 });
     expect(holdingLine(memory, "modrinth")).toBe("8 GB of memory");
+    expect(
+      holdingLine(holding("memory", [], { count: 6000 }), "modrinth"),
+    ).toBe("5.9 GB of memory");
+    expect(
+      holdingLine(holding("memory", [], { count: 2560 }), "modrinth"),
+    ).toBe("2.5 GB of memory");
     expect(holdingLine(holding("memory", [], { count: null }), "prism")).toBe(
       "Not set in Prism Launcher",
     );

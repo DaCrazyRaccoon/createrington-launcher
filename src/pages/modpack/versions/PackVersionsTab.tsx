@@ -70,6 +70,7 @@ export function PackVersionsTab({
   onOpenSettings,
 }: PackVersionsTabProps) {
   const [older, setOlder] = useState<PackVersion | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const changelog = useVersionChangelog();
   const scroller = useRef<HTMLDivElement>(null);
   const total = list.pagination?.total ?? 0;
@@ -162,7 +163,10 @@ export function PackVersionsTab({
         label: "Install",
         icon: Download,
         disabled: action.busy,
-        onClick: () => setOlder(file),
+        onClick: () => {
+          setOlder(file);
+          setConfirming(true);
+        },
       },
       changelogAction,
     ];
@@ -229,12 +233,7 @@ export function PackVersionsTab({
           onClose={changelog.close}
         />
       )}
-      <AlertDialog
-        open={older !== null}
-        onOpenChange={(open) => {
-          if (!open) setOlder(null);
-        }}
-      >
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
