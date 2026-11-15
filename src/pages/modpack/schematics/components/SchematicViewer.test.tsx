@@ -2,10 +2,15 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createScene, type Scene } from "@/lib/schematic/scene";
 import type { Schematic, SchematicViewRow } from "@/lib/schematics";
+import { logError } from "@/lib/uiLog";
 import { renderWith } from "@/test/render";
 import { SchematicViewer } from "./SchematicViewer";
 
 vi.mock("@/lib/schematic/scene", () => ({ createScene: vi.fn() }));
+vi.mock("@/lib/uiLog", async (original) => ({
+  ...(await original<typeof import("@/lib/uiLog")>()),
+  logError: vi.fn(),
+}));
 
 const HOUSE: Schematic = {
   file: "house.nbt",
@@ -56,10 +61,8 @@ function sceneThatDrawsNothing() {
   } satisfies Scene;
 }
 
-async function openViewer() {
-  const scene = sceneThatDrawsNothing();
-  vi.mocked(createScene).mockResolvedValue(scene);
-  const rendered = renderWith(
+function renderViewer() {
+  return renderWith(
     <SchematicViewer
       instance="first"
       schematic={HOUSE}
@@ -74,6 +77,12 @@ async function openViewer() {
     />,
     { schematic_view: VIEW },
   );
+}
+
+async function openViewer() {
+  const scene = sceneThatDrawsNothing();
+  vi.mocked(createScene).mockResolvedValue(scene);
+  const rendered = renderViewer();
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Lighting" })).toHaveProperty(
       "disabled",
@@ -84,6 +93,8 @@ async function openViewer() {
 }
 
 beforeEach(() => {
+  vi.mocked(createScene).mockReset();
+  vi.mocked(logError).mockReset();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
     {} as never,
   );
@@ -91,6 +102,25 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe("SchematicViewer, a schematic that cannot be drawn", () => {
+  test("says so and writes the cause into the log", async () => {
+    const failure = new Error("no shader");
+    vi.mocked(createScene).mockRejectedValue(failure);
+
+    renderViewer();
+
+    expect(
+      await screen.findByText("This schematic could not be drawn."),
+    ).toBeTruthy();
+    expect(logError).toHaveBeenCalledWith(
+      "error",
+      "schematic",
+      failure,
+      expect.stringContaining("Schematic: house"),
+    );
+  });
 });
 
 describe("SchematicViewer, the keys of the canvas", () => {

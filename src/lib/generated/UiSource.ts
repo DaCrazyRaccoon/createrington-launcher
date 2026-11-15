@@ -3,4 +3,5 @@
 /**
  * Where in the window a failure was caught.
  */
-export type UiSource = "render" | "script" | "promise" | "command" | "chunk";
+export type UiSource =
+  "render" | "script" | "promise" | "command" | "chunk" | "schematic";
