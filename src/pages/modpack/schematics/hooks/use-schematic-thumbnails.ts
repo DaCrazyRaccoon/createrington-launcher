@@ -4,7 +4,7 @@ import {
   viewSchematic,
   type SchematicRow,
 } from "@/lib/schematics";
-import { loadChunk } from "@/lib/uiLog";
+import { loadChunk, logError } from "@/lib/uiLog";
 
 const WIDTH = 640;
 const HEIGHT = 360;
@@ -43,7 +43,8 @@ async function draw(
     const url = await renderThumbnail(view, WIDTH, HEIGHT);
     void keepSchematicThumbnail(instance, schematic, url).catch(() => {});
     return url;
-  } catch {
+  } catch (error) {
+    logError("warn", "schematic", error, `\nThumbnail of ${schematic.file}`);
     return null;
   }
 }

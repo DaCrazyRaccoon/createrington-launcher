@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { AuthFailure, Membership } from "@/lib/auth";
 import { onBackingUp, type BackupsMade } from "@/lib/backups";
 import { isFailure, retryAtOf } from "@/lib/failure";
@@ -81,6 +87,8 @@ export interface MainAction {
   joinContent: () => void;
 }
 
+type StillOpen = () => boolean;
+
 interface Start {
   world: string | null;
   server: string | null;
@@ -122,7 +130,7 @@ export function useMainAction(
   membership: Membership,
   askApp: boolean,
   onRefused: (error: AuthFailure) => void,
-  onGone: () => Promise<void>,
+  onGone: (instance: string) => Promise<void>,
   onFinished: (finished: Finished) => void,
   onBackedUp: (made: BackupsMade) => void,
   onDescribed: () => void,
@@ -142,13 +150,24 @@ export function useMainAction(
   const backedUp = useRef(onBackedUp);
   const described = useRef(onDescribed);
   const startedWith = useRef<Start>(NOTHING_STARTED);
+  const openings = useRef(0);
 
   if (instance !== shown) {
     setShown(instance);
     setPack(null);
+    setActivity(IDLE);
     setOutcome(null);
     setPicked(null);
   }
+
+  useLayoutEffect(() => {
+    openings.current += 1;
+  }, [instance]);
+
+  const watchOpening = useCallback((): StillOpen => {
+    const mine = openings.current;
+    return () => openings.current === mine;
+  }, []);
 
   useEffect(() => {
     refused.current = onRefused;
@@ -158,82 +177,96 @@ export function useMainAction(
     described.current = onDescribed;
   });
 
-  const fail = useCallback((error: unknown, retry: Retry) => {
-    const started = retry !== "check";
-    const partlyRemoved =
-      isFailure<GameFailure>(error) && error.kind === "remove";
-    const again = retry === "remove" && !partlyRemoved ? "check" : retry;
-    if (!isFailure<GameFailure>(error)) {
+  const fail = useCallback(
+    (error: unknown, retry: Retry, isStillOpen: StillOpen) => {
+      if (!isStillOpen()) {
+        if (isFailure<GameFailure>(error) && error.kind === "signed-out") {
+          refused.current({ kind: "session-expired", message: error.message });
+        }
+        return;
+      }
+      const started = retry !== "check";
+      const partlyRemoved =
+        isFailure<GameFailure>(error) && error.kind === "remove";
+      const again = retry === "remove" && !partlyRemoved ? "check" : retry;
+      if (!isFailure<GameFailure>(error)) {
+        if (started) setActivity(IDLE);
+        setOutcome({
+          kind: "failed",
+          message: UNKNOWN_FAILURES[retry],
+          retry: again,
+          manual: [],
+          retryAt: null,
+        });
+        return;
+      }
+      if (error.kind === "unknown-instance") {
+        if (started) setActivity(IDLE);
+        return;
+      }
+      if (error.kind === "in-progress" && started) {
+        setActivity({
+          status: "installing",
+          purpose: null,
+          current: null,
+          joined: true,
+          watchedMs: 0,
+        });
+        return;
+      }
+      if (error.kind === "already-running" && started) {
+        setActivity({ status: "playing", joined: true, backingUp: false });
+        return;
+      }
+      if (error.kind === "cancelled" && started) {
+        setActivity(IDLE);
+        return;
+      }
       if (started) setActivity(IDLE);
-      setOutcome({
-        kind: "failed",
-        message: UNKNOWN_FAILURES[retry],
-        retry: again,
-        manual: [],
-        retryAt: null,
-      });
-      return;
-    }
-    if (error.kind === "unknown-instance") {
-      if (started) setActivity(IDLE);
-      return;
-    }
-    if (error.kind === "in-progress" && started) {
-      setActivity({
-        status: "installing",
-        purpose: null,
-        current: null,
-        joined: true,
-        watchedMs: 0,
-      });
-      return;
-    }
-    if (error.kind === "already-running" && started) {
-      setActivity({ status: "playing", joined: true, backingUp: false });
-      return;
-    }
-    if (error.kind === "cancelled" && started) {
-      setActivity(IDLE);
-      return;
-    }
-    if (started) setActivity(IDLE);
-    if (error.kind === "signed-out") {
-      refused.current({ kind: "session-expired", message: error.message });
-    } else if (error.kind === "hook" && error.hook) {
-      setOutcome({ kind: "hook", failure: error.hook });
-    } else {
-      setOutcome({
-        kind: "failed",
-        message: error.message,
-        retry: again,
-        manual: manualFilesOf(error),
-        retryAt: retryAtOf(error),
-      });
-    }
-  }, []);
+      if (error.kind === "signed-out") {
+        refused.current({ kind: "session-expired", message: error.message });
+      } else if (error.kind === "hook" && error.hook) {
+        setOutcome({ kind: "hook", failure: error.hook });
+      } else {
+        setOutcome({
+          kind: "failed",
+          message: error.message,
+          retry: again,
+          manual: manualFilesOf(error),
+          retryAt: retryAtOf(error),
+        });
+      }
+    },
+    [],
+  );
 
-  const checkOf = useCallback(
-    (of: string) =>
-      getPackState(of, askApp)
+  const check = useCallback(
+    (isStillOpen: StillOpen) =>
+      getPackState(instance, askApp)
         .then((state) => {
-          setPack(state);
-          setCheckedFor(of);
           if (state.latest !== null) described.current();
+          if (!isStillOpen()) return state;
+          setPack(state);
+          setCheckedFor(instance);
           return state;
         })
         .catch((error: unknown) => {
-          fail(error, "check");
+          fail(error, "check", isStillOpen);
           return null;
         })
         .finally(() => setReady(true)),
-    [askApp, fail],
+    [instance, askApp, fail],
   );
-  const check = useCallback(() => checkOf(instance), [checkOf, instance]);
+  const recheck = useCallback(
+    (isStillOpen: StillOpen) =>
+      isStillOpen() ? check(isStillOpen) : Promise.resolve(null),
+    [check],
+  );
   const settle = useCallback(
-    () =>
+    (isStillOpen: StillOpen) =>
       getPackState(instance, false)
         .then((state) => {
-          setPack((before) => settled(state, before));
+          if (isStillOpen()) setPack((before) => settled(state, before));
           return state;
         })
         .catch(() => null),
@@ -267,16 +300,16 @@ export function useMainAction(
   }, [instance]);
 
   useEffect(() => {
-    void check();
-  }, [check]);
+    void check(watchOpening());
+  }, [check, watchOpening]);
 
   const idle = activity.status === "idle";
   useEffect(() => {
     if (!idle) return;
-    const recheck = () => void check();
-    window.addEventListener("focus", recheck);
-    return () => window.removeEventListener("focus", recheck);
-  }, [idle, check]);
+    const onFocus = () => void check(watchOpening());
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [idle, check, watchOpening]);
 
   const installing = activity.status === "installing";
   const joinedInstall = installing && activity.joined;
@@ -291,6 +324,7 @@ export function useMainAction(
     const before = latestActivity.current;
     const watchedBefore = before.status === "installing" ? before.watchedMs : 0;
     const startedAt = Date.now();
+    const isStillOpen = watchOpening();
     const apply = (current: InstallStatus) => {
       if (finished) return;
       const watchedMs =
@@ -321,9 +355,10 @@ export function useMainAction(
       );
       if (!ended) return;
       finished = true;
-      void settle().then(() => {
+      void settle(isStillOpen).then(() => {
+        if (!isStillOpen()) return;
         setActivity(IDLE);
-        void check();
+        void check(isStillOpen);
       });
     };
     const stop = onInstallStatus(instance, apply);
@@ -338,7 +373,7 @@ export function useMainAction(
       stop();
       clearInterval(timer);
     };
-  }, [instance, installing, joinedInstall, check, settle]);
+  }, [instance, installing, joinedInstall, check, settle, watchOpening]);
 
   const playing = activity.status === "playing";
   useEffect(() => {
@@ -359,15 +394,19 @@ export function useMainAction(
   }, [instance, joinedGame]);
 
   function play(
+    isStillOpen: StillOpen,
     server: string | null,
     world: string | null = null,
     quiet = false,
   ) {
-    setActivity({ status: "playing", joined: false, backingUp: false });
+    if (isStillOpen()) {
+      setActivity({ status: "playing", joined: false, backingUp: false });
+    }
     const report = backedUp.current;
     return startGame(instance, server, world, quiet).then((exit) => {
-      setActivity(IDLE);
       if (exit.backups) report(exit.backups);
+      if (!isStillOpen()) return;
+      setActivity(IDLE);
       if (exit.crashed) {
         setOutcome({ kind: "crashed", code: exit.code, cause: exit.cause });
       } else if (exit.postExit) {
@@ -387,6 +426,7 @@ export function useMainAction(
     if (refusal === "banned") return;
     const action = actionOf(pack);
     const report = finished.current;
+    const isStillOpen = watchOpening();
     setOutcome(null);
     setActivity({
       status: "installing",
@@ -397,7 +437,7 @@ export function useMainAction(
     });
     const started: Promise<InstallOutcome | null> =
       action === "play"
-        ? check().then((state) =>
+        ? check(isStillOpen).then((state) =>
             state !== null && state.action === "play"
               ? startInstall(instance, false)
               : null,
@@ -406,41 +446,46 @@ export function useMainAction(
     started
       .then((outcome) => {
         if (outcome === null) {
-          setActivity(IDLE);
+          if (isStillOpen()) setActivity(IDLE);
           return;
         }
         const replaced = replacedNames(outcome);
         if (action !== "play") {
-          return settle().then((state) => {
+          return settle(isStillOpen).then((state) => {
             if (state) {
               report({ purpose: action, version: state.installed, replaced });
             }
             if (playsAfterInstall && state?.action === "play") {
-              void check();
-              return play(server, world, quiet);
+              void recheck(isStillOpen);
+              return play(isStillOpen, server, world, quiet);
             }
+            if (!isStillOpen()) return;
             setActivity(IDLE);
-            void check();
+            void check(isStillOpen);
           });
         }
-        void check();
+        void recheck(isStillOpen);
         if (replaced.length > 0) {
           report({ purpose: "check", version: null, replaced });
         }
-        return play(server, world, quiet);
+        return play(isStillOpen, server, world, quiet);
       })
-      .catch((error: unknown) => fail(error, "action"));
+      .catch((error: unknown) => fail(error, "action", isStillOpen));
   }
 
   function join(server: string) {
+    const isStillOpen = watchOpening();
     startedWith.current = NOTHING_STARTED;
     setOutcome(null);
-    play(server).catch((error: unknown) => fail(error, "action"));
+    play(isStillOpen, server).catch((error: unknown) =>
+      fail(error, "action", isStillOpen),
+    );
   }
 
   function pick(version: string | null) {
     const purpose = version === null && pack?.installed ? "update" : "install";
     const report = finished.current;
+    const isStillOpen = watchOpening();
     setPicked(version);
     setOutcome(null);
     setActivity({
@@ -455,8 +500,7 @@ export function useMainAction(
       : installRelease(instance, version)
     )
       .then((outcome) =>
-        settle().then((state) => {
-          setActivity(IDLE);
+        settle(isStillOpen).then((state) => {
           if (state) {
             report({
               purpose,
@@ -464,14 +508,19 @@ export function useMainAction(
               replaced: replacedNames(outcome),
             });
           }
-          void check();
+          if (!isStillOpen()) return;
+          setActivity(IDLE);
+          void check(isStillOpen);
         }),
       )
-      .catch((error: unknown) => check().then(() => fail(error, "release")));
+      .catch((error: unknown) =>
+        recheck(isStillOpen).then(() => fail(error, "release", isStillOpen)),
+      );
   }
 
   function repair() {
     const report = finished.current;
+    const isStillOpen = watchOpening();
     setOutcome(null);
     setActivity({
       status: "installing",
@@ -482,8 +531,7 @@ export function useMainAction(
     });
     repairInstall(instance)
       .then((outcome) =>
-        settle().then((state) => {
-          setActivity(IDLE);
+        settle(isStillOpen).then((state) => {
           if (state) {
             report({
               purpose: "repair",
@@ -491,14 +539,17 @@ export function useMainAction(
               replaced: replacedNames(outcome),
             });
           }
-          void check();
+          if (!isStillOpen()) return;
+          setActivity(IDLE);
+          void check(isStillOpen);
         }),
       )
-      .catch((error: unknown) => fail(error, "repair"));
+      .catch((error: unknown) => fail(error, "repair", isStillOpen));
   }
 
   function remove() {
     const report = finished.current;
+    const isStillOpen = watchOpening();
     setOutcome(null);
     setActivity({
       status: "installing",
@@ -508,12 +559,14 @@ export function useMainAction(
       watchedMs: 0,
     });
     removePack(instance)
-      .then(() => gone.current())
+      .then(() => gone.current(instance))
       .then(() => {
-        setActivity(IDLE);
+        if (isStillOpen()) setActivity(IDLE);
         report({ purpose: "remove", version: null, replaced: [] });
       })
-      .catch((error: unknown) => check().then(() => fail(error, "remove")))
+      .catch((error: unknown) =>
+        recheck(isStillOpen).then(() => fail(error, "remove", isStillOpen)),
+      )
       .finally(() => setRemovals((count) => count + 1));
   }
 
@@ -545,7 +598,7 @@ export function useMainAction(
     else if (outcome.retry === "remove") remove();
     else {
       setOutcome(null);
-      void check();
+      void check(watchOpening());
     }
   }
 

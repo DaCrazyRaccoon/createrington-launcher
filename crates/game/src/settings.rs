@@ -576,6 +576,15 @@ pub(crate) async fn load_to_change<T: Stored>(path: &Path) -> io::Result<T> {
     }
 }
 
+/// The settings a write the player did not ask for starts from: the stored ones, the defaults when there is no file, and the error when the file is there but could not be read or holds nothing valid. Such a file stays where it is.
+pub(crate) async fn load_untouched<T: Stored>(path: &Path) -> io::Result<T> {
+    match read(path).await {
+        Ok(settings) => Ok(settings),
+        Err(Unreadable::Invalid) => Err(io::ErrorKind::InvalidData.into()),
+        Err(Unreadable::Io(error)) => Err(error),
+    }
+}
+
 /// The settings at the launcher's start, the defaults when there are none, and where the file was set aside when it held nothing valid.
 pub(crate) async fn load_at_start<T: Stored>(path: &Path) -> (T, Option<PathBuf>) {
     match read(path).await {

@@ -1,3 +1,42 @@
+## v0.5.3 (2026-11-15)
+
+### accounts
+
+- [fix] Keep the Xbox, XSTS and Minecraft tokens of a new sign-in only once its refresh token is saved and the account is entered, so a sign-in that fails halfway leaves no tokens behind
+- [fix] Clear every kept token of a removed account even when one of them cannot be removed, and report the first failure
+- [fix] Keep the stored sign-in when a sign-in is cancelled instead of counting the cancel as a failure that ends it
+
+### game
+
+- [fix] Follow and stop the game that a wrapper command starts, using a process group on Linux and a job object on Windows, so the launcher sees its window and Stop ends it together with the wrapper
+- [fix] Look for the game's window off the async runtime and retry the start while a just-written wrapper script is still open for writing
+- [fix] Leave a launcher settings file that is not valid in place when the window stores its last view or the launcher only reads it, instead of resetting it
+- [fix] Keep the main action, the finished install toast's Play and a removal with the instance they were started for when another instance is opened meanwhile
+- [fix] Send a player who has to apply to the apply page from the Library's Continue banner
+
+### content and library
+
+- [fix] Show the fresh contents after a list served from an old cache instead of keeping the stale one
+- [fix] Give Add instance each site's own categories, clear the filters when the site changes, and name the default sort CurseForge uses for a modpack search without a text
+- [fix] Stop the import step from naming a modpack install for an instance that has none, and name the launcher that was asked when its folders are not known
+- [fix] Round memory values in gigabytes to a tenth, including the memory an import shows
+- [fix] Keep the version in the title while the older-version alert on Versions fades out
+
+### screenshots, saves and schematics
+
+- [fix] Place a screenshot the game did not name by its local modified time instead of UTC
+- [fix] Say why a screenshot could not be deleted or copied, and notice an instance that vanished while Screenshots was open
+- [fix] Keep the listed worlds when their sizes cannot be measured
+- [fix] Treat a backup as automatic only when its name is the one the launcher gives a backup of that world, so a player's own backup of a world whose folder ends in .auto is no longer pruned
+- [fix] Remove the file of a schematic import that fails halfway
+- [fix] Stop the schematic viewer's keyboard shortcuts while one of its own dialogs is open
+- [fix] Write a schematic, thumbnail or block that fails to draw into launcher.log
+- [fix] Clear the thumbnails of screenshots and schematics with the cache, and count them in the cache size
+
+### ui
+
+- [remove] Drop the update tooltips from the sidebar's Versions and Contents entries, keeping the update count for screen readers
+
 ## v0.5.2 (2026-11-12)
 
 ### schematics

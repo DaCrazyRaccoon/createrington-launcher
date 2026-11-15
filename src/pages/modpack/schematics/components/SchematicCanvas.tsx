@@ -16,7 +16,7 @@ import {
 import type { Scene } from "@/lib/schematic/scene";
 import type { Solids } from "@/lib/schematic/walking";
 import { blockName, type SchematicView } from "@/lib/schematics";
-import { loadChunk } from "@/lib/uiLog";
+import { loadChunk, logError } from "@/lib/uiLog";
 import {
   pressesControl,
   isTypingIn,
@@ -45,6 +45,7 @@ interface SchematicCanvasProps {
   view: SchematicView | null;
   failure: string | null;
   label: string;
+  layered: boolean;
   highlighted: string | null;
   onHighlight: (name: string | null) => void;
   onOpenScreenshots?: () => void;
@@ -73,6 +74,7 @@ export function SchematicCanvas({
   view,
   failure,
   label,
+  layered,
   highlighted,
   onHighlight,
   onOpenScreenshots,
@@ -199,8 +201,10 @@ export function SchematicCanvas({
           fit(fitCamera(bounds), centerOf(bounds), view.size);
         }
       })
-      .catch(() => {
-        if (!stopped) setBroken(true);
+      .catch((error: unknown) => {
+        if (stopped) return;
+        logError("error", "schematic", error, `\nSchematic: ${name}`);
+        setBroken(true);
       });
     const resized = new ResizeObserver(() => redraw());
     resized.observe(element);
@@ -210,7 +214,7 @@ export function SchematicCanvas({
       scene.current?.dispose();
       scene.current = null;
     };
-  }, [view, fit, redraw, resume]);
+  }, [view, name, fit, redraw, resume]);
 
   useEffect(() => {
     themeRef.current = theme;
@@ -248,6 +252,7 @@ export function SchematicCanvas({
   };
 
   useEffect(() => {
+    if (layered) return;
     function onKeyDown(event: KeyboardEvent) {
       if (document.pointerLockElement || isTypingIn(event.target)) return;
       const action = viewerAction(event);
@@ -257,7 +262,7 @@ export function SchematicCanvas({
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [layered]);
 
   useEffect(() => {
     highlightRef.current = highlighted;

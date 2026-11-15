@@ -5,7 +5,7 @@ export type { CacheUsage };
 
 export const WEBVIEW_LATER = "goes when the launcher starts next";
 export const CACHE_HINT =
-  "What the content sites said about projects, the web cache of the window and leftover downloads";
+  "What the content sites said about projects, the web cache of the window, leftover downloads and the thumbnails of screenshots and schematics";
 
 export function cacheHint(usage: CacheUsage | null): string {
   return usage?.webviewClearing

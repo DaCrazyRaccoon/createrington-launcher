@@ -8,7 +8,7 @@ interface SidebarItemProps extends ComponentProps<"button"> {
   icon: ReactNode;
   label: string;
   hint?: string;
-  note?: string;
+  spokenNote?: string;
   failed?: boolean;
   section?: boolean;
   current?: boolean;
@@ -20,7 +20,7 @@ export function SidebarItem({
   icon,
   label,
   hint,
-  note,
+  spokenNote,
   failed,
   section,
   current,
@@ -32,19 +32,17 @@ export function SidebarItem({
   ...props
 }: SidebarItemProps) {
   const labelText = useRef<HTMLSpanElement>(null);
-  const extra = note ?? hint;
-  const named = extra ? `${label}: ${extra}` : label;
+  const named = hint ? `${label}: ${hint}` : label;
+  const spoken = spokenNote ? `${label}: ${spokenNote}` : named;
 
   return (
     <Hint
       text={named}
       side="right"
-      when={() =>
-        collapsed || note !== undefined || isCutOff(labelText.current)
-      }
+      when={() => collapsed || isCutOff(labelText.current)}
     >
       <NavItem
-        aria-label={collapsed || note ? named : undefined}
+        aria-label={collapsed || spokenNote ? spoken : undefined}
         aria-disabled={disabled || undefined}
         aria-current={current ? "page" : undefined}
         current={current}

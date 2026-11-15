@@ -86,9 +86,11 @@ export function useSaves(
         setWorlds(listedWorlds);
         setBackups(listedBackups);
         setFailed(false);
-        return worldSizes(instance).then((measured) => {
-          if (of === generation.current) setSizes(measured);
-        });
+        return worldSizes(instance)
+          .then((measured) => {
+            if (of === generation.current) setSizes(measured);
+          })
+          .catch(() => undefined);
       })
       .catch(() => {
         if (of !== generation.current) return;

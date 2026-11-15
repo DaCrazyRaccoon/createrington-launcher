@@ -68,7 +68,8 @@ export function useScreenshots(
     async remove(name) {
       try {
         await deleteScreenshot(instance, name);
-      } catch {
+      } catch (error) {
+        showFailure(error);
         return false;
       }
       setRows((now) => now?.filter((row) => row.name !== name) ?? now);
@@ -78,7 +79,8 @@ export function useScreenshots(
       try {
         await copyScreenshot(instance, name);
         return true;
-      } catch {
+      } catch (error) {
+        showFailure(error);
         return false;
       }
     },

@@ -1,5 +1,82 @@
 [
   {
+    "version": "0.5.3",
+    "date": "2026-11-15",
+    "summary": "A round of fixes for sign-in, wrapper commands, imports, screenshots, saves and schematics.",
+    "changes": [
+      {
+        "type": "fixed",
+        "title": "Sign-in leaves nothing behind",
+        "description": "Cancelling a sign-in no longer signs you out of a saved account, and removing an account now clears all of its sign-in data."
+      },
+      {
+        "type": "fixed",
+        "title": "Wrapper commands",
+        "description": "When the game is started through a wrapper command, the launcher now notices the game window and Stop ends the game too. The game also starts reliably right after a wrapper script was saved."
+      },
+      {
+        "type": "fixed",
+        "title": "Settings file kept safe",
+        "description": "A damaged launcher settings file is no longer overwritten just because the window was moved or the launcher read it."
+      },
+      {
+        "type": "fixed",
+        "title": "Actions stay with their instance",
+        "description": "Switching to another instance while one installs, plays or is removed no longer moves the button state, the Play button on the finished toast or the return to the Library to the wrong instance."
+      },
+      {
+        "type": "fixed",
+        "title": "Continue banner for new players",
+        "description": "A player who still has to apply is now taken to the application page from the Continue banner in the Library."
+      },
+      {
+        "type": "fixed",
+        "title": "Up to date Contents list",
+        "description": "Contents now replaces an old saved list with the fresh one as soon as it arrives."
+      },
+      {
+        "type": "fixed",
+        "title": "Add instance filters",
+        "description": "Each site now shows its own categories, filters reset when you switch sites, and CurseForge searches show the sort they actually use."
+      },
+      {
+        "type": "fixed",
+        "title": "Clearer imports",
+        "description": "Importing an instance without a modpack no longer says a modpack will be installed, memory is shown rounded (for example 4.5 GB), and an error about missing folders names the right launcher."
+      },
+      {
+        "type": "fixed",
+        "title": "Older version dialog",
+        "description": "The version number no longer disappears from the title while the older version warning closes."
+      },
+      {
+        "type": "fixed",
+        "title": "Screenshot order and errors",
+        "description": "Pictures the game did not name are sorted by your local time, failed deletes and copies now say why, and the page notices when its instance has been removed."
+      },
+      {
+        "type": "fixed",
+        "title": "Saves list and backups",
+        "description": "Worlds stay listed when their size cannot be measured, and your own backups of a world whose folder ends in .auto are no longer treated as automatic and cleaned up."
+      },
+      {
+        "type": "fixed",
+        "title": "Schematic fixes",
+        "description": "A failed schematic import no longer leaves a broken file behind, the viewer's keyboard shortcuts no longer fire behind its own dialogs, and drawing errors are written to the launcher log."
+      },
+      {
+        "type": "improved",
+        "title": "Clear cache includes thumbnails",
+        "description": "Clearing the cache now also removes the thumbnails of screenshots and schematics, and their size is shown."
+      },
+      {
+        "type": "removed",
+        "title": "Sidebar update tooltips",
+        "description": "Versions and Contents in the sidebar no longer show a tooltip about updates. The update markers stay."
+      }
+    ]
+  },
+  {
     "version": "0.5.2",
     "date": "2026-11-12",
     "summary": "Create: More Girder builds look like they do in the game, and schematics open faster.",

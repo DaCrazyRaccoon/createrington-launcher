@@ -20,7 +20,7 @@ const DECODERS: usize = 3;
 const TEMP_SUFFIX: &str = ".part";
 static PARTS: AtomicU64 = AtomicU64::new(0);
 
-/// The thumbnails the launcher made, in the cache folder: one JPEG per screenshot, told apart by the file's path, size and modified time, so a changed file gets a new one and the old one is simply never asked for again.
+/// The thumbnails the launcher made, in the cache folder: one JPEG per screenshot, told apart by the file's path, size and modified time, so a changed file gets a new one. The old one is never asked for again and stays until the player clears the cache.
 #[derive(Clone)]
 pub(crate) struct Thumbnails {
     folder: PathBuf,

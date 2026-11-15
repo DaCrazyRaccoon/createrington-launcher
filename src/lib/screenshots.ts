@@ -1,5 +1,6 @@
 import { invoke as invokeRaw } from "@tauri-apps/api/core";
 import type { ScreenshotRow } from "./generated/ScreenshotRow";
+import { invokeFor } from "./instances";
 import { invoke } from "./invoke";
 
 export type { ScreenshotRow };
@@ -7,29 +8,29 @@ export type { ScreenshotRow };
 const VIDEO_NAME_HEADER = "x-video-name";
 
 export function listScreenshots(instance: string): Promise<ScreenshotRow[]> {
-  return invoke<ScreenshotRow[]>("screenshots_list", { instance });
+  return invokeFor<ScreenshotRow[]>("screenshots_list", instance);
 }
 
 export function deleteScreenshot(
   instance: string,
   name: string,
 ): Promise<void> {
-  return invoke<void>("screenshot_delete", { instance, name });
+  return invokeFor<void>("screenshot_delete", instance, { name });
 }
 
 export function copyScreenshot(instance: string, name: string): Promise<void> {
-  return invoke<void>("screenshot_copy", { instance, name });
+  return invokeFor<void>("screenshot_copy", instance, { name });
 }
 
 export function revealScreenshot(
   instance: string,
   name: string,
 ): Promise<void> {
-  return invoke<void>("screenshot_reveal", { instance, name });
+  return invokeFor<void>("screenshot_reveal", instance, { name });
 }
 
 export function openScreenshotsFolder(instance: string): Promise<void> {
-  return invoke<void>("screenshots_folder_open", { instance });
+  return invokeFor<void>("screenshots_folder_open", instance);
 }
 
 export function saveScreenshot(
@@ -38,7 +39,7 @@ export function saveScreenshot(
   dataUrl: string,
 ): Promise<string> {
   const image = dataUrl.slice(dataUrl.indexOf(",") + 1);
-  return invoke<string>("screenshot_save", { instance, name, image });
+  return invokeFor<string>("screenshot_save", instance, { name, image });
 }
 
 export async function saveVideo(name: string, video: Blob): Promise<string> {

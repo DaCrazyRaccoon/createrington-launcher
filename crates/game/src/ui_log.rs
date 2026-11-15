@@ -30,6 +30,8 @@ pub enum UiSource {
     Command,
     /// A part of the window that loads on demand could not be loaded.
     Chunk,
+    /// A schematic, or one block of it, could not be drawn.
+    Schematic,
 }
 
 impl UiSource {
@@ -40,6 +42,7 @@ impl UiSource {
             Self::Promise => "promise",
             Self::Command => "command",
             Self::Chunk => "chunk",
+            Self::Schematic => "schematic",
         }
     }
 }
@@ -109,6 +112,17 @@ mod tests {
         assert_eq!(
             report.line(&share()),
             "command: auth_restore failed: network"
+        );
+    }
+
+    #[test]
+    fn schematic_that_could_not_be_drawn_is_named_as_one() {
+        let sent = r#"{"level":"error","source":"schematic","message":"Error: no shader\nSchematic: house"}"#;
+        let report: UiReport = serde_json::from_str(sent).expect("report");
+        assert_eq!(report.source, UiSource::Schematic);
+        assert_eq!(
+            report.line(&share()),
+            "schematic: Error: no shader\nSchematic: house"
         );
     }
 

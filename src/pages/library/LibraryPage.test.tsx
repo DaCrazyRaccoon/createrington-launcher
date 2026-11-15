@@ -1,0 +1,105 @@
+import { screen, waitFor } from "@testing-library/react";
+import { describe, expect, test, vi } from "vitest";
+import { InstanceContext, type InstanceState } from "@/hooks/use-instance";
+import type { Modpack } from "@/lib/modpack";
+import { DEFAULT_CONTENT } from "@/lib/settings";
+import type { LibraryEntry } from "@/pages/library/hooks/use-library";
+import { renderWith } from "@/test/render";
+import { LibraryPage } from "./LibraryPage";
+
+const MODPACK: Modpack = {
+  name: "Createrington",
+  icon: "",
+  fallbackIcon: "",
+  picture: "",
+  lightPicture: "",
+  wordmark: "",
+  branded: false,
+};
+
+const PLAYED: LibraryEntry = {
+  id: "createrington",
+  name: "Createrington",
+  modpack: MODPACK,
+  about: null,
+  game: "NeoForge 1.21.1",
+  lastPlayed: 1_792_764_922,
+  summary: "Up to date",
+  tone: "ready",
+  progress: null,
+  action: "play",
+  refusal: null,
+  behind: false,
+  label: "Play",
+  busy: false,
+  playing: false,
+  known: true,
+};
+
+const HAS_TO_APPLY: LibraryEntry = {
+  ...PLAYED,
+  refusal: "apply",
+  label: "Apply to join",
+};
+
+function renderPage(entry: LibraryEntry) {
+  const onRun = vi.fn();
+  const state = {
+    library: {
+      entries: [entry],
+      featured: [],
+      featuredFailed: false,
+      playing: null,
+      refresh: () => undefined,
+    },
+    profile: { membership: "not-a-member" },
+    curseforge: "app",
+    content: DEFAULT_CONTENT,
+  } as unknown as InstanceState;
+  const rendered = renderWith(
+    <InstanceContext.Provider value={state}>
+      <LibraryPage
+        notice={null}
+        onOpen={() => undefined}
+        onRun={onRun}
+        onStop={() => undefined}
+        onInstallPack={() => Promise.resolve()}
+        onCreated={() => Promise.resolve()}
+        onImported={() => Promise.resolve()}
+        onOpenSettings={() => undefined}
+      />
+    </InstanceContext.Provider>,
+    { apply_open: null },
+  );
+  return { ...rendered, onRun };
+}
+
+describe("LibraryPage, the Continue banner", () => {
+  test("runs the instance that was played last", async () => {
+    const { user, onRun } = renderPage(PLAYED);
+
+    await user.click(screen.getByRole("button", { name: "Play" }));
+
+    expect(onRun).toHaveBeenCalledWith("createrington");
+  });
+
+  test("opens the apply page for a player who has to apply", async () => {
+    const { user, backend, onRun } = renderPage(HAS_TO_APPLY);
+
+    await user.click(screen.getByRole("button", { name: "Apply to join" }));
+
+    await waitFor(() => expect(backend.argsOf("apply_open")).toHaveLength(1));
+    expect(onRun).not.toHaveBeenCalled();
+  });
+
+  test("opens the apply page from the instance's tile as well", async () => {
+    const { user, backend, onRun } = renderPage(HAS_TO_APPLY);
+
+    await user.click(
+      screen.getByRole("button", { name: "Apply to join Createrington" }),
+    );
+
+    await waitFor(() => expect(backend.argsOf("apply_open")).toHaveLength(1));
+    expect(onRun).not.toHaveBeenCalled();
+  });
+});

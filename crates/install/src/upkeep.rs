@@ -22,7 +22,9 @@ pub struct CacheUsage {
     pub webview: u64,
     /// Downloads an interrupted install left behind.
     pub leftovers: u64,
-    /// The three together.
+    /// What the launcher made of the player's own files: the thumbnails of screenshots and schematics, and what the schematic viewer draws them from.
+    pub previews: u64,
+    /// The four together.
     pub total: u64,
     /// Whether the web cache is already due to go when the launcher starts next.
     pub webview_clearing: bool,
@@ -39,16 +41,21 @@ fn measure(layout: &Layout) -> CacheUsage {
     let projects = sqlite_size(&layout.projects());
     let webview = folder_size(&layout.webview());
     let leftovers = leftovers(layout).iter().map(|(_, size)| size).sum();
+    let previews = kept_folders(layout)
+        .iter()
+        .map(|folder| folder_size(folder))
+        .sum();
     CacheUsage {
         projects,
         webview,
         leftovers,
-        total: projects + webview + leftovers,
+        previews,
+        total: projects + webview + leftovers + previews,
         webview_clearing: marker(layout).exists(),
     }
 }
 
-/// Empties the cache. The project cache is emptied through its connection and the leftover downloads go now; the web cache is in use by the window, so it is marked to go when the launcher starts next. The caller holds the shared folder with nothing running.
+/// Empties the cache. The project cache is emptied through its connection, and the leftover downloads and the folders the launcher keeps what it made in go now; the web cache is in use by the window, so it is marked to go when the launcher starts next. The caller holds the shared folder with nothing running.
 pub(crate) async fn clear(shared: &Shared) -> Result<(), InstallError> {
     shared
         .cache
@@ -56,16 +63,23 @@ pub(crate) async fn clear(shared: &Shared) -> Result<(), InstallError> {
         .await
         .map_err(|error| InstallError::Disk(io::Error::other(error)))?;
     let layout = shared.layout.clone();
-    let clearing = move || {
-        for (path, _) in leftovers(&layout) {
-            fs::remove_file(&path)?;
-        }
-        fs::write(marker(&layout), b"")
-    };
-    tokio::task::spawn_blocking(clearing)
+    tokio::task::spawn_blocking(move || clear_files(&layout))
         .await
         .map_err(|error| InstallError::Disk(io::Error::other(error)))?
         .map_err(InstallError::Disk)
+}
+
+fn clear_files(layout: &Layout) -> io::Result<()> {
+    for (path, _) in leftovers(layout) {
+        fs::remove_file(&path)?;
+    }
+    for folder in kept_folders(layout) {
+        match fs::remove_dir_all(&folder) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+    }
+    fs::write(marker(layout), b"")
 }
 
 /// Deletes the web cache of the window when `clear` marked it: at the start of the launcher, before the window is built. Answers whether it went.
@@ -124,6 +138,19 @@ fn folder_size(folder: &Path) -> u64 {
         .sum()
 }
 
+fn kept_folders(layout: &Layout) -> Vec<PathBuf> {
+    let webview = layout.webview();
+    let Ok(entries) = fs::read_dir(layout.cache()) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path())
+        .filter(|folder| *folder != webview)
+        .collect()
+}
+
 fn leftovers(layout: &Layout) -> Vec<(PathBuf, u64)> {
     let mut found = Vec::new();
     for folder in [layout.shared(), layout.instances()] {
@@ -173,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn the_usage_counts_the_project_cache_the_web_cache_and_the_leftovers() {
+    fn the_usage_counts_the_project_cache_the_web_cache_the_leftovers_and_what_was_made() {
         let dir = scratch_dir("upkeep-usage");
         let layout = Layout::new(&dir);
         written(&layout.projects(), 100);
@@ -201,6 +228,9 @@ mod tests {
                 .join("x.part"),
             9,
         );
+        written(&layout.cache().join("thumbnails").join("a.jpg"), 40);
+        written(&layout.cache().join("schematic-meshes").join("b.bin"), 2);
+        written(&layout.cache().join("servers.sqlite"), 1000);
 
         let usage = measure(&layout);
 
@@ -210,7 +240,8 @@ mod tests {
                 projects: 120,
                 webview: 300,
                 leftovers: 12,
-                total: 432,
+                previews: 42,
+                total: 474,
                 webview_clearing: false,
             }
         );
@@ -218,6 +249,47 @@ mod tests {
             measure(&Layout::new(dir.join("missing"))),
             CacheUsage::default()
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_clear_removes_what_the_launcher_made_and_the_leftovers_and_marks_the_web_cache() {
+        let dir = scratch_dir("upkeep-clear");
+        let layout = Layout::new(&dir);
+        let cache = layout.cache();
+        written(&cache.join("thumbnails").join("a.jpg"), 40);
+        written(&cache.join("schematic-atlases").join("b.png"), 30);
+        written(&cache.join("schematic-meshes").join("c.bin"), 2);
+        written(&cache.join("servers.sqlite"), 1000);
+        written(&layout.webview().join("Cache").join("data_0"), 300);
+        written(&layout.shared().join("minecraft").join("client.jar"), 50);
+        written(
+            &layout.shared().join("minecraft").join("client.jar.part"),
+            7,
+        );
+        assert_eq!(measure(&layout).previews, 72);
+
+        clear_files(&layout).unwrap();
+
+        assert_eq!(
+            measure(&layout),
+            CacheUsage {
+                webview: 300,
+                total: 300,
+                webview_clearing: true,
+                ..CacheUsage::default()
+            }
+        );
+        for gone in ["thumbnails", "schematic-atlases", "schematic-meshes"] {
+            assert!(!cache.join(gone).exists(), "{gone}");
+        }
+        assert!(cache.join("servers.sqlite").is_file());
+        assert!(layout
+            .shared()
+            .join("minecraft")
+            .join("client.jar")
+            .is_file());
+        clear_files(&layout).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
 

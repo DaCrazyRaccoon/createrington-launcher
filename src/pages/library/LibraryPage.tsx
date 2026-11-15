@@ -204,7 +204,7 @@ export function LibraryPage({
               played={playedLabel(recent.lastPlayed)}
               gameRunning={gameRunning}
               onOpen={() => onOpen(recent.id)}
-              onRun={() => onRun(recent.id)}
+              onRun={() => run(recent)}
               onStop={() => onStop(recent.id, recent.name)}
             />
           )}

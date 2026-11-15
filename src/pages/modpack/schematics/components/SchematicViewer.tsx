@@ -142,12 +142,14 @@ export function SchematicViewer({
       then,
     });
   const guarded = (go: () => void) => (swapCount > 0 ? askDiscard(go) : go());
+  const layered =
+    picking !== null || saving || discarding.open || deleting.open;
 
   useViewerKeys(dialog, {
     previous: hasPrevious ? () => guarded(() => onStep(position - 2)) : null,
     next: hasNext ? () => guarded(() => onStep(position)) : null,
     close: () => guarded(onClose),
-    layered: picking !== null || saving || discarding.open || deleting.open,
+    layered,
   });
 
   useEffect(() => {
@@ -231,6 +233,7 @@ export function SchematicViewer({
           view={view}
           failure={failure}
           label={label}
+          layered={layered}
           highlighted={highlighted}
           onHighlight={setHighlighted}
           onOpenScreenshots={onOpenScreenshots}

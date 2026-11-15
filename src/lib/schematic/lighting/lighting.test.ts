@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { vec3 } from "gl-matrix";
 import { BlockState, type BlockPos } from "deepslate/core";
 import { Vector } from "deepslate/math";
@@ -20,9 +20,13 @@ import {
   type Extent,
   type MeshedBlock,
   type OpaqueAt,
+  type PartLighting,
   type Water,
 } from ".";
+import { logError } from "../../uiLog";
 import { FastMesh, type Packed } from "./mesh";
+
+vi.mock("../../uiLog", () => ({ logError: vi.fn() }));
 
 function face(points: [number, number, number][]): Quad {
   const [a, b, c, d] = points.map(([x, y, z]) => new Vector(x, y, z));
@@ -204,7 +208,7 @@ interface Put {
   properties?: Record<string, string>;
 }
 
-function meshing(puts: Put[], water?: Water) {
+function meshing(puts: Put[], water?: Water, adjust?: PartLighting["adjust"]) {
   const states = puts.map(
     (put) => new BlockState(put.name, put.properties ?? {}),
   );
@@ -223,6 +227,7 @@ function meshing(puts: Put[], water?: Water) {
     materialOf: (palette) => palette + 10,
     cellOf: (x, y, z) => x * 100 + y * 10 + z,
     water,
+    adjust,
   });
   return { mesher, blocks };
 }
@@ -304,6 +309,27 @@ describe("ChunkMesher", () => {
     expect(opaque.count).toBe(5);
     expect(facing(opaque, [1, 0, 0])).toBe(1);
     expect(facing(opaque, [0, -1, 0])).toBe(0);
+  });
+
+  it("leaves out a block that cannot be meshed and writes why into the log", () => {
+    const failure = new Error("no texture");
+    const { mesher, blocks } = meshing(
+      [{ pos: [0, 0, 0], name: STONE }],
+      undefined,
+      () => {
+        throw failure;
+      },
+    );
+
+    const { opaque } = mesher.mesh(blocks, false);
+
+    expect(opaque.count).toBe(0);
+    expect(logError).toHaveBeenCalledWith(
+      "warn",
+      "schematic",
+      failure,
+      expect.stringContaining("Block: test:stone"),
+    );
   });
 
   it("culls a dry block's face toward a full block", () => {

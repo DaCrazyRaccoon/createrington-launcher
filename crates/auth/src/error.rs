@@ -174,10 +174,7 @@ impl AuthError {
 
     /// True when the stored refresh token must not be kept.
     pub(crate) fn invalidates_stored_token(&self) -> bool {
-        matches!(
-            self,
-            Self::Cancelled | Self::SessionExpired | Self::Xsts(_) | Self::NotOwned
-        )
+        matches!(self, Self::SessionExpired | Self::Xsts(_) | Self::NotOwned)
     }
 }
 
@@ -374,9 +371,9 @@ mod tests {
     #[test]
     fn account_level_failures_invalidate_the_stored_token() {
         assert!(AuthError::SessionExpired.invalidates_stored_token());
-        assert!(AuthError::Cancelled.invalidates_stored_token());
         assert!(AuthError::NotOwned.invalidates_stored_token());
         assert!(AuthError::Xsts(XstsError::ChildAccount).invalidates_stored_token());
+        assert!(!AuthError::Cancelled.invalidates_stored_token());
         assert!(!AuthError::AppUnavailable.invalidates_stored_token());
         assert!(!AuthError::TimedOut.invalidates_stored_token());
         assert!(!AuthError::Service {
