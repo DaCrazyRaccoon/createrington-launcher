@@ -15,6 +15,7 @@ export interface Contents {
 interface Loaded {
   items: ContentRow[];
   round: number;
+  outdated: boolean;
 }
 
 export function useContents(
@@ -51,18 +52,19 @@ export function useContents(
   }
 
   useEffect(() => {
-    if (!active) return;
-    if (loaded?.round === round || failedRound === round) return;
+    if (!active || failedRound === round) return;
+    const held = loaded?.round === round ? loaded : null;
+    if (held && !held.outdated) return;
 
+    const refresh = held !== null;
     let stale = false;
-    getContents(instance, false)
+    getContents(instance, refresh)
       .then((answer) => {
         if (stale) return;
-        setLoaded({ items: answer.items, round });
-        if (!answer.stale) return;
-        return getContents(instance, true).then((refreshed) => {
-          if (stale) return;
-          setLoaded({ items: refreshed.items, round });
+        setLoaded({
+          items: answer.items,
+          round,
+          outdated: !refresh && answer.stale,
         });
       })
       .catch(() => {
