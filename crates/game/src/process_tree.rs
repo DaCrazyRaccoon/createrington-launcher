@@ -165,7 +165,10 @@ mod tests {
     use std::{process::Stdio, time::Duration};
 
     use super::*;
-    use crate::testing::{hook_script, scratch_dir, wrapper_script};
+    use crate::{
+        hooks,
+        testing::{hook_script, scratch_dir, wrapper_script},
+    };
 
     async fn until(mut reached: impl FnMut() -> bool) -> bool {
         let waited = async {
@@ -188,7 +191,7 @@ mod tests {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         ProcessTree::prepare(&mut command);
-        let mut first = command.spawn().unwrap();
+        let mut first = hooks::spawn(&mut command).await.unwrap();
         let tree = ProcessTree::of(&first);
         let wrapper = first.id().unwrap();
 
@@ -220,7 +223,7 @@ mod tests {
             .stderr(Stdio::null())
             .kill_on_drop(true);
         ProcessTree::prepare(&mut command);
-        let mut first = command.spawn().unwrap();
+        let mut first = hooks::spawn(&mut command).await.unwrap();
 
         {
             let _let_go = ProcessTree::of(&first);

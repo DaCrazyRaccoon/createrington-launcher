@@ -166,7 +166,8 @@ impl Game {
             .stdout(output)
             .stderr(errors);
         ProcessTree::prepare(&mut command);
-        let mut game = command.spawn().map_err(|error| match wrapper.is_empty() {
+        let started = hooks::spawn(&mut command).await;
+        let mut game = started.map_err(|error| match wrapper.is_empty() {
             true => GameError::Start(error),
             false => GameError::Hook(HookFailure {
                 hook: Hook::Wrapper,

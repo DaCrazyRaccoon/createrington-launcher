@@ -260,7 +260,8 @@ pub(crate) fn fill(word: &str, variables: &[(&'static str, String)]) -> String {
     filled
 }
 
-async fn spawn(command: &mut Command) -> io::Result<Child> {
+/// Starts the command, and tries again for a moment while its file is still open for writing.
+pub(crate) async fn spawn(command: &mut Command) -> io::Result<Child> {
     let mut tried = 0;
     loop {
         match command.spawn() {
