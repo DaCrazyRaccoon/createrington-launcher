@@ -8,6 +8,7 @@ import type { OtherLauncher } from "./generated/OtherLauncher";
 import { LOADER_LABELS } from "./contents";
 import { invokeInTurn } from "./instances";
 import { invoke } from "./invoke";
+import { gigabytes } from "./memory";
 import { sizeLabel } from "./saves";
 
 export type {
@@ -53,7 +54,6 @@ export const KIND_LABELS: Record<ImportKind, string> = {
 };
 
 const UNTICKED: ImportKind[] = ["other"];
-const MB_PER_GB = 1024;
 const MS_PER_SECOND = 1000;
 const MS_PER_DAY = 86_400_000;
 const DAY: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
@@ -144,7 +144,7 @@ export function holdingLine(
         ? `Mods you added, ${holding.off} switched off`
         : "Mods you added";
     case "memory":
-      return `${Number((count / MB_PER_GB).toFixed(1))} GB of memory`;
+      return `${gigabytes(count)} of memory`;
     case "other":
     case "maps":
       return namesLine(holding.names, holding.entries.length);
