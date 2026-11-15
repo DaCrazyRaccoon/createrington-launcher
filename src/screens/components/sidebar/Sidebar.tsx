@@ -121,13 +121,13 @@ export function Sidebar({
         >
           {SECTIONS.filter((section) => !hidden.includes(section.page)).map(
             (section) => {
-              const note =
+              const spokenNote =
                 section.page === "versions" && action.behind
                   ? NEWER_NOTE
                   : section.page === "contents" && contentUpdates > 0
                     ? updatesNote(contentUpdates)
                     : undefined;
-              const newer = note !== undefined;
+              const newer = spokenNote !== undefined;
               return (
                 <SidebarItem
                   key={section.page}
@@ -140,7 +140,7 @@ export function Sidebar({
                     )
                   }
                   label={section.label}
-                  note={note}
+                  spokenNote={spokenNote}
                   current={navigation.page === section.page}
                   collapsed={collapsed}
                   trailing={
