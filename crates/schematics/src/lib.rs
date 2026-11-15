@@ -529,14 +529,20 @@ fn copy_new(folder: &Path, stem: &str, source: &Path) -> Result<String, Schemati
             0 => format!("{stem}.{EXTENSION}"),
             count => format!("{stem} ({count}).{EXTENSION}"),
         };
+        let target = folder.join(&name);
         match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(folder.join(&name))
+            .open(&target)
         {
             Ok(mut file) => {
-                let mut from = fs::File::open(source).map_err(SchematicsError::Import)?;
-                std::io::copy(&mut from, &mut file).map_err(SchematicsError::Import)?;
+                let copied =
+                    fs::File::open(source).and_then(|mut from| std::io::copy(&mut from, &mut file));
+                if let Err(error) = copied {
+                    drop(file);
+                    let _ = fs::remove_file(&target);
+                    return Err(SchematicsError::Import(error));
+                }
                 return Ok(name);
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,

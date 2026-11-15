@@ -11,9 +11,9 @@ use tauri::{AppHandle, Manager, State};
 
 use super::{instance_if_not_running, site_of};
 
-fn roots() -> Result<Roots, ImportError> {
+fn roots(launcher: Launcher) -> Result<Roots, ImportError> {
     Roots::of_user().ok_or_else(|| ImportError::Unreadable {
-        launcher: Launcher::Curseforge,
+        launcher,
         source: io::Error::other("the user's folders are not known"),
     })
 }
@@ -26,12 +26,12 @@ async fn offers(auth: &Auth) -> Vec<PackOffer> {
 }
 
 async fn found(launcher: Launcher, folder: &str, auth: &Auth) -> Result<Found, ImportError> {
-    launcher_import::find(&roots()?, launcher, folder, &offers(auth).await).await
+    launcher_import::find(&roots(launcher)?, launcher, folder, &offers(auth).await).await
 }
 
 #[tauri::command]
 pub async fn import_scan(launcher: Launcher, auth: State<'_, Auth>) -> Result<Scan, ImportFailure> {
-    Ok(launcher_import::scan(&roots()?, launcher, &offers(&auth).await).await?)
+    Ok(launcher_import::scan(&roots(launcher)?, launcher, &offers(&auth).await).await?)
 }
 
 #[tauri::command]
@@ -80,7 +80,7 @@ pub async fn import_start(
         return Err(InstallError::GameRunning.into());
     }
     let offers = offers(app.state::<Auth>().inner()).await;
-    let found = launcher_import::find(&roots()?, launcher, &folder, &offers).await?;
+    let found = launcher_import::find(&roots(launcher)?, launcher, &folder, &offers).await?;
     let started =
         launcher_import::start(&installers, &instances, &found, &kinds, &offers, |source| {
             site_of(&app, source)

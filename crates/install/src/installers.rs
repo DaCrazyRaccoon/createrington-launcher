@@ -313,7 +313,7 @@ impl Installers {
         tidy::tidy(&self.shared).await
     }
 
-    /// Empties the cache: what the sites said about projects, the leftovers of interrupted downloads, and the web cache of the window, which goes when the launcher starts next. Refused with `InProgress` while an install holds the shared folder or a run of any instance is on, and with `GameRunning` while `game_running` says a game is.
+    /// Empties the cache: what the sites said about projects, the leftovers of interrupted downloads, the thumbnails and what else the launcher made of the player's files, and the web cache of the window, which goes when the launcher starts next. Refused with `InProgress` while an install holds the shared folder or a run of any instance is on, and with `GameRunning` while `game_running` says a game is.
     pub async fn clear_cache(
         &self,
         game_running: impl FnOnce() -> bool,

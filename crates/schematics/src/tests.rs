@@ -581,6 +581,28 @@ async fn an_import_copies_schematics_under_free_names_and_refuses_other_files() 
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn a_copy_that_fails_leaves_no_file_under_the_name_it_took() {
+    let dir = scratch("import-cut-off");
+    let folder = dir.join("schematics");
+    fs::create_dir_all(&folder).unwrap();
+    let unreadable = dir.join("folder.nbt");
+    fs::create_dir_all(&unreadable).unwrap();
+
+    let failed = copy_new(&folder, "ship", &unreadable);
+    assert!(
+        matches!(failed, Err(SchematicsError::Import(_))),
+        "{failed:?}"
+    );
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+
+    fs::write(dir.join("ship.nbt"), structure_nbt()).unwrap();
+    let copied = copy_new(&folder, "ship", &dir.join("ship.nbt")).unwrap();
+    assert_eq!(copied, "ship.nbt");
+    assert_eq!(fs::read(folder.join(&copied)).unwrap(), structure_nbt());
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn names_from_the_window_never_leave_the_folder_and_a_delete_removes_the_file() {
     let dir = scratch("names");

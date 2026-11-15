@@ -357,6 +357,53 @@ async fn nothing_changes_while_the_game_runs_or_another_change_does() {
 }
 
 #[tokio::test]
+async fn the_players_own_backup_of_a_world_whose_folder_ends_in_auto_is_not_pruned() {
+    let dir = scratch("auto-folder");
+    let instance = instance_in(&dir).await;
+    let played = world(&instance, "Base.auto", "Base");
+    let saves = Saves::new();
+    let level = played.join(files::LEVEL_DAT);
+    let saved_at = |seconds: u64| {
+        fs::File::options()
+            .write(true)
+            .open(&level)
+            .unwrap()
+            .set_modified(UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+            .unwrap();
+    };
+    saved_at(1_000);
+    let manual = saves.back_up(&instance, "Base.auto", idle).await.unwrap();
+    assert!(manual.file.ends_with("_Base.auto.zip"), "{}", manual.file);
+    assert!(!manual.automatic);
+
+    let before = saves.worlds_before(&instance).await;
+    for round in 1..=3u64 {
+        saved_at(1_000 + round);
+        let made = saves
+            .back_up_played(&instance, before.clone(), Some(1), |_| {})
+            .await
+            .unwrap();
+        let backup = &made.backups[0];
+        assert!(backup.automatic, "{}", backup.file);
+        assert!(
+            backup.file.contains("_Base.auto") && backup.file.ends_with(".auto.zip"),
+            "{}",
+            backup.file
+        );
+        assert_ne!(backup.file, manual.file);
+        assert_eq!(made.removed.len(), usize::from(round > 1));
+        assert!(!made.removed.contains(&manual.file), "round {round}");
+    }
+
+    let listed = saves.backups(&instance).await.unwrap();
+    let own: Vec<&Backup> = listed.iter().filter(|backup| !backup.automatic).collect();
+    assert_eq!(own.len(), 1, "{listed:?}");
+    assert_eq!(own[0].file, manual.file);
+    assert_eq!(listed.len(), 2);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
 async fn the_worlds_the_game_saved_are_backed_up_and_only_the_last_few_automatic_ones_stay() {
     let dir = scratch("auto-backups");
     let instance = instance_in(&dir).await;

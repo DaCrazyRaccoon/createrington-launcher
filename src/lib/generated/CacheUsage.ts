@@ -17,7 +17,11 @@ export type CacheUsage = {
    */
   leftovers: number;
   /**
-   * The three together.
+   * What the launcher made of the player's own files: the thumbnails of screenshots and schematics, and what the schematic viewer draws them from.
+   */
+  previews: number;
+  /**
+   * The four together.
    */
   total: number;
   /**
