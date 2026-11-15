@@ -9,6 +9,7 @@ interface SidebarItemProps extends ComponentProps<"button"> {
   label: string;
   hint?: string;
   note?: string;
+  spokenNote?: string;
   failed?: boolean;
   section?: boolean;
   current?: boolean;
@@ -21,6 +22,7 @@ export function SidebarItem({
   label,
   hint,
   note,
+  spokenNote,
   failed,
   section,
   current,
@@ -34,6 +36,7 @@ export function SidebarItem({
   const labelText = useRef<HTMLSpanElement>(null);
   const extra = note ?? hint;
   const named = extra ? `${label}: ${extra}` : label;
+  const spoken = spokenNote ? `${label}: ${spokenNote}` : named;
 
   return (
     <Hint
@@ -44,7 +47,7 @@ export function SidebarItem({
       }
     >
       <NavItem
-        aria-label={collapsed || note ? named : undefined}
+        aria-label={collapsed || note || spokenNote ? spoken : undefined}
         aria-disabled={disabled || undefined}
         aria-current={current ? "page" : undefined}
         current={current}
