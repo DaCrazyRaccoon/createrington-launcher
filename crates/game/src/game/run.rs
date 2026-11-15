@@ -1,4 +1,4 @@
-use std::{future::Future, process::Stdio, time::Duration};
+use std::{future::Future, process::Stdio, sync::Arc, time::Duration};
 
 use launcher_install::{Instance, LaunchProfile};
 use tokio::{
@@ -174,7 +174,7 @@ impl Game {
                 output: String::new(),
             }),
         })?;
-        let tree = ProcessTree::of(&game);
+        let tree = Arc::new(ProcessTree::of(&game));
         drop(player);
         log::info!("{headline}");
         self.note_played(instance).await;
@@ -200,7 +200,9 @@ impl Game {
                     }
                 }
                 _ = poll.tick(), if on_window.is_some() => {
-                    let shown = (self.has_window)(&tree.processes());
+                    let (has_window, looked_in) = (self.has_window, tree.clone());
+                    let look = move || has_window(&looked_in.processes());
+                    let shown = tokio::task::spawn_blocking(look).await.unwrap_or(false);
                     if shown || Instant::now() > give_up {
                         if let Some(on_window) = on_window.take().filter(|_| shown) {
                             counted = Some(Counted::now());
