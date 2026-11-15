@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { Membership } from "@/lib/auth";
 import type { GameExit } from "@/lib/game";
 import type { InstallStatus, PackState, ReleaseGame } from "@/lib/install";
-import { deferred, fails, type Commands } from "@/test/backend";
+import { deferred, fails, type Args, type Commands } from "@/test/backend";
 import { renderHookWith } from "@/test/render";
 import { useMainAction } from "./use-main-action";
 
@@ -64,22 +64,29 @@ const CLEAN_EXIT: GameExit = {
 };
 
 interface Setup {
+  instance?: () => string;
   ours?: boolean;
   membership?: Membership;
   commands?: Commands;
 }
 
-function start({ ours = true, membership = "member", commands = {} }: Setup) {
+function start({
+  instance = () => "pack",
+  ours = true,
+  membership = "member",
+  commands = {},
+}: Setup) {
   const onFinished = vi.fn();
+  const onGone = vi.fn(() => Promise.resolve());
   const rendered = renderHookWith(
     () =>
       useMainAction(
-        "pack",
+        instance(),
         ours,
         membership,
         true,
         () => undefined,
-        () => Promise.resolve(),
+        onGone,
         onFinished,
         () => undefined,
         () => undefined,
@@ -90,7 +97,17 @@ function start({ ours = true, membership = "member", commands = {} }: Setup) {
       ...commands,
     },
   );
-  return { ...rendered, onFinished };
+  return { ...rendered, onFinished, onGone };
+}
+
+const OTHER_OUTDATED: PackState = { ...OUTDATED, installed: "1.3.3" };
+
+function stateOf(states: Record<string, PackState>) {
+  return ({ instance }: Args) => states[String(instance)];
+}
+
+function calm() {
+  return act(() => new Promise<void>((done) => setTimeout(done, 20)));
 }
 
 describe("useMainAction for our pack", () => {
@@ -321,5 +338,187 @@ describe("useMainAction for another pack", () => {
 
     expect(result.current.refusal).toBeNull();
     expect(result.current.label).toBe("Install");
+  });
+});
+
+describe("useMainAction when another instance is opened", () => {
+  test("leaves a running install with the instance it was started for", async () => {
+    const install = deferred<{ replaced: [] }>();
+    const states = { pack: NOT_INSTALLED, other: OTHER_OUTDATED };
+    let open = "pack";
+    const { result, rerender, backend, onFinished } = start({
+      instance: () => open,
+      commands: {
+        pack_state: stateOf(states),
+        install_start: () => install.promise,
+      },
+    });
+    await waitFor(() => expect(result.current.label).toBe("Install"));
+    act(() => result.current.run());
+    await waitFor(() =>
+      expect(backend.argsOf("install_start")).toHaveLength(1),
+    );
+
+    open = "other";
+    rerender();
+
+    expect(result.current.busy).toBe(false);
+    await waitFor(() => expect(result.current.checked).toBe(true));
+    expect(result.current.label).toBe("Update");
+    expect(result.current.progress).toBeNull();
+
+    states.pack = UP_TO_DATE;
+    await act(async () => install.resolve({ replaced: [] }));
+    await waitFor(() =>
+      expect(onFinished).toHaveBeenCalledWith({
+        purpose: "install",
+        version: "1.3.4",
+        replaced: [],
+      }),
+    );
+    await calm();
+
+    expect(result.current.label).toBe("Update");
+    expect(result.current.installed).toBe("1.3.3");
+    expect(result.current.checked).toBe(true);
+    expect(result.current.busy).toBe(false);
+  });
+
+  test("leaves a running game, and its crash, with the instance it was started for", async () => {
+    const game = deferred<GameExit>();
+    const states = { pack: UP_TO_DATE, other: OTHER_OUTDATED };
+    let open = "pack";
+    const { result, rerender } = start({
+      instance: () => open,
+      commands: {
+        pack_state: stateOf(states),
+        install_start: { replaced: [] },
+        game_start: () => game.promise,
+      },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+    act(() => result.current.run());
+    await waitFor(() => expect(result.current.label).toBe("Stop"));
+
+    open = "other";
+    rerender();
+
+    expect(result.current.playing).toBe(false);
+    await waitFor(() => expect(result.current.checked).toBe(true));
+    expect(result.current.label).toBe("Update");
+
+    await act(async () =>
+      game.resolve({ ...CLEAN_EXIT, crashed: true, code: 1 }),
+    );
+    await calm();
+
+    expect(result.current.outcome).toBeNull();
+    expect(result.current.label).toBe("Update");
+  });
+
+  test("starts the game it was asked for after the check, without showing it on the instance opened since", async () => {
+    const verified = deferred<{ replaced: [] }>();
+    const game = deferred<GameExit>();
+    const states = { pack: UP_TO_DATE, other: OTHER_OUTDATED };
+    let open = "pack";
+    const { result, rerender, backend } = start({
+      instance: () => open,
+      commands: {
+        pack_state: stateOf(states),
+        install_start: () => verified.promise,
+        game_start: () => game.promise,
+      },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+    act(() => result.current.run());
+    await waitFor(() =>
+      expect(backend.argsOf("install_start")).toHaveLength(1),
+    );
+
+    open = "other";
+    rerender();
+    await waitFor(() => expect(result.current.checked).toBe(true));
+    await act(async () => verified.resolve({ replaced: [] }));
+
+    await waitFor(() => expect(backend.argsOf("game_start")).toHaveLength(1));
+    expect(backend.argsOf("game_start")[0]).toMatchObject({ instance: "pack" });
+    await calm();
+    expect(result.current.playing).toBe(false);
+    expect(result.current.label).toBe("Update");
+    await act(async () => game.resolve(CLEAN_EXIT));
+  });
+
+  test("joins the install of an instance it comes back to, and reports its end once", async () => {
+    const install = deferred<{ replaced: [] }>();
+    const states = { pack: NOT_INSTALLED, other: OTHER_OUTDATED };
+    let open = "pack";
+    const { result, rerender, backend, onFinished } = start({
+      instance: () => open,
+      commands: {
+        pack_state: stateOf(states),
+        install_start: () => install.promise,
+      },
+    });
+    await waitFor(() => expect(result.current.label).toBe("Install"));
+    act(() => result.current.run());
+    await waitFor(() =>
+      expect(backend.argsOf("install_start")).toHaveLength(1),
+    );
+    open = "other";
+    rerender();
+    await waitFor(() => expect(result.current.label).toBe("Update"));
+
+    backend.answer("install_status", ({ instance }: Args) =>
+      instance === "pack" ? DOWNLOADING : IDLE_STATUS,
+    );
+    open = "pack";
+    rerender();
+
+    await waitFor(() => expect(result.current.label).toBe("Installing"));
+    await waitFor(() => expect(result.current.progress?.done).toBe(40));
+
+    states.pack = UP_TO_DATE;
+    backend.answer("install_status", ENDED);
+    await act(async () => install.resolve({ replaced: [] }));
+    await act(() =>
+      emit("install-status", { instance: "pack", status: ENDED }),
+    );
+
+    await waitFor(() => expect(result.current.label).toBe("Play"));
+    expect(result.current.busy).toBe(false);
+    expect(onFinished).toHaveBeenCalledTimes(1);
+  });
+
+  test("does not take the answer of a check that was asked for the instance before", async () => {
+    const slow = deferred<PackState>();
+    let open = "pack";
+    const { result, rerender } = start({
+      instance: () => open,
+      commands: {
+        pack_state: ({ instance }: Args) =>
+          instance === "pack" ? slow.promise : OTHER_OUTDATED,
+      },
+    });
+
+    open = "other";
+    rerender();
+    await waitFor(() => expect(result.current.checked).toBe(true));
+    await act(async () => slow.resolve(NOT_INSTALLED));
+    await calm();
+
+    expect(result.current.label).toBe("Update");
+    expect(result.current.installed).toBe("1.3.3");
+    expect(result.current.checked).toBe(true);
+  });
+
+  test("names the instance that was removed", async () => {
+    const { result, onGone } = start({
+      commands: { pack_state: UP_TO_DATE, pack_remove: null },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+
+    act(() => result.current.remove());
+
+    await waitFor(() => expect(onGone).toHaveBeenCalledWith("pack"));
   });
 });

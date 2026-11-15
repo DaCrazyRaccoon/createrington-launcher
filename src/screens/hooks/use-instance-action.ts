@@ -40,8 +40,8 @@ export function useInstanceAction({
     profile.membership,
     canAskSite(instance.origin, profile, curseforge),
     session.refuse,
-    () => {
-      navigation.go("library");
+    (removed) => {
+      if (removed === instance.id) navigation.go("library");
       return onInstanceRemoved();
     },
     (finished) =>
