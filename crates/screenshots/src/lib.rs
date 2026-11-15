@@ -11,6 +11,7 @@ use std::{
 };
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
 use image::ImageReader;
 use launcher_install::{Instance, Layout};
 use serde::Serialize;
@@ -87,7 +88,7 @@ impl Screenshots {
         Ok(folder)
     }
 
-    /// The pictures in the screenshots folder, newest first: by the date in the name, by the modified time for a file the game did not name. A missing folder holds none.
+    /// The pictures in the screenshots folder, newest first: by the date in the name, by the modified time for a file the game did not name, both on this computer's clock. A missing folder holds none.
     pub async fn list(&self, instance: &Instance) -> Result<Vec<Screenshot>, ScreenshotsError> {
         let folder = Self::folder(instance);
         let mut entries = match tokio::fs::read_dir(&folder).await {
@@ -340,31 +341,24 @@ async fn blocking<T: Send + 'static>(
 
 impl Taken {
     fn from_unix(seconds: u64) -> Self {
-        let days = seconds / 86_400;
-        let rest = seconds % 86_400;
-        let (year, month, day) = civil_from_days(days as i64);
+        Self::from_unix_in(seconds, &Local)
+    }
+
+    fn from_unix_in(seconds: u64, zone: &impl TimeZone) -> Self {
+        let moment = i64::try_from(seconds)
+            .ok()
+            .and_then(|seconds| DateTime::from_timestamp(seconds, 0))
+            .unwrap_or(DateTime::UNIX_EPOCH)
+            .with_timezone(zone);
         Self {
-            year: year.clamp(0, u16::MAX as i64) as u16,
-            month,
-            day,
-            hour: (rest / 3600) as u8,
-            minute: (rest % 3600 / 60) as u8,
-            second: (rest % 60) as u8,
+            year: moment.year().clamp(0, i32::from(u16::MAX)) as u16,
+            month: moment.month() as u8,
+            day: moment.day() as u8,
+            hour: moment.hour() as u8,
+            minute: moment.minute() as u8,
+            second: moment.second() as u8,
         }
     }
-}
-
-fn civil_from_days(days: i64) -> (i64, u8, u8) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u8;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u8;
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    (year, month, day)
 }
 
 #[cfg(test)]
@@ -401,9 +395,10 @@ mod tests {
     }
 
     #[test]
-    fn a_moment_becomes_the_civil_date_in_utc() {
+    fn a_moment_becomes_the_date_on_the_clock_of_its_zone() {
+        let utc = chrono::Utc;
         assert_eq!(
-            Taken::from_unix(0),
+            Taken::from_unix_in(0, &utc),
             Taken {
                 year: 1970,
                 month: 1,
@@ -414,18 +409,7 @@ mod tests {
             }
         );
         assert_eq!(
-            Taken::from_unix(1_791_990_000),
-            Taken {
-                year: 2026,
-                month: 10,
-                day: 14,
-                hour: 15,
-                minute: 0,
-                second: 0
-            }
-        );
-        assert_eq!(
-            Taken::from_unix(951_782_400),
+            Taken::from_unix_in(951_782_400, &utc),
             Taken {
                 year: 2000,
                 month: 2,
@@ -435,6 +419,30 @@ mod tests {
                 second: 0
             }
         );
+        let late = Taken {
+            year: 2026,
+            month: 10,
+            day: 14,
+            hour: 23,
+            minute: 30,
+            second: 5,
+        };
+        assert_eq!(Taken::from_unix_in(1_792_020_605, &utc), late);
+        let ahead = chrono::FixedOffset::east_opt(2 * 3600).unwrap();
+        assert_eq!(
+            Taken::from_unix_in(1_792_020_605, &ahead),
+            Taken {
+                day: 15,
+                hour: 1,
+                ..late
+            }
+        );
+        let behind = chrono::FixedOffset::west_opt(5 * 3600).unwrap();
+        assert_eq!(
+            Taken::from_unix_in(1_792_020_605, &behind),
+            Taken { hour: 18, ..late }
+        );
+        assert_eq!(Taken::from_unix_in(u64::MAX, &utc).year, 1970);
     }
 
     #[tokio::test]
@@ -500,6 +508,39 @@ mod tests {
         assert_eq!(rows[0].taken, None);
         assert_eq!(rows[0].bytes, 1);
         assert!(rows[0].modified_at > 1_700_000_000);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_picture_the_game_did_not_name_is_placed_by_the_local_time_it_was_written() {
+        let dir = scratch("clocks");
+        let instance = instance_in(&dir).await;
+        let folder = Screenshots::folder(&instance);
+        let written: u32 = 1_791_990_000;
+        let local = chrono::Local
+            .timestamp_opt(i64::from(written), 0)
+            .single()
+            .unwrap();
+        let named = |minutes: i64| {
+            (local + chrono::TimeDelta::minutes(minutes))
+                .format("%Y-%m-%d_%H.%M.%S.png")
+                .to_string()
+        };
+        let (earlier, later) = (named(-1), named(1));
+        for name in [earlier.as_str(), later.as_str(), "pasted.png"] {
+            std::fs::write(folder.join(name), b"x").unwrap();
+        }
+        std::fs::File::options()
+            .write(true)
+            .open(folder.join("pasted.png"))
+            .unwrap()
+            .set_modified(UNIX_EPOCH + std::time::Duration::from_secs(u64::from(written)))
+            .unwrap();
+        let screenshots = Screenshots::new(&Layout::new(&dir));
+
+        let rows = screenshots.list(&instance).await.unwrap();
+        let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
+        assert_eq!(names, [later.as_str(), "pasted.png", earlier.as_str()]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
