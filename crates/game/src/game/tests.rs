@@ -1,10 +1,10 @@
 use std::{
     collections::{BTreeMap, HashMap},
     path::Path,
-    sync::OnceLock,
 };
 
 use launcher_install::{InstallError, Instance, LaunchProfile};
+use launcher_testing::Scratch;
 
 use super::{
     command_line::{arguments, java_args, substitute},
@@ -18,7 +18,7 @@ use crate::{
     hooks::Hook,
     jvm_settings::{JavaSetting, JvmContext},
     settings::{self, LastView},
-    testing::{game_in, hook_script, instance_in, other_instance_in, scratch_dir, wrapper_script},
+    testing::{game_in, hook_script, instance_in, other_instance_in, wrapper_script},
 };
 
 const TOKEN: &str = "secret-token";
@@ -87,29 +87,27 @@ const FAKE_JAVA: (&str, &str) = (
     "#!/bin/sh\necho game output\ncase \"$*\" in *sleeper*) sleep 2; echo awake;; esac\ncase \"$*\" in *crasher*) exit 3;; esac\ncase \"$*\" in *hungry*) echo \"java.lang.OutOfMemoryError: Java heap space\"; exit 1;; esac\nexit 0\n",
 );
 
-fn fake_java() -> PathBuf {
-    static JAVA: OnceLock<PathBuf> = OnceLock::new();
-    JAVA.get_or_init(|| {
-        let path = scratch_dir("fake-java").join(FAKE_JAVA.0);
-        std::fs::write(&path, FAKE_JAVA.1).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        path
-    })
-    .clone()
+fn fake_java(dir: &Path) -> PathBuf {
+    let folder = dir.join("java");
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join(FAKE_JAVA.0);
+    std::fs::write(&path, FAKE_JAVA.1).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    path
 }
 
 const LOG: &str = "game-Createrington.log";
 const PREVIOUS_LOG: &str = "game-Createrington.previous.log";
 
-async fn game(test: &str) -> (Game, Instance, LaunchProfile, PathBuf) {
-    let dir = scratch_dir(test);
+async fn game(test: &str) -> (Game, Instance, LaunchProfile, Scratch) {
+    let dir = Scratch::new(test);
     let game = game_in(&dir);
     let instance = instance_in(&dir).await;
-    let profile = profile(fake_java(), dir.join("natives"));
+    let profile = profile(fake_java(&dir), dir.join("natives"));
     (game, instance, profile, dir)
 }
 
@@ -353,12 +351,11 @@ async fn game_that_closes_normally_did_not_crash_and_left_its_output() {
     assert!(played >= before && played <= seconds_now());
     let other = other_instance_in(&dir).await;
     assert_eq!(game.last_played(&other).await, None);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn game_that_ends_with_an_error_code_crashed() {
-    let (game, instance, profile, dir) = game("play-crash").await;
+    let (game, instance, profile, _dir) = game("play-crash").await;
 
     let exit = game
         .play(&instance, &profile, player("crasher"), None, || {})
@@ -376,12 +373,11 @@ async fn game_that_ends_with_an_error_code_crashed() {
             backups: None,
         }
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn game_that_ran_out_of_memory_crashed_with_that_cause() {
-    let (game, instance, profile, dir) = game("play-out-of-memory").await;
+    let (game, instance, profile, _dir) = game("play-out-of-memory").await;
 
     let exit = game
         .play(&instance, &profile, player("hungry"), None, || {})
@@ -399,7 +395,6 @@ async fn game_that_ran_out_of_memory_crashed_with_that_cause() {
             backups: None,
         }
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -416,16 +411,15 @@ async fn output_of_the_run_before_is_kept() {
     let read = |name: &str| std::fs::read_to_string(dir.join("logs").join(name)).unwrap();
     assert!(read(LOG).contains("for second with"));
     assert!(read(PREVIOUS_LOG).contains("for first with"));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn game_starts_even_when_its_log_cannot_be_written() {
-    let dir = scratch_dir("play-no-log");
+    let dir = Scratch::new("play-no-log");
     std::fs::write(dir.join("logs"), b"a file where the folder should be").unwrap();
     let game = game_in(&dir);
     let instance = instance_in(&dir).await;
-    let profile = profile(fake_java(), dir.join("natives"));
+    let profile = profile(fake_java(&dir), dir.join("natives"));
 
     let exit = game
         .play(&instance, &profile, player("matej"), None, || {})
@@ -433,7 +427,6 @@ async fn game_starts_even_when_its_log_cannot_be_written() {
         .unwrap();
 
     assert!(!exit.crashed);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -462,7 +455,6 @@ async fn every_instance_has_its_own_log_and_takes_it_along_when_it_goes() {
     assert!(!logs.join(PREVIOUS_LOG).exists());
     assert!(read(OTHER_LOG).contains("for second with"));
     game.remove_logs(&instance).await;
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[cfg(windows)]
@@ -494,7 +486,6 @@ async fn log_of_the_run_before_held_open_does_not_stop_the_game() {
     let read = |name: &str| std::fs::read_to_string(dir.join("logs").join(name)).unwrap();
     assert!(read(LOG).contains("for third with"));
     assert!(read(PREVIOUS_LOG).contains("for first with"));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -545,7 +536,6 @@ async fn one_game_runs_at_a_time_and_it_is_the_game_of_its_instance() {
         .play(&other, &profile, player("matej"), None, || {})
         .await;
     assert!(!exit.unwrap().crashed);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -591,7 +581,6 @@ async fn game_stopped_by_the_player_ends_and_did_not_crash() {
         .unwrap();
     assert!(!again.stopped);
     assert!(!again.crashed);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -637,7 +626,6 @@ async fn game_starts_with_the_launchers_flags_and_variables_unless_the_instance_
     assert!(headline.contains("flags: -Dfoo=bar"), "{headline}");
     assert!(!headline.contains("UseZGC"), "{headline}");
     assert!(!headline.contains("environment:"), "{headline}");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -697,7 +685,6 @@ async fn a_java_picked_in_settings_that_cannot_start_the_game_yields_to_the_laun
         .play(&instance, &profile, player("matej"), None, || {})
         .await;
     assert!(matches!(refused, Err(GameError::Java(_))), "{refused:?}");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -711,7 +698,6 @@ async fn java_that_is_missing_is_reported() {
 
     assert!(matches!(result, Err(GameError::Start(_))));
     assert!(!game.is_running(&instance.id));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -742,7 +728,6 @@ async fn a_game_that_is_not_allowed_is_asked_about_while_it_counts_as_running() 
     ));
     assert!(!game.is_any_running());
     assert!(!dir.join("logs").join(LOG).exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -770,7 +755,6 @@ async fn instance_keeps_its_own_memory_until_it_is_taken_away() {
     assert_eq!(back.in_effect_mb(), launcher_mb);
     assert_eq!(game.memory(&instance).await, back);
     assert!(!instance_file.exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -791,7 +775,6 @@ async fn storing_what_is_already_stored_writes_no_file() {
 
     let untouched = std::fs::read_to_string(dir.join("settings.json")).unwrap();
     assert!(untouched.contains("somethingNewer"));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -810,7 +793,6 @@ async fn memory_set_before_the_launcher_had_settings_becomes_the_launchers() {
     );
     assert!(!instance_file.exists());
     assert_eq!(game.memory(&instance).await, moved);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -838,7 +820,6 @@ async fn memory_that_cannot_be_moved_stays_in_effect_and_is_moved_later() {
     assert_eq!(moved.custom_mb, None);
     assert!(dir.join("settings.json").is_file());
     assert!(!instance_file.exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -875,12 +856,11 @@ async fn memory_that_cannot_be_moved_is_kept_by_a_setting_stored_meanwhile() {
         serde_json::from_slice(&std::fs::read(&instance_file).unwrap()).unwrap();
     assert_eq!(own["customMemoryMb"], 2048);
     assert!(own.get("memoryMb").is_none());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn settings_this_launcher_does_not_know_keep_the_instance_file() {
-    let (game, instance, _profile, dir) = game("play-memory-newer-instance").await;
+    let (game, instance, _profile, _dir) = game("play-memory-newer-instance").await;
     let instance_file = instance.folder().join("launcher.json");
     std::fs::write(
         &instance_file,
@@ -895,12 +875,11 @@ async fn settings_this_launcher_does_not_know_keep_the_instance_file() {
         std::fs::read_to_string(&instance_file).unwrap(),
         "{\n  \"format\": 2,\n  \"gameWindow\": \"fullscreen\"\n}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_start_is_noted_next_to_the_settings_the_player_chose() {
-    let (game, instance, profile, dir) = game("play-noted-keeps-settings").await;
+    let (game, instance, profile, _dir) = game("play-noted-keeps-settings").await;
     let instance_file = instance.folder().join("launcher.json");
     std::fs::write(
         &instance_file,
@@ -917,12 +896,11 @@ async fn a_start_is_noted_next_to_the_settings_the_player_chose() {
     assert_eq!(stored["customMemoryMb"], 3072);
     assert_eq!(stored["contentManagement"], true);
     assert!(stored["lastPlayedAt"].is_u64());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_start_leaves_settings_it_cannot_read_as_they_are() {
-    let (game, instance, profile, dir) = game("play-noted-unreadable").await;
+    let (game, instance, profile, _dir) = game("play-noted-unreadable").await;
     let instance_file = instance.folder().join("launcher.json");
     let broken = br#"{"customMemoryMb":3072,"#;
     std::fs::write(&instance_file, broken).unwrap();
@@ -933,7 +911,6 @@ async fn a_start_leaves_settings_it_cannot_read_as_they_are() {
 
     assert_eq!(std::fs::read(&instance_file).unwrap(), broken);
     assert_eq!(game.last_played(&instance).await, None);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -953,7 +930,6 @@ async fn a_start_leaves_launcher_settings_it_cannot_read_as_they_are() {
     assert_eq!(std::fs::read(&instance_file).unwrap(), older);
     assert_eq!(game.last_played(&instance).await, None);
     assert!(!has_part_files(&dir));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -994,7 +970,6 @@ async fn only_a_change_sets_launcher_settings_that_are_not_valid_aside() {
     assert_eq!(game.memory(&instance).await.launcher_mb, 2048);
     game.set_last_view(shown.clone()).await.unwrap();
     assert_eq!(game.opening().await.last, shown);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -1018,7 +993,6 @@ async fn memory_waits_in_the_instance_while_the_launcher_settings_are_not_valid(
     assert!(!dir.join("settings.json.broken").exists());
     assert_eq!(std::fs::read(&instance_file).unwrap(), older);
     assert_eq!(game.last_played(&instance).await, None);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -1072,7 +1046,6 @@ async fn a_setting_is_not_stored_over_settings_that_cannot_be_read() {
     assert!(game.launcher_settings().await.discord_presence);
     assert_eq!(game.opening().await.last, LastView::Library);
     assert!(!game.content_management(&instance).await);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[cfg(windows)]
@@ -1116,7 +1089,6 @@ async fn a_setting_is_not_stored_over_settings_another_program_holds() {
     assert_eq!(written["memoryMb"], 4096);
     assert_eq!(written["discordPresence"], false);
     assert_eq!(written["somethingNewer"], true);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn has_part_files(dir: &Path) -> bool {
@@ -1142,7 +1114,7 @@ fn walkdir(dir: &Path) -> Box<dyn Iterator<Item = PathBuf>> {
 
 #[tokio::test]
 async fn time_played_is_counted_from_the_window_on_and_adds_up_over_runs() {
-    let (game, instance, profile, dir) = game("play-time").await;
+    let (game, instance, profile, _dir) = game("play-time").await;
     let game = game.seeing_windows(|_| true);
     assert_eq!(game.playtime(&instance).await.played_seconds, 0);
 
@@ -1163,12 +1135,11 @@ async fn time_played_is_counted_from_the_window_on_and_adds_up_over_runs() {
             .unwrap();
     assert_eq!(stored["playedSeconds"], second);
     assert!(stored["lastPlayedAt"].is_u64());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn time_played_is_stored_while_the_game_runs() {
-    let (game, instance, profile, dir) = game("play-time-saved").await;
+    let (game, instance, profile, _dir) = game("play-time-saved").await;
     let game = game
         .seeing_windows(|_| true)
         .saving_playtime_every(Duration::from_millis(300));
@@ -1192,12 +1163,11 @@ async fn time_played_is_stored_while_the_game_runs() {
     run.await.unwrap().unwrap();
     assert!(while_running >= 1, "{while_running}");
     assert!(game.playtime(&instance).await.played_seconds >= while_running);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_run_whose_window_never_shows_counts_nothing() {
-    let (game, instance, profile, dir) = game("play-time-no-window").await;
+    let (game, instance, profile, _dir) = game("play-time-no-window").await;
     let game = game.seeing_windows(|_| false);
 
     game.play(&instance, &profile, player("sleeper"), None, || {})
@@ -1209,12 +1179,11 @@ async fn a_run_whose_window_never_shows_counts_nothing() {
         serde_json::from_slice(&std::fs::read(instance.folder().join("launcher.json")).unwrap())
             .unwrap();
     assert!(stored.get("playedSeconds").is_none());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn memory_of_a_second_instance_stays_its_own_when_the_launcher_has_another() {
-    let (game, instance, _profile, dir) = game("play-memory-second").await;
+    let (game, instance, _profile, _dir) = game("play-memory-second").await;
     set_launcher_memory(&game, 2048).await.unwrap();
     let instance_file = instance.folder().join("launcher.json");
     std::fs::write(&instance_file, br#"{"memoryMb":3072}"#).unwrap();
@@ -1233,7 +1202,6 @@ async fn memory_of_a_second_instance_stays_its_own_when_the_launcher_has_another
     let same = game.memory(&instance).await;
     assert_eq!(same.custom_mb, None);
     assert!(!instance_file.exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 async fn set_launcher_hooks(game: &Game, pre_launch: &str, wrapper: &str, post_exit: &str) {
@@ -1278,7 +1246,6 @@ async fn a_failing_pre_launch_command_cancels_the_launch_with_its_output() {
     assert!(!dir.join("logs").join(LOG).exists());
     assert_eq!(game.last_played(&instance).await, None);
     assert!(!game.is_running(&instance.id));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -1311,7 +1278,6 @@ async fn the_game_starts_through_the_wrapper_and_a_failing_post_exit_command_is_
     assert!(log.contains(&format!(" through {wrapper}\n")), "{log}");
     assert!(log.contains("wrapped for Createrington"), "{log}");
     assert!(log.contains("game output"), "{log}");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[cfg(target_os = "linux")]
@@ -1333,12 +1299,11 @@ async fn a_wrapper_still_open_for_writing_starts_the_game_once_it_is_closed() {
     let (exit, ()) = tokio::join!(playing, releasing);
 
     assert_eq!(exit.unwrap().code, Some(0));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_wrapper_that_cannot_be_started_is_named_instead_of_the_game() {
-    let (game, instance, profile, dir) = game("play-wrapper-missing").await;
+    let (game, instance, profile, _dir) = game("play-wrapper-missing").await;
     set_launcher_hooks(&game, "", "no-such-wrapper-anywhere", "").await;
 
     let error = game
@@ -1357,7 +1322,6 @@ async fn a_wrapper_that_cannot_be_started_is_named_instead_of_the_game() {
         "{}",
         failure.problem
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -1395,7 +1359,6 @@ async fn stop_ends_the_game_a_wrapper_started_and_not_only_the_wrapper() {
     tokio::time::sleep(Duration::from_secs(3)).await;
     let log = read_log();
     assert!(!log.contains("awake"), "{log}");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[cfg(any(windows, target_os = "linux"))]
@@ -1419,7 +1382,6 @@ async fn the_window_of_a_game_a_wrapper_started_is_looked_for_beyond_the_wrapper
 
     assert!(!exit.crashed);
     assert!(SHOWN.load(Ordering::SeqCst));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -1437,7 +1399,6 @@ async fn stop_during_the_pre_launch_command_ends_the_run_before_the_game() {
 
     assert_eq!(exit.unwrap(), GameExit::stopped_early());
     assert!(!dir.join("logs").join(LOG).exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -1503,12 +1464,11 @@ async fn the_steps_around_the_game_run_after_the_pre_launch_command_and_before_t
         exit.post_exit.map(|failure| failure.problem),
         Some("The post-exit command ended with exit code 7.".to_owned())
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn the_step_after_a_crashed_or_stopped_game_is_told_so() {
-    let (game, instance, profile, dir) = game("play-around-crash").await;
+    let (game, instance, profile, _dir) = game("play-around-crash").await;
     let told = std::sync::Arc::new(Mutex::new(Vec::new()));
     let around = || Around {
         before: || async {},
@@ -1560,7 +1520,6 @@ async fn the_step_after_a_crashed_or_stopped_game_is_told_so() {
     .unwrap();
 
     assert_eq!(*told.lock().unwrap(), [true, true, false]);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -1583,7 +1542,6 @@ async fn the_post_exit_command_runs_after_a_game_stopped_twice() {
         exit.post_exit.map(|failure| failure.problem),
         Some("The post-exit command ended with exit code 7.".to_owned())
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

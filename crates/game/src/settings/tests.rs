@@ -1,5 +1,6 @@
+use launcher_testing::Scratch;
+
 use super::*;
-use crate::testing::scratch_dir;
 
 #[test]
 fn a_bug_report_names_only_whether_typed_text_is_set() {
@@ -33,7 +34,7 @@ fn a_bug_report_names_only_whether_typed_text_is_set() {
 
 #[tokio::test]
 async fn saved_settings_are_loaded_again() {
-    let dir = scratch_dir("settings");
+    let dir = Scratch::new("settings");
     let path = dir.join("instance").join("launcher.json");
     assert_eq!(
         load::<InstanceSettings>(&path).await,
@@ -48,12 +49,11 @@ async fn saved_settings_are_loaded_again() {
 
     assert_eq!(load::<InstanceSettings>(&path).await, chosen);
     assert!(!part_of(&path).exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn last_view_is_stored_and_one_this_launcher_cannot_read_is_the_library() {
-    let dir = scratch_dir("settings-view");
+    let dir = Scratch::new("settings-view");
     let path = dir.join("settings.json");
     let opened = LauncherSettings {
         last_view: LastView::Instance {
@@ -78,12 +78,11 @@ async fn last_view_is_stored_and_one_this_launcher_cannot_read_is_the_library() 
     let read: LauncherSettings = load(&path).await;
     assert_eq!(read.memory_mb, Some(4096));
     assert_eq!(read.last_view, LastView::Library);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn parallel_downloads_are_stored_unless_the_default_and_read_within_the_range() {
-    let dir = scratch_dir("settings-parallel");
+    let dir = Scratch::new("settings-parallel");
     let path = dir.join("settings.json");
     let chosen = LauncherSettings {
         parallel_downloads: ParallelDownloads::nearest(32),
@@ -106,12 +105,11 @@ async fn parallel_downloads_are_stored_unless_the_default_and_read_within_the_ra
         let read: LauncherSettings = load(&path).await;
         assert_eq!(read.parallel_downloads.count(), count, "stored {stored}");
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn preferences_are_stored_unless_the_default_and_unknown_ones_read_as_the_default() {
-    let dir = scratch_dir("settings-preferences");
+    let dir = Scratch::new("settings-preferences");
     let path = dir.join("settings.json");
     let chosen = LauncherSettings {
         start_page: StartPage::Library,
@@ -175,12 +173,11 @@ async fn preferences_are_stored_unless_the_default_and_unknown_ones_read_as_the_
     assert_eq!(read.default_site, ContentSite::Curseforge);
     assert_eq!(read.update_releases, ReleaseLevel::Alpha);
     assert_eq!(read.launcher_updates, LauncherUpdates::Ask);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn unreadable_settings_fall_back_to_the_defaults() {
-    let dir = scratch_dir("settings-broken");
+    let dir = Scratch::new("settings-broken");
     let path = dir.join("settings.json");
 
     std::fs::write(&path, b"{\"memoryMb\":").unwrap();
@@ -188,12 +185,11 @@ async fn unreadable_settings_fall_back_to_the_defaults() {
         load::<LauncherSettings>(&path).await,
         LauncherSettings::default()
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_file_without_valid_settings_is_set_aside_at_start_and_an_older_one_replaced() {
-    let dir = scratch_dir("settings-at-start");
+    let dir = Scratch::new("settings-at-start");
     let path = dir.join("settings.json");
     let kept = dir.join("settings.json.broken");
 
@@ -220,12 +216,11 @@ async fn a_file_without_valid_settings_is_set_aside_at_start_and_an_older_one_re
     assert_eq!(read, LauncherSettings::default());
     assert_eq!(set_aside, None);
     assert!(unreadable.is_dir());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_change_starts_from_the_defaults_without_a_valid_file_and_refuses_one_it_cannot_read() {
-    let dir = scratch_dir("settings-to-change");
+    let dir = Scratch::new("settings-to-change");
     let path = dir.join("settings.json");
     let read: LauncherSettings = load_to_change(&path).await.unwrap();
     assert_eq!(read, LauncherSettings::default());
@@ -254,12 +249,11 @@ async fn a_change_starts_from_the_defaults_without_a_valid_file_and_refuses_one_
         load::<LauncherSettings>(&unreadable).await,
         LauncherSettings::default()
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn settings_of_a_newer_launcher_are_kept_when_the_file_is_written_again() {
-    let dir = scratch_dir("settings-newer");
+    let dir = Scratch::new("settings-newer");
     let path = dir.join("settings.json");
     std::fs::write(
         &path,
@@ -282,12 +276,11 @@ async fn settings_of_a_newer_launcher_are_kept_when_the_file_is_written_again() 
             "closeWhilePlaying": true
         })
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn settings_with_a_lower_number_are_written_with_the_number_of_this_launcher() {
-    let dir = scratch_dir("settings-lower");
+    let dir = Scratch::new("settings-lower");
     let launcher = dir.join("settings.json");
     let instance = dir.join("launcher.json");
     std::fs::write(&launcher, br#"{"format":0,"memoryMb":4096}"#).unwrap();
@@ -306,12 +299,11 @@ async fn settings_with_a_lower_number_are_written_with_the_number_of_this_launch
         std::fs::read_to_string(&instance).unwrap(),
         "{\n  \"format\": 1,\n  \"customMemoryMb\": 6144\n}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn file_that_could_not_replace_the_settings_is_not_left_behind() {
-    let dir = scratch_dir("settings-blocked");
+    let dir = Scratch::new("settings-blocked");
     let path = dir.join("settings.json");
     std::fs::create_dir_all(&path).unwrap();
 
@@ -319,12 +311,11 @@ async fn file_that_could_not_replace_the_settings_is_not_left_behind() {
 
     assert!(saved.is_err());
     assert!(!part_of(&path).exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn memory_stored_by_an_older_launcher_is_read_and_never_written_again() {
-    let dir = scratch_dir("settings-older");
+    let dir = Scratch::new("settings-older");
     let path = dir.join("launcher.json");
     std::fs::write(&path, br#"{"memoryMb":6144}"#).unwrap();
 
@@ -338,12 +329,11 @@ async fn memory_stored_by_an_older_launcher_is_read_and_never_written_again() {
         std::fs::read_to_string(&path).unwrap(),
         "{\n  \"format\": 1\n}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn jvm_settings_are_stored_unless_the_default_and_unknown_ones_read_as_the_default() {
-    let dir = scratch_dir("settings-jvm");
+    let dir = Scratch::new("settings-jvm");
     let path = dir.join("launcher.json");
     let chosen = InstanceSettings {
         java_path: Some(PathBuf::from("C:\\Java\\bin\\javaw.exe")),
@@ -385,7 +375,6 @@ async fn jvm_settings_are_stored_unless_the_default_and_unknown_ones_read_as_the
     assert!(!read.uses_own_flags());
     assert!(!read.uses_own_environment());
     assert_eq!(read.custom_memory_mb, Some(6144));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -420,7 +409,7 @@ fn own_flags_follow_the_text_unless_the_file_says_and_a_choice_the_text_says_is_
 
 #[tokio::test]
 async fn launcher_jvm_settings_are_stored_unless_the_default() {
-    let dir = scratch_dir("settings-launcher-jvm");
+    let dir = Scratch::new("settings-launcher-jvm");
     let path = dir.join("settings.json");
     let chosen = LauncherSettings {
         java_path: Some(PathBuf::from("C:\\Java\\bin\\javaw.exe")),
@@ -442,12 +431,11 @@ async fn launcher_jvm_settings_are_stored_unless_the_default() {
         })
     );
     assert_eq!(load::<LauncherSettings>(&path).await, chosen);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn game_window_settings_are_stored_unless_the_default_and_a_size_out_of_range_is_dropped() {
-    let dir = scratch_dir("settings-game-window");
+    let dir = Scratch::new("settings-game-window");
     let launcher = dir.join("settings.json");
     let instance = dir.join("launcher.json");
     let size = WindowSize {
@@ -508,12 +496,11 @@ async fn game_window_settings_are_stored_unless_the_default_and_a_size_out_of_ra
     let read: InstanceSettings = load(&instance).await;
     assert_eq!(read.window_size, None);
     assert_eq!(read.fullscreen, Some(true));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn backup_settings_are_stored_unless_the_default_and_a_count_is_read_within_the_range() {
-    let dir = scratch_dir("settings-backups");
+    let dir = Scratch::new("settings-backups");
     let launcher = dir.join("settings.json");
     let instance = dir.join("launcher.json");
     let chosen = LauncherSettings {
@@ -564,12 +551,11 @@ async fn backup_settings_are_stored_unless_the_default_and_a_count_is_read_withi
     std::fs::write(&instance, br#"{"backupsKept":0}"#).unwrap();
     let read: InstanceSettings = load(&instance).await;
     assert_eq!(read.backups_kept, Some(BackupsKept::nearest(1)));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn removing_a_file_that_is_not_there_is_fine() {
-    let dir = scratch_dir("settings-remove");
+    let dir = Scratch::new("settings-remove");
     let path = dir.join("launcher.json");
 
     remove(&path).await.unwrap();
@@ -577,5 +563,4 @@ async fn removing_a_file_that_is_not_there_is_fine() {
     remove(&path).await.unwrap();
 
     assert!(!path.exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }

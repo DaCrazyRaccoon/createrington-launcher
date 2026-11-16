@@ -2563,6 +2563,7 @@ dependencies = [
  "launcher-auth",
  "launcher-core",
  "launcher-install",
+ "launcher-testing",
  "libc",
  "log",
  "reqwest",

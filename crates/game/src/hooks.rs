@@ -407,8 +407,10 @@ fn tail(printed: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
-    use crate::testing::{hook_script, scratch_dir};
+    use crate::testing::hook_script;
 
     fn variables() -> Vec<(&'static str, String)> {
         vec![
@@ -537,7 +539,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_command_runs_in_the_folder_with_the_variables_and_fails_with_its_output() {
-        let dir = scratch_dir("hooks-run");
+        let dir = Scratch::new("hooks-run");
         let script = hook_script(&dir);
         let variables = variables();
         let stop = Notify::new();
@@ -602,12 +604,11 @@ mod tests {
             run(Hook::Wrapper, &[], &dir, &[], &variables, &stop).await,
             Ok(Ran::Done)
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn a_command_that_leaves_a_process_behind_does_not_hold_the_launch() {
-        let dir = scratch_dir("hooks-linger");
+        let dir = Scratch::new("hooks-linger");
         let script = hook_script(&dir);
         let stop = Notify::new();
         let words = vec![script, "linger".to_owned()];
@@ -621,13 +622,12 @@ mod tests {
             "took {:?}",
             started.elapsed()
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn a_script_still_open_for_writing_is_run_once_it_is_closed() {
-        let dir = scratch_dir("hooks-busy");
+        let dir = Scratch::new("hooks-busy");
         let script = hook_script(&dir);
         let stop = Notify::new();
         let words = vec![script.clone()];
@@ -644,12 +644,11 @@ mod tests {
         let (ran, ()) = tokio::join!(running, releasing);
 
         assert_eq!(ran, Ok(Ran::Done));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn a_command_ends_early_when_the_player_stops_it() {
-        let dir = scratch_dir("hooks-stop");
+        let dir = Scratch::new("hooks-stop");
         let script = hook_script(&dir);
         let stop = Notify::new();
         let words = vec![script, "sleep".to_owned()];
@@ -662,6 +661,5 @@ mod tests {
         let (ran, ()) = tokio::join!(running, stopping);
 
         assert_eq!(ran, Ok(Ran::Stopped));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
