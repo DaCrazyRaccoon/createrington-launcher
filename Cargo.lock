@@ -2715,6 +2715,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "launcher-testing"
+version = "0.5.3"
+dependencies = [
+ "launcher-core",
+ "launcher-install",
+ "tokio",
+]
+
+[[package]]
 name = "libappindicator"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
