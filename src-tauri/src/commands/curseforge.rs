@@ -5,14 +5,14 @@ use launcher_content::{CurseforgeAccess, CurseforgeKey, KeyFailure, KeyStatus};
 use tauri::State;
 
 #[tauri::command]
-pub async fn curseforge_key_status(
+pub(crate) async fn curseforge_key_status(
     key: State<'_, Arc<CurseforgeKey>>,
 ) -> Result<KeyStatus, KeyFailure> {
     Ok(key.status().await)
 }
 
 #[tauri::command]
-pub async fn curseforge_access(
+pub(crate) async fn curseforge_access(
     auth: State<'_, Auth>,
     key: State<'_, Arc<CurseforgeKey>>,
 ) -> Result<CurseforgeAccess, KeyFailure> {
@@ -21,7 +21,7 @@ pub async fn curseforge_access(
 }
 
 #[tauri::command]
-pub async fn curseforge_key_set(
+pub(crate) async fn curseforge_key_set(
     key: String,
     holder: State<'_, Arc<CurseforgeKey>>,
 ) -> Result<KeyStatus, KeyFailure> {
@@ -29,7 +29,7 @@ pub async fn curseforge_key_set(
 }
 
 #[tauri::command]
-pub async fn curseforge_key_clear(
+pub(crate) async fn curseforge_key_clear(
     holder: State<'_, Arc<CurseforgeKey>>,
 ) -> Result<KeyStatus, KeyFailure> {
     Ok(holder.clear().await?)

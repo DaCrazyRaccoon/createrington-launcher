@@ -17,6 +17,10 @@ fn main() {
     tauri_build::build()
 }
 
+#[expect(
+    clippy::panic,
+    reason = "a build script stops the build by panicking, with the message cargo shows"
+)]
 fn check_identifier() {
     let channel = config::channel();
     let wanted = channel.identifier();

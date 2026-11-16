@@ -1,6 +1,5 @@
 use std::{future::Future, time::Duration};
 
-use reqwest::Url;
 use serde::{Deserialize, Serialize};
 
 use crate::{error::ApiError, pack::PackFolder};
@@ -358,12 +357,13 @@ impl<A: AppContent + ?Sized> AppContent for &A {
 }
 
 pub(crate) fn with_query(path: &str, pairs: &[(&str, &str)]) -> String {
-    let mut url = Url::parse("http://app.invalid/").unwrap_or_else(|_| unreachable!());
-    url.query_pairs_mut().extend_pairs(pairs);
-    match url.query() {
-        Some(query) if !query.is_empty() => format!("{path}?{query}"),
-        _ => path.to_owned(),
+    if pairs.is_empty() {
+        return path.to_owned();
     }
+    let query = form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(pairs)
+        .finish();
+    format!("{path}?{query}")
 }
 
 fn target_pairs(target: &ContentTarget, page: &ContentPage) -> Vec<(&'static str, String)> {

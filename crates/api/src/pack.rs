@@ -1,6 +1,6 @@
 use std::{future::Future, time::Duration};
 
-use reqwest::Url;
+use percent_encoding::{utf8_percent_encode, AsciiSet, CONTROLS};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
@@ -9,7 +9,20 @@ use crate::{
     error::ApiError,
 };
 
-const PACKS_ADDRESS: &str = "http://app.invalid/api/launcher/packs";
+const PACKS_PATH: &str = "/api/launcher/packs";
+const PATH_SEGMENT: &AsciiSet = &CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'#')
+    .add(b'%')
+    .add(b'/')
+    .add(b'<')
+    .add(b'>')
+    .add(b'?')
+    .add(b'\\')
+    .add(b'`')
+    .add(b'{')
+    .add(b'}');
 const RELEASES_MAX_LIMIT: u32 = 25;
 const RESOLVE_PATH: &str = "/api/launcher/packs/files/resolve";
 const RESOLVE_MAX_FILES: usize = 1000;
@@ -378,19 +391,20 @@ pub trait PackSource: Sync {
 }
 
 fn pack_path(slug: &str, endpoint: &str) -> String {
-    let mut url = Url::parse(PACKS_ADDRESS).unwrap_or_else(|_| unreachable!());
-    url.path_segments_mut()
-        .unwrap_or_else(|_| unreachable!())
-        .push(slug)
-        .push(endpoint);
-    url.path().to_owned()
+    let mut path = PACKS_PATH.to_owned();
+    for segment in [slug, endpoint] {
+        if !matches!(segment, "." | "..") {
+            path.push('/');
+            path.extend(utf8_percent_encode(segment, PATH_SEGMENT));
+        }
+    }
+    path
 }
 
 impl ApiClient {
     /// Every pack the app offers to the player, in the order its owner set.
     pub async fn packs(&self, access_token: &str) -> Result<Vec<PackOffer>, ApiError> {
-        let path = Url::parse(PACKS_ADDRESS).unwrap_or_else(|_| unreachable!());
-        let offers: PackOffers = self.get_as(path.path(), access_token).await?;
+        let offers: PackOffers = self.get_as(PACKS_PATH, access_token).await?;
         Ok(offers.packs)
     }
 

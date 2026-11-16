@@ -7,7 +7,7 @@ use syn::visit::Visit;
 use syn::{Attribute, Block, Fields, ImplItem, Item, Meta, TraitItem, Visibility};
 
 #[derive(Debug, thiserror::Error)]
-pub enum Error {
+pub(crate) enum Error {
     #[error("could not read {0}: {1}")]
     Read(PathBuf, io::Error),
     #[error("could not parse {0}: {1}")]
@@ -17,13 +17,13 @@ pub enum Error {
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Finding {
+pub(crate) struct Finding {
     pub file: PathBuf,
     pub line: usize,
     pub item: String,
 }
 
-pub fn check(crates: &Path) -> Result<Vec<Finding>, Error> {
+pub(crate) fn check(crates: &Path) -> Result<Vec<Finding>, Error> {
     let mut findings = Vec::new();
     for root in crate_roots(crates)? {
         let dir = root.parent().map(Path::to_path_buf).unwrap_or_default();

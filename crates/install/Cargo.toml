@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[lints]
+workspace = true
+
 [features]
 bindings = [
   "dep:ts-rs",
@@ -17,21 +20,21 @@ launcher-api = { path = "../api" }
 launcher-content = { path = "../content" }
 launcher-core = { path = "../core" }
 async-trait = "0.1"
-log = "0.4"
+log.workspace = true
 reqwest.workspace = true
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { workspace = true, features = ["bundled"] }
 serde.workspace = true
 serde_json.workspace = true
 sha1 = "0.10"
-thiserror = "2"
+thiserror.workspace = true
 toml = "1"
-tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "process", "rt", "sync", "time"] }
 ts-rs = { workspace = true, optional = true }
 uuid = { version = "1", features = ["v4"] }
-zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { workspace = true, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = [
+windows-sys = { workspace = true, features = [
   "Win32_Foundation",
   "Win32_Security",
   "Win32_Storage_FileSystem",
@@ -43,4 +46,4 @@ windows-sys = { version = "0.59", features = [
 libc = "0.2"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }

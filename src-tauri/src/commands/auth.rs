@@ -5,7 +5,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
 #[tauri::command]
-pub async fn auth_restore(
+pub(crate) async fn auth_restore(
     auth: State<'_, Auth>,
     startup: State<'_, Startup>,
 ) -> Result<Option<Profile>, AuthFailure> {
@@ -19,7 +19,10 @@ pub async fn auth_restore(
 }
 
 #[tauri::command]
-pub async fn auth_sign_in(app: AppHandle, auth: State<'_, Auth>) -> Result<Profile, AuthFailure> {
+pub(crate) async fn auth_sign_in(
+    app: AppHandle,
+    auth: State<'_, Auth>,
+) -> Result<Profile, AuthFailure> {
     let open_browser = |url: &str| {
         app.opener()
             .open_url(url, None::<&str>)
@@ -29,17 +32,17 @@ pub async fn auth_sign_in(app: AppHandle, auth: State<'_, Auth>) -> Result<Profi
 }
 
 #[tauri::command]
-pub fn auth_step(auth: State<'_, Auth>) -> Option<SignInStep> {
+pub(crate) fn auth_step(auth: State<'_, Auth>) -> Option<SignInStep> {
     auth.step()
 }
 
 #[tauri::command]
-pub fn auth_cancel_sign_in(auth: State<'_, Auth>) {
+pub(crate) fn auth_cancel_sign_in(auth: State<'_, Auth>) {
     auth.cancel_sign_in();
 }
 
 #[tauri::command]
-pub async fn auth_sign_out(
+pub(crate) async fn auth_sign_out(
     account: Option<String>,
     auth: State<'_, Auth>,
     installers: State<'_, Installers>,
@@ -51,7 +54,7 @@ pub async fn auth_sign_out(
 }
 
 #[tauri::command]
-pub async fn auth_switch(
+pub(crate) async fn auth_switch(
     account: String,
     auth: State<'_, Auth>,
     installers: State<'_, Installers>,
@@ -63,11 +66,11 @@ pub async fn auth_switch(
 }
 
 #[tauri::command]
-pub fn auth_accounts(auth: State<'_, Auth>) -> Accounts {
+pub(crate) fn auth_accounts(auth: State<'_, Auth>) -> Accounts {
     auth.accounts()
 }
 
 #[tauri::command]
-pub fn auth_ran_out(auth: State<'_, Auth>) -> Vec<Account> {
+pub(crate) fn auth_ran_out(auth: State<'_, Auth>) -> Vec<Account> {
     auth.take_ran_out()
 }

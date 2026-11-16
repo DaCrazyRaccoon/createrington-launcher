@@ -33,6 +33,8 @@ jobs:
     runs-on: oracle
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup
         uses: ./.gitea/actions/setup
@@ -45,6 +47,18 @@ jobs:
 
       - name: Find comments in stylesheets
         run: node scripts/check-css-comments.mjs
+
+      - name: Find files over their size
+        run: node scripts/check-file-sizes.mjs
+
+      - name: Check that the version files agree
+        run: node scripts/check-version.mjs
+
+      - name: Check the commit subjects
+        if: github.event_name == 'pull_request' && github.base_ref == 'dev'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/check-commit-subjects.mjs --range "$BASE_SHA..HEAD"
 
   typecheck:
     runs-on: oracle
@@ -119,6 +133,13 @@ jobs:
 
       - name: Find doc comments on private items
         run: cargo xtask private-docs
+
+      - name: Keep Tauri out of the crates
+        run: |
+          if git grep -n -i tauri -- 'crates/*/Cargo.toml'; then
+            echo "A crate must compile and test without Tauri: only src-tauri depends on it."
+            exit 1
+          fi
 
   rust-deps:
     runs-on: hetzner

@@ -16,7 +16,7 @@ pub(crate) struct Key(u64);
 
 impl Key {
     /// The key of a schematic's thumbnail: its path, its size and its modified time, so a changed file gets a new one.
-    pub fn of_file(path: &Path, bytes: u64, modified_at: u64) -> Self {
+    pub(crate) fn of_file(path: &Path, bytes: u64, modified_at: u64) -> Self {
         let mut hash = Hash::new();
         hash.feed(path.to_string_lossy().as_bytes());
         hash.feed(&[0]);
@@ -26,19 +26,19 @@ impl Key {
     }
 
     /// The key of a picture that is its own content, so the same picture is kept once.
-    pub fn of_bytes(bytes: &[u8]) -> Self {
+    pub(crate) fn of_bytes(bytes: &[u8]) -> Self {
         let mut hash = Hash::new();
         hash.feed(bytes);
         Self(hash.0)
     }
 
     /// The key as the window names it in a URL: 16 hex digits.
-    pub fn hex(self) -> String {
+    pub(crate) fn hex(self) -> String {
         format!("{:016x}", self.0)
     }
 
     /// The key a URL named, when it is one.
-    pub fn parse(hex: &str) -> Option<Self> {
+    pub(crate) fn parse(hex: &str) -> Option<Self> {
         (hex.len() == 16)
             .then(|| u64::from_str_radix(hex, 16).ok())
             .flatten()
@@ -71,7 +71,7 @@ pub(crate) struct Kept {
 
 impl Kept {
     /// A folder of PNGs.
-    pub fn pictures(folder: PathBuf) -> Self {
+    pub(crate) fn pictures(folder: PathBuf) -> Self {
         Self {
             folder,
             extension: "png",
@@ -80,7 +80,7 @@ impl Kept {
     }
 
     /// A folder of bytes the window reads as they are.
-    pub fn data(folder: PathBuf) -> Self {
+    pub(crate) fn data(folder: PathBuf) -> Self {
         Self {
             folder,
             extension: "bin",
@@ -93,12 +93,12 @@ impl Kept {
             .join(format!("{}.{}", key.hex(), self.extension))
     }
 
-    pub fn has(&self, key: Key) -> bool {
+    pub(crate) fn has(&self, key: Key) -> bool {
         self.path(key).is_file()
     }
 
     /// The kept file, or `None` when there is none to read.
-    pub fn read(&self, key: Key) -> Option<Vec<u8>> {
+    pub(crate) fn read(&self, key: Key) -> Option<Vec<u8>> {
         let kept = self.path(key);
         match fs::read(&kept) {
             Ok(bytes) => Some(bytes),
@@ -111,7 +111,7 @@ impl Kept {
     }
 
     /// Keeps `bytes` under `key`, through a temporary file, so a reader never sees half a file. Refuses what does not start with the folder's signature.
-    pub fn keep(&self, key: Key, bytes: &[u8]) -> Result<(), SchematicsError> {
+    pub(crate) fn keep(&self, key: Key, bytes: &[u8]) -> Result<(), SchematicsError> {
         if !bytes.starts_with(self.signature) {
             return Err(SchematicsError::Picture);
         }
@@ -131,7 +131,7 @@ impl Kept {
     }
 
     /// Keeps `bytes` under `key` unless that key is kept already.
-    pub fn keep_once(&self, key: Key, bytes: &[u8]) -> Result<(), SchematicsError> {
+    pub(crate) fn keep_once(&self, key: Key, bytes: &[u8]) -> Result<(), SchematicsError> {
         if self.has(key) {
             return Ok(());
         }

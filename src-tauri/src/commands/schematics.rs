@@ -19,7 +19,7 @@ use crate::{
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
-pub struct SchematicRow {
+pub(crate) struct SchematicRow {
     #[serde(flatten)]
     schematic: Schematic,
     thumbnail_url: Option<String>,
@@ -28,7 +28,7 @@ pub struct SchematicRow {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
-pub struct SchematicViewRow {
+pub(crate) struct SchematicViewRow {
     #[serde(flatten)]
     view: SchematicView,
     atlas_url: String,
@@ -54,7 +54,7 @@ async fn installed_minecraft(installers: &Installers, instance: &Instance) -> Op
 }
 
 #[tauri::command]
-pub async fn schematics_list(
+pub(crate) async fn schematics_list(
     instance: InstanceId,
     instances: State<'_, Instances>,
     schematics: State<'_, Schematics>,
@@ -69,7 +69,7 @@ pub async fn schematics_list(
 }
 
 #[tauri::command]
-pub async fn schematics_shown(
+pub(crate) async fn schematics_shown(
     instance: InstanceId,
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
@@ -81,7 +81,7 @@ pub async fn schematics_shown(
 }
 
 #[tauri::command]
-pub async fn schematic_view(
+pub(crate) async fn schematic_view(
     instance: InstanceId,
     file: String,
     swaps: Option<Swaps>,
@@ -103,7 +103,7 @@ pub async fn schematic_view(
 }
 
 #[tauri::command]
-pub async fn schematic_blocks(
+pub(crate) async fn schematic_blocks(
     instance: InstanceId,
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
@@ -117,7 +117,7 @@ pub async fn schematic_blocks(
 }
 
 #[tauri::command]
-pub async fn schematic_block_icons(
+pub(crate) async fn schematic_block_icons(
     instance: InstanceId,
     blocks: Vec<String>,
     instances: State<'_, Instances>,
@@ -132,7 +132,7 @@ pub async fn schematic_block_icons(
 }
 
 #[tauri::command]
-pub async fn schematic_save(
+pub(crate) async fn schematic_save(
     instance: InstanceId,
     file: String,
     swaps: Swaps,
@@ -147,7 +147,7 @@ pub async fn schematic_save(
 }
 
 #[tauri::command]
-pub async fn schematic_atlas(
+pub(crate) async fn schematic_atlas(
     key: String,
     schematics: State<'_, Schematics>,
 ) -> Result<tauri::ipc::Response, SchematicsFailure> {
@@ -162,7 +162,7 @@ pub async fn schematic_atlas(
 }
 
 #[tauri::command]
-pub async fn schematic_mesh_data(
+pub(crate) async fn schematic_mesh_data(
     key: String,
     schematics: State<'_, Schematics>,
 ) -> Result<tauri::ipc::Response, SchematicsFailure> {
@@ -177,7 +177,7 @@ pub async fn schematic_mesh_data(
 }
 
 #[tauri::command]
-pub async fn schematic_thumbnail_keep(
+pub(crate) async fn schematic_thumbnail_keep(
     instance: InstanceId,
     file: String,
     bytes: u64,
@@ -193,7 +193,7 @@ pub async fn schematic_thumbnail_keep(
 }
 
 #[tauri::command]
-pub async fn schematics_import(
+pub(crate) async fn schematics_import(
     instance: InstanceId,
     paths: Vec<PathBuf>,
     instances: State<'_, Instances>,
@@ -205,7 +205,7 @@ pub async fn schematics_import(
 }
 
 #[tauri::command]
-pub async fn schematic_delete(
+pub(crate) async fn schematic_delete(
     instance: InstanceId,
     file: String,
     instances: State<'_, Instances>,
@@ -216,7 +216,7 @@ pub async fn schematic_delete(
 }
 
 #[tauri::command]
-pub async fn schematic_reveal(
+pub(crate) async fn schematic_reveal(
     instance: InstanceId,
     file: String,
     app: AppHandle,
@@ -232,7 +232,7 @@ pub async fn schematic_reveal(
 }
 
 #[tauri::command]
-pub async fn schematics_folder_open(
+pub(crate) async fn schematics_folder_open(
     instance: InstanceId,
     app: AppHandle,
     instances: State<'_, Instances>,

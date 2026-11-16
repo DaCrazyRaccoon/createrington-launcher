@@ -7,7 +7,7 @@ use tauri::{
 
 use super::{answer, SchemeRequest};
 
-pub const SCHEME: &str = "world";
+pub(crate) const SCHEME: &str = "world";
 const BASE_URL: &str = if cfg!(windows) {
     "http://world.localhost/"
 } else {
@@ -15,7 +15,7 @@ const BASE_URL: &str = if cfg!(windows) {
 };
 const CACHE_CONTROL: &str = "private, max-age=31536000, immutable";
 
-pub fn icon_url(instance: &InstanceId, folder: &str, at: u64) -> String {
+pub(crate) fn icon_url(instance: &InstanceId, folder: &str, at: u64) -> String {
     let params = [
         ("instance", instance.to_string()),
         ("folder", folder.to_owned()),
@@ -26,7 +26,7 @@ pub fn icon_url(instance: &InstanceId, folder: &str, at: u64) -> String {
         .unwrap_or_default()
 }
 
-pub fn serve(app: AppHandle, request: SchemeRequest, responder: UriSchemeResponder) {
+pub(crate) fn serve(app: AppHandle, request: SchemeRequest, responder: UriSchemeResponder) {
     tauri::async_runtime::spawn(async move {
         let response = match bytes(&app, request.uri()).await {
             Ok(bytes) => Response::builder()

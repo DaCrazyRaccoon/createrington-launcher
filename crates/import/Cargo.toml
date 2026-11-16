@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[lints]
+workspace = true
+
 [features]
 bindings = [
   "dep:ts-rs",
@@ -13,17 +16,17 @@ bindings = [
 ]
 
 [dependencies]
-chrono = { version = "0.4", default-features = false, features = ["alloc"] }
+chrono = { workspace = true, features = ["alloc"] }
 launcher-api = { path = "../api" }
 launcher-content = { path = "../content" }
 launcher-install = { path = "../install" }
-log = "0.4"
-rusqlite = { version = "0.41", features = ["bundled"] }
+log.workspace = true
+rusqlite = { workspace = true, features = ["bundled"] }
 serde.workspace = true
 serde_json.workspace = true
-thiserror = "2"
-tokio = { version = "1", features = ["rt"] }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt"] }
 ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }

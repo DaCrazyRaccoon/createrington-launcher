@@ -42,7 +42,7 @@ impl JavaInfo {
 
 /// Why a program cannot be the game's Java. The text is what the player reads.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum JavaProblem {
+pub(crate) enum JavaProblem {
     #[error("The file is not there any more.")]
     Missing,
     #[error("Could not run the program.")]

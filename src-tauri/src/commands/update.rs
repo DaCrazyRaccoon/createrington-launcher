@@ -19,16 +19,16 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
 const PROGRESS_TOLD_EVERY: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
-pub struct PendingUpdate(Mutex<Option<Update>>);
+pub(crate) struct PendingUpdate(Mutex<Option<Update>>);
 
-pub struct ShortcutStart(pub bool);
+pub(crate) struct ShortcutStart(pub bool);
 
 #[derive(Default)]
-pub struct UpdateProgress(Mutex<Option<UpdateDownload>>);
+pub(crate) struct UpdateProgress(Mutex<Option<UpdateDownload>>);
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-pub struct UpdateDownload {
+pub(crate) struct UpdateDownload {
     downloaded: u64,
     total: Option<u64>,
 }
@@ -36,7 +36,7 @@ pub struct UpdateDownload {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
-pub struct UpdateOffer {
+pub(crate) struct UpdateOffer {
     version: String,
     required: bool,
     download_url: String,
@@ -116,7 +116,7 @@ fn claim<U: Clone>(
 }
 
 #[tauri::command]
-pub async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
+pub(crate) async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
     let mut update = match find_update(&app).await {
         Ok(update) => update?,
         Err(error) => {
@@ -153,12 +153,12 @@ pub async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
 }
 
 #[tauri::command]
-pub async fn update_at_start(app: AppHandle) -> bool {
+pub(crate) async fn update_at_start(app: AppHandle) -> bool {
     config::update_source().is_some() && installs_at_start(&app).await
 }
 
 #[tauri::command]
-pub async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
+pub(crate) async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
     let update = {
         let progress = app.state::<UpdateProgress>();
         let pending = app.state::<PendingUpdate>();
@@ -190,7 +190,7 @@ pub async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
 }
 
 #[tauri::command]
-pub fn update_progress(progress: State<'_, UpdateProgress>) -> Option<UpdateDownload> {
+pub(crate) fn update_progress(progress: State<'_, UpdateProgress>) -> Option<UpdateDownload> {
     *locked(&progress.0)
 }
 

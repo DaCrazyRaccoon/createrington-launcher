@@ -1,11 +1,11 @@
-pub mod logo;
-pub mod schematic;
-pub mod shot;
-pub mod world;
+pub(crate) mod logo;
+pub(crate) mod schematic;
+pub(crate) mod shot;
+pub(crate) mod world;
 
 use tauri::{http::Request, UriSchemeResponder, Wry};
 
-pub fn register(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
+pub(crate) fn register(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
     builder
         .register_asynchronous_uri_scheme_protocol(logo::SCHEME, |context, request, responder| {
             logo::serve(context.app_handle().clone(), request, responder)
@@ -24,7 +24,7 @@ pub fn register(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
         )
 }
 
-pub fn answer(
+pub(crate) fn answer(
     responder: UriSchemeResponder,
     response: Result<tauri::http::Response<Vec<u8>>, tauri::http::Error>,
     what: &str,
@@ -35,4 +35,4 @@ pub fn answer(
     }
 }
 
-pub type SchemeRequest = Request<Vec<u8>>;
+pub(crate) type SchemeRequest = Request<Vec<u8>>;

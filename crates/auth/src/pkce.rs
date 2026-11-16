@@ -3,13 +3,13 @@ use sha2::{Digest, Sha256};
 
 use crate::error::AuthError;
 
-pub struct Pkce {
+pub(crate) struct Pkce {
     pub verifier: String,
     pub challenge: String,
 }
 
 impl Pkce {
-    pub fn generate() -> Result<Self, AuthError> {
+    pub(crate) fn generate() -> Result<Self, AuthError> {
         let verifier = random_token()?;
         let challenge = challenge_for(&verifier);
         Ok(Self {
@@ -19,11 +19,11 @@ impl Pkce {
     }
 }
 
-pub fn challenge_for(verifier: &str) -> String {
+pub(crate) fn challenge_for(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
-pub fn random_token() -> Result<String, AuthError> {
+pub(crate) fn random_token() -> Result<String, AuthError> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|_| AuthError::Random)?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))

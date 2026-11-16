@@ -1,4 +1,6 @@
+import { readdirSync } from "node:fs";
 import js from "@eslint/js";
+import { builtinRules } from "eslint/use-at-your-own-risk";
 import globals from "globals";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
@@ -23,6 +25,112 @@ const RAW_COLOURS_ALLOWED = [
     why: "the window close button turns red like the OS's",
   },
 ];
+
+// Each import rule of the readme is ESLint's no-restricted-imports under its own
+// name, so a file can be let off one rule without restating the others.
+const restrictedImports = builtinRules.get("no-restricted-imports");
+const IMPORT_RULES = [
+  "tauri-only-in-lib",
+  "invoke-through-wrapper",
+  "lib-imports-no-ui",
+  "page-imports-own-folder",
+];
+
+// Where a raw Tauri invoke is the point.
+const RAW_INVOKE_ALLOWED = [
+  {
+    files: ["src/lib/invoke.ts"],
+    why: "the wrapper every other command goes through",
+  },
+  { files: ["src/lib/uiLog.ts"], why: "a failure to log is not logged again" },
+  {
+    files: ["src/lib/schematics.ts"],
+    why: "the atlas and the mesh come back as raw bytes",
+  },
+  { files: ["src/lib/screenshots.ts"], why: "a video goes up as a raw body" },
+];
+
+// Files that still break an import rule, each with the issue that ends it.
+// Delete the entry with the fix.
+const IMPORT_BREACHES = [
+  {
+    rule: "tauri-only-in-lib",
+    files: [
+      "src/pages/library/hooks/use-pack-file.ts",
+      "src/pages/modpack/contents/hooks/use-file-drop.ts",
+    ],
+    until: "#664",
+  },
+  { rule: "lib-imports-no-ui", files: ["src/lib/toasts.ts"], until: "#664" },
+  {
+    rule: "page-imports-own-folder",
+    files: [
+      "src/pages/library/components/AddInstanceDialog.tsx",
+      "src/pages/library/components/ModpacksTab.tsx",
+      "src/pages/library/hooks/use-add-instance.ts",
+    ],
+    until: "#654",
+  },
+];
+
+const NATIVE_TITLE = {
+  selector:
+    "JSXOpeningElement[name.type='JSXIdentifier'][name.name=/^[a-z]/] > JSXAttribute[name.name='title']",
+  message:
+    "A tooltip goes through Hint (src/components/ui/hint.tsx), never a native title.",
+};
+
+const CLASS_NAME_ASSERTS = [
+  "CallExpression[callee.property.name='toHaveClass']",
+  "MemberExpression[property.name=/^(className|classList)$/]",
+].map((selector) => ({
+  selector,
+  message: "A test asserts on roles and text, never on class names.",
+}));
+
+const SECTIONS = "src/pages/modpack";
+const folders = (path) =>
+  readdirSync(`${import.meta.dirname}/${path}`, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .filter((name) => name !== "components" && name !== "hooks");
+const sections = folders(SECTIONS);
+
+// A page, and each section of the modpack page, imports only its own
+// components/ and hooks/; a section may also use the modpack page's.
+const pageOwnsItsFolder = [
+  ...folders("src/pages"),
+  ...sections.map((name) => `modpack/${name}`),
+].map((page) => ({
+  files: [`src/pages/${page}/**/*.{ts,tsx}`],
+  ignores:
+    page === "modpack" ? sections.map((name) => `${SECTIONS}/${name}/**`) : [],
+  rules: {
+    "launcher/page-imports-own-folder": [
+      "error",
+      {
+        patterns: [
+          {
+            group: [
+              "@/pages/**/components/**",
+              "@/pages/**/hooks/**",
+              `!@/pages/${page}/components/**`,
+              `!@/pages/${page}/hooks/**`,
+              ...(page.startsWith("modpack/")
+                ? [
+                    "!@/pages/modpack/components/**",
+                    "!@/pages/modpack/hooks/**",
+                  ]
+                : []),
+            ],
+            message:
+              "A page imports no other page's components or hooks: move what two pages share to src/components or src/hooks.",
+          },
+        ],
+      },
+    ],
+  },
+}));
 
 export default defineConfig([
   globalIgnores(["dist", "target", "src-tauri", ".pnpm-store", ".local"]),
@@ -80,14 +188,93 @@ export default defineConfig([
     files: ["src/**/*.{ts,tsx}"],
     plugins: {
       launcher: {
-        rules: { "no-raw-colours": noRawColours, "no-comments": noComments },
+        rules: {
+          "no-raw-colours": noRawColours,
+          "no-comments": noComments,
+          ...Object.fromEntries(
+            IMPORT_RULES.map((name) => [name, restrictedImports]),
+          ),
+        },
       },
     },
     rules: {
       "launcher/no-raw-colours": ["error", { allow: RAW_COLOURS_ALLOWED }],
       "launcher/no-comments": "error",
+      "launcher/tauri-only-in-lib": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@tauri-apps/*"],
+              message:
+                "Only src/lib talks to Tauri: add a typed wrapper there and import that.",
+            },
+          ],
+        },
+      ],
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "fetch",
+          message:
+            "The window never calls the network: Rust does, through a command.",
+        },
+      ],
+      "no-restricted-syntax": ["error", NATIVE_TITLE],
     },
   },
+  {
+    files: ["src/lib/**/*.{ts,tsx}", "src/test/**", "src/**/*.test.{ts,tsx}"],
+    rules: {
+      "launcher/tauri-only-in-lib": "off",
+    },
+  },
+  {
+    files: ["src/lib/**/*.{ts,tsx}"],
+    ignores: ["src/lib/**/*.test.{ts,tsx}"],
+    rules: {
+      "launcher/invoke-through-wrapper": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@tauri-apps/api/core",
+              importNames: ["invoke"],
+              message:
+                "Call commands through invoke from @/lib/invoke, which logs the failure and reports a required update.",
+            },
+          ],
+        },
+      ],
+      "launcher/lib-imports-no-ui": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "^(@/|(\\.\\./)+)(components|hooks|pages|screens)(/|$)",
+              message:
+                "src/lib sits below the interface: it imports no component, hook, page or screen.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  ...pageOwnsItsFolder,
+  {
+    files: ["src/**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": ["error", NATIVE_TITLE, ...CLASS_NAME_ASSERTS],
+    },
+  },
+  ...RAW_INVOKE_ALLOWED.map(({ files }) => ({
+    files,
+    rules: { "launcher/invoke-through-wrapper": "off" },
+  })),
+  ...IMPORT_BREACHES.map(({ rule, files }) => ({
+    files,
+    rules: { [`launcher/${rule}`]: "off" },
+  })),
   {
     files: ["src/lib/generated/**"],
     rules: {

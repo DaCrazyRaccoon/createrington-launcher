@@ -7,7 +7,7 @@ use launcher_screenshots::{ScreenshotsError, ScreenshotsFailure};
 use serde::Serialize;
 
 #[derive(Debug, thiserror::Error)]
-pub enum ShellError {
+pub(crate) enum ShellError {
     #[error("This link cannot be opened.")]
     NotAWebLink,
     #[error("Could not open your browser.")]
@@ -81,18 +81,18 @@ impl From<tauri_plugin_updater::Error> for ShellError {
 }
 
 impl ShellError {
-    pub fn browser(error: tauri_plugin_opener::Error) -> Self {
+    pub(crate) fn browser(error: tauri_plugin_opener::Error) -> Self {
         Self::Browser(Box::new(error))
     }
 
-    pub fn folder(path: PathBuf, error: tauri_plugin_opener::Error) -> Self {
+    pub(crate) fn folder(path: PathBuf, error: tauri_plugin_opener::Error) -> Self {
         Self::Folder {
             path,
             source: Box::new(error),
         }
     }
 
-    pub fn kind(&self) -> ShellFailureKind {
+    pub(crate) fn kind(&self) -> ShellFailureKind {
         match self {
             Self::NotAWebLink => ShellFailureKind::NotAWebLink,
             Self::Browser(_) => ShellFailureKind::Browser,
@@ -132,7 +132,7 @@ impl ShellError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
-pub enum ShellFailureKind {
+pub(crate) enum ShellFailureKind {
     NotAWebLink,
     Browser,
     Folder,
@@ -151,7 +151,7 @@ pub enum ShellFailureKind {
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-pub struct ShellFailure {
+pub(crate) struct ShellFailure {
     pub kind: ShellFailureKind,
     pub message: String,
 }
@@ -169,7 +169,7 @@ impl From<ShellError> for ShellFailure {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(untagged)]
-pub enum OpenFailure {
+pub(crate) enum OpenFailure {
     Install(InstallFailure),
     Screenshots(ScreenshotsFailure),
     Saves(SavesFailure),

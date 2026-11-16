@@ -11,13 +11,13 @@ pub(crate) const XSTS_AUTHORIZE_URL: &str = "https://xsts.auth.xboxlive.com/xsts
 const MINECRAFT_RELYING_PARTY: &str = "rp://api.minecraftservices.com/";
 const SERVICE: &str = "Xbox Live";
 
-pub struct UserToken {
+pub(crate) struct UserToken {
     pub token: String,
     /// How long Xbox Live said it lasts, zero when it did not say.
     pub lifetime: Duration,
 }
 
-pub struct XstsToken {
+pub(crate) struct XstsToken {
     pub token: String,
     pub user_hash: String,
     /// How long Xbox Live said it lasts, zero when it did not say.
@@ -67,7 +67,7 @@ struct Refusal {
     code: u64,
 }
 
-pub async fn authenticate(
+pub(crate) async fn authenticate(
     http: &Client,
     url: &str,
     microsoft_token: &str,
@@ -95,7 +95,11 @@ pub async fn authenticate(
     })
 }
 
-pub async fn authorize(http: &Client, url: &str, user_token: &str) -> Result<XstsToken, AuthError> {
+pub(crate) async fn authorize(
+    http: &Client,
+    url: &str,
+    user_token: &str,
+) -> Result<XstsToken, AuthError> {
     let xsts = http
         .post(url)
         .json(&json!({

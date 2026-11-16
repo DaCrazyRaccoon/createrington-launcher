@@ -95,7 +95,7 @@ impl Drop for Decoding {
 pub(crate) struct Key(u64);
 
 impl Key {
-    pub fn of(path: &Path, bytes: u64, modified_at: u64) -> Self {
+    pub(crate) fn of(path: &Path, bytes: u64, modified_at: u64) -> Self {
         let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
         let mut feed = |data: &[u8]| {
             for byte in data {
@@ -119,13 +119,13 @@ impl Key {
 pub(crate) struct Kept(HashSet<String>);
 
 impl Kept {
-    pub fn has(&self, key: Key) -> bool {
+    pub(crate) fn has(&self, key: Key) -> bool {
         self.0.contains(&key.file_name())
     }
 }
 
 impl Thumbnails {
-    pub fn new(folder: PathBuf) -> Self {
+    pub(crate) fn new(folder: PathBuf) -> Self {
         Self {
             folder,
             decoders: Decoders::new(DECODERS),
@@ -133,7 +133,7 @@ impl Thumbnails {
     }
 
     /// The thumbnails kept right now. A folder that is missing or cannot be read keeps none.
-    pub async fn kept(&self) -> Kept {
+    pub(crate) async fn kept(&self) -> Kept {
         let mut names = HashSet::new();
         if let Ok(mut entries) = tokio::fs::read_dir(&self.folder).await {
             while let Ok(Some(entry)) = entries.next_entry().await {
@@ -146,7 +146,7 @@ impl Thumbnails {
     }
 
     /// The thumbnail of `source` as JPEG bytes: the kept one, or one made now and kept. A second request for the same thumbnail that waited for a decoder finds the first one's work and decodes nothing.
-    pub async fn of(&self, source: &Path, key: Key) -> Result<Vec<u8>, ScreenshotsError> {
+    pub(crate) async fn of(&self, source: &Path, key: Key) -> Result<Vec<u8>, ScreenshotsError> {
         let kept = self.folder.join(key.file_name());
         if let Some(bytes) = read_kept(&kept).await {
             return Ok(bytes);

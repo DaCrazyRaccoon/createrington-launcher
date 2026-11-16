@@ -15,14 +15,14 @@ use crate::{
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
-pub struct WorldRow {
+pub(crate) struct WorldRow {
     #[serde(flatten)]
     world: World,
     icon_url: Option<String>,
 }
 
 #[tauri::command]
-pub async fn saves_list(
+pub(crate) async fn saves_list(
     instance: InstanceId,
     instances: State<'_, Instances>,
     saves: State<'_, Saves>,
@@ -42,7 +42,7 @@ pub async fn saves_list(
 }
 
 #[tauri::command]
-pub async fn saves_sizes(
+pub(crate) async fn saves_sizes(
     instance: InstanceId,
     instances: State<'_, Instances>,
     saves: State<'_, Saves>,
@@ -52,7 +52,7 @@ pub async fn saves_sizes(
 }
 
 #[tauri::command]
-pub async fn saves_backups(
+pub(crate) async fn saves_backups(
     instance: InstanceId,
     instances: State<'_, Instances>,
     saves: State<'_, Saves>,
@@ -62,7 +62,7 @@ pub async fn saves_backups(
 }
 
 #[tauri::command]
-pub async fn save_back_up(
+pub(crate) async fn save_back_up(
     instance: InstanceId,
     folder: String,
     instances: State<'_, Instances>,
@@ -76,7 +76,7 @@ pub async fn save_back_up(
 }
 
 #[tauri::command]
-pub async fn save_restore(
+pub(crate) async fn save_restore(
     instance: InstanceId,
     file: String,
     how: Restore,
@@ -91,7 +91,7 @@ pub async fn save_restore(
 }
 
 #[tauri::command]
-pub async fn save_duplicate(
+pub(crate) async fn save_duplicate(
     instance: InstanceId,
     folder: String,
     instances: State<'_, Instances>,
@@ -105,7 +105,7 @@ pub async fn save_duplicate(
 }
 
 #[tauri::command]
-pub async fn save_rename(
+pub(crate) async fn save_rename(
     instance: InstanceId,
     folder: String,
     name: String,
@@ -120,7 +120,7 @@ pub async fn save_rename(
 }
 
 #[tauri::command]
-pub async fn save_delete(
+pub(crate) async fn save_delete(
     instance: InstanceId,
     folder: String,
     instances: State<'_, Instances>,
@@ -134,7 +134,7 @@ pub async fn save_delete(
 }
 
 #[tauri::command]
-pub async fn save_backup_delete(
+pub(crate) async fn save_backup_delete(
     instance: InstanceId,
     file: String,
     instances: State<'_, Instances>,
@@ -145,7 +145,7 @@ pub async fn save_backup_delete(
 }
 
 #[tauri::command]
-pub async fn save_folder_open(
+pub(crate) async fn save_folder_open(
     instance: InstanceId,
     folder: String,
     app: AppHandle,
@@ -161,7 +161,7 @@ pub async fn save_folder_open(
 }
 
 #[tauri::command]
-pub async fn save_backup_reveal(
+pub(crate) async fn save_backup_reveal(
     instance: InstanceId,
     file: String,
     app: AppHandle,
@@ -177,7 +177,7 @@ pub async fn save_backup_reveal(
 }
 
 #[tauri::command]
-pub async fn saves_folder_open(
+pub(crate) async fn saves_folder_open(
     instance: InstanceId,
     backups: bool,
     app: AppHandle,

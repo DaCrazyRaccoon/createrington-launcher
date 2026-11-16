@@ -385,7 +385,10 @@ pub(crate) fn zip_hosts(pack: &Pack) -> Hosts {
 }
 
 /// Downloads the zip of the release the app announces, counted into `progress` unless this is a `repair`, which counts only the installed files it checks, and plans it as `plan_zip` does, once its manifest agrees with the announcement. `kept` goes into the record of the release. The app resolves the files, and what it says about their projects goes into `cache`.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the parts of a release each caller holds separately, a struct would be built for one call"
+)]
 pub(crate) async fn plan_release(
     instance: &Path,
     downloader: &Downloader,
