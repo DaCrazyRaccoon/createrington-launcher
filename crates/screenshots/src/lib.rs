@@ -366,24 +366,12 @@ mod tests {
     use std::path::Path;
 
     use image::{ImageBuffer, Rgba};
-    use launcher_core::config::Channel;
-    use launcher_install::Instances;
+    use launcher_testing::Scratch;
 
     use super::*;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "launcher-screenshots-{name}-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     async fn instance_in(dir: &Path) -> Instance {
-        let instances = Instances::new(dir, Channel::Dev);
-        let instance = instances.list().await.unwrap().remove(0);
+        let instance = launcher_testing::instance_in(dir).await;
         std::fs::create_dir_all(Screenshots::folder(&instance)).unwrap();
         instance
     }
@@ -447,7 +435,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_recorded_video_is_saved_under_a_free_name_and_found_again() {
-        let dir = scratch("video");
+        let dir = Scratch::new("video");
         let folder = dir.join("Videos");
         let webm = b"\x1a\x45\xdf\xa3 rest of the video".to_vec();
         let first = save_video(folder.clone(), "ship: build", webm.clone())
@@ -478,7 +466,7 @@ mod tests {
 
     #[tokio::test]
     async fn lists_the_pictures_newest_first_and_nothing_else() {
-        let dir = scratch("list");
+        let dir = Scratch::new("list");
         let instance = instance_in(&dir).await;
         let folder = Screenshots::folder(&instance);
         for name in [
@@ -508,12 +496,11 @@ mod tests {
         assert_eq!(rows[0].taken, None);
         assert_eq!(rows[0].bytes, 1);
         assert!(rows[0].modified_at > 1_700_000_000);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn a_picture_the_game_did_not_name_is_placed_by_the_local_time_it_was_written() {
-        let dir = scratch("clocks");
+        let dir = Scratch::new("clocks");
         let instance = instance_in(&dir).await;
         let folder = Screenshots::folder(&instance);
         let written: u32 = 1_791_990_000;
@@ -541,24 +528,22 @@ mod tests {
         let rows = screenshots.list(&instance).await.unwrap();
         let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
         assert_eq!(names, [later.as_str(), "pasted.png", earlier.as_str()]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn a_missing_folder_holds_no_screenshots() {
-        let dir = scratch("missing");
+        let dir = Scratch::new("missing");
         let instance = instance_in(&dir).await;
         std::fs::remove_dir_all(Screenshots::folder(&instance)).unwrap();
         let screenshots = Screenshots::new(&Layout::new(&dir));
 
         assert_eq!(screenshots.list(&instance).await.unwrap(), Vec::new());
         assert!(Screenshots::folder_made(&instance).await.unwrap().is_dir());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn the_list_says_which_thumbnails_are_made() {
-        let dir = scratch("made");
+        let dir = Scratch::new("made");
         let instance = instance_in(&dir).await;
         let folder = Screenshots::folder(&instance);
         picture(&folder.join("2026-10-07_18.32.11.png"));
@@ -588,12 +573,11 @@ mod tests {
                 ("2026-10-07_18.32.11.png".to_owned(), true)
             ]
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn serves_the_thumbnail_and_the_original_of_a_named_file_only() {
-        let dir = scratch("serve");
+        let dir = Scratch::new("serve");
         let instance = instance_in(&dir).await;
         let folder = Screenshots::folder(&instance);
         picture(&folder.join("2026-10-07_18.32.11.png"));
@@ -635,7 +619,6 @@ mod tests {
                 "{name}"
             );
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -669,7 +652,7 @@ mod tests {
 
     #[tokio::test]
     async fn saves_a_png_under_the_stem_and_steps_the_name_when_it_is_taken() {
-        let dir = scratch("save");
+        let dir = Scratch::new("save");
         let instance = instance_in(&dir).await;
         let layout = Layout::new(&dir);
         let screenshots = Screenshots::new(&layout);
@@ -685,12 +668,11 @@ mod tests {
         assert_eq!(second, "heli 2026-10-31_00.07.09_1.png");
         let saved = Screenshots::folder(&instance).join(&first);
         assert!(ImageReader::open(&saved).unwrap().decode().is_ok());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn refuses_a_picture_that_is_not_a_png() {
-        let dir = scratch("save-refused");
+        let dir = Scratch::new("save-refused");
         let instance = instance_in(&dir).await;
         let layout = Layout::new(&dir);
         let screenshots = Screenshots::new(&layout);
@@ -710,12 +692,11 @@ mod tests {
                 .count(),
             0
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn cleans_a_name_the_file_system_refuses_and_keeps_it_in_the_folder() {
-        let dir = scratch("save-cleaned");
+        let dir = Scratch::new("save-cleaned");
         let instance = instance_in(&dir).await;
         let layout = Layout::new(&dir);
         let screenshots = Screenshots::new(&layout);
@@ -736,6 +717,5 @@ mod tests {
             assert!(Screenshots::folder(&instance).join(&name).is_file());
         }
         assert!(!instance.folder().join("x.png").exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

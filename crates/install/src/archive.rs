@@ -253,15 +253,17 @@ mod tests {
         time::Duration,
     };
 
+    use launcher_testing::Scratch;
+
     use super::*;
-    use crate::testing::{archive_of, scratch_dir};
+    use crate::testing::archive_of;
 
     const EXTRACTED_ENTRIES: usize = 2000;
     const EXTRACTED_ENTRY_BYTES: usize = 16 * 1024;
 
     #[tokio::test]
     async fn entries_are_read_in_the_order_asked() {
-        let dir = scratch_dir("archive-read");
+        let dir = Scratch::new("archive-read");
         let path = dir.join("installer.jar");
         std::fs::write(
             &path,
@@ -277,12 +279,11 @@ mod tests {
             .unwrap();
 
         assert_eq!(read, [b"patches".to_vec(), b"version".to_vec()]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn files_are_listed_without_the_folders() {
-        let dir = scratch_dir("archive-entries");
+        let dir = Scratch::new("archive-entries");
         let path = dir.join("pack.zip");
         std::fs::write(
             &path,
@@ -297,12 +298,11 @@ mod tests {
         let entries = entries(&path).await.unwrap();
 
         assert_eq!(entries, ["manifest.json", "overrides/config/create.toml"]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn missing_entry_and_broken_archive_are_reported() {
-        let dir = scratch_dir("archive-broken");
+        let dir = Scratch::new("archive-broken");
         let path = dir.join("installer.jar");
         std::fs::write(&path, archive_of(&[("version.json", b"version")])).unwrap();
         let broken = dir.join("broken.jar");
@@ -320,12 +320,11 @@ mod tests {
             read(&dir.join("missing.jar"), &["version.json"]).await,
             Err(InstallError::Disk(_))
         ));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn entries_are_written_where_they_are_asked_to_go() {
-        let dir = scratch_dir("archive-extract");
+        let dir = Scratch::new("archive-extract");
         let path = dir.join("installer.jar");
         std::fs::write(&path, archive_of(&[("data/client.lzma", b"patches")])).unwrap();
         let target = dir.join("work").join("data").join("client.lzma");
@@ -348,12 +347,11 @@ mod tests {
 
         assert_eq!(std::fs::read(target).unwrap(), b"patches");
         assert_eq!(advanced.load(Ordering::Relaxed), b"patches".len() as u64);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn entry_that_cannot_be_written_is_a_disk_error() {
-        let dir = scratch_dir("archive-copy-full");
+        let dir = Scratch::new("archive-copy-full");
         let path = dir.join("pack.zip");
         std::fs::write(
             &path,
@@ -378,12 +376,11 @@ mod tests {
             failed,
             Err(InstallError::Disk(error)) if error.kind() == io::ErrorKind::StorageFull
         ));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn entry_that_holds_something_else_than_measured_is_refused_and_leaves_nothing() {
-        let dir = scratch_dir("archive-extract-measured");
+        let dir = Scratch::new("archive-extract-measured");
         let path = dir.join("pack.zip");
         std::fs::write(
             &path,
@@ -426,12 +423,11 @@ mod tests {
         assert!(matches!(refused_longer, Err(InstallError::Archive(_))));
         assert!(matches!(refused_other, Err(InstallError::Archive(_))));
         assert!(!work.join("kubejs/startup.js").exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn measure_hashes_the_entries_in_order_and_stops_at_the_budget() {
-        let dir = scratch_dir("archive-measure");
+        let dir = Scratch::new("archive-measure");
         let path = dir.join("pack.zip");
         std::fs::write(
             &path,
@@ -482,12 +478,11 @@ mod tests {
             missing,
             Err(InstallError::Archive(ZipError::FileNotFound))
         ));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn extract_that_is_dropped_stops_writing() {
-        let dir = scratch_dir("archive-extract-dropped");
+        let dir = Scratch::new("archive-extract-dropped");
         let path = dir.join("installer.jar");
         let contents = vec![b'x'; EXTRACTED_ENTRY_BYTES];
         let names: Vec<String> = (0..EXTRACTED_ENTRIES)
@@ -528,12 +523,11 @@ mod tests {
 
         assert!(stopped_at < EXTRACTED_ENTRIES);
         assert_eq!(written(), stopped_at);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn main_class_is_read_from_the_manifest_even_when_it_wraps() {
-        let dir = scratch_dir("archive-manifest");
+        let dir = Scratch::new("archive-manifest");
         let plain = dir.join("plain.jar");
         let manifest =
             b"Manifest-Version: 1.0\r\nMain-Class: net.neoforged.binarypatcher.ConsoleTool\r\n\r\n";
@@ -561,6 +555,5 @@ mod tests {
             main_class(&library).await,
             Err(InstallError::Archive(_))
         ));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -2,7 +2,7 @@ use launcher_api::ContentKind;
 
 use super::*;
 use crate::{
-    installer::tests::{installer, pack, pack_of},
+    installer::tests::{installer, pack, pack_of, InstallerSetup},
     manage::tests::FakeContent,
     pack::tests::Listed,
     testing::archive_of,
@@ -54,7 +54,12 @@ fn add(folder: PackFolder, replaces: Option<&str>) -> ImportVerdict {
 
 #[tokio::test]
 async fn picked_files_are_told_apart_matched_and_checked_against_the_instance() {
-    let (installer, site, root, _) = installer("import-plan").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("import-plan").await;
     installer.modpack().install(&pack(&site)).await.unwrap();
     let instance = root.join("instances/dev");
     std::fs::write(instance.join("mods/own.jar"), jar("own", "1.0")).unwrap();
@@ -162,12 +167,16 @@ async fn picked_files_are_told_apart_matched_and_checked_against_the_instance() 
         ["identify 5"],
         "CurseForge is asked about what Modrinth does not know"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn added_files_are_copied_in_matched_ones_recorded_and_replaced_ones_taken_out() {
-    let (installer, site, root, _) = installer("import-add").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("import-add").await;
     installer.modpack().install(&pack(&site)).await.unwrap();
     let instance = root.join("instances/dev");
     std::fs::write(
@@ -236,12 +245,16 @@ async fn added_files_are_copied_in_matched_ones_recorded_and_replaced_ones_taken
     );
     assert_eq!(added.files[0].sha1, Sha1::of(&alpha));
     assert_eq!(added.files[0].dependencies.len(), 1);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_file_takes_the_place_of_the_entry_at_its_name_before_another_of_its_mod() {
-    let (installer, site, root, _) = installer("import-name-first").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("import-name-first").await;
     installer.modpack().install(&pack(&site)).await.unwrap();
     let instance = root.join("instances/dev");
     std::fs::write(
@@ -279,12 +292,16 @@ async fn a_file_takes_the_place_of_the_entry_at_its_name_before_another_of_its_m
         picked_jar
     );
     assert!(instance.join("mods/jei-1.0.jar.disabled").exists());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_file_named_like_a_player_file_of_a_pack_mod_is_left_out() {
-    let (installer, site, root, _) = installer("import-pack-mod").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("import-pack-mod").await;
     let create: &'static [u8] = Box::leak(jar("create", "6.0").into_boxed_slice());
     let release = pack_of(&site, &[Listed::new(11, "create.jar", create)], "1.3.4");
     installer.modpack().install(&release).await.unwrap();
@@ -311,12 +328,16 @@ async fn a_file_named_like_a_player_file_of_a_pack_mod_is_left_out() {
             }
         )]
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn adding_waits_while_the_instance_is_busy() {
-    let (installer, site, root, _) = installer("import-busy").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("import-busy").await;
     installer.modpack().install(&pack(&site)).await.unwrap();
     let site_of = || FakeContent::new(ProjectSource::Modrinth);
     let paths = picked(&root.join("downloads"), &[("Crisp.zip", &resource_pack())]);
@@ -331,5 +352,4 @@ async fn adding_waits_while_the_instance_is_busy() {
 
     assert!(matches!(result, Err(InstallError::InProgress)));
     assert!(!root.join("instances/dev/resourcepacks/Crisp.zip").exists());
-    let _ = std::fs::remove_dir_all(&root);
 }

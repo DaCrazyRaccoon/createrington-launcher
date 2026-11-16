@@ -1,8 +1,10 @@
+use launcher_testing::Scratch;
+
 use super::*;
 
 #[tokio::test]
 async fn file_outside_the_instance_is_refused_before_a_mod_is_downloaded() {
-    let root = scratch_dir("pack-escape");
+    let root = Scratch::new("pack-escape");
     let instance = root.join("instance");
     std::fs::create_dir(&instance).unwrap();
     let site = Site::open().await;
@@ -26,16 +28,15 @@ async fn file_outside_the_instance_is_refused_before_a_mod_is_downloaded() {
         assert!(matches!(result, Err(InstallError::UnsafePath)), "{path}");
     }
 
-    assert_eq!(asked_for(&site, "/files/11"), 0);
+    assert_eq!(site.asked_for("/files/11"), 0);
     assert!(!root.join("evil.jar").exists());
     assert!(!root.join("evil.txt").exists());
     assert_eq!(names(&instance), ["pack.zip"]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn record_that_names_a_file_outside_the_instance_removes_nothing_there() {
-    let root = scratch_dir("pack-record-escape");
+    let root = Scratch::new("pack-record-escape");
     let instance = root.join("instance");
     std::fs::create_dir(&instance).unwrap();
     let site = Site::open().await;
@@ -60,16 +61,15 @@ async fn record_that_names_a_file_outside_the_instance_removes_nothing_there() {
     assert!(instance.join("launcher.json").is_file());
     assert!(instance.join("options.txt").is_file());
     assert!(instance.join("servers.dat").is_file());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn release_that_is_not_what_the_app_announced_is_refused() {
-    let instance = scratch_dir("pack-mismatch");
+    let instance = Scratch::new("pack-mismatch");
     let site = Site::open().await;
 
     let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
-    site.page("/pack/pack.zip", &archive_of(&[(MANIFEST_ENTRY, b"{}")]));
+    site.page("/pack/pack.zip", archive_of(&[(MANIFEST_ENTRY, b"{}")]));
     let tampered = install(&instance, &source, &Progress::new()).await;
     assert!(matches!(tampered, Err(InstallError::Downloads(names)) if names == [ZIP_FILE]));
 
@@ -98,6 +98,5 @@ async fn release_that_is_not_what_the_app_announced_is_refused() {
     source.files.remove(1);
     install(&instance, &source, &Progress::new()).await.unwrap();
     assert!(!instance.join("mods/optional.jar.disabled").exists());
-    assert_eq!(asked_for(&site, "/files/11"), 1);
-    let _ = std::fs::remove_dir_all(&instance);
+    assert_eq!(site.asked_for("/files/11"), 1);
 }

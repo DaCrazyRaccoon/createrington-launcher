@@ -261,11 +261,13 @@ impl ClientPlan {
 pub(crate) mod tests {
     use serde_json::json;
 
+    use launcher_testing::Scratch;
+
     use super::*;
     use crate::{
         java::tests::{publish_runtime, COMPONENT},
         rules::{os_name, tests::other_os},
-        testing::{scratch_dir, Site},
+        testing::Site,
     };
 
     const LWJGL: &str = "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar";
@@ -353,7 +355,7 @@ pub(crate) mod tests {
             .collect();
         site.page(
             "/version_manifest_v2.json",
-            &serde_json::to_vec(&json!({"versions": entries})).unwrap(),
+            serde_json::to_vec(&json!({"versions": entries})).unwrap(),
         );
     }
 
@@ -370,16 +372,9 @@ pub(crate) mod tests {
         plan.install(downloader, progress).await
     }
 
-    fn asked_for(site: &Site, page: &str) -> usize {
-        site.requests()
-            .iter()
-            .filter(|request| request.as_str() == page)
-            .count()
-    }
-
     #[tokio::test]
     async fn record_written_before_formats_were_numbered_is_still_read() {
-        let dir = scratch_dir("client-format-1");
+        let dir = Scratch::new("client-format-1");
         let path = dir.join("1.21.1.json");
         std::fs::write(&path, include_str!("fixtures/format-1/client.json")).unwrap();
 
@@ -388,12 +383,11 @@ pub(crate) mod tests {
         assert_eq!(record.files.len(), 2);
         assert_eq!(record.files[0].path, "minecraft/1.21.1/client.jar");
         assert_eq!(record.files[0].size, 26836906);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn client_is_installed_with_libraries_assets_and_a_record() {
-        let shared = scratch_dir("minecraft-install");
+        let shared = Scratch::new("minecraft-install");
         let site = Site::open().await;
         let mojang = publish_runtime(&site, &[]);
         publish_versions(&site, &[version(&site, "1.21.1", ASSETS)]);
@@ -415,7 +409,7 @@ pub(crate) mod tests {
         assert_eq!(read(&format!("libraries/{LWJGL}")), b"lwjgl");
         assert_eq!(read(&format!("libraries/{NATIVES}")), b"natives");
         assert!(!shared.join("libraries").join(FOREIGN).exists());
-        assert_eq!(asked_for(&site, &format!("/libraries/{FOREIGN}")), 0);
+        assert_eq!(site.asked_for(&format!("/libraries/{FOREIGN}")), 0);
         assert_eq!(
             read("assets/log_configs/client-1.12.xml"),
             b"<Configuration/>"
@@ -425,7 +419,7 @@ pub(crate) mod tests {
             read(&format!("assets/objects/{}/{icon}", &icon[..2])),
             b"icon"
         );
-        assert_eq!(asked_for(&site, &object_page(b"cave sound")), 1);
+        assert_eq!(site.asked_for(&object_page(b"cave sound")), 1);
         assert!(shared.join("assets/indexes/index-1.21.1.json").is_file());
 
         let snapshot = progress.snapshot();
@@ -453,12 +447,11 @@ pub(crate) mod tests {
             assert_eq!(on_disk.len() as u64, file.size, "{}", file.path);
             assert_eq!(Sha1::of(&on_disk), file.sha1, "{}", file.path);
         }
-        let _ = std::fs::remove_dir_all(&shared);
     }
 
     #[tokio::test]
     async fn second_version_only_downloads_what_the_first_did_not_bring() {
-        let shared = scratch_dir("minecraft-shared");
+        let shared = Scratch::new("minecraft-shared");
         let site = Site::open().await;
         let mojang = publish_runtime(&site, &[]);
         let newer: Assets = &[("icons/icon.png", b"icon"), ("lang/en.json", b"language")];
@@ -478,18 +471,17 @@ pub(crate) mod tests {
             .await
             .unwrap();
 
-        assert_eq!(asked_for(&site, &object_page(b"icon")), 1);
-        assert_eq!(asked_for(&site, &object_page(b"language")), 1);
-        assert_eq!(asked_for(&site, &format!("/libraries/{LWJGL}")), 1);
-        assert_eq!(asked_for(&site, "/objects/1.21.4/client.jar"), 1);
+        assert_eq!(site.asked_for(&object_page(b"icon")), 1);
+        assert_eq!(site.asked_for(&object_page(b"language")), 1);
+        assert_eq!(site.asked_for(&format!("/libraries/{LWJGL}")), 1);
+        assert_eq!(site.asked_for("/objects/1.21.4/client.jar"), 1);
         assert!(installed(&shared, "1.21.1").await.unwrap().is_some());
         assert!(installed(&shared, "1.21.4").await.unwrap().is_some());
-        let _ = std::fs::remove_dir_all(&shared);
     }
 
     #[tokio::test]
     async fn interrupted_install_continues_where_it_stopped() {
-        let shared = scratch_dir("minecraft-resume");
+        let shared = Scratch::new("minecraft-resume");
         let site = Site::open().await;
         let mojang = publish_runtime(&site, &[]);
         publish_versions(&site, &[version(&site, "1.21.1", ASSETS)]);
@@ -505,16 +497,15 @@ pub(crate) mod tests {
             .await
             .unwrap();
 
-        assert_eq!(asked_for(&site, "/objects/1.21.1/client.jar"), 1);
-        assert_eq!(asked_for(&site, &object_page(b"cave sound")), 1);
-        assert_eq!(asked_for(&site, "/indexes/1.21.1.json"), 1);
+        assert_eq!(site.asked_for("/objects/1.21.1/client.jar"), 1);
+        assert_eq!(site.asked_for(&object_page(b"cave sound")), 1);
+        assert_eq!(site.asked_for("/indexes/1.21.1.json"), 1);
         assert!(installed(&shared, "1.21.1").await.unwrap().is_some());
-        let _ = std::fs::remove_dir_all(&shared);
     }
 
     #[tokio::test]
     async fn file_outside_the_shared_folder_is_refused_before_anything_is_written() {
-        let shared = scratch_dir("minecraft-escape");
+        let shared = Scratch::new("minecraft-escape");
         let site = Site::open().await;
         let mojang = publish_runtime(&site, &[]);
         let downloader = Downloader::for_tests();
@@ -539,12 +530,11 @@ pub(crate) mod tests {
                 Err(InstallError::UnsafePath)
             ));
         }
-        let _ = std::fs::remove_dir_all(&shared);
     }
 
     #[tokio::test]
     async fn file_listed_twice_is_recorded_once_as_it_is_on_disk() {
-        let shared = scratch_dir("minecraft-twice");
+        let shared = Scratch::new("minecraft-twice");
         let site = Site::open().await;
         let mojang = publish_runtime(&site, &[]);
         let mut listed_twice = version(&site, "1.21.1", ASSETS);
@@ -577,12 +567,11 @@ pub(crate) mod tests {
             std::fs::read(shared.join("libraries").join(LWJGL)).unwrap(),
             b"lwjgl"
         );
-        let _ = std::fs::remove_dir_all(&shared);
     }
 
     #[tokio::test]
     async fn version_that_ships_native_code_the_old_way_is_refused() {
-        let shared = scratch_dir("minecraft-old");
+        let shared = Scratch::new("minecraft-old");
         let site = Site::open().await;
         let mojang = publish_runtime(&site, &[]);
         let downloader = Downloader::for_tests();
@@ -606,12 +595,11 @@ pub(crate) mod tests {
         install(&shared, &downloader, &mojang, "1.21.1", &Progress::new())
             .await
             .unwrap();
-        let _ = std::fs::remove_dir_all(&shared);
     }
 
     #[tokio::test]
     async fn client_that_lost_a_file_is_installed_again() {
-        let shared = scratch_dir("minecraft-damaged");
+        let shared = Scratch::new("minecraft-damaged");
         let site = Site::open().await;
         let mojang = publish_runtime(&site, &[]);
         publish_versions(&site, &[version(&site, "1.21.1", ASSETS)]);
@@ -628,15 +616,14 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert!(shared.join("libraries").join(LWJGL).is_file());
-        assert_eq!(asked_for(&site, &format!("/libraries/{LWJGL}")), 2);
-        assert_eq!(asked_for(&site, "/objects/1.21.1/client.jar"), 1);
+        assert_eq!(site.asked_for(&format!("/libraries/{LWJGL}")), 2);
+        assert_eq!(site.asked_for("/objects/1.21.1/client.jar"), 1);
         assert!(installed(&shared, "1.21.1").await.unwrap().is_some());
-        let _ = std::fs::remove_dir_all(&shared);
     }
 
     #[tokio::test]
     async fn record_without_its_metadata_does_not_count_as_installed() {
-        let shared = scratch_dir("minecraft-half");
+        let shared = Scratch::new("minecraft-half");
         let site = Site::open().await;
         let mojang = publish_runtime(&site, &[]);
         publish_versions(&site, &[version(&site, "1.21.1", ASSETS)]);
@@ -653,6 +640,5 @@ pub(crate) mod tests {
         std::fs::remove_file(shared.join("minecraft/1.21.1/version.json")).unwrap();
 
         assert!(installed(&shared, "1.21.1").await.unwrap().is_none());
-        let _ = std::fs::remove_dir_all(&shared);
     }
 }

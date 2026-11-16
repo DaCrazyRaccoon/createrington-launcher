@@ -2,7 +2,12 @@ use super::*;
 
 #[tokio::test]
 async fn newer_release_is_installed_over_the_one_that_is_there() {
-    let (installer, site, root, _) = installer("installer-pack-update").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-pack-update").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let mods = root.join("instances/dev/mods");
@@ -43,10 +48,9 @@ async fn newer_release_is_installed_over_the_one_that_is_there() {
     assert!(!mods.join("optional.jar.disabled").exists());
     assert!(installer.profile().await.is_ok());
 
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installer.modpack().install(&source).await.unwrap();
-    assert_eq!(site.requests().len(), requests);
-    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(site.targets().len(), requests);
 }
 
 fn kept(installed: &str, latest: Option<&str>) -> PackState {
@@ -62,21 +66,26 @@ fn kept(installed: &str, latest: Option<&str>) -> PackState {
 
 #[tokio::test]
 async fn older_release_replaces_the_newest_and_stays_until_the_newest_is_picked() {
-    let (installer, site, root, _) = installer("installer-pack-older").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-pack-older").await;
     let source = two_releases(&site);
     installer.modpack().install(&source).await.unwrap();
     let mods = root.join("instances/dev/mods");
     assert!(mods.join("added.jar").is_file());
     assert!(!mods.join("optional.jar.disabled").exists());
 
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installer
         .modpack()
         .install_release(&source, "1.3.3")
         .await
         .unwrap();
 
-    let mut asked = site.requests().split_off(requests);
+    let mut asked = site.targets().split_off(requests);
     asked.sort();
     assert_eq!(
         asked,
@@ -94,12 +103,12 @@ async fn older_release_replaces_the_newest_and_stays_until_the_newest_is_picked(
         kept("1.3.3", None)
     );
 
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installer.modpack().install(&source).await.unwrap();
     unreachable(&source, true);
     installer.modpack().install(&source).await.unwrap();
     unreachable(&source, false);
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
     assert!(installer.profile().await.is_ok());
 
     std::fs::remove_file(mods.join("create.jar")).unwrap();
@@ -127,15 +136,19 @@ async fn older_release_replaces_the_newest_and_stays_until_the_newest_is_picked(
         installer.versions().pack_state(&source).await.unwrap(),
         newest
     );
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installer.modpack().install(&source).await.unwrap();
-    assert_eq!(site.requests().len(), requests);
-    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(site.targets().len(), requests);
 }
 
 #[tokio::test]
 async fn kept_release_that_left_the_list_is_started_as_it_is_and_installed_no_more() {
-    let (installer, site, root, _) = installer("installer-pack-archived").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-pack-archived").await;
     let source = two_releases(&site);
     installer
         .modpack()
@@ -151,7 +164,7 @@ async fn kept_release_that_left_the_list_is_started_as_it_is_and_installed_no_mo
     let unavailable = |result: Result<InstallOutcome, InstallError>, release: &str| matches!(result, Err(InstallError::ReleaseUnavailable(version)) if version == release);
 
     source.older.lock().unwrap().clear();
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installer.modpack().install(&source).await.unwrap();
     assert!(unavailable(
         installer.modpack().repair(&source).await,
@@ -168,7 +181,7 @@ async fn kept_release_that_left_the_list_is_started_as_it_is_and_installed_no_mo
         installer.modpack().install(&source).await,
         "1.3.3"
     ));
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
     assert_eq!(
         installer.versions().pack_state(&source).await.unwrap(),
         kept("1.3.3", Some("1.3.4"))
@@ -183,12 +196,16 @@ async fn kept_release_that_left_the_list_is_started_as_it_is_and_installed_no_mo
     assert!(mods.join("create.jar").is_file());
     assert!(mods.join("added.jar").is_file());
     assert!(!installer.versions().pack_state(&source).await.unwrap().kept);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn release_installed_without_its_manifest_gets_it_from_the_check_before_the_game() {
-    let (installer, site, root, _) = installer("installer-pack-manifest").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-pack-manifest").await;
     let source = two_releases(&site);
     installer
         .modpack()
@@ -197,7 +214,7 @@ async fn release_installed_without_its_manifest_gets_it_from_the_check_before_th
         .unwrap();
     let manifest = root.join("instances/dev/manifest.json");
     let shipped = std::fs::read(&manifest).unwrap();
-    let requests = site.requests().len();
+    let requests = site.targets().len();
 
     std::fs::remove_file(&manifest).unwrap();
     installer.modpack().install(&source).await.unwrap();
@@ -213,13 +230,17 @@ async fn release_installed_without_its_manifest_gets_it_from_the_check_before_th
     source.older.lock().unwrap().clear();
     installer.modpack().install(&source).await.unwrap();
     assert_eq!(std::fs::read(&manifest).unwrap(), shipped);
-    assert_eq!(site.requests().len(), requests);
-    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(site.targets().len(), requests);
 }
 
 #[tokio::test]
 async fn kept_release_that_became_the_newest_is_followed_like_any_other() {
-    let (installer, site, root, _) = installer("installer-pack-kept-newest").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-pack-kept-newest").await;
     let source = two_releases(&site);
     installer
         .modpack()
@@ -251,9 +272,9 @@ async fn kept_release_that_became_the_newest_is_followed_like_any_other() {
         state(PackAction::Play, "1.3.3")
     );
     assert!(installer.versions().installed_state().await.unwrap().kept);
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installer.modpack().install(&source).await.unwrap();
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
     assert!(!installer.versions().installed_state().await.unwrap().kept);
 
     *source.pack.lock().unwrap() = Pack {
@@ -266,5 +287,4 @@ async fn kept_release_that_became_the_newest_is_followed_like_any_other() {
     );
     installer.modpack().install(&source).await.unwrap();
     assert!(root.join("instances/dev/mods/added.jar").is_file());
-    let _ = std::fs::remove_dir_all(&root);
 }

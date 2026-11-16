@@ -292,11 +292,13 @@ pub(crate) fn download_name(index: &PackIndex) -> String {
 pub(crate) mod tests {
     use serde_json::{json, Value};
 
+    use launcher_testing::Scratch;
+
     use super::*;
     use crate::{
         hash::Sha1,
         loader::{Loader, LoaderKind},
-        testing::{archive_of, scratch_dir, Site},
+        testing::{archive_of, Site},
     };
 
     fn loader(kind: LoaderKind, version: &str) -> Loader {
@@ -555,7 +557,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn files_that_are_not_a_pack_are_told_apart_from_one_in_an_unknown_form() {
-        let folder = scratch_dir("mrpack-not-a-pack");
+        let folder = Scratch::new("mrpack-not-a-pack");
         let text = folder.join("notes.txt");
         std::fs::write(&text, b"not a zip").unwrap();
         let zip = folder.join("other.zip");
@@ -589,13 +591,12 @@ pub(crate) mod tests {
             read_kept_index(&folder).await,
             Err(InstallError::PackFileGone)
         ));
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[tokio::test]
     async fn listing_takes_the_first_allowed_address_and_the_client_overrides_over_the_common_ones()
     {
-        let folder = scratch_dir("mrpack-listing");
+        let folder = Scratch::new("mrpack-listing");
         let site = Site::open().await;
         write_pack_file(&site, &folder, "1.0.0");
         let downloader = Downloader::for_tests();
@@ -653,12 +654,11 @@ pub(crate) mod tests {
                 },
             ]
         );
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[tokio::test]
     async fn file_offered_from_no_allowed_host_is_refused_before_anything_is_asked_for() {
-        let folder = scratch_dir("mrpack-refused");
+        let folder = Scratch::new("mrpack-refused");
         let site = Site::open().await;
         let served = file_entry(&site, &FILES[0], None);
         let elsewhere = listed(
@@ -693,7 +693,7 @@ pub(crate) mod tests {
             matches!(&refused, Err(InstallError::Refused(names)) if names == &["elsewhere.jar", "nowhere.jar"]),
             "{refused:?}"
         );
-        assert!(site.requests().is_empty());
+        assert!(site.targets().is_empty());
 
         let index = with_files(vec![file_entry(&site, &FILES[0], None), github]);
         std::fs::write(&path, pack_file(&index, &[])).unwrap();
@@ -704,12 +704,11 @@ pub(crate) mod tests {
             listing.files[1].url,
             "https://github.com/a/b/releases/download/v1/github.jar"
         );
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[tokio::test]
     async fn pack_file_of_the_instance_is_not_the_packs_to_write() {
-        let folder = scratch_dir("mrpack-own-file");
+        let folder = Scratch::new("mrpack-own-file");
         let site = Site::open().await;
         let mut taken = listed(
             PACK_FILE,
@@ -745,12 +744,11 @@ pub(crate) mod tests {
         assert_eq!(paths, ["mods/sodium.jar"]);
         assert!(listing.overrides.is_empty());
         assert_eq!(std::fs::read(&path).unwrap(), pack);
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[tokio::test]
     async fn override_outside_the_game_folder_fails_the_listing() {
-        let folder = scratch_dir("mrpack-unsafe-override");
+        let folder = Scratch::new("mrpack-unsafe-override");
         let site = Site::open().await;
         let index = with_files(vec![file_entry(&site, &FILES[0], None)]);
         let path = folder.join(PACK_FILE);
@@ -768,6 +766,5 @@ pub(crate) mod tests {
         .await;
 
         assert!(matches!(refused, Err(InstallError::UnsafePath)));
-        let _ = std::fs::remove_dir_all(&folder);
     }
 }

@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    client::tests::{serve, serve_all},
+    client::tests::{sent, serve, serve_all},
     error::ErrorCode,
     pack::{LatestFile, PackFileSource},
 };
@@ -26,7 +26,7 @@ fn query() -> ContentQuery {
 
 #[tokio::test]
 async fn search_sends_each_category_and_the_sort_but_nothing_only_modrinth_knows() {
-    let (api, request) = serve(200, SEARCH).await;
+    let (api, site) = serve(200, SEARCH).await;
     let query = ContentQuery {
         filters: ContentFilters {
             categories: (1..=12).map(|id| id.to_string()).collect(),
@@ -43,7 +43,7 @@ async fn search_sends_each_category_and_the_sort_but_nothing_only_modrinth_knows
 
     api.search_content("app-token", &query).await.unwrap();
 
-    let request = request.await.unwrap();
+    let request = sent(&site).remove(0);
     assert!(
         request.starts_with("GET /api/launcher/content/search?query=create+%26+co&kind=mod&minecraftVersion=1.21.1&loader=neoforge&page=1&limit=2&categoryId=1&categoryId=2&categoryId=3&categoryId=4&categoryId=5&categoryId=6&categoryId=7&categoryId=8&categoryId=9&categoryId=10&sort=updated "),
         "{request}"
@@ -56,7 +56,7 @@ async fn categories_are_asked_for_by_kind_and_read() {
             {"id":"412","name":"Technology","slug":"technology","iconUrl":"https://media.forgecdn.net/technology.png","parentId":null},
             {"id":"417","name":"Energy","slug":"technology-energy","iconUrl":null,"parentId":"412"}
         ]}}"#;
-    let (api, request) = serve(200, body).await;
+    let (api, site) = serve(200, body).await;
 
     let categories = api
         .content_categories("app-token", &ContentKind::Resourcepack)
@@ -78,7 +78,7 @@ async fn categories_are_asked_for_by_kind_and_read() {
             },
         ]
     );
-    let request = request.await.unwrap();
+    let request = sent(&site).remove(0);
     assert!(
         request.starts_with("GET /api/launcher/content/categories?kind=resourcepack "),
         "{request}"
@@ -121,7 +121,7 @@ fn filters_come_from_the_window_with_every_key_optional() {
 
 #[tokio::test]
 async fn search_is_sent_as_the_player_with_every_filter_and_read() {
-    let (api, request) = serve(200, SEARCH).await;
+    let (api, site) = serve(200, SEARCH).await;
 
     let found = api.search_content("app-token", &query()).await.unwrap();
 
@@ -137,7 +137,7 @@ async fn search_is_sent_as_the_player_with_every_filter_and_read() {
     );
     assert_eq!(found.pagination.total, 40);
     assert_eq!(found.pagination.total_pages, 20);
-    let request = request.await.unwrap();
+    let request = sent(&site).remove(0);
     assert!(
         request.starts_with("GET /api/launcher/content/search?query=create+%26+co&kind=mod&minecraftVersion=1.21.1&loader=neoforge&page=1&limit=2 "),
         "{request}"
@@ -149,7 +149,7 @@ async fn search_is_sent_as_the_player_with_every_filter_and_read() {
 
 #[tokio::test]
 async fn search_without_a_target_sends_no_filter_for_it() {
-    let (api, request) = serve(200, SEARCH).await;
+    let (api, site) = serve(200, SEARCH).await;
     let query = ContentQuery {
         text: String::new(),
         kind: ContentKind::Shader,
@@ -160,7 +160,7 @@ async fn search_without_a_target_sends_no_filter_for_it() {
 
     api.search_content("app-token", &query).await.unwrap();
 
-    let request = request.await.unwrap();
+    let request = sent(&site).remove(0);
     assert!(
         request.starts_with("GET /api/launcher/content/search?query=&kind=shader&page=0&limit=20 "),
         "{request}"
@@ -171,7 +171,7 @@ async fn search_without_a_target_sends_no_filter_for_it() {
 async fn projects_are_asked_for_in_groups_of_a_hundred() {
     let first = r#"{"success":true,"data":{"projects":[{"source":"curseforge","id":"1","slug":"one","kind":"mod","name":"One","summary":null,"author":null,"iconUrl":null,"url":"https://www.curseforge.com/minecraft/mc-mods/one","latestFiles":[{"fileId":"77","fileName":"one-1.21.1-2.0.jar","gameVersion":"1.21.1","loader":"neoforge","releaseType":"beta"},{"fileId":"70","fileName":"one-1.20.1-1.9.jar","gameVersion":"1.20.1","loader":null}]}],"unknownProjectIds":["2"]}}"#;
     let second = r#"{"success":true,"data":{"projects":[],"unknownProjectIds":["101"]}}"#;
-    let (api, requests) = serve_all(vec![first, second]).await;
+    let (api, site) = serve_all(vec![&first, second]).await;
     let ids: Vec<u64> = (1..=101).collect();
 
     let found = api.content_projects("app-token", &ids).await.unwrap();
@@ -198,7 +198,7 @@ async fn projects_are_asked_for_in_groups_of_a_hundred() {
         ]
     );
     assert_eq!(found.unknown_project_ids, ["2", "101"]);
-    let requests = requests.await.unwrap();
+    let requests = sent(&site);
     assert_eq!(requests.len(), 2);
     assert!(requests[0].starts_with("POST /api/launcher/content/projects "));
     assert!(requests[0].ends_with(r#""100"]}"#));
@@ -208,9 +208,8 @@ async fn projects_are_asked_for_in_groups_of_a_hundred() {
 #[tokio::test]
 async fn files_are_asked_for_by_their_ids_in_groups_of_a_thousand_and_read() {
     let first = format!(r#"{{"success":true,"data":{{"files":[{FILE}],"unknownFileIds":["2"]}}}}"#);
-    let first: &'static str = Box::leak(first.into_boxed_str());
     let second = r#"{"success":true,"data":{"files":[],"unknownFileIds":["1001"]}}"#;
-    let (api, requests) = serve_all(vec![first, second]).await;
+    let (api, site) = serve_all(vec![&first, second]).await;
     let ids: Vec<u64> = (1..=1001).collect();
 
     let found = api.content_files_by_id("app-token", &ids).await.unwrap();
@@ -219,7 +218,7 @@ async fn files_are_asked_for_by_their_ids_in_groups_of_a_thousand_and_read() {
     assert_eq!(found.files[0].id, "6641610");
     assert_eq!(found.files[0].file_name, "create-1.21.1-6.0.6.jar");
     assert_eq!(found.unknown_file_ids, ["2", "1001"]);
-    let requests = requests.await.unwrap();
+    let requests = sent(&site);
     assert_eq!(requests.len(), 2);
     assert!(requests[0].starts_with("POST /api/launcher/content/files "));
     assert!(requests[0].contains(r#"{"fileIds":["1","#));
@@ -233,9 +232,8 @@ async fn fingerprints_are_asked_about_in_groups_of_a_thousand_and_matched_to_a_p
     let first = format!(
         r#"{{"success":true,"data":{{"matches":[{{"fingerprint":4294967295,"project":{{"source":"curseforge","id":"328085","slug":"create","kind":"mod","name":"Create","summary":null,"author":"simibubi","iconUrl":null,"url":"https://www.curseforge.com/minecraft/mc-mods/create"}},"file":{FILE}}}],"unmatchedFingerprints":[7]}}}}"#
     );
-    let first: &'static str = Box::leak(first.into_boxed_str());
     let second = r#"{"success":true,"data":{"matches":[],"unmatchedFingerprints":[1001]}}"#;
-    let (api, requests) = serve_all(vec![first, second]).await;
+    let (api, site) = serve_all(vec![&first, second]).await;
     let fingerprints: Vec<u32> = (1..=1001).collect();
 
     let found = api
@@ -248,7 +246,7 @@ async fn fingerprints_are_asked_about_in_groups_of_a_thousand_and_matched_to_a_p
     assert_eq!(found.matches[0].project.name, "Create");
     assert_eq!(found.matches[0].file.id, "6641610");
     assert_eq!(found.unmatched_fingerprints, [7, 1001]);
-    let requests = requests.await.unwrap();
+    let requests = sent(&site);
     assert_eq!(requests.len(), 2);
     assert!(requests[0].starts_with("POST /api/launcher/content/fingerprints "));
     assert!(requests[0].ends_with(",1000]}"));
@@ -260,8 +258,7 @@ async fn files_of_a_project_are_asked_for_with_the_target_and_read() {
     let body = format!(
         r#"{{"success":true,"data":{{"files":[{FILE}],"pagination":{{"page":0,"limit":20,"total":1,"totalPages":1}}}}}}"#
     );
-    let body: &'static str = Box::leak(body.into_boxed_str());
-    let (api, request) = serve(200, body).await;
+    let (api, site) = serve(200, &body).await;
     let target = ContentTarget {
         minecraft_version: Some("1.21.1".into()),
         loader: Some(ContentLoader::Neoforge),
@@ -287,7 +284,7 @@ async fn files_of_a_project_are_asked_for_with_the_target_and_read() {
     assert_eq!(file.downloads, None);
     assert_eq!(file.changelog, None);
     assert_eq!(listed.pagination.total, 1);
-    let request = request.await.unwrap();
+    let request = sent(&site).remove(0);
     assert!(
         request.starts_with("GET /api/launcher/content/projects/328085/files?minecraftVersion=1.21.1&loader=neoforge&page=0&limit=20 "),
         "{request}"
@@ -304,8 +301,7 @@ async fn one_file_is_read_with_what_a_newer_app_adds() {
                 r#""dependencies":[],"downloads":5,"changelog":"<p>Fixed</p>""#
             )
     );
-    let body: &'static str = Box::leak(body.into_boxed_str());
-    let (api, request) = serve(200, body).await;
+    let (api, site) = serve(200, &body).await;
 
     let file = api.content_file("app-token", 6641610).await.unwrap();
 
@@ -313,14 +309,14 @@ async fn one_file_is_read_with_what_a_newer_app_adds() {
     assert_eq!(file.downloads, Some(5));
     assert_eq!(file.changelog.as_deref(), Some("<p>Fixed</p>"));
     assert_eq!(file.release_type, ReleaseType::Other("preview".into()));
-    let request = request.await.unwrap();
+    let request = sent(&site).remove(0);
     assert!(request.starts_with("GET /api/launcher/content/files/6641610 "));
 }
 
 #[tokio::test]
 async fn one_project_is_read_in_full_with_defaults_for_what_the_app_leaves_out() {
     let body = r#"{"success":true,"data":{"project":{"source":"curseforge","id":"328085","slug":"create","kind":"mod","name":"Create","summary":"Building Tools","author":"simibubi","iconUrl":null,"url":"https://www.curseforge.com/minecraft/mc-mods/create","description":"<p>Hi</p>","downloads":123,"categories":["Technology","Decoration"],"links":{"source":"https://github.com/Creators-of-Create/Create","issues":null,"wiki":null},"createdAt":"2019-01-01T00:00:00.000Z","updatedAt":"2026-09-01T10:00:00.000Z","gallery":["https://media.forgecdn.net/attachments/1.png"]}}}"#;
-    let (api, request) = serve(200, body).await;
+    let (api, site) = serve(200, body).await;
 
     let project = api.content_project("app-token", 328085).await.unwrap();
 
@@ -341,7 +337,7 @@ async fn one_project_is_read_in_full_with_defaults_for_what_the_app_leaves_out()
         Some("2019-01-01T00:00:00.000Z")
     );
     assert_eq!(project.gallery.len(), 1);
-    let request = request.await.unwrap();
+    let request = sent(&site).remove(0);
     assert!(request.starts_with("GET /api/launcher/content/projects/328085 "));
 
     let bare = r#"{"success":true,"data":{"project":{"source":"curseforge","id":"1","slug":"one","kind":"mod","name":"One","summary":null,"author":null,"iconUrl":null,"url":"https://www.curseforge.com/minecraft/mc-mods/one","description":null,"updatedAt":"2026-09-01T10:00:00.000Z"}}}"#;
@@ -360,7 +356,7 @@ async fn one_project_is_read_in_full_with_defaults_for_what_the_app_leaves_out()
 #[tokio::test]
 async fn a_changelog_is_asked_for_with_its_project_and_may_be_none() {
     let body = r#"{"success":true,"data":{"changelog":"<p>Fixed</p>"}}"#;
-    let (api, request) = serve(200, body).await;
+    let (api, site) = serve(200, body).await;
 
     let changelog = api
         .content_changelog("app-token", 328085, 6641610)
@@ -368,7 +364,7 @@ async fn a_changelog_is_asked_for_with_its_project_and_may_be_none() {
         .unwrap();
 
     assert_eq!(changelog.as_deref(), Some("<p>Fixed</p>"));
-    let request = request.await.unwrap();
+    let request = sent(&site).remove(0);
     assert!(
         request.starts_with("GET /api/launcher/content/files/6641610/changelog?projectId=328085 "),
         "{request}"

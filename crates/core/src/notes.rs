@@ -137,15 +137,10 @@ fn note_seen(dir: &Path, version: &str) {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
     use crate::config::{self, Channel};
-
-    fn scratch_dir(test: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("launcher-notes-{test}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        dir
-    }
 
     fn some_notes() -> Vec<ReleaseNote> {
         vec![ReleaseNote {
@@ -231,7 +226,7 @@ mod tests {
 
     #[test]
     fn first_start_shows_nothing_and_an_update_is_unseen_until_it_was_shown() {
-        let dir = scratch_dir("seen");
+        let dir = Scratch::new("seen");
         let unseen = |version: &str| with_state(some_notes(), &dir, version).unseen;
 
         assert!(!unseen("0.1.6"));
@@ -247,12 +242,11 @@ mod tests {
             fs::read_to_string(dir.join("launcher.json")).unwrap(),
             r#"{"format":1,"seenVersion":"0.1.7"}"#
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn state_written_before_formats_were_numbered_is_read_and_gets_its_number() {
-        let dir = scratch_dir("state-format-1");
+        let dir = Scratch::new("state-format-1");
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("launcher.json"), r#"{"seenVersion":"0.1.9"}"#).unwrap();
 
@@ -263,12 +257,11 @@ mod tests {
             fs::read_to_string(dir.join("launcher.json")).unwrap(),
             r#"{"format":1,"seenVersion":"0.2.0"}"#
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn state_with_a_lower_number_is_written_with_the_number_of_this_launcher() {
-        let dir = scratch_dir("state-lower");
+        let dir = Scratch::new("state-lower");
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("launcher.json"),
@@ -282,12 +275,11 @@ mod tests {
             fs::read_to_string(dir.join("launcher.json")).unwrap(),
             r#"{"format":1,"seenVersion":"0.2.0"}"#
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn state_of_a_newer_launcher_keeps_what_this_one_does_not_know() {
-        let dir = scratch_dir("state-newer");
+        let dir = Scratch::new("state-newer");
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("launcher.json"),
@@ -301,12 +293,11 @@ mod tests {
             fs::read_to_string(dir.join("launcher.json")).unwrap(),
             r#"{"format":2,"seenVersion":"0.2.0","lastModpack":"createrington"}"#
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn update_of_a_build_without_notes_shows_nothing_and_is_noted() {
-        let dir = scratch_dir("no-notes");
+        let dir = Scratch::new("no-notes");
         mark_seen(&dir, "0.1.6").unwrap();
 
         let state = with_state(Vec::new(), &dir, "0.1.7");
@@ -315,12 +306,11 @@ mod tests {
         assert!(!state.unseen);
         assert_eq!(seen(&dir).as_deref(), Some("0.1.7"));
         assert!(!with_state(some_notes(), &dir, "0.1.7").unseen);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn version_the_newest_note_is_not_about_shows_nothing_and_is_noted() {
-        let dir = scratch_dir("other-version");
+        let dir = Scratch::new("other-version");
 
         mark_seen(&dir, "0.1.7").unwrap();
         assert!(!with_state(some_notes(), &dir, "0.1.8").unseen);
@@ -330,29 +320,26 @@ mod tests {
         assert_eq!(seen(&dir).as_deref(), Some("0.1.6"));
 
         assert!(with_state(some_notes(), &dir, "0.1.7").unseen);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn an_unreadable_state_counts_as_a_first_start() {
-        let dir = scratch_dir("unreadable");
+        let dir = Scratch::new("unreadable");
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("launcher.json"), "not json").unwrap();
 
         assert!(!with_state(some_notes(), &dir, "0.1.7").unseen);
         assert_eq!(seen(&dir).as_deref(), Some("0.1.7"));
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn build_reads_its_own_notes_and_its_state() {
-        let dir = scratch_dir("load");
+        let dir = Scratch::new("load");
 
         let state = load(&dir, "0.1.7");
 
         assert_eq!(state.notes, parse(bundled()).unwrap());
         assert!(!state.unseen);
         assert_eq!(seen(&dir).as_deref(), Some("0.1.7"));
-        let _ = fs::remove_dir_all(&dir);
     }
 }

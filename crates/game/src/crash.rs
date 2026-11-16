@@ -76,12 +76,13 @@ async fn tail(log: &Path) -> std::io::Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
-    use crate::testing::scratch_dir;
 
     #[tokio::test]
     async fn game_that_ran_out_of_memory_says_so_at_the_end_of_its_output() {
-        let dir = scratch_dir("crash-cause");
+        let dir = Scratch::new("crash-cause");
         let log = dir.join("game.log");
         let write = |text: &str| std::fs::write(&log, text).unwrap();
 
@@ -105,12 +106,11 @@ mod tests {
         );
         write(&long_ago);
         assert_eq!(cause(&log, &[]).await, None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn java_that_refused_a_flag_names_it_as_the_player_wrote_it() {
-        let dir = scratch_dir("crash-flag");
+        let dir = Scratch::new("crash-flag");
         let log = dir.join("game.log");
         let write = |text: &str| std::fs::write(&log, text).unwrap();
         let flags = ["-XX:+UseZGC".to_owned(), "-XX:+NoSuchFlag".to_owned()];
@@ -151,7 +151,6 @@ mod tests {
 
         write("Error occurred during initialization of VM\nCould not reserve enough space for 8388608KB object heap\n");
         assert_eq!(cause(&log, &[]).await, None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

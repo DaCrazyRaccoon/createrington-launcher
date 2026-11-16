@@ -161,12 +161,14 @@ impl Game {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
     use crate::{
         backups::{BackupsKeptChoice, SwitchChoice},
         changes::{MemoryChoice, OptionsChange},
         game_window::WindowSizeChoice,
-        testing::{game_in, instance_in, other_instance_in, scratch_dir},
+        testing::{game_in, instance_in, other_instance_in},
         JvmContext,
     };
 
@@ -177,7 +179,7 @@ mod tests {
 
     #[tokio::test]
     async fn only_instances_with_their_own_memory_are_named() {
-        let dir = scratch_dir("overrides");
+        let dir = Scratch::new("overrides");
         let game = game_in(&dir);
         let first = instance_in(&dir).await;
         let second = other_instance_in(&dir).await;
@@ -217,7 +219,7 @@ mod tests {
 
     #[tokio::test]
     async fn instances_with_their_own_backup_choices_are_named_with_them() {
-        let dir = scratch_dir("overrides-backups");
+        let dir = Scratch::new("overrides-backups");
         let game = game_in(&dir);
         let first = instance_in(&dir).await;
         let second = other_instance_in(&dir).await;
@@ -263,7 +265,7 @@ mod tests {
 
     #[tokio::test]
     async fn instances_with_their_own_hook_commands_are_named_with_them() {
-        let dir = scratch_dir("overrides-hooks");
+        let dir = Scratch::new("overrides-hooks");
         let game = game_in(&dir);
         let first = instance_in(&dir).await;
         let second = other_instance_in(&dir).await;
@@ -313,7 +315,7 @@ mod tests {
 
     #[tokio::test]
     async fn instances_with_their_own_window_are_named_with_it() {
-        let dir = scratch_dir("overrides-window");
+        let dir = Scratch::new("overrides-window");
         let game = game_in(&dir);
         let first = instance_in(&dir).await;
         let second = other_instance_in(&dir).await;
@@ -365,7 +367,7 @@ mod tests {
 
     #[tokio::test]
     async fn instances_with_their_own_flags_or_variables_are_named_with_them() {
-        let dir = scratch_dir("overrides-jvm");
+        let dir = Scratch::new("overrides-jvm");
         let game = game_in(&dir);
         let first = instance_in(&dir).await;
         let second = other_instance_in(&dir).await;
@@ -422,7 +424,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_instance_without_a_settings_file_takes_the_launchers_value() {
-        let dir = scratch_dir("overrides-none");
+        let dir = Scratch::new("overrides-none");
         let game = game_in(&dir);
         let instance = instance_in(&dir).await;
 

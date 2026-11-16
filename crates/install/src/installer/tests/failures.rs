@@ -2,7 +2,12 @@ use super::*;
 
 #[tokio::test]
 async fn release_that_was_withdrawn_leaves_nothing_next_to_the_installed_one() {
-    let (installer, site, root, _) = installer("installer-pack-withdrawn").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-pack-withdrawn").await;
     installer.modpack().install(&pack(&site)).await.unwrap();
     let instance = root.join("instances/dev");
 
@@ -34,19 +39,23 @@ async fn release_that_was_withdrawn_leaves_nothing_next_to_the_installed_one() {
     assert!(instance.join("mods/optional.jar.disabled").is_file());
     assert!(installer.profile().await.is_ok());
 
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installer.modpack().install(&source).await.unwrap();
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
     assert_eq!(installer.status(), idle(0, 0));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn installed_release_is_not_started_once_the_app_refuses_the_build() {
-    let (installer, site, root, _) = installer("installer-pack-outdated").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("installer-pack-outdated").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
-    let requests = site.requests().len();
+    let requests = site.targets().len();
 
     *source.refusal.lock().unwrap() = Some((426, Some(ErrorCode::UpdateRequired)));
     assert!(matches!(
@@ -61,14 +70,18 @@ async fn installed_release_is_not_started_once_the_app_refuses_the_build() {
         installer.modpack().repair(&source).await,
         Err(InstallError::UpdateRequired)
     ));
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
     assert!(installer.profile().await.is_ok());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn refusal_of_the_app_is_told_apart_from_an_app_that_is_down() {
-    let (installer, site, root, _) = installer("installer-pack-refused").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("installer-pack-refused").await;
     let source = pack(&site);
 
     *source.refusal.lock().unwrap() = Some((401, Some(ErrorCode::AuthRequired)));
@@ -93,14 +106,18 @@ async fn refusal_of_the_app_is_told_apart_from_an_app_that_is_down() {
     assert!(
         matches!(result, Err(InstallError::UnsupportedLoader(name)) if name == "liteloader-1.12.2")
     );
-    assert!(site.requests().is_empty());
+    assert!(site.targets().is_empty());
     assert_eq!(installer.status(), idle(0, 0));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn file_the_player_has_to_fetch_stops_the_install_after_the_game_is_there() {
-    let (installer, site, root, _) = installer("installer-pack-manual").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-pack-manual").await;
     let loader = format!("neoforge-{VERSION}");
     let files = [
         Listed::new(11, "create.jar", b"create mod"),
@@ -128,5 +145,4 @@ async fn file_the_player_has_to_fetch_stops_the_install_after_the_game_is_there(
     std::fs::write(mods.join("blocked.jar"), b"blocked mod").unwrap();
     installer.modpack().install(&source).await.unwrap();
     assert!(installer.profile().await.is_ok());
-    let _ = std::fs::remove_dir_all(&root);
 }

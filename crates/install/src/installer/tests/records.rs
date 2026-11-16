@@ -25,13 +25,18 @@ fn game_files(instance: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 #[tokio::test]
 async fn check_before_the_game_records_the_projects_of_an_install_from_before_and_downloads_nothing(
 ) {
-    let (installer, site, root, _) = installer("installer-pack-details").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-pack-details").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
     forget_details(&instance).await;
     let kept = game_files(&instance);
-    let requests = site.requests().len();
+    let requests = site.targets().len();
 
     unreachable(&source, true);
     installer.modpack().install(&source).await.unwrap();
@@ -50,7 +55,7 @@ async fn check_before_the_game_records_the_projects_of_an_install_from_before_an
     let projects: Vec<_> = after.files.iter().map(|file| file.project_id).collect();
     assert_eq!(projects, [Some(1011), Some(1012), Some(1013), Some(1014)]);
     assert_eq!(asked(&source) - asked_before, 2);
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
     assert_eq!(game_files(&instance), kept);
 
     installer.modpack().install(&source).await.unwrap();
@@ -89,12 +94,16 @@ async fn check_before_the_game_records_the_projects_of_an_install_from_before_an
             ("shaderpacks/shader.zip", true, shipped(14, 1014)),
         ]
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn file_the_app_cannot_place_is_asked_about_once_per_run_of_the_launcher() {
-    let (installer, site, root, _) = installer("installer-pack-details-unplaced").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-pack-details-unplaced").await;
     let mut source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -117,12 +126,16 @@ async fn file_the_app_cannot_place_is_asked_about_once_per_run_of_the_launcher()
     installer.modpack().install(&source).await.unwrap();
     assert_eq!(asked(&source) - before, 3);
     assert_eq!(pack::record(&instance).await.unwrap().unwrap(), record);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn kept_release_that_became_the_newest_again_loses_its_mark_and_gets_its_projects() {
-    let (installer, site, root, _) = installer("installer-pack-kept-details").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-pack-kept-details").await;
     let source = two_releases(&site);
     installer
         .modpack()
@@ -140,5 +153,4 @@ async fn kept_release_that_became_the_newest_again_loses_its_mark_and_gets_its_p
     let record = pack::record(&instance).await.unwrap().unwrap();
     assert!(!record.kept);
     assert!(!record.lacks_details());
-    let _ = std::fs::remove_dir_all(&root);
 }

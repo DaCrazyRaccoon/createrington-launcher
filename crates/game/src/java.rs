@@ -160,6 +160,8 @@ pub(crate) fn preferred(picked: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
 
     const VERSION_21: &str = "openjdk version \"21.0.8\" 2025-07-15 LTS\nOpenJDK Runtime Environment Temurin-21.0.8+9 (build 21.0.8+9-LTS)\nOpenJDK 64-Bit Server VM Temurin-21.0.8+9 (build 21.0.8+9-LTS, mixed mode, sharing)\n";
@@ -203,7 +205,7 @@ mod tests {
         let missing = probe.probe(Path::new("no-such-java-anywhere")).await;
         assert_eq!(missing, Err(JavaProblem::Missing));
 
-        let dir = crate::testing::scratch_dir("java-probe");
+        let dir = Scratch::new("java-probe");
         let not_java = dir.join("notes.txt");
         std::fs::write(&not_java, "hello").unwrap();
         let result = probe.probe(&not_java).await;
@@ -211,13 +213,12 @@ mod tests {
             matches!(result, Err(JavaProblem::Unrunnable | JavaProblem::NotJava)),
             "{result:?}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(windows)]
     #[test]
     fn picked_java_exe_becomes_the_javaw_next_to_it() {
-        let dir = crate::testing::scratch_dir("java-preferred");
+        let dir = Scratch::new("java-preferred");
         let java = dir.join("java.exe");
         std::fs::write(&java, "").unwrap();
         assert_eq!(preferred(&java), java);
@@ -225,6 +226,5 @@ mod tests {
         std::fs::write(&javaw, "").unwrap();
         assert_eq!(preferred(&java), javaw);
         assert_eq!(preferred(&javaw), javaw);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

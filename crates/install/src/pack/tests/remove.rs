@@ -1,8 +1,10 @@
+use launcher_testing::Scratch;
+
 use super::*;
 
 #[tokio::test]
 async fn removed_instance_is_gone_with_the_players_files_and_installs_again() {
-    let instance = scratch_dir("pack-remove");
+    let instance = Scratch::new("pack-remove");
     let site = Site::open().await;
     let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
     install(&instance, &source, &Progress::new()).await.unwrap();
@@ -20,8 +22,7 @@ async fn removed_instance_is_gone_with_the_players_files_and_installs_again() {
     install(&instance, &source, &Progress::new()).await.unwrap();
     assert!(instance.join("mods/create.jar").is_file());
     assert!(!instance.join("saves").exists());
-    assert_eq!(asked_for(&site, "/files/11"), 2);
-    let _ = std::fs::remove_dir_all(&instance);
+    assert_eq!(site.asked_for("/files/11"), 2);
 }
 
 #[cfg(windows)]
@@ -29,7 +30,7 @@ async fn removed_instance_is_gone_with_the_players_files_and_installs_again() {
 async fn instance_that_is_only_removed_in_part_counts_as_not_installed() {
     use std::os::windows::fs::OpenOptionsExt;
 
-    let instance = scratch_dir("pack-remove-held");
+    let instance = Scratch::new("pack-remove-held");
     let site = Site::open().await;
     let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
     install(&instance, &source, &Progress::new()).await.unwrap();
@@ -65,7 +66,7 @@ async fn instance_whose_emptied_folder_cannot_be_deleted_is_removed_all_the_same
     const OPEN_A_FOLDER: u32 = 0x0200_0000;
     const SHARE_READ_AND_WRITE: u32 = 0x1 | 0x2;
 
-    let instance = scratch_dir("pack-remove-held-folder");
+    let instance = Scratch::new("pack-remove-held-folder");
     let site = Site::open().await;
     let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
     install(&instance, &source, &Progress::new()).await.unwrap();
@@ -82,12 +83,11 @@ async fn instance_whose_emptied_folder_cannot_be_deleted_is_removed_all_the_same
     assert!(instance.is_dir());
     assert_eq!(std::fs::read_dir(&instance).unwrap().count(), 0);
     drop(held);
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn install_after_a_removal_that_stopped_halfway_clears_the_old_release_away() {
-    let instance = scratch_dir("pack-remove-halfway");
+    let instance = Scratch::new("pack-remove-halfway");
     let site = Site::open().await;
     let first = [
         Listed::new(11, "create-6.0.6.jar", b"create mod"),
@@ -115,5 +115,4 @@ async fn install_after_a_removal_that_stopped_halfway_clears_the_old_release_awa
     assert!(!instance.join("kubejs/startup.js").exists());
     assert!(is_nothing_under_way(&instance));
     assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.4");
-    let _ = std::fs::remove_dir_all(&instance);
 }

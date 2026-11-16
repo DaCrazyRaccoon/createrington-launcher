@@ -1,3 +1,4 @@
+use launcher_testing::Scratch;
 use serde_json::json;
 
 use super::*;
@@ -12,7 +13,7 @@ use crate::{
     },
     plan,
     progress::Progress,
-    testing::{archive_of, scratch_dir, Site},
+    testing::{archive_of, Site},
 };
 
 const LOADER: &str = "neoforge-21.1.249";
@@ -92,7 +93,7 @@ fn summary(entry: &ContentEntry) -> (String, bool, &'static str) {
 
 #[tokio::test]
 async fn a_file_is_read_once_and_then_believed_from_the_cache_until_it_changes() {
-    let instance = scratch_dir("content-inspection-cache");
+    let instance = Scratch::new("content-inspection-cache");
     let toml = |version: &str| {
         format!(
             "modLoader = \"javafml\"\nloaderVersion = \"[4,)\"\n[[mods]]\nmodId = \"create\"\ndisplayName = \"Create\"\nversion = \"{version}\"\n"
@@ -188,7 +189,7 @@ async fn a_file_is_read_once_and_then_believed_from_the_cache_until_it_changes()
 
 #[tokio::test]
 async fn the_three_origins_are_told_apart_whatever_the_player_switched_since() {
-    let instance = scratch_dir("content-origins");
+    let instance = Scratch::new("content-origins");
     let site = Site::open().await;
     let record = install_pack(&instance, &site).await;
     let mods = instance.join("mods");
@@ -294,12 +295,11 @@ async fn the_three_origins_are_told_apart_whatever_the_player_switched_since() {
     assert_eq!(unpacked.folder, PackFolder::Resourcepacks);
     assert_eq!(unpacked.kind, EntryKind::Folder);
     assert_eq!(unpacked.size, 2 + 3);
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn of_two_twins_the_one_that_matches_the_record_is_the_recorded_file() {
-    let instance = scratch_dir("content-twins");
+    let instance = Scratch::new("content-twins");
     let site = Site::open().await;
     let record = install_pack(&instance, &site).await;
     let mods = instance.join("mods");
@@ -335,12 +335,11 @@ async fn of_two_twins_the_one_that_matches_the_record_is_the_recorded_file() {
         .map(|(path, enabled, origin)| (path.to_string(), *enabled, *origin))
         .collect();
     assert_eq!(summaries, expected);
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn logo_is_served_only_from_a_content_folder_of_the_instance() {
-    let instance = scratch_dir("content-logo");
+    let instance = Scratch::new("content-logo");
     let png = b"\x89PNG\r\n\x1a\nfake";
     write(
         &instance,
@@ -389,12 +388,11 @@ async fn logo_is_served_only_from_a_content_folder_of_the_instance() {
         );
     }
     assert!(logo(&instance, "mods/gone.jar", "logo.png").await.is_err());
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn without_a_pack_and_a_record_everything_was_put_there_by_hand() {
-    let instance = scratch_dir("content-by-hand");
+    let instance = Scratch::new("content-by-hand");
     write(&instance, "mods/handmade.jar", b"by hand");
 
     let added = added(&instance).await.unwrap();
@@ -408,12 +406,11 @@ async fn without_a_pack_and_a_record_everything_was_put_there_by_hand() {
         .await
         .unwrap()
         .is_empty());
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn added_record_is_written_as_the_other_records_and_read_back() {
-    let instance = scratch_dir("content-added-record");
+    let instance = Scratch::new("content-added-record");
     let files = vec![
         modrinth("mods/sodium.jar", b"sodium"),
         curseforge("shaderpacks/bsl.zip", b"bsl"),
@@ -439,12 +436,11 @@ async fn added_record_is_written_as_the_other_records_and_read_back() {
 
     write_added(&instance, &Added::default()).await.unwrap();
     assert!(!instance.join(ADDED_FILE).exists());
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn choices_are_kept_per_project_or_per_file_and_an_empty_one_is_dropped() {
-    let instance = scratch_dir("content-choices");
+    let instance = Scratch::new("content-choices");
     let create = (ProjectSource::Curseforge, "1011".to_owned());
     let mut added = Added::default();
     added.choose(Some(create.clone()), 11, |choice| {
@@ -493,12 +489,11 @@ async fn choices_are_kept_per_project_or_per_file_and_an_empty_one_is_dropped() 
         choice.replaced_by = None;
     });
     assert!(added.choices.is_empty());
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn added_record_of_a_newer_launcher_is_refused() {
-    let instance = scratch_dir("content-added-newer");
+    let instance = Scratch::new("content-added-newer");
     std::fs::write(
         instance.join(ADDED_FILE),
         br#"{"format":2,"files":[],"groups":[]}"#,
@@ -508,7 +503,6 @@ async fn added_record_of_a_newer_launcher_is_refused() {
     let result = added(&instance).await;
 
     assert!(matches!(result, Err(InstallError::NewerLauncher)));
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[test]

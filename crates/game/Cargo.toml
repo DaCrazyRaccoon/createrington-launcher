@@ -30,6 +30,7 @@ tokio = { workspace = true, features = ["fs", "io-util", "macros", "process", "r
 ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
+launcher-testing = { path = "../testing", features = ["instances"] }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
 
 [target.'cfg(unix)'.dependencies]

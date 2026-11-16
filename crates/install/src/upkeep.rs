@@ -191,8 +191,9 @@ fn collect_parts(folder: &Path, found: &mut Vec<(PathBuf, u64)>) {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
-    use crate::testing::scratch_dir;
 
     fn written(path: &Path, bytes: usize) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -201,7 +202,7 @@ mod tests {
 
     #[test]
     fn the_usage_counts_the_project_cache_the_web_cache_the_leftovers_and_what_was_made() {
-        let dir = scratch_dir("upkeep-usage");
+        let dir = Scratch::new("upkeep-usage");
         let layout = Layout::new(&dir);
         written(&layout.projects(), 100);
         written(&dir.join("cache").join("projects.sqlite-wal"), 20);
@@ -249,12 +250,11 @@ mod tests {
             measure(&Layout::new(dir.join("missing"))),
             CacheUsage::default()
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_clear_removes_what_the_launcher_made_and_the_leftovers_and_marks_the_web_cache() {
-        let dir = scratch_dir("upkeep-clear");
+        let dir = Scratch::new("upkeep-clear");
         let layout = Layout::new(&dir);
         let cache = layout.cache();
         written(&cache.join("thumbnails").join("a.jpg"), 40);
@@ -290,12 +290,11 @@ mod tests {
             .join("client.jar")
             .is_file());
         clear_files(&layout).unwrap();
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn the_marked_web_cache_goes_once_and_the_marker_with_it() {
-        let dir = scratch_dir("upkeep-webview");
+        let dir = Scratch::new("upkeep-webview");
         let layout = Layout::new(&dir);
         written(&layout.webview().join("Cache").join("data_0"), 3);
         assert!(!clear_marked_webview(&layout).unwrap());
@@ -308,6 +307,5 @@ mod tests {
         assert!(!layout.webview().exists());
         assert!(!marker(&layout).exists());
         assert!(!clear_marked_webview(&layout).unwrap());
-        let _ = fs::remove_dir_all(&dir);
     }
 }

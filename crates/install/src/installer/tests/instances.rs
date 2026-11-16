@@ -2,7 +2,12 @@ use super::*;
 
 #[tokio::test]
 async fn install_from_before_there_were_instances_is_started_without_a_download() {
-    let (installers, site, root, _) = installers("installer-adopted").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-adopted").await;
     let source = pack(&site);
     let before = first_instance(&root).await;
     installers
@@ -19,19 +24,23 @@ async fn install_from_before_there_were_instances_is_started_without_a_download(
     assert_eq!(adopted.folder(), before.folder());
     assert_ne!(adopted.id, before.id);
     let installer = installers.of(&adopted);
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installer.modpack().install(&source).await.unwrap();
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
     assert!(installer.profile().await.is_ok());
     let mut now = files_in(adopted.folder());
     now.retain(|(name, _)| name != Path::new("instance.json"));
     assert_eq!(now, kept);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn two_instances_in_one_data_folder_do_not_touch_each_other() {
-    let (installers, site, root, _) = installers("installer-two").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-two").await;
     let source = pack(&site);
     let first = first_instance(&root).await;
     let second = another_instance(&root, "Createrington").await;
@@ -58,7 +67,7 @@ async fn two_instances_in_one_data_folder_do_not_touch_each_other() {
 
     std::fs::write(first.folder().join("mods/own.jar"), b"the player's own").unwrap();
     let before = files_in(first.folder());
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installers
         .of(&second)
         .modpack()
@@ -66,7 +75,7 @@ async fn two_instances_in_one_data_folder_do_not_touch_each_other() {
         .await
         .unwrap();
 
-    let asked = site.requests().split_off(requests);
+    let asked = site.targets().split_off(requests);
     assert!(
         asked
             .iter()
@@ -82,36 +91,39 @@ async fn two_instances_in_one_data_folder_do_not_touch_each_other() {
 
     assert!(!first.folder().exists());
     assert_eq!(files_in(second.folder()), kept);
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installers
         .of(&second)
         .modpack()
         .install(&source)
         .await
         .unwrap();
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
     assert!(installers.of(&second).profile().await.is_ok());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn two_instances_install_at_the_same_time_and_one_is_cancelled_alone() {
-    let (installers, site, root, _) = installers("installer-two-running").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-two-running").await;
     let source = pack(&site);
     let first = first_instance(&root).await;
     let second = another_instance(&root, "Second").await;
     let (one, other) = (installers.of(&first), installers.of(&second));
-    let asked_for = |page: &str| {
-        let requests = site.requests();
-        requests.iter().filter(|request| *request == page).count()
-    };
     site.hold("/files/13");
 
     let (stopped, finished, ()) = tokio::join!(
         one.modpack().install(&source),
         other.modpack().install(&source),
         async {
-            until(|| asked_for("/files/13") == 2).await;
+            until("the second request for the file", || {
+                site.asked_for("/files/13") == 2
+            })
+            .await;
             for id in [&first.id, &second.id] {
                 let status = installers.status(id);
                 assert!(status.running);
@@ -119,7 +131,10 @@ async fn two_instances_install_at_the_same_time_and_one_is_cancelled_alone() {
                 assert_eq!(status.step, Some(Step::Pack));
             }
             assert!(installers.cancel(&first.id));
-            until(|| !installers.status(&first.id).running).await;
+            until("the first install to end", || {
+                !installers.status(&first.id).running
+            })
+            .await;
             assert!(installers.status(&second.id).running);
             site.release("/files/13");
         }
@@ -134,12 +149,16 @@ async fn two_instances_install_at_the_same_time_and_one_is_cancelled_alone() {
     ));
     assert!(second.folder().join("mods/create.jar").is_file());
     assert!(other.profile().await.is_ok());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn an_instance_keeps_its_installer_until_it_is_removed() {
-    let (installers, site, root, _) = installers("installer-of").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-of").await;
     let source = pack(&site);
     let instance = first_instance(&root).await;
     let other = another_instance(&root, "Other").await;
@@ -160,12 +179,16 @@ async fn an_instance_keeps_its_installer_until_it_is_removed() {
     assert!(!instance.folder().exists());
     assert_eq!(installers.status(&instance.id), idle(0, 0));
     assert!(!Arc::ptr_eq(&installer, &installers.of(&instance)));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn instance_whose_folder_was_renamed_is_installed_into_where_it_is_now() {
-    let (installers, site, root, _) = installers("installer-renamed").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-renamed").await;
     let source = pack(&site);
     let instance = first_instance(&root).await;
     let before = installers.of(&instance);
@@ -184,17 +207,21 @@ async fn instance_whose_folder_was_renamed_is_installed_into_where_it_is_now() {
         installer.versions().installed_state().await.unwrap().action,
         PackAction::Play
     );
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installer.modpack().install(&source).await.unwrap();
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
     assert!(installer.profile().await.is_ok());
     assert!(!root.join("instances/dev").exists());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn instance_of_a_newer_launcher_is_refused_before_anything_is_asked_and_can_be_removed() {
-    let (installers, site, root, _) = installers("installer-newer-instance").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-newer-instance").await;
     let source = pack(&site);
     let folder = root.join("instances/dev");
     std::fs::create_dir_all(&folder).unwrap();
@@ -210,7 +237,7 @@ async fn instance_of_a_newer_launcher_is_refused_before_anything_is_asked_and_ca
     let instances = Instances::new(&root, Channel::Dev);
     let instance = instances.list().await.unwrap().remove(0);
     let installer = installers.of(&instance);
-    let requests = site.requests().len();
+    let requests = site.targets().len();
 
     let refused = [
         installer.modpack().install(&source).await,
@@ -235,10 +262,9 @@ async fn instance_of_a_newer_launcher_is_refused_before_anything_is_asked_and_ca
         Err(InstallError::NewerLauncher)
     ));
     assert_eq!(asked(&source), 0);
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
 
     installers.remove(&instance).await.unwrap();
     assert!(!folder.exists());
-    let _ = std::fs::remove_dir_all(&root);
 }

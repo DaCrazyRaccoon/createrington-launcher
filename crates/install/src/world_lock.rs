@@ -43,22 +43,23 @@ fn is_held(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
 
     #[test]
     fn a_lock_nobody_holds_is_not_held_and_a_missing_file_neither() {
-        let dir = std::env::temp_dir().join(format!("launcher-world-lock-{}", std::process::id()));
+        let dir = Scratch::new("world-lock");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(SESSION_LOCK), "\u{2603}").unwrap();
         assert!(!is_world_open(&dir));
         assert!(!is_world_open(&dir.join("missing")));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(windows)]
     #[test]
     fn a_lock_another_handle_holds_is_held() {
-        let dir = std::env::temp_dir().join(format!("launcher-world-held-{}", std::process::id()));
+        let dir = Scratch::new("world-held");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(SESSION_LOCK);
         std::fs::write(&path, "\u{2603}").unwrap();
@@ -68,6 +69,5 @@ mod tests {
         game.unlock().unwrap();
         assert!(!is_world_open(&dir));
         drop(game);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

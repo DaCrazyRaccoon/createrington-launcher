@@ -22,4 +22,5 @@ thiserror.workspace = true
 ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt"] }
+launcher-testing = { path = "../testing" }
+tokio = { workspace = true, features = ["macros", "rt"] }

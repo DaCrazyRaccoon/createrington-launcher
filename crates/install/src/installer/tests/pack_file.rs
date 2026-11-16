@@ -2,8 +2,12 @@ use super::*;
 
 #[tokio::test]
 async fn pack_file_instance_installs_its_release_and_starts_without_asking_anyone() {
-    let (installer, site, root, loader_bytes) =
-        pack_file_installer("installer-pack-file", "1.0.0").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        loader_bytes,
+    } = pack_file_installer("installer-pack-file", "1.0.0").await;
     let source = pack(&site);
     let instance = installer.instance.folder().to_owned();
     assert_eq!(
@@ -56,10 +60,10 @@ async fn pack_file_instance_installs_its_release_and_starts_without_asking_anyon
     let profile = installer.profile().await.unwrap();
     assert!(profile.values["classpath"].contains("client.jar"));
 
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installer.modpack().install(&source).await.unwrap();
     assert!(
-        site.requests().split_off(requests).is_empty(),
+        site.targets().split_off(requests).is_empty(),
         "an install of what is installed asks nobody"
     );
     assert_eq!(asked(&source), 0);
@@ -68,13 +72,16 @@ async fn pack_file_instance_installs_its_release_and_starts_without_asking_anyon
     assert_eq!(history[0].item.file, "Fabulously Optimized-1.0.0.mrpack");
     assert_eq!(history[0].item.kind, DownloadKind::Modpack);
     assert_eq!(history[0].item.action, DownloadAction::Install);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn newer_pack_file_updates_the_instance_and_keeps_what_the_player_switched_off() {
-    let (installer, site, root, _) =
-        pack_file_installer("installer-pack-file-update", "1.0.0").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = pack_file_installer("installer-pack-file-update", "1.0.0").await;
     let source = pack(&site);
     let instance = installer.instance.folder().to_owned();
     installer.modpack().install(&source).await.unwrap();
@@ -147,10 +154,10 @@ async fn newer_pack_file_updates_the_instance_and_keeps_what_the_player_switched
     assert_eq!(history[0].item.file, "Fabulously Optimized-1.1.0.mrpack");
 
     std::fs::remove_file(instance.join("mods/iris.jar")).unwrap();
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installer.modpack().install(&source).await.unwrap();
     assert_eq!(read("mods/iris.jar"), b"iris mod");
-    let asked_for: Vec<_> = site.requests().split_off(requests);
+    let asked_for: Vec<_> = site.targets().split_off(requests);
     assert_eq!(
         asked_for,
         ["/pack/iris.jar"],
@@ -181,13 +188,16 @@ async fn newer_pack_file_updates_the_instance_and_keeps_what_the_player_switched
         (every_file, every_file)
     );
     assert_eq!(every_file, 2);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn pack_file_with_a_wrong_hash_fails_with_the_file_named() {
-    let (installer, site, root, _) =
-        pack_file_installer("installer-pack-file-mismatch", "1.0.0").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = pack_file_installer("installer-pack-file-mismatch", "1.0.0").await;
     let source = pack(&site);
     site.page("/pack/lithium.jar", b"not the lithium the index names");
 
@@ -204,12 +214,16 @@ async fn pack_file_with_a_wrong_hash_fails_with_the_file_named() {
         installer.versions().installed_state().await.unwrap().action,
         PackAction::Install
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn pack_file_that_is_gone_is_reported_unless_its_release_is_installed() {
-    let (installer, site, root, _) = pack_file_installer("installer-pack-file-gone", "1.0.0").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = pack_file_installer("installer-pack-file-gone", "1.0.0").await;
     let source = pack(&site);
     let instance = installer.instance.folder().to_owned();
     let kept = std::fs::read(instance.join("pack.mrpack")).unwrap();
@@ -255,12 +269,16 @@ async fn pack_file_that_is_gone_is_reported_unless_its_release_is_installed() {
         installer.modpack().repair(&source).await,
         Err(InstallError::PackFileGone)
     ));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn pack_file_with_fabric_installs_the_loader_and_starts_through_knot() {
-    let (installers, site, root, _) = installers("installer-pack-file-fabric").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-pack-file-fabric").await;
     fabric::tests::publish(&site, "0.16.5", "1.21.1");
     let origin = Origin::Modrinth {
         project_id: None,
@@ -297,13 +315,16 @@ async fn pack_file_with_fabric_installs_the_loader_and_starts_through_knot() {
         "net.fabricmc.loader.impl.launch.knot.KnotClient"
     );
     assert_eq!(asked(&source), 0);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn pack_file_instance_lists_its_files_as_the_packs_and_switches_them_without_a_choice() {
-    let (installer, site, root, _) =
-        pack_file_installer("installer-pack-file-contents", "1.0.0").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = pack_file_installer("installer-pack-file-contents", "1.0.0").await;
     let source = pack(&site);
     let instance = installer.instance.folder().to_owned();
     installer.modpack().install(&source).await.unwrap();
@@ -364,14 +385,18 @@ async fn pack_file_instance_lists_its_files_as_the_packs_and_switches_them_witho
         .await
         .unwrap();
     assert!(!instance.join("mods/own.jar").exists());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 const PACK_VERSION_ON_MODRINTH: &str = r#"{"game_versions":["1.21.1"],"loaders":["neoforge"],"id":"packVers","project_id":"1KVo5zza","name":"FO 1.0.0","version_number":"1.0.0","changelog":null,"date_published":null,"downloads":1,"version_type":"release","files":[],"dependencies":[]}"#;
 
 #[tokio::test]
 async fn pack_file_is_imported_as_an_instance_named_by_modrinth_or_by_its_index() {
-    let (installers, site, root, _) = installers("installer-import").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-import").await;
     let picked = root.join("picked");
     let known = mrpack::tests::write_pack_file(&site, &picked, "1.0.0");
     let known_path = picked.join("pack.mrpack");
@@ -479,5 +504,4 @@ async fn pack_file_is_imported_as_an_instance_named_by_modrinth_or_by_its_index(
         Err(InstallError::ContentSite(_))
     ));
     assert_eq!(folders(), 2, "a refused import makes no instance");
-    let _ = std::fs::remove_dir_all(&root);
 }

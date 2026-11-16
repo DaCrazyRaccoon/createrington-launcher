@@ -195,6 +195,8 @@ mod tests {
         sync::atomic::{AtomicBool, Ordering},
     };
 
+    use launcher_testing::Scratch;
+
     use super::*;
 
     const UUID: &str = "0123456789abcdef0123456789abcdef";
@@ -299,13 +301,6 @@ mod tests {
         }
     }
 
-    fn scratch(name: &str) -> PathBuf {
-        let folder =
-            std::env::temp_dir().join(format!("launcher-tokens-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
-        folder.join("data").join("tokens")
-    }
-
     fn files(folder: PathBuf) -> ProtectedFiles<Reversing> {
         ProtectedFiles::new(folder, Reversing::default(), EmptyKeyring)
     }
@@ -324,7 +319,8 @@ mod tests {
 
     #[test]
     fn a_token_longer_than_a_keyring_entry_can_be_is_kept() {
-        let folder = scratch("long");
+        let scratch = Scratch::new("long");
+        let folder = scratch.join("data").join("tokens");
         let store = files(folder.clone()).microsoft(UUID);
         let token = "M.C540_BAY.0.U.-".repeat(400);
         assert!(token.len() > 2560);
@@ -341,7 +337,8 @@ mod tests {
 
     #[test]
     fn a_token_left_in_the_keyring_moves_into_its_file() {
-        let folder = scratch("moves");
+        let scratch = Scratch::new("moves");
+        let folder = scratch.join("data").join("tokens");
         let keyring = Keyring::holding("earlier");
         let vault = files(folder.clone());
         let store = vault.store("xsts-token:ffff", keyring.clone());
@@ -355,7 +352,8 @@ mod tests {
 
     #[test]
     fn a_token_that_cannot_move_stays_in_the_keyring() {
-        let folder = scratch("stays");
+        let scratch = Scratch::new("stays");
+        let folder = scratch.join("data").join("tokens");
         let keyring = Keyring::holding("earlier");
         let vault = files(folder.clone());
         vault.protection.refusing.store(true, Ordering::SeqCst);
@@ -370,7 +368,8 @@ mod tests {
 
     #[test]
     fn a_folder_that_cannot_be_written_is_not_blamed_on_the_credential_store() {
-        let folder = scratch("blocked");
+        let scratch = Scratch::new("blocked");
+        let folder = scratch.join("data").join("tokens");
         fs::create_dir_all(folder.parent().unwrap()).unwrap();
         fs::write(&folder, b"a file where the folder should be").unwrap();
         let store = files(folder).microsoft(UUID);
@@ -386,7 +385,8 @@ mod tests {
 
     #[test]
     fn a_saved_token_replaces_what_the_keyring_still_holds() {
-        let folder = scratch("replaces");
+        let scratch = Scratch::new("replaces");
+        let folder = scratch.join("data").join("tokens");
         let keyring = Keyring::holding("earlier");
         let store = files(folder).store("xsts-token:ffff", keyring.clone());
 
@@ -398,7 +398,8 @@ mod tests {
 
     #[test]
     fn a_cleared_token_is_gone_from_its_file_and_from_the_keyring() {
-        let folder = scratch("cleared");
+        let scratch = Scratch::new("cleared");
+        let folder = scratch.join("data").join("tokens");
         let keyring = Keyring::holding("earlier");
         let store = files(folder.clone()).store("xsts-token:ffff", keyring.clone());
         store.save("rotated").unwrap();
@@ -416,7 +417,8 @@ mod tests {
 
     #[test]
     fn a_token_the_keyring_refuses_to_drop_is_not_reported_as_cleared() {
-        let folder = scratch("refuses");
+        let scratch = Scratch::new("refuses");
+        let folder = scratch.join("data").join("tokens");
         let keyring = Keyring::holding("earlier");
         let store = files(folder).store("xsts-token:ffff", keyring.clone());
         keyring.silent.store(true, Ordering::SeqCst);
@@ -426,7 +428,8 @@ mod tests {
 
     #[test]
     fn a_file_this_user_cannot_read_counts_as_no_token() {
-        let folder = scratch("unreadable");
+        let scratch = Scratch::new("unreadable");
+        let folder = scratch.join("data").join("tokens");
         let keyring = Keyring::holding("earlier");
         let store = files(folder.clone()).store("xsts-token:ffff", keyring.clone());
         fs::create_dir_all(&folder).unwrap();
@@ -449,7 +452,8 @@ mod tests {
 
     #[test]
     fn a_keyring_that_does_not_answer_holds_nothing_to_move() {
-        let folder = scratch("silent");
+        let scratch = Scratch::new("silent");
+        let folder = scratch.join("data").join("tokens");
         let keyring = Keyring::holding("earlier");
         keyring.silent.store(true, Ordering::SeqCst);
         let store = files(folder).store("xsts-token:ffff", keyring);
@@ -462,7 +466,8 @@ mod tests {
 
     #[test]
     fn every_token_of_every_account_has_its_own_file() {
-        let folder = scratch("own-file");
+        let scratch = Scratch::new("own-file");
+        let folder = scratch.join("data").join("tokens");
         let vault = files(folder.clone());
         let other = "ffffffffffffffffffffffffffffffff";
         let stores = [
@@ -499,7 +504,8 @@ mod tests {
 
     #[test]
     fn a_dashed_uuid_names_the_same_file() {
-        let folder = scratch("dashed");
+        let scratch = Scratch::new("dashed");
+        let folder = scratch.join("data").join("tokens");
         let vault = files(folder);
         vault
             .microsoft("01234567-89AB-cdef-0123-456789abcdef")

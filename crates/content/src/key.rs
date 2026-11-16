@@ -289,7 +289,7 @@ pub(crate) mod tests {
         let site = Site::open().await;
         site.answer("/games/432", 403, "", "");
         let store = Arc::new(MemoryStore::default());
-        let key = CurseforgeKey::at(store.clone(), &site.url());
+        let key = CurseforgeKey::at(store.clone(), &site.url(""));
         assert_eq!(key.status().await, KeyStatus::None);
         assert!(key.site().await.is_none());
 
@@ -315,7 +315,7 @@ pub(crate) mod tests {
         direct.check().await.unwrap();
         let last = site.requests().pop().unwrap();
         assert!(
-            last.contains("$2a$10$good"),
+            last.head.contains("$2a$10$good"),
             "the site asks with the key that was set"
         );
         let failure = KeyFailure::from(KeyError::Refused);
@@ -329,7 +329,7 @@ pub(crate) mod tests {
         let site = Site::open().await;
         site.page("/games/432", GAME);
         let store = Arc::new(MemoryStore::holding("$2a$10$stored"));
-        let key = CurseforgeKey::at(store.clone(), &site.url());
+        let key = CurseforgeKey::at(store.clone(), &site.url(""));
 
         assert_eq!(key.status().await, KeyStatus::Set);
         assert!(key.site().await.is_some());
@@ -367,7 +367,7 @@ pub(crate) mod tests {
         site.page("/games/432", GAME);
         let store = Arc::new(MemoryStore::holding("$2a$10$stored"));
         store.failing.store(true, Ordering::Relaxed);
-        let key = CurseforgeKey::at(store.clone(), &site.url());
+        let key = CurseforgeKey::at(store.clone(), &site.url(""));
 
         assert_eq!(key.status().await, KeyStatus::None);
         let error = key.set("$2a$10$fresh").await.unwrap_err();
@@ -426,7 +426,7 @@ pub(crate) mod tests {
     async fn a_site_that_cannot_be_reached_is_told_apart_from_a_refusal() {
         let site = Site::open().await;
         site.answer("/games/432", 503, "", "");
-        let key = CurseforgeKey::at(Arc::new(MemoryStore::default()), &site.url());
+        let key = CurseforgeKey::at(Arc::new(MemoryStore::default()), &site.url(""));
         let error = key.set("$2a$10$fresh").await.unwrap_err();
         assert!(matches!(error, KeyError::Unreachable(_)), "{error:?}");
         assert_eq!(error.kind(), KeyFailureKind::Unreachable);

@@ -127,6 +127,8 @@ fn game_line(game: &ReleaseGame) -> String {
 mod tests {
     use launcher_install::LoaderKind;
 
+    use launcher_testing::Scratch;
+
     use super::*;
 
     #[test]
@@ -148,7 +150,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_settings_say_whether_none_were_saved_or_they_cannot_be_read() {
-        let dir = crate::testing::scratch_dir("diagnostics-settings");
+        let dir = Scratch::new("diagnostics-settings");
         let path = dir.join("settings.json");
 
         let missing = settings_shown(&path).await;

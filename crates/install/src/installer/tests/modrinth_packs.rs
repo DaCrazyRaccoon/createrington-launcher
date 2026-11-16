@@ -2,8 +2,12 @@ use super::*;
 
 #[tokio::test]
 async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the_players_files() {
-    let (installer, site, root, _) =
-        pack_file_installer("installer-pack-file-newest", "1.0.0").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = pack_file_installer("installer-pack-file-newest", "1.0.0").await;
     publish_versions(
         &site,
         &[
@@ -50,10 +54,10 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
     site.page("/project/1KVo5zza", PACK_PROJECT_ON_MODRINTH.as_bytes());
     site.page(
         "/project/1KVo5zza/version",
-        &serde_json::to_vec(&json!([fabric, newest, held])).unwrap(),
+        serde_json::to_vec(&json!([fabric, newest, held])).unwrap(),
     );
-    site.page("/version/newVers0", &serde_json::to_vec(&newest).unwrap());
-    site.page("/version/packVers", &serde_json::to_vec(&held).unwrap());
+    site.page("/version/newVers0", serde_json::to_vec(&newest).unwrap());
+    site.page("/version/packVers", serde_json::to_vec(&held).unwrap());
     let expected = |action: PackAction, installed: &str, behind: bool| PackState {
         behind,
         ..pack_file_state(action, Some(installed), Some("newVers0"))
@@ -73,12 +77,12 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
         expected(PackAction::Play, "1.0.0", true),
         "the Fabric version is not for this instance, the NeoForge one is the newer version"
     );
-    let requests = site.requests().len();
+    let requests = site.targets().len();
 
     installer.modpack().install(&source).await.unwrap();
 
     assert_eq!(
-        site.requests().len(),
+        site.targets().len(),
         requests,
         "an install asks nobody and keeps the version the instance holds"
     );
@@ -161,11 +165,11 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
         installer.versions().pack_state(&source).await.unwrap(),
         expected(PackAction::Play, "1.0.0", true)
     );
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installer.modpack().install(&source).await.unwrap();
     assert!(
         !site
-            .requests()
+            .targets()
             .split_off(requests)
             .contains(&"/files/fo-new.mrpack".to_owned()),
         "a kept release is not updated"
@@ -211,7 +215,7 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
     );
     site.page(
         "/version/sameVers",
-        &serde_json::to_vec(&same_version).unwrap(),
+        serde_json::to_vec(&same_version).unwrap(),
     );
     installer
         .modpack()
@@ -244,7 +248,7 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
         "/files/not-a-pack.mrpack",
         b"not a zip",
     );
-    site.page("/version/brokenV0", &serde_json::to_vec(&broken).unwrap());
+    site.page("/version/brokenV0", serde_json::to_vec(&broken).unwrap());
     assert!(matches!(
         installer
             .modpack()
@@ -270,7 +274,7 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
         "/files/fo.mrpack",
         &old,
     );
-    site.page("/version/oldVers0", &serde_json::to_vec(&ancient).unwrap());
+    site.page("/version/oldVers0", serde_json::to_vec(&ancient).unwrap());
     assert!(matches!(
         installer
             .modpack()
@@ -278,7 +282,7 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
             .await,
         Err(InstallError::PackUnfit)
     ));
-    site.page("/version/fabVers0", &serde_json::to_vec(&fabric).unwrap());
+    site.page("/version/fabVers0", serde_json::to_vec(&fabric).unwrap());
     assert!(matches!(
         installer
             .modpack()
@@ -303,13 +307,16 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
         0,
         "the app is not asked about a Modrinth pack"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn pack_swap_stops_before_the_rename_when_the_instance_file_cannot_be_read() {
-    let (installer, site, root, _) =
-        pack_file_installer("installer-pack-file-unreadable-instance", "1.0.0").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = pack_file_installer("installer-pack-file-unreadable-instance", "1.0.0").await;
     let instance = installer.instance.folder().to_owned();
     let kept = instance.join("pack.mrpack");
     let old = std::fs::read(&kept).unwrap();
@@ -332,7 +339,7 @@ async fn pack_swap_stops_before_the_rename_when_the_instance_file_cannot_be_read
         "/files/fo-new.mrpack",
         &newer,
     );
-    site.page("/version/newVers0", &serde_json::to_vec(&newest).unwrap());
+    site.page("/version/newVers0", serde_json::to_vec(&newest).unwrap());
     let file = installer
         .shared
         .sites
@@ -370,13 +377,17 @@ async fn pack_swap_stops_before_the_rename_when_the_instance_file_cannot_be_read
         .await
         .unwrap();
     assert_eq!(found.origin.pack_version_id(), Some("newVers0"));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_from_its_downloaded_file(
 ) {
-    let (installers, site, root, _) = installers("installer-add-pack").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-add-pack").await;
     publish_versions(
         &site,
         &[
@@ -394,10 +405,10 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
     site.page("/project/1KVo5zza", PACK_PROJECT_ON_MODRINTH.as_bytes());
     site.page(
         "/project/1KVo5zza/version",
-        &serde_json::to_vec(&json!([fitting, old, fabric])).unwrap(),
+        serde_json::to_vec(&json!([fitting, old, fabric])).unwrap(),
     );
-    site.page("/version/packVers", &serde_json::to_vec(&fitting).unwrap());
-    site.page("/version/oldVers0", &serde_json::to_vec(&old).unwrap());
+    site.page("/version/packVers", serde_json::to_vec(&fitting).unwrap());
+    site.page("/version/oldVers0", serde_json::to_vec(&old).unwrap());
     let modrinth = Modrinth::at(&site.url("")).unwrap();
 
     let found = installers
@@ -417,7 +428,7 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
     assert_eq!(found.projects[0].instance, None);
     assert_eq!(found.pagination.total, 2);
     let searches = || {
-        site.requests()
+        site.targets()
             .iter()
             .filter(|page| page.starts_with("/search?"))
             .count()
@@ -495,7 +506,7 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
             .await,
         Err(InstallError::PackUnfit)
     ));
-    let before = site.requests().len();
+    let before = site.targets().len();
     let added = installers
         .catalog()
         .add_pack_version(&modrinth, "packVers")
@@ -525,7 +536,7 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
         !root.join("cache/packs").exists(),
         "the pack file is downloaded straight into the instance"
     );
-    let asked: Vec<String> = site.requests().split_off(before);
+    let asked: Vec<String> = site.targets().split_off(before);
     assert!(
         asked.iter().any(|page| page == "/files/fo.mrpack"),
         "{asked:?}"
@@ -578,5 +589,4 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
         installers.catalog().peek_pack_file(&text).await,
         Err(InstallError::NotAPack)
     ));
-    let _ = std::fs::remove_dir_all(&root);
 }

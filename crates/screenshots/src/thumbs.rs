@@ -230,17 +230,9 @@ fn make(source: &Path) -> Result<Vec<u8>, ScreenshotsError> {
 mod tests {
     use image::{ImageBuffer, Rgba};
 
-    use super::*;
+    use launcher_testing::Scratch;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "launcher-screenshots-{name}-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
+    use super::*;
 
     fn picture(path: &Path, width: u32, height: u32) {
         let picture =
@@ -264,7 +256,7 @@ mod tests {
 
     #[tokio::test]
     async fn makes_a_small_jpeg_once_and_serves_it_again() {
-        let dir = scratch("thumbs");
+        let dir = Scratch::new("thumbs");
         let source = dir.join("2026-10-07_18.32.11.png");
         picture(&source, 1920, 1080);
         let thumbs = Thumbnails::new(dir.join("cache"));
@@ -278,12 +270,11 @@ mod tests {
 
         std::fs::remove_file(&source).unwrap();
         assert_eq!(thumbs.of(&source, key).await.unwrap(), bytes);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn two_requests_at_once_agree_and_leave_one_file() {
-        let dir = scratch("twice");
+        let dir = Scratch::new("twice");
         let source = dir.join("shot.png");
         picture(&source, 1920, 1080);
         let thumbs = Thumbnails::new(dir.join("cache"));
@@ -296,7 +287,6 @@ mod tests {
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         assert_eq!(left, [key.file_name()]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
@@ -346,7 +336,7 @@ mod tests {
 
     #[tokio::test]
     async fn keeps_the_shape_of_a_narrow_picture() {
-        let dir = scratch("narrow");
+        let dir = Scratch::new("narrow");
         let source = dir.join("shot.png");
         picture(&source, 1024, 768);
         let thumbs = Thumbnails::new(dir.join("cache"));
@@ -354,12 +344,11 @@ mod tests {
         let bytes = thumbs.of(&source, Key::of(&source, 1, 2)).await.unwrap();
         let small = image::load_from_memory(&bytes).unwrap();
         assert_eq!((small.width(), small.height()), (480, 360));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn a_file_that_is_no_picture_is_refused() {
-        let dir = scratch("text");
+        let dir = Scratch::new("text");
         let source = dir.join("shot.png");
         std::fs::write(&source, b"not a picture").unwrap();
         let thumbs = Thumbnails::new(dir.join("cache"));
@@ -369,6 +358,5 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(error.kind(), crate::ScreenshotsFailureKind::Decode);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

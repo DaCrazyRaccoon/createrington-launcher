@@ -272,11 +272,7 @@ fn route(path: &str) -> &str {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use tokio::{
-        io::{AsyncReadExt, AsyncWriteExt},
-        net::TcpListener,
-        task::JoinHandle,
-    };
+    use launcher_testing::Site;
 
     use super::*;
 
@@ -287,84 +283,33 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) async fn serve(status: u16, body: &'static str) -> (ApiClient, JoinHandle<String>) {
-        serve_with(status, String::new(), body).await
+    pub(crate) async fn serve(status: u16, body: &str) -> (ApiClient, Site) {
+        serve_with(status, "", body).await
     }
 
-    async fn serve_with(
-        status: u16,
-        headers: String,
-        body: &'static str,
-    ) -> (ApiClient, JoinHandle<String>) {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let request = tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let request = read_request(&mut stream).await;
-            let response = format!(
-                "HTTP/1.1 {status} Answer\r\n{headers}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            stream.write_all(response.as_bytes()).await.unwrap();
-            request
-        });
-        let api = ApiClient::new(Client::new(), &format!("http://{address}/"), &build());
-        (api, request)
+    async fn serve_with(status: u16, headers: &str, body: &str) -> (ApiClient, Site) {
+        serve_each(vec![(status, headers, body)]).await
     }
 
     /// Answers one request per body, in their order, and then no more.
-    pub(crate) async fn serve_all(
-        bodies: Vec<&'static str>,
-    ) -> (ApiClient, JoinHandle<Vec<String>>) {
+    pub(crate) async fn serve_all(bodies: Vec<&str>) -> (ApiClient, Site) {
         serve_each(bodies.into_iter().map(|body| (200, "", body)).collect()).await
     }
 
     /// Answers one request per entry, in their order, each with its status, headers (each line ending in `\r\n`) and body, and then no more.
-    pub(crate) async fn serve_each(
-        answers: Vec<(u16, &'static str, &'static str)>,
-    ) -> (ApiClient, JoinHandle<Vec<String>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let requests = tokio::spawn(async move {
-            let mut requests = Vec::new();
-            for (status, headers, body) in answers {
-                let (mut stream, _) = listener.accept().await.unwrap();
-                requests.push(read_request(&mut stream).await);
-                let response = format!(
-                    "HTTP/1.1 {status} Answer\r\n{headers}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                stream.write_all(response.as_bytes()).await.unwrap();
-            }
-            requests
-        });
-        let api = ApiClient::new(Client::new(), &format!("http://{address}/"), &build());
-        (api, requests)
+    pub(crate) async fn serve_each(answers: Vec<(u16, &str, &str)>) -> (ApiClient, Site) {
+        let site = Site::in_turn(answers).await;
+        let api = ApiClient::new(Client::new(), &site.url("/"), &build());
+        (api, site)
     }
 
-    async fn read_request(stream: &mut tokio::net::TcpStream) -> String {
-        let mut request = Vec::new();
-        let mut chunk = [0u8; 1024];
-        loop {
-            let read = stream.read(&mut chunk).await.unwrap();
-            request.extend_from_slice(&chunk[..read]);
-            let text = String::from_utf8_lossy(&request);
-            let Some((head, body)) = text.split_once("\r\n\r\n") else {
-                continue;
-            };
-            let length = head
-                .lines()
-                .find_map(|line| {
-                    line.to_ascii_lowercase()
-                        .strip_prefix("content-length: ")?
-                        .parse()
-                        .ok()
-                })
-                .unwrap_or(0);
-            if read == 0 || body.len() >= length {
-                return text.into_owned();
-            }
-        }
+    /// Every request the site was sent, head and body, as sent.
+    pub(crate) fn sent(site: &Site) -> Vec<String> {
+        let requests = site.requests();
+        requests
+            .iter()
+            .map(|request| format!("{}\r\n\r\n{}", request.head, request.body_text()))
+            .collect()
     }
 
     #[tokio::test]
@@ -396,10 +341,8 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn app_that_is_down_is_a_network_error() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
-        let api = ApiClient::new(Client::new(), &format!("http://{address}"), &build());
+        let address = launcher_testing::unreachable_url();
+        let api = ApiClient::new(Client::new(), &address, &build());
 
         let result = api.send("/api/launcher/auth/challenge", &[(); 0]).await;
         assert!(matches!(result, Err(ApiError::Network(_))));
@@ -408,11 +351,11 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn every_request_tells_the_app_which_build_is_calling() {
         let body = r#"{"success":true,"data":{"serverId":"abc123","expiresIn":60}}"#;
-        let (api, request) = serve(200, body).await;
+        let (api, site) = serve(200, body).await;
 
         api.challenge().await.ok().unwrap();
 
-        let request = request.await.unwrap().to_ascii_lowercase();
+        let request = sent(&site).remove(0).to_ascii_lowercase();
         assert!(
             request.contains("\r\nx-launcher-version: 0.2.0\r\n"),
             "{request}"
@@ -447,7 +390,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn rate_limit_carries_the_wait_the_app_asked_for() {
-        let (api, _request) = serve_with(429, "Retry-After: 7\r\n".into(), RATE_LIMIT).await;
+        let (api, _request) = serve_with(429, "Retry-After: 7\r\n", RATE_LIMIT).await;
 
         let error = api.challenge().await.err().unwrap();
 
@@ -466,7 +409,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn wait_given_as_a_date_is_counted_from_now() {
         let at = httpdate::fmt_http_date(SystemTime::now() + Duration::from_secs(30));
-        let (api, _request) = serve_with(429, format!("Retry-After: {at}\r\n"), RATE_LIMIT).await;
+        let (api, _request) = serve_with(429, &format!("Retry-After: {at}\r\n"), RATE_LIMIT).await;
 
         let error = api.challenge().await.err().unwrap();
 
@@ -486,7 +429,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn rate_limit_without_a_wait_or_an_unreadable_one_is_a_plain_refusal() {
         for headers in ["", "Retry-After: soon\r\n"] {
-            let (api, _request) = serve_with(429, headers.into(), RATE_LIMIT).await;
+            let (api, _request) = serve_with(429, headers, RATE_LIMIT).await;
 
             let error = api.challenge().await.err().unwrap();
 
@@ -506,7 +449,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_rate_limited_path_is_not_asked_again_before_the_wait_has_passed() {
-        let (api, _request) = serve_with(429, "Retry-After: 60\r\n".into(), RATE_LIMIT).await;
+        let (api, _request) = serve_with(429, "Retry-After: 60\r\n", RATE_LIMIT).await;
         api.challenge().await.err().unwrap();
 
         let again = api.challenge().await.err().unwrap();
@@ -526,7 +469,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_wait_that_is_over_holds_nothing() {
-        let (api, _request) = serve_with(429, "Retry-After: 0\r\n".into(), RATE_LIMIT).await;
+        let (api, _request) = serve_with(429, "Retry-After: 0\r\n", RATE_LIMIT).await;
         api.challenge().await.err().unwrap();
 
         let again = api.challenge().await.err().unwrap();
@@ -536,8 +479,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_wait_longer_than_the_longest_window_is_cut_to_it_for_the_caller_and_the_hold() {
-        let (api, _request) =
-            serve_with(429, "Retry-After: 99999999999\r\n".into(), RATE_LIMIT).await;
+        let (api, _request) = serve_with(429, "Retry-After: 99999999999\r\n", RATE_LIMIT).await;
 
         for _ in 0..2 {
             let error = api.challenge().await.err().unwrap();

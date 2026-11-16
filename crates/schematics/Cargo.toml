@@ -26,5 +26,6 @@ ts-rs = { workspace = true, optional = true }
 zip = { workspace = true, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
+launcher-testing = { path = "../testing", features = ["instances"] }
 launcher-core = { path = "../core" }
 tokio = { workspace = true, features = ["fs", "macros", "rt", "rt-multi-thread"] }

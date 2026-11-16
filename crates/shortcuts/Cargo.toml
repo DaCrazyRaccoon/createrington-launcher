@@ -24,5 +24,6 @@ ts-rs = { workspace = true, optional = true }
 windows = { version = "0.61", features = ["Win32_System_Com", "Win32_UI_Shell"] }
 
 [dev-dependencies]
+launcher-testing = { path = "../testing" }
 serde_json.workspace = true
-tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["fs", "macros", "rt", "rt-multi-thread"] }

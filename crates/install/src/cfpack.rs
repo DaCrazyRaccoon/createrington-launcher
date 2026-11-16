@@ -185,16 +185,18 @@ pub(crate) async fn resolve(
 mod tests {
     use launcher_api::{ContentKind, PackFolder, ProjectSource};
 
+    use launcher_testing::Scratch;
+
     use super::*;
     use crate::{
         manage::tests::FakeContent,
         pack::tests::{manifest_of, zip_of, MODS, OVERRIDES},
-        testing::{archive_of, scratch_dir, Site},
+        testing::{archive_of, Site},
     };
 
     #[tokio::test]
     async fn manifest_names_the_release_the_game_and_the_files_and_refuses_what_is_no_pack() {
-        let folder = scratch_dir("cfpack-read");
+        let folder = Scratch::new("cfpack-read");
         std::fs::create_dir_all(&folder).unwrap();
         let loader = "neoforge-21.1.249";
         let mut listed_twice = MODS.to_vec();
@@ -258,7 +260,6 @@ mod tests {
             read_kept_manifest(&folder.join("nowhere")).await,
             Err(InstallError::PackFileGone)
         ));
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[tokio::test]

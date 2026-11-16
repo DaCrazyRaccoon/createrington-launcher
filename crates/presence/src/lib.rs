@@ -284,6 +284,7 @@ mod tests {
         sync::{Arc, Mutex as StdMutex},
     };
 
+    use launcher_testing::until;
     use serde_json::{json, Value};
     use tokio::time::timeout;
 
@@ -489,17 +490,6 @@ mod tests {
             .switch_with(async { Ok::<_, Infallible>(setting(on)) })
             .await;
         assert_eq!(switched, Ok(setting(on)));
-    }
-
-    async fn until(what: &str, condition: impl Fn() -> bool) {
-        let waiting = async {
-            while !condition() {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        };
-        if timeout(Duration::from_secs(5), waiting).await.is_err() {
-            panic!("{what} did not happen within 5 s");
-        }
     }
 
     async fn a_while() {

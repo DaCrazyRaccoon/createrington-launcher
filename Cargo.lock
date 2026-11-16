@@ -2492,6 +2492,7 @@ version = "0.5.3"
 dependencies = [
  "form_urlencoded",
  "httpdate",
+ "launcher-testing",
  "log",
  "percent-encoding",
  "reqwest",
@@ -2512,6 +2513,7 @@ dependencies = [
  "keyring",
  "launcher-api",
  "launcher-core",
+ "launcher-testing",
  "log",
  "reqwest",
  "serde",
@@ -2529,6 +2531,7 @@ name = "launcher-content"
 version = "0.5.3"
 dependencies = [
  "launcher-api",
+ "launcher-testing",
  "log",
  "reqwest",
  "serde",
@@ -2543,6 +2546,7 @@ name = "launcher-core"
 version = "0.5.3"
 dependencies = [
  "chrono",
+ "launcher-testing",
  "log",
  "os_info",
  "serde",
@@ -2559,6 +2563,7 @@ dependencies = [
  "launcher-auth",
  "launcher-core",
  "launcher-install",
+ "launcher-testing",
  "libc",
  "log",
  "reqwest",
@@ -2578,6 +2583,7 @@ dependencies = [
  "launcher-api",
  "launcher-content",
  "launcher-install",
+ "launcher-testing",
  "log",
  "rusqlite",
  "serde",
@@ -2595,6 +2601,7 @@ dependencies = [
  "launcher-api",
  "launcher-content",
  "launcher-core",
+ "launcher-testing",
  "libc",
  "log",
  "reqwest",
@@ -2615,6 +2622,7 @@ dependencies = [
 name = "launcher-presence"
 version = "0.5.3"
 dependencies = [
+ "launcher-testing",
  "log",
  "serde",
  "serde_json",
@@ -2629,8 +2637,8 @@ version = "0.5.3"
 dependencies = [
  "chrono",
  "flate2",
- "launcher-core",
  "launcher-install",
+ "launcher-testing",
  "log",
  "serde",
  "serde_json",
@@ -2650,6 +2658,7 @@ dependencies = [
  "image",
  "launcher-core",
  "launcher-install",
+ "launcher-testing",
  "log",
  "serde",
  "serde_json",
@@ -2669,8 +2678,8 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "image",
- "launcher-core",
  "launcher-install",
+ "launcher-testing",
  "log",
  "serde",
  "serde_json",
@@ -2688,6 +2697,7 @@ dependencies = [
  "hickory-resolver",
  "launcher-core",
  "launcher-install",
+ "launcher-testing",
  "log",
  "reqwest",
  "rusqlite",
@@ -2704,6 +2714,7 @@ version = "0.5.3"
 dependencies = [
  "image",
  "launcher-install",
+ "launcher-testing",
  "log",
  "reqwest",
  "serde",
@@ -2712,6 +2723,15 @@ dependencies = [
  "tokio",
  "ts-rs",
  "windows 0.61.3",
+]
+
+[[package]]
+name = "launcher-testing"
+version = "0.5.3"
+dependencies = [
+ "launcher-core",
+ "launcher-install",
+ "tokio",
 ]
 
 [[package]]

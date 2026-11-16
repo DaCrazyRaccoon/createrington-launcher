@@ -288,11 +288,10 @@ impl JavaPlan {
 pub(crate) mod tests {
     use serde_json::json;
 
+    use launcher_testing::Scratch;
+
     use super::*;
-    use crate::{
-        hash::Sha1,
-        testing::{scratch_dir, Site},
-    };
+    use crate::{hash::Sha1, testing::Site};
 
     pub(crate) const COMPONENT: &str = "java-runtime-delta";
     const PLATFORM: &str = "windows-x64";
@@ -341,7 +340,7 @@ pub(crate) mod tests {
             },
             "version": {"name": "21.0.7", "released": "2025-05-19T08:34:42+00:00"},
         }], "jre-legacy": []}, "gamecore": {COMPONENT: []}});
-        site.page("/all.json", &serde_json::to_vec(&index).unwrap());
+        site.page("/all.json", serde_json::to_vec(&index).unwrap());
         Mojang {
             version_manifest_url: site.url("/version_manifest_v2.json"),
             java_runtimes_url: site.url("/all.json"),
@@ -372,7 +371,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn record_written_before_formats_were_numbered_is_still_read() {
-        let dir = scratch_dir("java-format-1");
+        let dir = Scratch::new("java-format-1");
         let path = dir.join("java-runtime-delta.json");
         std::fs::write(&path, include_str!("fixtures/format-1/java.json")).unwrap();
 
@@ -386,12 +385,11 @@ pub(crate) mod tests {
             "bin/api-ms-win-core-console-l1-1-0.dll"
         );
         assert_eq!(record.files[0].size, 22136);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn runtime_is_installed_with_its_folders_and_a_record() {
-        let shared = scratch_dir("java-install");
+        let shared = Scratch::new("java-install");
         let site = Site::open().await;
         let mojang = publish_runtime(&site, FILES);
         let progress = Progress::new();
@@ -420,19 +418,18 @@ pub(crate) mod tests {
         assert_eq!(progress.snapshot().done, 31);
         assert_eq!(progress.snapshot().total, 31);
         assert_eq!(installed(&shared, COMPONENT).await.unwrap(), Some(runtime));
-        let _ = std::fs::remove_dir_all(&shared);
     }
 
     #[tokio::test]
     async fn installed_runtime_asks_the_servers_nothing() {
-        let shared = scratch_dir("java-again");
+        let shared = Scratch::new("java-again");
         let site = Site::open().await;
         let mojang = publish_runtime(&site, FILES);
         let downloader = Downloader::for_tests();
         let first = install(&shared, &downloader, &mojang, COMPONENT, &Progress::new())
             .await
             .unwrap();
-        let requests = site.requests().len();
+        let requests = site.targets().len();
 
         let progress = Progress::new();
         let second = install(&shared, &downloader, &mojang, COMPONENT, &progress)
@@ -440,21 +437,20 @@ pub(crate) mod tests {
             .unwrap();
 
         assert_eq!(second, first);
-        assert_eq!(site.requests().len(), requests);
+        assert_eq!(site.targets().len(), requests);
         assert_eq!(progress.snapshot().total, 0);
-        let _ = std::fs::remove_dir_all(&shared);
     }
 
     #[tokio::test]
     async fn runtime_that_lost_a_file_is_installed_again() {
-        let shared = scratch_dir("java-damaged");
+        let shared = Scratch::new("java-damaged");
         let site = Site::open().await;
         let mojang = publish_runtime(&site, FILES);
         let downloader = Downloader::for_tests();
         let runtime = install(&shared, &downloader, &mojang, COMPONENT, &Progress::new())
             .await
             .unwrap();
-        let requests = site.requests().len();
+        let requests = site.targets().len();
 
         std::fs::remove_file(runtime.home.join("lib/modules")).unwrap();
         assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
@@ -467,7 +463,7 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert!(runtime.home.join("lib/modules").is_file());
-        let asked: Vec<_> = site.requests().split_off(requests);
+        let asked: Vec<_> = site.targets().split_off(requests);
         assert_eq!(
             asked,
             [
@@ -479,13 +475,12 @@ pub(crate) mod tests {
 
         std::fs::write(runtime.home.join("bin/java.exe"), b"shorter").unwrap();
         assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
-        let _ = std::fs::remove_dir_all(&shared);
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn program_gets_the_executable_bit_and_a_runtime_without_it_is_installed_again() {
-        let shared = scratch_dir("java-executable");
+        let shared = Scratch::new("java-executable");
         let site = Site::open().await;
         let (java, modules): (&[u8], &[u8]) = (b"java", b"modules of the runtime");
         site.page("/objects/bin/java", java);
@@ -518,7 +513,7 @@ pub(crate) mod tests {
 
         assert_eq!(mode(&runtime.executable()), 0o755);
         assert_eq!(mode(&runtime.home.join("lib/modules")) & 0o111, 0);
-        let requests = site.requests().len();
+        let requests = site.targets().len();
 
         set_mode(&runtime.executable(), 0o644);
         assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
@@ -531,16 +526,15 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert_eq!(mode(&runtime.executable()), 0o755);
-        let asked: Vec<_> = site.requests().split_off(requests);
+        let asked: Vec<_> = site.targets().split_off(requests);
         assert_eq!(asked, ["/all.json", "/runtime/manifest.json"]);
         assert_eq!(installed(&shared, COMPONENT).await.unwrap(), Some(runtime));
-        let _ = std::fs::remove_dir_all(&shared);
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn runtime_recorded_before_the_bit_was_kept_is_installed_again() {
-        let shared = scratch_dir("java-before-the-bit");
+        let shared = Scratch::new("java-before-the-bit");
         let site = Site::open().await;
         let mojang = publish_runtime(&site, FILES);
         let downloader = Downloader::for_tests();
@@ -568,12 +562,11 @@ pub(crate) mod tests {
             record["executables"],
             json!(["bin/java.exe", "bin/javaw.exe", "lib/modules"])
         );
-        let _ = std::fs::remove_dir_all(&shared);
     }
 
     #[tokio::test]
     async fn interrupted_install_continues_where_it_stopped() {
-        let shared = scratch_dir("java-resume");
+        let shared = Scratch::new("java-resume");
         let site = Site::open().await;
         let mojang = publish_runtime(&site, FILES);
         site.remove("/objects/lib/modules");
@@ -588,23 +581,15 @@ pub(crate) mod tests {
         install(&shared, &downloader, &mojang, COMPONENT, &progress)
             .await
             .unwrap();
-
-        let asked_for = |page: &str| {
-            site.requests()
-                .iter()
-                .filter(|request| request.as_str() == page)
-                .count()
-        };
-        assert_eq!(asked_for("/objects/bin/java.exe"), 1);
-        assert_eq!(asked_for("/objects/bin/javaw.exe"), 1);
+        assert_eq!(site.asked_for("/objects/bin/java.exe"), 1);
+        assert_eq!(site.asked_for("/objects/bin/javaw.exe"), 1);
         assert_eq!(progress.snapshot().done, 31);
         assert!(installed(&shared, COMPONENT).await.unwrap().is_some());
-        let _ = std::fs::remove_dir_all(&shared);
     }
 
     #[tokio::test]
     async fn file_outside_the_runtime_folder_is_refused() {
-        let shared = scratch_dir("java-escape");
+        let shared = Scratch::new("java-escape");
         let site = Site::open().await;
         site.page("/objects/evil", b"evil");
         let source = json!({"raw": {
@@ -625,7 +610,7 @@ pub(crate) mod tests {
             let result = install(&shared, &downloader, &mojang, COMPONENT, &Progress::new()).await;
             assert!(matches!(result, Err(InstallError::UnsafePath)), "{path}");
         }
-        assert!(!site.requests().contains(&"/objects/evil".to_owned()));
+        assert!(!site.targets().contains(&"/objects/evil".to_owned()));
         assert!(!shared.join("java").exists());
         assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
 
@@ -637,12 +622,11 @@ pub(crate) mod tests {
                 "{component}"
             );
         }
-        let _ = std::fs::remove_dir_all(&shared);
     }
 
     #[tokio::test]
     async fn runtime_mojang_does_not_offer_is_reported() {
-        let shared = scratch_dir("java-missing");
+        let shared = Scratch::new("java-missing");
         let site = Site::open().await;
         let mojang = publish_runtime(&site, FILES);
         let downloader = Downloader::for_tests();
@@ -667,12 +651,11 @@ pub(crate) mod tests {
             );
         }
         assert!(!shared.join("java").exists());
-        let _ = std::fs::remove_dir_all(&shared);
     }
 
     #[tokio::test]
     async fn manifest_that_does_not_match_the_index_is_refused() {
-        let shared = scratch_dir("java-tampered");
+        let shared = Scratch::new("java-tampered");
         let site = Site::open().await;
         let mojang = publish_runtime(&site, FILES);
         site.page("/runtime/manifest.json", br#"{"files":{}}"#);
@@ -688,6 +671,5 @@ pub(crate) mod tests {
 
         assert!(matches!(result, Err(InstallError::Mismatch)));
         assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
-        let _ = std::fs::remove_dir_all(&shared);
     }
 }

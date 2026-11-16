@@ -87,8 +87,9 @@ fn ends_with_any(path: &Path, suffixes: &[&str]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
-    use crate::testing::scratch_dir;
 
     fn written(path: &Path, bytes: usize) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -97,7 +98,7 @@ mod tests {
 
     #[test]
     fn the_latest_logs_stay_and_the_earlier_ones_go() {
-        let dir = scratch_dir("old-logs");
+        let dir = Scratch::new("old-logs");
         let folder = dir.join("logs");
         written(&folder.join("launcher.log"), 100);
         written(&folder.join("launcher_2026-01-01.log"), 20);
@@ -141,6 +142,5 @@ mod tests {
             ]
         );
         assert_eq!(usage(&old), LogsUsage { total: 151, old: 0 });
-        let _ = fs::remove_dir_all(&dir);
     }
 }

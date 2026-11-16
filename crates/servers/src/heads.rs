@@ -80,6 +80,8 @@ fn skin_in(profile_json: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Site;
+
     use super::*;
 
     fn profile_with(textures: &str) -> String {
@@ -117,22 +119,9 @@ mod tests {
         assert!(!is_uuid(""));
     }
 
-    async fn fake_session_server(status_line: &'static str, body: String) -> String {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        tokio::spawn(async move {
-            while let Ok((mut stream, _)) = listener.accept().await {
-                let mut request = [0u8; 4096];
-                let _ = stream.read(&mut request).await;
-                let response = format!(
-                    "HTTP/1.1 {status_line}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = stream.write_all(response.as_bytes()).await;
-            }
-        });
-        format!("http://127.0.0.1:{port}/profile/")
+    async fn fake_session_server(status: u16, body: &str) -> String {
+        let site = Site::in_turn([(status, "", body)]).await;
+        site.url("/profile/")
     }
 
     #[tokio::test]
@@ -143,19 +132,19 @@ mod tests {
         let profile = profile_with(
             r#"{"textures":{"SKIN":{"url":"http://textures.minecraft.net/texture/abc"}}}"#,
         );
-        let known = fake_session_server("200 OK", profile).await;
+        let known = fake_session_server(200, &profile).await;
         assert_eq!(
             skin_url(&client, &known, uuid).await.unwrap().as_deref(),
             Some("https://textures.minecraft.net/texture/abc")
         );
 
-        let unknown = fake_session_server("204 No Content", String::new()).await;
+        let unknown = fake_session_server(204, "").await;
         assert_eq!(skin_url(&client, &unknown, uuid).await.unwrap(), None);
 
-        let limited = fake_session_server("429 Too Many Requests", String::new()).await;
+        let limited = fake_session_server(429, "").await;
         assert!(skin_url(&client, &limited, uuid).await.is_err());
 
-        let down = fake_session_server("503 Service Unavailable", String::new()).await;
+        let down = fake_session_server(503, "").await;
         assert!(skin_url(&client, &down, uuid).await.is_err());
     }
 }

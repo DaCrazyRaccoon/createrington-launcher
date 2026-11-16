@@ -126,8 +126,9 @@ fn entries(folder: &Path) -> Vec<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
-    use crate::testing::scratch_dir;
 
     fn written(path: &Path, bytes: usize) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -136,7 +137,7 @@ mod tests {
 
     #[test]
     fn every_byte_of_the_folder_lands_in_one_bucket() {
-        let dir = scratch_dir("storage-usage");
+        let dir = Scratch::new("storage-usage");
         let layout = Layout::new(&dir);
         let pack = layout.instances().join("Pack");
         let id: InstanceId = "pack".parse().unwrap();
@@ -178,6 +179,5 @@ mod tests {
             measure(&Layout::new(dir.join("missing")), &[]),
             StorageUsage::default()
         );
-        let _ = fs::remove_dir_all(&dir);
     }
 }

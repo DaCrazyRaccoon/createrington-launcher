@@ -24,4 +24,5 @@ tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt", 
 ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
+launcher-testing = { path = "../testing" }
 launcher-core = { path = "../core" }

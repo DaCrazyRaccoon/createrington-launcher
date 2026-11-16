@@ -295,8 +295,10 @@ pub async fn remove(path: &Path) -> io::Result<()> {
 mod tests {
     use std::time::Duration;
 
+    use launcher_testing::Scratch;
+
     use super::*;
-    use crate::{download::part_path, testing::scratch_dir};
+    use crate::download::part_path;
 
     const CHECKED_FILES: usize = 256;
     const CHECKED_FILE_BYTES: usize = 256 * 1024;
@@ -353,19 +355,18 @@ mod tests {
 
     #[tokio::test]
     async fn written_record_is_read_back() {
-        let dir = scratch_dir("marker-round-trip");
+        let dir = Scratch::new("marker-round-trip");
         let path = dir.join("java").join("installed.json");
 
         assert_eq!(read::<Record>(&path).await, Ok(None));
         write(&path, &record()).await.unwrap();
         assert_eq!(read::<Record>(&path).await, Ok(Some(record())));
         assert!(!part_path(&path).exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn written_record_carries_the_format_of_this_launcher() {
-        let dir = scratch_dir("marker-format");
+        let dir = Scratch::new("marker-format");
         let path = dir.join("installed.json");
 
         write(&path, &record()).await.unwrap();
@@ -374,12 +375,11 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             r#"{"format":1,"release":"1.3.4","files":["mods/create.jar"]}"#
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn record_without_a_format_is_the_first_format() {
-        let dir = scratch_dir("marker-no-format");
+        let dir = Scratch::new("marker-no-format");
         let path = dir.join("installed.json");
         std::fs::write(&path, br#"{"release":"1.3.4","files":["mods/create.jar"]}"#).unwrap();
 
@@ -387,12 +387,11 @@ mod tests {
         let shared = read_shared::<Record>(&path).await.unwrap().unwrap();
         assert_eq!(shared.record, record());
         assert!(!shared.newer);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn record_of_an_older_format_is_brought_up_when_it_is_read() {
-        let dir = scratch_dir("marker-older");
+        let dir = Scratch::new("marker-older");
         let path = dir.join("installed.json");
         let older = br#"{"release":"1.3.4","files":["mods/create.jar"]}"#;
         std::fs::write(&path, older).unwrap();
@@ -406,24 +405,22 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             r#"{"format":2,"version":"1.3.4","files":["mods/create.jar"]}"#
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn record_of_a_newer_format_is_not_read() {
-        let dir = scratch_dir("marker-newer");
+        let dir = Scratch::new("marker-newer");
         let path = dir.join("installed.json");
         let newer = br#"{"format":2,"release":"1.3.4","files":["mods/create.jar"]}"#;
         std::fs::write(&path, newer).unwrap();
 
         assert_eq!(read::<Record>(&path).await, Err(Newer { format: 2 }));
         assert_eq!(std::fs::read(&path).unwrap(), newer);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn shared_record_of_a_newer_format_is_used_when_it_holds_what_this_launcher_reads() {
-        let dir = scratch_dir("marker-newer-shared");
+        let dir = Scratch::new("marker-newer-shared");
         let path = dir.join("installed.json");
         std::fs::write(
             &path,
@@ -437,22 +434,20 @@ mod tests {
 
         std::fs::write(&path, br#"{"format":2,"releases":["1.3.4"]}"#).unwrap();
         assert_eq!(read_shared::<Record>(&path).await, Err(Newer { format: 2 }));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn format_that_is_not_a_number_makes_the_record_unreadable() {
-        let dir = scratch_dir("marker-bad-format");
+        let dir = Scratch::new("marker-bad-format");
         let path = dir.join("installed.json");
         std::fs::write(&path, br#"{"format":"two","release":"1.3.4","files":[]}"#).unwrap();
 
         assert_eq!(read::<Record>(&path).await, Ok(None));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn damaged_part_loses_its_marker_unless_a_newer_launcher_installed_it() {
-        let dir = scratch_dir("marker-check-damaged");
+        let dir = Scratch::new("marker-check-damaged");
         let own = part(&dir, false);
         own.check(&Progress::new()).await.unwrap();
         assert!(!dir.join("part.json").exists());
@@ -461,36 +456,33 @@ mod tests {
         let refused = newer.check(&Progress::new()).await;
         assert!(matches!(refused, Err(InstallError::NewerLauncher)));
         assert!(dir.join("part.json").is_file());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn marker_that_cannot_be_read_counts_as_not_installed() {
-        let dir = scratch_dir("marker-unreadable");
+        let dir = Scratch::new("marker-unreadable");
         let path = dir.join("installed.json");
 
         std::fs::write(&path, b"{\"release\":").unwrap();
         assert_eq!(read::<Record>(&path).await, Ok(None));
         std::fs::write(&path, b"{\"other\":true}").unwrap();
         assert_eq!(read::<Record>(&path).await, Ok(None));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn removed_marker_is_gone_and_removing_it_again_is_fine() {
-        let dir = scratch_dir("marker-remove");
+        let dir = Scratch::new("marker-remove");
         let path = dir.join("installed.json");
         write(&path, &record()).await.unwrap();
 
         remove(&path).await.unwrap();
         assert_eq!(read::<Record>(&path).await, Ok(None));
         remove(&path).await.unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn check_that_is_dropped_stops_hashing() {
-        let dir = scratch_dir("marker-check-dropped");
+        let dir = Scratch::new("marker-check-dropped");
         let contents = vec![b'x'; CHECKED_FILE_BYTES];
         let sha1 = Sha1::of(&contents);
         let files = (0..CHECKED_FILES)
@@ -506,7 +498,7 @@ mod tests {
             .collect();
         let part = Recorded {
             name: "a part".into(),
-            base: dir.clone(),
+            base: dir.to_path_buf(),
             marker: dir.join("part.json"),
             files,
             newer: false,
@@ -539,6 +531,5 @@ mod tests {
             .expect("the hashing must stop");
 
         assert!(stopped_at < total);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -85,6 +85,8 @@ pub enum ListError {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
     use crate::nbt::tests::string;
 
@@ -175,9 +177,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_folder_without_the_file_has_no_servers() {
-        let dir =
-            std::env::temp_dir().join(format!("launcher-servers-file-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("servers-file");
         std::fs::create_dir_all(&dir).unwrap();
         assert_eq!(load(&dir).await.unwrap(), []);
 

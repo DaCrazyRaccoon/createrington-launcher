@@ -834,7 +834,11 @@ async fn categories_are_asked_of_the_app_by_kind() {
 
 #[tokio::test]
 async fn with_a_key_curseforge_is_asked_first_and_the_app_once_the_key_is_refused() {
-    use crate::{key::tests::MemoryStore, key::KeyStatus, testing::Site};
+    use crate::{
+        key::tests::MemoryStore,
+        key::KeyStatus,
+        testing::{lines_of, Site},
+    };
 
     let site = Site::open().await;
     site.page(
@@ -842,7 +846,7 @@ async fn with_a_key_curseforge_is_asked_first_and_the_app_once_the_key_is_refuse
         r#"{"data":[{"id":7,"classId":6,"slug":"seven","name":"Seven","links":{"websiteUrl":"https://www.curseforge.com/minecraft/mc-mods/seven"}}]}"#,
     );
     let store = Arc::new(MemoryStore::holding("$2a$10$stored"));
-    let key = Arc::new(CurseforgeKey::at(store, &site.url()));
+    let key = Arc::new(CurseforgeKey::at(store, &site.url("")));
     let app = FakeApp {
         projects: vec![project("7")],
         ..FakeApp::default()
@@ -877,7 +881,7 @@ async fn with_a_key_curseforge_is_asked_first_and_the_app_once_the_key_is_refuse
         "a refusal of one question is no verdict while the check passes"
     );
     assert_eq!(
-        site.targets()[2..],
+        lines_of(&site)[2..],
         ["GET /mods/7/files?index=0&pageSize=20", "GET /games/432"]
     );
     curseforge
@@ -912,7 +916,7 @@ async fn with_a_key_the_app_answers_while_curseforge_holds_the_key_off() {
     let site = Site::open().await;
     site.answer("/mods", 429, "Retry-After: 3600\r\n", "");
     let store = Arc::new(MemoryStore::holding("$2a$10$stored"));
-    let key = Arc::new(CurseforgeKey::at(store, &site.url()));
+    let key = Arc::new(CurseforgeKey::at(store, &site.url("")));
     let app = FakeApp {
         projects: vec![project("7")],
         ..FakeApp::default()
@@ -959,10 +963,7 @@ async fn with_a_key_the_app_answers_while_curseforge_holds_the_key_off() {
 async fn with_a_key_the_app_answers_when_curseforge_cannot_be_reached() {
     use crate::{key::tests::MemoryStore, key::KeyStatus};
 
-    let unreachable = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}", listener.local_addr().unwrap())
-    };
+    let unreachable = launcher_testing::unreachable_url();
     let store = Arc::new(MemoryStore::holding("$2a$10$stored"));
     let key = Arc::new(CurseforgeKey::at(store, &unreachable));
     let app = FakeApp {

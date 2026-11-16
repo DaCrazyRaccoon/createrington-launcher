@@ -46,4 +46,5 @@ windows-sys = { workspace = true, features = [
 libc = "0.2"
 
 [dev-dependencies]
+launcher-testing = { path = "../testing" }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }

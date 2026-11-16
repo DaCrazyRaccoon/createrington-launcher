@@ -2,7 +2,12 @@ use super::*;
 
 #[tokio::test]
 async fn removed_modpack_leaves_what_it_runs_on_and_is_installed_again_from_the_pack_alone() {
-    let (installer, site, root, _) = installer("installer-remove").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-remove").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -23,10 +28,10 @@ async fn removed_modpack_leaves_what_it_runs_on_and_is_installed_again_from_the_
     );
     assert!(root.join("shared/minecraft/1.21.1/client.jar").is_file());
 
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installer.modpack().install(&source).await.unwrap();
 
-    let asked = site.requests().split_off(requests);
+    let asked = site.targets().split_off(requests);
     assert!(!asked.is_empty());
     assert!(
         asked
@@ -35,12 +40,16 @@ async fn removed_modpack_leaves_what_it_runs_on_and_is_installed_again_from_the_
         "{asked:?}"
     );
     assert!(installer.profile().await.is_ok());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn remove_is_refused_while_an_install_runs_and_cannot_be_cancelled() {
-    let (installer, _site, root, _) = installer("installer-remove-busy").await;
+    let InstallerSetup {
+        installer,
+        site: _site,
+        root: _root,
+        ..
+    } = installer("installer-remove-busy").await;
     {
         let _running = installer.running.claim().unwrap();
         assert!(matches!(
@@ -52,5 +61,4 @@ async fn remove_is_refused_while_an_install_runs_and_cannot_be_cancelled() {
     let _running = installer.begin(Stop::TooLate).unwrap();
     assert!(!installer.status().cancellable);
     assert!(!installer.cancel());
-    let _ = std::fs::remove_dir_all(&root);
 }

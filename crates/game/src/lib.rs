@@ -53,27 +53,16 @@ pub use ui_log::{UiLevel, UiReport, UiSource};
 
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use launcher_core::config::Channel;
     use launcher_install::{Instance, Instances};
+    pub(crate) use launcher_testing::instance_in;
 
     use crate::Game;
 
-    pub(crate) fn scratch_dir(test: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("launcher-game-{test}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     pub(crate) fn game_in(dir: &Path) -> Game {
         Game::new(dir.join("settings.json"), dir.join("logs"))
-    }
-
-    pub(crate) async fn instance_in(dir: &Path) -> Instance {
-        let instances = Instances::new(dir, Channel::Dev);
-        instances.list().await.unwrap().remove(0)
     }
 
     pub(crate) async fn other_instance_in(dir: &Path) -> Instance {

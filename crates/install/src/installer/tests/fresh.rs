@@ -2,7 +2,12 @@ use super::*;
 
 #[tokio::test]
 async fn install_brings_java_and_the_client_and_then_asks_the_servers_nothing() {
-    let (installer, site, root, _) = installer("installer-all").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-all").await;
     assert_eq!(installer.status(), idle(0, 0));
 
     installer
@@ -18,20 +23,24 @@ async fn install_brings_java_and_the_client_and_then_asks_the_servers_nothing() 
     let all = JAVA_BYTES + CLIENT_BYTES;
     assert_eq!(without_files(installer.status()), idle(all, all));
 
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installer
         .modpack()
         .install_game("1.21.1", None, None)
         .await
         .unwrap();
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
     assert_eq!(installer.status(), idle(0, 0));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn check_counts_every_file_of_the_parts_it_hashes() {
-    let (installer, _site, root, _) = installer("installer-check-files").await;
+    let InstallerSetup {
+        installer,
+        site: _site,
+        root,
+        ..
+    } = installer("installer-check-files").await;
     installer
         .modpack()
         .install_game("1.21.1", None, Some(21))
@@ -59,12 +68,16 @@ async fn check_counts_every_file_of_the_parts_it_hashes() {
         (checked.files_done, checked.files_total),
         (every_file, every_file)
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn only_the_missing_part_is_installed() {
-    let (installer, site, root, _) = installer("installer-part").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-part").await;
     installer
         .modpack()
         .install_game("1.21.1", None, None)
@@ -72,7 +85,7 @@ async fn only_the_missing_part_is_installed() {
         .unwrap();
     let shared = root.join("shared");
     std::fs::remove_file(shared.join("java").join(format!("{COMPONENT}.json"))).unwrap();
-    let requests = site.requests().len();
+    let requests = site.targets().len();
 
     installer
         .modpack()
@@ -84,14 +97,18 @@ async fn only_the_missing_part_is_installed() {
         without_files(installer.status()),
         idle(JAVA_BYTES, JAVA_BYTES)
     );
-    let asked: Vec<_> = site.requests().split_off(requests);
+    let asked: Vec<_> = site.targets().split_off(requests);
     assert_eq!(asked, ["/all.json", "/runtime/manifest.json"]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn installed_game_has_a_launch_profile() {
-    let (installer, _site, root, _) = installer("installer-profile").await;
+    let InstallerSetup {
+        installer,
+        site: _site,
+        root,
+        ..
+    } = installer("installer-profile").await;
     assert!(matches!(
         installer.runtime().profile_of(&game("1.21.1", None)).await,
         Err(InstallError::NotInstalled)
@@ -116,12 +133,16 @@ async fn installed_game_has_a_launch_profile() {
     assert_eq!(profile.jvm_arguments, ["-cp", "${classpath}"]);
     assert_eq!(profile.game_arguments, ["--version", "${version_name}"]);
     assert!(profile.values["classpath"].ends_with("client.jar"));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn damaged_game_is_repaired_by_the_next_install() {
-    let (installer, _site, root, _) = installer("installer-damaged").await;
+    let InstallerSetup {
+        installer,
+        site: _site,
+        root,
+        ..
+    } = installer("installer-damaged").await;
     installer
         .modpack()
         .install_game("1.21.1", None, None)
@@ -146,16 +167,19 @@ async fn damaged_game_is_repaired_by_the_next_install() {
         .profile_of(&game("1.21.1", None))
         .await
         .is_ok());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn version_mojang_does_not_know_is_reported() {
-    let (installer, _site, root, _) = installer("installer-unknown").await;
+    let InstallerSetup {
+        installer,
+        site: _site,
+        root: _root,
+        ..
+    } = installer("installer-unknown").await;
 
     let result = installer.modpack().install_game("1.99", None, None).await;
 
     assert!(matches!(result, Err(InstallError::UnknownVersion(id)) if id == "1.99"));
     assert_eq!(installer.status(), idle(0, 0));
-    let _ = std::fs::remove_dir_all(&root);
 }

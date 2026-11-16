@@ -98,6 +98,8 @@ pub(crate) fn now() -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
 
     #[tokio::test]
@@ -121,9 +123,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_store_is_made_in_a_folder_that_does_not_exist_yet() {
-        let dir =
-            std::env::temp_dir().join(format!("launcher-servers-store-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("servers-store");
         let store = Store::open(&dir.join("data").join("servers.sqlite")).unwrap();
         store.set_star("a.example", true).await.unwrap();
         drop(store);
@@ -133,9 +133,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_file_that_is_no_store_is_left_alone_and_the_stars_live_in_memory() {
-        let dir =
-            std::env::temp_dir().join(format!("launcher-servers-badstore-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("servers-badstore");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("servers.sqlite");
         std::fs::write(&path, "this is not a database, and long enough to say so").unwrap();
