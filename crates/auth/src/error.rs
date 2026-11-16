@@ -402,22 +402,16 @@ mod tests {
 
     #[tokio::test]
     async fn unreadable_response_is_not_blamed_on_the_connection() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let site = launcher_testing::Site::open().await;
+        site.page("/", "nope");
 
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let _ = stream.read(&mut [0u8; 1024]).await;
-            let response = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnope";
-            stream.write_all(response.as_bytes()).await.unwrap();
-        });
-
-        let response = reqwest::get(format!("http://{address}")).await.unwrap();
+        let response = reqwest::get(site.url("/")).await.unwrap();
         let error = response.json::<serde_json::Value>().await.unwrap_err();
         assert_eq!(AuthError::from(error).kind(), AuthFailureKind::Response);
 
-        let error = reqwest::get(format!("http://{address}")).await.unwrap_err();
+        let error = reqwest::get(launcher_testing::unreachable_url())
+            .await
+            .unwrap_err();
         let error = AuthError::from(error);
         assert_eq!(error.kind(), AuthFailureKind::Network);
         assert!(error.is_unreachable());

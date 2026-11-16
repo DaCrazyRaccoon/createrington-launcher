@@ -4,6 +4,7 @@ use std::sync::{
 };
 
 use launcher_api::{ApiError, AppSession, ErrorCode, PackSource};
+use launcher_testing::{silent_url, unreachable_url, Site};
 use tokio::{sync::oneshot, task::JoinHandle};
 
 use super::{app_calls::turned_away, *};
@@ -620,47 +621,24 @@ async fn membership_changes_are_published_once_per_change() {
     assert_eq!(*changes.borrow_and_update(), None);
 }
 
-async fn app_answering(answers: Vec<(u16, &'static str)>) -> (String, Arc<StdMutex<Vec<String>>>) {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+async fn app_answering(answers: Vec<(u16, &'static str)>) -> (String, Site) {
+    let site = Site::in_turn(answers.into_iter().map(|(status, body)| (status, "", body))).await;
+    (site.url(""), site)
+}
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let asked = Arc::new(StdMutex::new(Vec::new()));
-    let seen = asked.clone();
-    tokio::spawn(async move {
-        for (status, body) in answers {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut request = Vec::new();
-            let mut chunk = [0u8; 1024];
-            let text = loop {
-                let read = stream.read(&mut chunk).await.unwrap();
-                request.extend_from_slice(&chunk[..read]);
-                let text = String::from_utf8_lossy(&request).to_ascii_lowercase();
-                let Some((head, sent)) = text.split_once("\r\n\r\n") else {
-                    continue;
-                };
-                let length = head
-                    .lines()
-                    .find_map(|line| line.strip_prefix("content-length: ")?.parse().ok())
-                    .unwrap_or(0);
-                if read == 0 || sent.len() >= length {
-                    break text;
-                }
-            };
-            let line = text.lines().next().unwrap_or_default().to_owned();
-            let token = text
+fn lines_of(site: &Site) -> Vec<String> {
+    let heads = site.heads();
+    heads
+        .iter()
+        .map(|head| {
+            let line = head.lines().next().unwrap_or_default();
+            let token = head
                 .lines()
                 .find_map(|line| line.strip_prefix("authorization: bearer "))
                 .unwrap_or("none");
-            seen.lock().unwrap().push(format!("{line} as {token}"));
-            let answer = format!(
-                "HTTP/1.1 {status} Answer\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            stream.write_all(answer.as_bytes()).await.unwrap();
-        }
-    });
-    (format!("http://{address}"), asked)
+            format!("{line} as {token}")
+        })
+        .collect()
 }
 
 async fn signed_in_at(app_url: &str, store: MemoryStore, app_store: MemoryStore) -> Auth {
@@ -700,7 +678,7 @@ async fn token_the_app_no_longer_takes_is_renewed_once_without_a_new_sign_in() {
     let pack = auth.latest_pack("createrington").await.unwrap();
 
     assert_eq!(pack.version, "1.3.3");
-    let asked = asked.lock().unwrap().clone();
+    let asked = lines_of(&asked);
     assert_eq!(asked.len(), 3, "{asked:?}");
     assert!(
         asked[0].starts_with("get /api/launcher/packs/createrington/latest ")
@@ -753,7 +731,7 @@ async fn minecraft_session_that_ran_out_is_renewed_once_before_the_app_session()
     let pack = auth.latest_pack("createrington").await.unwrap();
 
     assert_eq!(pack.version, "1.3.3");
-    let asked = asked.lock().unwrap().clone();
+    let asked = lines_of(&asked);
     let requests: Vec<String> = asked
         .iter()
         .map(|line| line.split(' ').take(2).collect::<Vec<_>>().join(" "))
@@ -799,7 +777,7 @@ async fn minecraft_session_microsoft_no_longer_renews_signs_the_player_out() {
         matches!(error, ApiError::SignedOut { code: None }),
         "{error}"
     );
-    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(lines_of(&asked).len(), 1);
     assert_eq!(auth.profile().await, None);
     assert_eq!(store.token(), None);
     assert_eq!(app_store.token(), None);
@@ -821,18 +799,11 @@ async fn minecraft_session_without_a_stored_refresh_token_signs_the_player_out()
         matches!(error, ApiError::SignedOut { code: None }),
         "{error}"
     );
-    assert_eq!(asked.lock().unwrap().len(), 0);
+    assert_eq!(lines_of(&asked).len(), 0);
     assert_eq!(auth.profile().await, None);
     assert_eq!(app_store.token(), None);
     assert!(changes.has_changed().unwrap());
     assert_eq!(*changes.borrow_and_update(), None);
-}
-
-async fn refusing() -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    drop(listener);
-    format!("http://{address}")
 }
 
 fn after_last_run(lasts: Duration) -> MemoryVault {
@@ -846,10 +817,8 @@ fn after_last_run(lasts: Duration) -> MemoryVault {
     vault
 }
 
-fn paths(asked: &StdMutex<Vec<String>>) -> Vec<String> {
-    asked
-        .lock()
-        .unwrap()
+fn paths(site: &Site) -> Vec<String> {
+    lines_of(site)
         .iter()
         .map(|line| line.split(' ').take(2).collect::<Vec<_>>().join(" "))
         .collect()
@@ -876,7 +845,7 @@ fn cold_start(microsoft: &str, vault: MemoryVault) -> Auth {
 #[tokio::test]
 async fn cold_start_while_microsoft_refuses_connections_plays_on_the_stored_token() {
     let vault = after_last_run(Duration::from_secs(3600));
-    let auth = cold_start(&refusing().await, vault.clone());
+    let auth = cold_start(&unreachable_url(), vault.clone());
 
     let profile = auth.restore().await.unwrap();
 
@@ -910,7 +879,7 @@ async fn cold_start_more_than_a_day_after_the_last_run_stays_signed_in_but_canno
         matches!(error, PlayerError::Renewal(AuthError::OfflineTooLong)),
         "{error}"
     );
-    assert_eq!(asked.lock().unwrap().len(), 2, "Play asks Microsoft again");
+    assert_eq!(lines_of(&asked).len(), 2, "Play asks Microsoft again");
     assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token"));
     assert_eq!(
         auth.profile().await.map(|profile| profile.offline),
@@ -941,7 +910,7 @@ async fn microsoft_refusing_the_stored_sign_in_signs_out_and_drops_every_kept_to
 #[tokio::test]
 async fn offline_session_goes_back_online_once_minecraft_answers() {
     let vault = after_last_run(HOUR);
-    let mut auth = cold_start(&refusing().await, vault.clone());
+    let mut auth = cold_start(&unreachable_url(), vault.clone());
     assert!(auth.restore().await.unwrap().unwrap().offline);
     assert!(
         auth.restore().await.unwrap().unwrap().offline,
@@ -971,7 +940,7 @@ async fn start_with_a_minecraft_token_that_lasts_asks_only_for_the_profile() {
 
     assert!(!profile.offline);
     assert_eq!(paths(&asked), ["get /minecraft/profile"]);
-    assert!(asked.lock().unwrap()[0].ends_with("as stored-minecraft-token"));
+    assert!(lines_of(&asked)[0].ends_with("as stored-minecraft-token"));
     let player = auth.player().await.unwrap();
     assert_eq!(player.access_token, "stored-minecraft-token");
     assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token"));
@@ -1044,7 +1013,7 @@ async fn full_sign_in_chain_keeps_every_token_it_gets() {
 
     auth.restore().await.unwrap().unwrap();
 
-    assert_eq!(asked.lock().unwrap().len(), 5);
+    assert_eq!(lines_of(&asked).len(), 5);
     assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token-2"));
     let user = MemoryVault::kept_in(&vault.xbox, "abc").unwrap();
     assert_eq!(user.token, "xbox-user-token");
@@ -1165,7 +1134,7 @@ async fn kept_tokens_that_answer_for_another_player_are_dropped() {
     let profile = auth.restore().await.unwrap().unwrap();
 
     assert_eq!(profile.uuid, "abc");
-    assert_eq!(asked.lock().unwrap().len(), 6);
+    assert_eq!(lines_of(&asked).len(), 6);
     assert_eq!(vault.xbox("abc").load().unwrap(), None);
     assert_eq!(
         vault.minecraft_token_of("abc").unwrap().0,
@@ -1199,7 +1168,7 @@ async fn failed_renewal_of_the_minecraft_session_is_not_tried_again_at_once() {
         assert!(matches!(error, ApiError::NoSession), "{error}");
     }
     assert_eq!(
-        asked.lock().unwrap().len(),
+        lines_of(&asked).len(),
         1,
         "the chain is not run again while the hold lasts"
     );
@@ -1208,7 +1177,7 @@ async fn failed_renewal_of_the_minecraft_session_is_not_tried_again_at_once() {
     end_the_hold(&auth).await;
     let error = auth.latest_pack("createrington").await.unwrap_err();
     assert!(matches!(error, ApiError::NoSession), "{error}");
-    assert_eq!(asked.lock().unwrap().len(), 2, "the hold has passed");
+    assert_eq!(lines_of(&asked).len(), 2, "the hold has passed");
 }
 
 #[tokio::test]
@@ -1257,7 +1226,7 @@ async fn renewal_microsoft_cannot_answer_keeps_the_player_signed_in_offline_and_
         matches!(error, PlayerError::Renewal(AuthError::OfflineTooLong)),
         "{error:?}"
     );
-    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(lines_of(&asked).len(), 1);
     assert_eq!(
         auth.profile().await,
         Some(Profile {
@@ -1309,7 +1278,7 @@ async fn renewal_that_ends_the_sign_in_and_fails_after_is_a_lost_sign_in() {
         error.to_string(),
         "Could not use the system credential store."
     );
-    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(lines_of(&asked).len(), 1);
     assert_eq!(auth.profile().await, None);
     assert!(accounts.saved().is_empty());
     assert_eq!(vault.token_of("abc"), None);
@@ -1346,7 +1315,7 @@ async fn releases_are_asked_for_by_page_as_the_player() {
 
     assert!(page.releases.is_empty());
     assert_eq!(page.pagination.page, 1);
-    let asked = asked.lock().unwrap().clone();
+    let asked = lines_of(&asked);
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert!(
         asked[0].starts_with("get /api/launcher/packs/createrington/releases?page=1&limit=5 ")
@@ -1369,7 +1338,7 @@ async fn packs_on_offer_are_asked_for_as_the_player() {
 
     assert_eq!(offered.len(), 1);
     assert_eq!(offered[0].slug, "test-server");
-    let asked = asked.lock().unwrap().clone();
+    let asked = lines_of(&asked);
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert!(
         asked[0].starts_with("get /api/launcher/packs ") && asked[0].ends_with("as app-token"),
@@ -1388,13 +1357,13 @@ async fn player_the_app_turns_away_during_a_call_stays_signed_in_with_the_verdic
     let error = auth.latest_pack("createrington").await.unwrap_err();
 
     assert_eq!(error.code(), Some(ErrorCode::Banned));
-    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(lines_of(&asked).len(), 1);
     assert_eq!(auth.profile().await, Some(steve_as(Membership::Banned)));
     assert_eq!(store.token().as_deref(), Some("refresh-token"));
 
     let again = auth.latest_pack("createrington").await.unwrap_err();
     assert_eq!(again.code(), Some(ErrorCode::Banned));
-    assert_eq!(asked.lock().unwrap().len(), 1, "the app is not asked again");
+    assert_eq!(lines_of(&asked).len(), 1, "the app is not asked again");
 }
 
 #[tokio::test]
@@ -1416,7 +1385,7 @@ async fn renewal_the_app_refuses_is_told_apart_from_an_app_that_is_down() {
             ..
         }
     ));
-    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(lines_of(&asked).len(), 1);
     assert_eq!(auth.profile().await, Some(steve_as(Membership::NotAMember)));
 }
 
@@ -1441,7 +1410,7 @@ async fn player_who_is_not_a_member_is_not_asked_about_at_every_call() {
     let error = auth.latest_pack("createrington").await.unwrap_err();
 
     assert_eq!(error.code(), Some(ErrorCode::NotAMember));
-    assert!(asked.lock().unwrap().is_empty());
+    assert!(lines_of(&asked).is_empty());
     assert!(matches!(auth.app_access_token().await, Ok(None)));
 }
 
@@ -1457,7 +1426,7 @@ async fn call_the_app_refuses_for_the_version_asks_for_an_update_and_keeps_the_p
     let error = auth.latest_pack("createrington").await.unwrap_err();
 
     assert!(matches!(error, ApiError::UpdateRequired));
-    let asked = asked.lock().unwrap().clone();
+    let asked = lines_of(&asked);
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert_eq!(auth.profile().await, Some(steve()));
     assert_eq!(store.token().as_deref(), Some("refresh-token"));
@@ -1499,7 +1468,7 @@ async fn pack_is_not_asked_for_without_an_app_session() {
 
 const APP_DOWN: &str = r#"{"success":false,"message":"Mojang is unavailable","error":{"statusCode":503,"code":"MOJANG_UNAVAILABLE"}}"#;
 
-async fn signed_in_at_an_app_that_is_down(answers: usize) -> (Auth, Arc<StdMutex<Vec<String>>>) {
+async fn signed_in_at_an_app_that_is_down(answers: usize) -> (Auth, Site) {
     let (app, asked) = app_answering(vec![(503, APP_DOWN); answers]).await;
     let app_store = MemoryStore::holding("abc:app-refresh-token");
     let auth = signed_in_at(&app, MemoryStore::holding("refresh-token"), app_store).await;
@@ -1548,8 +1517,8 @@ async fn app_that_gives_no_session_is_asked_once_per_hold() {
         ));
     }
 
-    assert_eq!(asked.lock().unwrap().len(), 1);
-    assert!(asked.lock().unwrap()[0].starts_with("post /api/launcher/auth/refresh "));
+    assert_eq!(lines_of(&asked).len(), 1);
+    assert!(lines_of(&asked)[0].starts_with("post /api/launcher/auth/refresh "));
     let hold = hold_left(&auth).await.unwrap();
     assert!(
         hold > Duration::from_secs(25) && hold <= Duration::from_secs(30),
@@ -1567,7 +1536,7 @@ async fn app_that_gives_no_session_is_asked_once_per_hold() {
     ));
     assert!(matches!(auth.app_access_token().await, Ok(None)));
 
-    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert_eq!(lines_of(&asked).len(), 2);
     let hold = hold_left(&auth).await.unwrap();
     assert!(
         hold > Duration::from_secs(55) && hold <= Duration::from_secs(60),
@@ -1592,24 +1561,24 @@ async fn calls_waiting_behind_a_renewal_that_failed_do_not_ask_again() {
     assert!(matches!(answers.2, Err(ApiError::NoSession)));
     assert!(matches!(answers.3, Err(ApiError::NoSession)));
     assert_eq!(answers.4, None);
-    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(lines_of(&asked).len(), 1);
 }
 
 #[tokio::test]
 async fn try_again_asks_the_app_at_once_and_its_failure_holds_the_next_call() {
     let (auth, asked) = signed_in_at_an_app_that_is_down(8).await;
     auth.latest_pack("createrington").await.unwrap_err();
-    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(lines_of(&asked).len(), 1);
 
     let profile = auth.restore().await.unwrap();
 
     assert_eq!(profile, Some(steve_offline(Membership::Member)));
-    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert_eq!(lines_of(&asked).len(), 2);
     assert!(matches!(
         auth.latest_pack("createrington").await,
         Err(ApiError::NoSession)
     ));
-    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert_eq!(lines_of(&asked).len(), 2);
     let hold = hold_left(&auth).await.unwrap();
     assert!(
         hold > Duration::from_secs(25) && hold <= Duration::from_secs(30),
@@ -1630,7 +1599,7 @@ async fn app_that_answers_again_ends_the_hold() {
     let pack = auth.latest_pack("createrington").await.unwrap();
 
     assert_eq!(pack.version, "1.3.3");
-    assert_eq!(asked.lock().unwrap().len(), 3);
+    assert_eq!(lines_of(&asked).len(), 3);
     assert_eq!(hold_left(&auth).await, None);
     assert_eq!(auth.profile().await, Some(steve()));
 }
@@ -1651,7 +1620,7 @@ async fn renewal_the_app_refuses_for_the_version_is_held_like_one_it_did_not_ans
         ));
     }
 
-    assert_eq!(asked.lock().unwrap().len(), 1);
+    assert_eq!(lines_of(&asked).len(), 1);
     let hold = hold_left(&auth).await.unwrap();
     assert!(
         hold > Duration::from_secs(25) && hold <= Duration::from_secs(30),
@@ -1664,7 +1633,7 @@ async fn renewal_the_app_refuses_for_the_version_is_held_like_one_it_did_not_ans
         auth.latest_pack("createrington").await,
         Err(ApiError::UpdateRequired)
     ));
-    assert_eq!(asked.lock().unwrap().len(), 2);
+    assert_eq!(lines_of(&asked).len(), 2);
 }
 
 #[tokio::test]
@@ -1684,7 +1653,7 @@ async fn challenge_mojang_refuses_is_not_run_again_until_the_hold_ends() {
             Err(ApiError::NoSession)
         ));
         assert!(matches!(auth.app_access_token().await, Ok(None)));
-        assert!(asked.lock().unwrap().is_empty());
+        assert!(lines_of(&asked).is_empty());
         assert!(hold_left(&auth).await.is_some());
         assert_eq!(auth.profile().await, Some(steve()));
     }
@@ -1866,18 +1835,6 @@ fn nobody_listed(
     auth
 }
 
-async fn never_answering() -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let mut held = Vec::new();
-        while let Ok((stream, _)) = listener.accept().await {
-            held.push(stream);
-        }
-    });
-    format!("http://{address}")
-}
-
 async fn browser_comes_back(sign_in_url: &str) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -2017,7 +1974,7 @@ async fn sign_in_the_app_refuses_for_the_version_keeps_no_token() {
         matches!(result, Err(AuthError::UpdateRequired)),
         "{result:?}"
     );
-    assert_eq!(asked.lock().unwrap().len(), 6);
+    assert_eq!(lines_of(&asked).len(), 6);
     assert_eq!(stored_for(&vault, "abc"), [""; 0]);
     assert!(accounts.saved().is_empty());
     assert_eq!(auth.profile().await, None);
@@ -2030,7 +1987,7 @@ async fn sign_in_cancelled_while_the_app_is_asked_keeps_no_token() {
     let accounts = MemoryAccounts::default();
     let auth = Arc::new(nobody_listed(
         &server,
-        &never_answering().await,
+        &silent_url().await,
         vault.clone(),
         accounts.clone(),
     ));
@@ -2181,7 +2138,7 @@ async fn failed_renewal_of_the_account_switched_to_is_held_like_any_other() {
     }
 
     assert_eq!(
-        asked.lock().unwrap().len(),
+        lines_of(&asked).len(),
         1,
         "the chain is not run again while the hold lasts"
     );
@@ -2193,7 +2150,7 @@ async fn failed_renewal_of_the_account_switched_to_is_held_like_any_other() {
 
     auth.roster().held.get_mut("def").unwrap().held_until = Some(Instant::now());
     auth.latest_pack("createrington").await.unwrap_err();
-    assert_eq!(asked.lock().unwrap().len(), 2, "the hold has passed");
+    assert_eq!(lines_of(&asked).len(), 2, "the hold has passed");
 }
 
 #[tokio::test]
@@ -2311,7 +2268,7 @@ async fn restore_hands_over_when_the_sign_in_of_the_active_account_ran_out() {
         (profile.name.as_str(), profile.uuid.as_str()),
         ("Alex", "def")
     );
-    assert_eq!(asked.lock().unwrap().len(), 6);
+    assert_eq!(lines_of(&asked).len(), 6);
     assert_eq!(auth.take_ran_out(), [Account::from(&steve())]);
     assert!(auth.take_ran_out().is_empty(), "said once");
     let saved = accounts.saved();
@@ -2379,7 +2336,7 @@ async fn sign_in_of_an_earlier_launcher_moves_into_the_accounts_own_entries() {
     let profile = auth.restore().await.unwrap();
 
     assert_eq!(profile, Some(steve()));
-    let asked = asked.lock().unwrap().clone();
+    let asked = lines_of(&asked);
     assert!(
         asked[5].starts_with("post /api/launcher/auth/refresh "),
         "the app session carries over: {asked:?}"

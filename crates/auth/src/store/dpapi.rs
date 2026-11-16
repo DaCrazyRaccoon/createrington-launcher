@@ -76,7 +76,7 @@ fn converted(
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, sync::Arc};
+    use std::sync::Arc;
 
     use super::*;
     use crate::store::{protected::ProtectedFiles, Form, KeyringStore, TokenStore, Vault};
@@ -147,9 +147,7 @@ mod tests {
     #[ignore = "writes an entry of its own to the Credential Manager of whoever runs it"]
     fn a_token_in_credential_manager_moves_into_a_file_that_takes_any_length() {
         let service = format!("com.createrington.launcher.test-{}", std::process::id());
-        let folder =
-            std::env::temp_dir().join(format!("launcher-tokens-real-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&folder);
+        let folder = launcher_testing::Scratch::new("tokens-real");
         let credential_manager = CredentialManager {
             service: service.clone(),
         };
@@ -164,7 +162,7 @@ mod tests {
             "Credential Manager takes 2560 bytes, and the keyring writes two per character"
         );
 
-        let files = ProtectedFiles::new(folder.clone(), Dpapi, credential_manager);
+        let files = ProtectedFiles::new(folder.to_path_buf(), Dpapi, credential_manager);
         let store = files.microsoft("ffff");
         assert_eq!(store.load().unwrap(), Some(short));
         assert_eq!(in_credential_manager.load().unwrap(), None);
@@ -174,6 +172,5 @@ mod tests {
 
         store.clear().unwrap();
         assert_eq!(store.load().unwrap(), None);
-        let _ = fs::remove_dir_all(&folder);
     }
 }

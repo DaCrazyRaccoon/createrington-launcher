@@ -2512,6 +2512,7 @@ dependencies = [
  "keyring",
  "launcher-api",
  "launcher-core",
+ "launcher-testing",
  "log",
  "reqwest",
  "serde",

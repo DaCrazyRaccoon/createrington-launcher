@@ -164,6 +164,8 @@ impl AccountStore for AccountsFile {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
 
     fn account(uuid: &str) -> Account {
@@ -181,13 +183,6 @@ mod tests {
         }
         accounts.activate(active);
         accounts
-    }
-
-    fn scratch(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("launcher-accounts-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        dir.join("data").join("accounts.json")
     }
 
     #[test]
@@ -260,7 +255,8 @@ mod tests {
 
     #[test]
     fn the_list_is_written_and_read_again() {
-        let path = scratch("kept");
+        let scratch = Scratch::new("kept");
+        let path = scratch.join("data").join("accounts.json");
         let file = AccountsFile::at(&path);
         assert_eq!(file.load().unwrap(), Accounts::default());
 
@@ -273,24 +269,24 @@ mod tests {
         let written = fs::read_to_string(&path).unwrap();
         assert!(written.contains("\"format\": 1"));
         assert!(written.contains("\"skinUrl\": null"));
-        let _ = fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
     }
 
     #[test]
     fn an_active_account_that_is_not_listed_is_not_trusted() {
-        let path = scratch("orphan");
+        let scratch = Scratch::new("orphan");
+        let path = scratch.join("data").join("accounts.json");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, br#"{"active":"x","accounts":[]}"#).unwrap();
         assert_eq!(AccountsFile::at(&path).load().unwrap().active, None);
 
         fs::write(&path, b"{\"accounts\":").unwrap();
         assert_eq!(AccountsFile::at(&path).load().unwrap(), Accounts::default());
-        let _ = fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
     }
 
     #[test]
     fn a_list_that_cannot_be_read_or_written_is_not_blamed_on_the_credential_store() {
-        let path = scratch("blocked");
+        let scratch = Scratch::new("blocked");
+        let path = scratch.join("data").join("accounts.json");
         fs::create_dir_all(&path).unwrap();
         let file = AccountsFile::at(&path);
 
@@ -301,6 +297,5 @@ mod tests {
             assert!(matches!(error, StoreError::File(_)));
             assert!(!error.to_string().contains("credential store"));
         }
-        let _ = fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
     }
 }

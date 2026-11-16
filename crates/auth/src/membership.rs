@@ -132,18 +132,14 @@ pub(crate) fn plain_uuid(uuid: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use launcher_testing::Scratch;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("launcher-membership-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        dir.join("data").join("membership.json")
-    }
+    use super::*;
 
     #[test]
     fn verdicts_are_kept_per_account_and_read_again() {
-        let path = scratch("kept");
+        let scratch = Scratch::new("kept");
+        let path = scratch.join("data").join("membership.json");
         let file = MembershipFile::at(&path);
 
         assert_eq!(file.remembered("abc").unwrap(), None);
@@ -163,12 +159,12 @@ mod tests {
         let written = fs::read_to_string(&path).unwrap();
         assert!(written.contains("\"format\": 1"));
         assert!(written.contains("\"not-a-member\""));
-        let _ = fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
     }
 
     #[test]
     fn a_file_that_cannot_be_read_starts_over() {
-        let path = scratch("broken");
+        let scratch = Scratch::new("broken");
+        let path = scratch.join("data").join("membership.json");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, b"{\"players\":").unwrap();
         let file = MembershipFile::at(&path);
@@ -176,12 +172,12 @@ mod tests {
         assert_eq!(file.remembered("abc").unwrap(), None);
         file.remember("abc", Membership::Banned).unwrap();
         assert_eq!(file.remembered("abc").unwrap(), Some(Membership::Banned));
-        let _ = fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
     }
 
     #[test]
     fn verdicts_remembered_at_the_same_time_are_all_kept() {
-        let path = scratch("together");
+        let scratch = Scratch::new("together");
+        let path = scratch.join("data").join("membership.json");
         let file = std::sync::Arc::new(MembershipFile::at(&path));
         let verdicts = [
             Membership::Member,
@@ -210,7 +206,6 @@ mod tests {
                 "player-{index}"
             );
         }
-        let _ = fs::remove_dir_all(path.parent().unwrap().parent().unwrap());
     }
 
     #[test]
