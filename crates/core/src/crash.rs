@@ -68,26 +68,21 @@ impl CrashNote {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use launcher_testing::Scratch;
 
-    fn folder() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("launcher-crash-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
+    use super::*;
 
     #[test]
     fn a_start_without_a_crash_finds_nothing() {
-        let dir = folder();
+        let dir = Scratch::new("crash");
         let note = CrashNote::in_folder(&dir);
 
         assert_eq!(note.take().unwrap(), None);
-        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn crashes_add_up_until_a_start_takes_them() {
-        let dir = folder();
+        let dir = Scratch::new("crash");
         let note = CrashNote::in_folder(&dir);
 
         note.record("panicked at src/a.rs:1:1:\nfirst", 100)
@@ -96,7 +91,6 @@ mod tests {
             .unwrap();
         let taken = note.take().unwrap();
         let again = note.take().unwrap();
-        fs::remove_dir_all(&dir).unwrap();
 
         assert_eq!(
             taken,
@@ -111,7 +105,7 @@ mod tests {
 
     #[test]
     fn an_unreadable_note_is_cleared_and_counting_starts_again() {
-        let dir = folder();
+        let dir = Scratch::new("crash");
         let note = CrashNote::in_folder(&dir);
         fs::write(dir.join(FILE_NAME), "not json").unwrap();
 
@@ -119,6 +113,5 @@ mod tests {
         assert!(!dir.join(FILE_NAME).exists());
         note.record("again", 300).unwrap();
         assert_eq!(note.take().unwrap().map(|crash| crash.count), Some(1));
-        fs::remove_dir_all(&dir).unwrap();
     }
 }

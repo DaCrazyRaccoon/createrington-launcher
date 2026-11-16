@@ -2543,6 +2543,7 @@ name = "launcher-core"
 version = "0.5.3"
 dependencies = [
  "chrono",
+ "launcher-testing",
  "log",
  "os_info",
  "serde",
