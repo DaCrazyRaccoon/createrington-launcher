@@ -29,4 +29,5 @@ tokio = { workspace = true, features = ["rt"] }
 ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
+launcher-testing = { path = "../testing" }
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }

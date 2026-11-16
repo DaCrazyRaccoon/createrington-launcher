@@ -250,8 +250,10 @@ fn on_disk(addon: &Addon, mods: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
-    use crate::testing::{scratch_dir, world, write};
+    use crate::testing::{world, write};
 
     const RAILS: &str = r#"{
         "name": "Createrington Rails 'n Sails",
@@ -297,14 +299,13 @@ mod tests {
 
     #[test]
     fn a_home_without_the_app_has_nothing_and_says_so() {
-        let home = scratch_dir("cf-none");
+        let home = Scratch::new("cf-none");
         assert_eq!(scan(&home, &home).unwrap(), (false, Vec::new()));
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
     fn a_minecraft_folder_the_player_moved_is_read_from_the_apps_settings() {
-        let home = scratch_dir("cf-moved");
+        let home = Scratch::new("cf-moved");
         let data = home.join("AppData");
         let moved = home.join("D").join("Games").join("CurseForge Minecraft");
         let settings = serde_json::json!({
@@ -332,12 +333,11 @@ mod tests {
         write(&data.join(SETTINGS_FOLDER).join(STORAGE_FILE), "{");
         let (_, found) = scan(&home, &data).unwrap();
         assert_eq!(found[0].name, "My Fabric");
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
     fn instances_are_read_with_their_modpack_loader_and_worlds() {
-        let home = scratch_dir("cf-scan");
+        let home = Scratch::new("cf-scan");
         let rails = instances(&home).join("Createrington Rails 'n Sails");
         write(&rails.join(INSTANCE_FILE), RAILS);
         world(&rails, "New World");
@@ -380,12 +380,11 @@ mod tests {
         assert_eq!(custom_found.last_played, None);
         assert_eq!(custom_found.memory_mb, Some(6144));
         assert_eq!(custom_found.worlds, 0);
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
     fn added_mods_are_the_mods_the_manifest_does_not_ship() {
-        let home = scratch_dir("cf-added");
+        let home = Scratch::new("cf-added");
         let rails = home.join("Rails");
         write(&rails.join(INSTANCE_FILE), RAILS);
         for jar in [
@@ -406,6 +405,5 @@ mod tests {
         let custom = home.join("Custom");
         write(&custom.join(INSTANCE_FILE), CUSTOM);
         assert_eq!(added_mods(&custom), None);
-        let _ = std::fs::remove_dir_all(&home);
     }
 }

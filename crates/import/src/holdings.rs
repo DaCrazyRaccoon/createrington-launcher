@@ -354,8 +354,10 @@ fn size_of(path: &Path) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
-    use crate::testing::{scratch_dir, world, write};
+    use crate::testing::{world, write};
 
     fn found(folder: &Path, launcher: Launcher, linked: bool) -> Found {
         Found {
@@ -409,7 +411,7 @@ mod tests {
 
     #[test]
     fn a_curseforge_pack_brings_only_the_jars_the_player_added() {
-        let game = scratch_dir("holdings-cf-mods");
+        let game = Scratch::new("holdings-cf-mods");
         write(
             &game.join(curseforge::INSTANCE_FILE),
             r#"{
@@ -455,12 +457,11 @@ mod tests {
             .find(|holding| holding.kind == Kind::Mods)
             .unwrap();
         assert_eq!(mods.count, Some(4));
-        let _ = std::fs::remove_dir_all(&game);
     }
 
     #[test]
     fn empty_folders_and_nothing_counted_hold_nothing() {
-        let game = scratch_dir("holdings-empty");
+        let game = Scratch::new("holdings-empty");
         std::fs::create_dir_all(game.join("schematics")).unwrap();
         std::fs::create_dir_all(game.join("kubejs").join("server_scripts")).unwrap();
         write(&game.join("saves").join("readme.txt"), "not a world");
@@ -481,12 +482,11 @@ mod tests {
             assert!(of(kind).entries.is_empty(), "{kind:?}");
         }
         assert_eq!(of(Kind::Configs).entries, vec!["config"]);
-        let _ = std::fs::remove_dir_all(&game);
     }
 
     #[test]
     fn holdings_count_what_each_kind_holds() {
-        let game = scratch_dir("holdings");
+        let game = Scratch::new("holdings");
         world(&game, "world");
         world(&game, "test");
         write(&game.join("options.txt"), "key_key.jump:key.keyboard.space");
@@ -541,6 +541,5 @@ mod tests {
         assert_eq!(size(Kind::Worlds), 10);
         assert_eq!(size(Kind::Packs), 7);
         assert!(sized.iter().all(|size| size.kind != Kind::Mods));
-        let _ = std::fs::remove_dir_all(&game);
     }
 }

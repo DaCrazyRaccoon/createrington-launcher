@@ -2583,6 +2583,7 @@ dependencies = [
  "launcher-api",
  "launcher-content",
  "launcher-install",
+ "launcher-testing",
  "log",
  "rusqlite",
  "serde",
