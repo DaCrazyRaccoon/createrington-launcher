@@ -51,6 +51,9 @@ jobs:
       - name: Find files over their size
         run: node scripts/check-file-sizes.mjs
 
+      - name: Check that the version files agree
+        run: node scripts/check-version.mjs
+
       - name: Check the commit subjects
         if: github.event_name == 'pull_request' && github.base_ref == 'dev'
         env:
