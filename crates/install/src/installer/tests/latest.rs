@@ -6,7 +6,12 @@ fn asked_latest(source: &FakeSource) -> Vec<String> {
 
 #[tokio::test]
 async fn installed_release_is_ready_while_the_app_cannot_be_asked() {
-    let (installer, site, root, _) = installer("installer-pack-offline").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-pack-offline").await;
     let source = pack(&site);
 
     unreachable(&source, true);
@@ -14,15 +19,15 @@ async fn installed_release_is_ready_while_the_app_cannot_be_asked() {
         installer.modpack().install(&source).await,
         Err(InstallError::AppUnavailable)
     ));
-    assert!(site.requests().is_empty());
+    assert!(site.targets().is_empty());
 
     unreachable(&source, false);
     installer.modpack().install(&source).await.unwrap();
-    let requests = site.requests().len();
+    let requests = site.targets().len();
 
     unreachable(&source, true);
     installer.modpack().install(&source).await.unwrap();
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
     assert!(installer.profile().await.is_ok());
 
     unreachable(&source, false);
@@ -30,7 +35,7 @@ async fn installed_release_is_ready_while_the_app_cannot_be_asked() {
         *source.refusal.lock().unwrap() = Some((status, None));
         installer.modpack().install(&source).await.unwrap();
     }
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
 
     std::fs::remove_file(root.join("instances/dev/mods/create.jar")).unwrap();
     assert!(matches!(
@@ -48,12 +53,16 @@ async fn installed_release_is_ready_while_the_app_cannot_be_asked() {
         installer.modpack().install(&source).await,
         Err(InstallError::AppUnavailable)
     ));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn pack_state_names_the_main_action_and_downloads_nothing() {
-    let (installer, site, root, _) = installer("installer-pack-state").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-pack-state").await;
     let source = pack(&site);
     let release = source.pack.lock().unwrap().version.clone();
     let state = |action, installed: Option<&str>, latest: Option<&str>| PackState {
@@ -80,11 +89,11 @@ async fn pack_state_names_the_main_action_and_downloads_nothing() {
         state(PackAction::Install, None, None)
     );
     assert_eq!(asked(&source), questions);
-    assert!(site.requests().is_empty());
+    assert!(site.targets().is_empty());
 
     unreachable(&source, false);
     installer.modpack().install(&source).await.unwrap();
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     assert_eq!(
         installer.versions().pack_state(&source).await.unwrap(),
         state(PackAction::Play, Some(&release), Some(&release))
@@ -118,15 +127,18 @@ async fn pack_state_names_the_main_action_and_downloads_nothing() {
         installer.versions().pack_state(&source).await,
         Err(InstallError::NoPack)
     ));
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
     assert!(!root.join("instances/dev/pack.new").exists());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn the_newest_release_is_asked_once_a_minute_and_shared_by_checks_and_runs() {
-    let (installers, site, root, _) =
-        installers_remembering("installer-latest-remembered", Duration::from_secs(60)).await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers_remembering("installer-latest-remembered", Duration::from_secs(60)).await;
     let source = pack(&site);
     let installer = installers.new_for(&first_instance(&root).await);
     let twin = installers.new_for(&another_instance(&root, "Twin").await);
@@ -141,13 +153,16 @@ async fn the_newest_release_is_asked_once_a_minute_and_shared_by_checks_and_runs
     assert_eq!(first.action, PackAction::Install);
     assert_eq!(after.action, PackAction::Play);
     assert_eq!(after.installed, first.latest);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_release_prepared_meanwhile_shows_once_the_last_answer_is_old() {
-    let (installers, site, root, _) =
-        installers_remembering("installer-latest-renewed", Duration::from_millis(500)).await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers_remembering("installer-latest-renewed", Duration::from_millis(500)).await;
     let installer = installers.new_for(&first_instance(&root).await);
     let source = pack(&site);
     let before = installer.versions().pack_state(&source).await.unwrap();
@@ -160,13 +175,16 @@ async fn a_release_prepared_meanwhile_shows_once_the_last_answer_is_old() {
     assert_eq!(meanwhile.latest, before.latest);
     assert_eq!(after.latest.as_deref(), Some("9.9.9"));
     assert_eq!(asked_latest(&source).len(), 2);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn an_app_that_did_not_answer_is_asked_again_right_away() {
-    let (installers, site, root, _) =
-        installers_remembering("installer-latest-unanswered", Duration::from_secs(60)).await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers_remembering("installer-latest-unanswered", Duration::from_secs(60)).await;
     let installer = installers.new_for(&first_instance(&root).await);
     let source = pack(&site);
     unreachable(&source, true);
@@ -179,13 +197,16 @@ async fn an_app_that_did_not_answer_is_asked_again_right_away() {
     assert_eq!(unanswered.latest, None);
     assert!(answered.latest.is_some());
     assert_eq!(asked_latest(&source).len(), 2);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn checks_that_meet_on_an_empty_memo_ask_the_app_once() {
-    let (installers, site, root, _) =
-        installers_remembering("installer-latest-at-once", Duration::from_secs(60)).await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers_remembering("installer-latest-at-once", Duration::from_secs(60)).await;
     let source = pack(&site);
     source.slow.store(true, Ordering::SeqCst);
     let installer = installers.new_for(&first_instance(&root).await);
@@ -202,12 +223,16 @@ async fn checks_that_meet_on_an_empty_memo_ask_the_app_once() {
     assert_eq!(two.unwrap().latest, latest);
     assert_eq!(three.unwrap().latest, latest);
     assert_eq!(asked_latest(&source).len(), 1);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn an_answer_that_does_not_come_lets_each_asker_ask_on_its_own() {
-    let (installers, site, root, _) = installers_remembering(
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers_remembering(
         "installer-latest-at-once-unanswered",
         Duration::from_secs(60),
     )
@@ -226,12 +251,16 @@ async fn an_answer_that_does_not_come_lets_each_asker_ask_on_its_own() {
     assert_eq!(one.unwrap().latest, None);
     assert_eq!(two.unwrap().latest, None);
     assert_eq!(asked_latest(&source).len(), 2);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn pack_is_asked_for_by_the_slug_of_its_instance_and_one_no_longer_offered_is_gone() {
-    let (installers, site, root, _) = installers("installer-pack-slug").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-pack-slug").await;
     let mut instance = first_instance(&root).await;
     instance.origin = Origin::Createrington {
         slug: "test-server".into(),
@@ -246,7 +275,7 @@ async fn pack_is_asked_for_by_the_slug_of_its_instance_and_one_no_longer_offered
     assert!(slugs.iter().all(|slug| slug == "test-server"), "{slugs:?}");
 
     *source.refusal.lock().unwrap() = Some((404, Some(ErrorCode::PackNotFound)));
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     assert!(matches!(
         installer.versions().pack_state(&source).await,
         Err(InstallError::PackGone)
@@ -255,6 +284,5 @@ async fn pack_is_asked_for_by_the_slug_of_its_instance_and_one_no_longer_offered
         installer.modpack().install(&source).await,
         Err(InstallError::PackGone)
     ));
-    assert_eq!(site.requests().len(), requests);
-    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(site.targets().len(), requests);
 }

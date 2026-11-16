@@ -367,10 +367,12 @@ pub(crate) async fn run(java: &Path, work: &Path, run: &Run) -> Result<(), Insta
 pub(crate) mod tests {
     use serde_json::json;
 
+    use launcher_testing::Scratch;
+
     use super::*;
     use crate::{
         hash::Sha1,
-        testing::{archive_of, calls, fake_java, scratch_dir},
+        testing::{archive_of, calls, fake_java},
     };
 
     pub(crate) const TOOL: &str = "net.neoforged.installertools:installertools:2.1.2";
@@ -625,8 +627,8 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn processor_runs_with_java_and_its_failure_is_reported() {
-        let dir = scratch_dir("processors-run");
-        let java = fake_java();
+        let dir = Scratch::new("processors-run");
+        let java = fake_java(&dir);
         let work = dir.join("work");
         std::fs::create_dir(&work).unwrap();
         let jar = dir.join("tool.jar");
@@ -664,6 +666,5 @@ pub(crate) mod tests {
             run(&missing_java, &work, &writes).await,
             Err(InstallError::Processor(_))
         ));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

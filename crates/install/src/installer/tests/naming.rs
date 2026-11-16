@@ -2,7 +2,12 @@ use super::*;
 
 #[tokio::test]
 async fn the_instance_is_named_after_the_project_the_app_answers() {
-    let (installer, site, root, _) = installer("installer-project").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-project").await;
     let source = pack(&site);
     assert_eq!(instance_file(&root)["name"], "Createrington");
     assert_eq!(instance_file(&root).get("project"), None);
@@ -29,12 +34,16 @@ async fn the_instance_is_named_after_the_project_the_app_answers() {
     source.pack.lock().unwrap().project = None;
     installer.modpack().install(&source).await.unwrap();
     assert_eq!(instance_file(&root)["name"], "Createrington Pack");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn the_install_that_names_the_instance_is_listed_under_the_new_name_and_picture() {
-    let (installer, site, root, _) = installer("installer-project-download").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("installer-project-download").await;
     let source = pack(&site);
     assert_eq!(installer.instance.name, "Createrington");
     assert_eq!(installer.instance.icon_url(), None);
@@ -56,12 +65,16 @@ async fn the_install_that_names_the_instance_is_listed_under_the_new_name_and_pi
             Some("https://media.example/pack.png".to_owned())
         )
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_check_and_a_run_that_describe_the_instance_at_once_both_end_well() {
-    let (installer, site, root, _) = installer("installer-project-at-once").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-project-at-once").await;
     let source = pack(&site);
 
     let (checked, also_checked, installed) = tokio::join!(
@@ -75,7 +88,6 @@ async fn a_check_and_a_run_that_describe_the_instance_at_once_both_end_well() {
     installed.unwrap();
     assert_eq!(instance_file(&root)["name"], "Createrington Pack");
     assert!(!root.join("instances/dev/instance.json.part").exists());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 async fn created_instance(root: &Path) -> (Instances, Instance) {
@@ -87,7 +99,12 @@ async fn created_instance(root: &Path) -> (Instances, Instance) {
 
 #[tokio::test]
 async fn the_folder_of_the_created_instance_is_named_after_the_modpack_before_the_install() {
-    let (installers, site, root, _) = installers("installer-name-folder").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-name-folder").await;
     let source = pack(&site);
     let (instances, created) = created_instance(&root).await;
     let before = installers.of(&created);
@@ -116,12 +133,16 @@ async fn the_folder_of_the_created_instance_is_named_after_the_modpack_before_th
         std::fs::read_dir(root.join("instances")).unwrap().count(),
         1
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_folder_that_was_installed_into_keeps_its_name() {
-    let (installers, site, root, _) = installers("installer-name-installed").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-name-installed").await;
     let source = pack(&site);
     let (instances, created) = created_instance(&root).await;
     assert!(created.waits_for_its_name());
@@ -151,12 +172,16 @@ async fn a_folder_that_was_installed_into_keeps_its_name() {
     assert_eq!(still.folder(), created.folder());
     assert!(created.folder().join("mods/create.jar").is_file());
     assert!(without_record.claim().is_ok());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_folder_is_not_named_while_something_works_in_it() {
-    let (installers, site, root, _) = installers("installer-name-claimed").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-name-claimed").await;
     let source = pack(&site);
     let (instances, created) = created_instance(&root).await;
     let installer = installers.of(&created);
@@ -185,5 +210,4 @@ async fn a_folder_is_not_named_while_something_works_in_it() {
         folder_now().await,
         root.join("instances/Createrington Pack")
     );
-    let _ = std::fs::remove_dir_all(&root);
 }

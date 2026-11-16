@@ -10,7 +10,12 @@ async fn fabric_and_quilt_instances_ask_for_mods_of_their_loader() {
         ),
         ("manage-custom-quilt", "quilt-0.29.2", ContentLoader::Quilt),
     ] {
-        let (installer, site, _root, _) = custom_installer(test, "1.21.1", Some(loader)).await;
+        let InstallerSetup {
+            installer,
+            site,
+            root: _root,
+            ..
+        } = custom_installer(test, "1.21.1", Some(loader)).await;
         let modrinth = FakeContent::new(ProjectSource::Modrinth)
             .project("sodium", "sodium", ContentKind::Mod)
             .file(
@@ -47,7 +52,12 @@ async fn fabric_and_quilt_instances_ask_for_mods_of_their_loader() {
 
 #[tokio::test]
 async fn a_custom_instance_takes_content_for_its_minecraft_version_without_a_pack() {
-    let (installer, site, _root, _) = custom_installer("manage-custom", "1.21.1", None).await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = custom_installer("manage-custom", "1.21.1", None).await;
     let modrinth = FakeContent::new(ProjectSource::Modrinth)
         .project("sodium", "sodium", ContentKind::Mod)
         .project("faithful", "faithful", ContentKind::Resourcepack)
@@ -146,7 +156,12 @@ async fn a_custom_instance_takes_content_for_its_minecraft_version_without_a_pac
 
 #[tokio::test]
 async fn the_versions_of_a_project_fit_the_modpack_and_name_the_file_the_instance_holds() {
-    let (installer, site, _root, _) = installer("manage-versions").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("manage-versions").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let curseforge = FakeContent::new(ProjectSource::Curseforge)

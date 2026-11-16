@@ -87,10 +87,10 @@ fn set_aside(path: &Path) -> std::io::Result<()> {
 mod tests {
     use std::time::Duration;
 
+    use launcher_testing::Scratch;
     use rusqlite::Connection;
 
     use super::*;
-    use crate::testing::scratch_dir;
 
     fn open_with(wait: Duration) -> impl Fn(&Path) -> Result<Connection, rusqlite::Error> {
         move |path| {
@@ -124,7 +124,7 @@ mod tests {
 
     #[test]
     fn file_that_is_no_database_is_set_aside_and_made_again() {
-        let dir = scratch_dir("sqlite-damaged");
+        let dir = Scratch::new("sqlite-damaged");
         let path = dir.join("notes.sqlite");
         std::fs::write(&path, b"this is not a database").unwrap();
 
@@ -145,12 +145,11 @@ mod tests {
         let reopened = Connection::open(&path).unwrap();
         assert_eq!(notes(&reopened), 1);
         drop(reopened);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn side_files_go_aside_with_the_database_and_one_that_cannot_keeps_it_in_place() {
-        let dir = scratch_dir("sqlite-side-files");
+        let dir = Scratch::new("sqlite-side-files");
         let path = dir.join("notes.sqlite");
         let side = dir.join("notes.sqlite-shm");
         std::fs::write(&path, b"this is not a database").unwrap();
@@ -190,12 +189,11 @@ mod tests {
             std::fs::read(dir.join("notes.sqlite.damaged")).unwrap(),
             b"this is not a database"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn busy_file_is_kept_and_this_run_lives_in_memory() {
-        let dir = scratch_dir("sqlite-busy");
+        let dir = Scratch::new("sqlite-busy");
         let path = dir.join("notes.sqlite");
         let before = open_with(Duration::from_secs(1))(&path).unwrap();
         before
@@ -221,6 +219,5 @@ mod tests {
         let reopened = Connection::open(&path).unwrap();
         assert_eq!(notes(&reopened), 1);
         drop(reopened);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -2,7 +2,12 @@ use super::*;
 
 #[tokio::test]
 async fn second_install_is_refused_while_one_runs() {
-    let (installer, _site, root, _) = installer("installer-twice").await;
+    let InstallerSetup {
+        installer,
+        site: _site,
+        root: _root,
+        ..
+    } = installer("installer-twice").await;
     let running = installer.running.claim().unwrap();
 
     let result = installer.modpack().install_game("1.21.1", None, None).await;
@@ -11,12 +16,16 @@ async fn second_install_is_refused_while_one_runs() {
     assert!(installer.status().running);
     drop(running);
     assert!(!installer.status().running);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn run_that_ends_is_never_seen_as_running_without_its_step() {
-    let (installer, _site, root, _) = installer("installer-end-as-one").await;
+    let InstallerSetup {
+        installer,
+        site: _site,
+        root: _root,
+        ..
+    } = installer("installer-end-as-one").await;
 
     for _ in 0..500 {
         let (running, _progress) = installer.begin(Stop::Possible).unwrap();
@@ -38,12 +47,16 @@ async fn run_that_ends_is_never_seen_as_running_without_its_step() {
             assert_eq!(watching.join().unwrap(), None);
         });
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn install_waits_for_another_launcher_and_says_so() {
-    let (installer, site, root, _) = installer("installer-wait").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-wait").await;
     let installer = Arc::new(installer);
     let other = SharedLock::try_claim(&root.join("shared"))
         .unwrap()
@@ -53,7 +66,10 @@ async fn install_waits_for_another_launcher_and_says_so() {
         let installer = installer.clone();
         async move { installer.modpack().install_game("1.21.1", None, None).await }
     });
-    until(|| installer.status().waiting.is_some()).await;
+    until("the installer to wait", || {
+        installer.status().waiting.is_some()
+    })
+    .await;
     assert_eq!(
         installer.status(),
         InstallStatus {
@@ -64,18 +80,22 @@ async fn install_waits_for_another_launcher_and_says_so() {
             progress: ProgressSnapshot::default(),
         }
     );
-    assert!(site.requests().is_empty());
+    assert!(site.targets().is_empty());
     drop(other);
 
     install.await.unwrap().unwrap();
     let all = JAVA_BYTES + CLIENT_BYTES;
     assert_eq!(without_files(installer.status()), idle(all, all));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn install_that_waits_for_another_modpack_of_this_launcher_says_so() {
-    let (installers, site, root, _) = installers("installer-wait-modpack").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-wait-modpack").await;
     let first = installers.of(&first_instance(&root).await);
     let second = installers.of(&another_instance(&root, "Test server").await);
     site.hold("/all.json");
@@ -84,12 +104,18 @@ async fn install_that_waits_for_another_modpack_of_this_launcher_says_so() {
         let first = first.clone();
         async move { first.modpack().install_game("1.21.1", None, None).await }
     });
-    until(|| site.requests().iter().any(|path| path == "/all.json")).await;
+    until("the request for the versions", || {
+        site.asked_for("/all.json") > 0
+    })
+    .await;
     let two = tokio::spawn({
         let second = second.clone();
         async move { second.modpack().install_game("1.21.1", None, None).await }
     });
-    until(|| second.status().waiting.is_some()).await;
+    until("the second installer to wait", || {
+        second.status().waiting.is_some()
+    })
+    .await;
 
     assert_eq!(second.status().waiting, Some(Waiting::Modpack));
     assert_eq!(first.status().waiting, None);
@@ -98,12 +124,16 @@ async fn install_that_waits_for_another_modpack_of_this_launcher_says_so() {
     two.await.unwrap().unwrap();
     assert_eq!(second.status().waiting, None);
     assert_eq!(installers.shared.holding.load(Ordering::Acquire), 0);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_repair_of_any_instance_is_told_while_it_runs() {
-    let (installers, _site, root, _) = installers("installer-repairing").await;
+    let InstallersSetup {
+        installers,
+        site: _site,
+        root,
+        ..
+    } = installers("installer-repairing").await;
     let first = installers.of(&first_instance(&root).await);
     let second = installers.of(&another_instance(&root, "Test server").await);
     assert!(!installers.is_repairing());
@@ -116,12 +146,16 @@ async fn a_repair_of_any_instance_is_told_while_it_runs() {
 
     assert!(!installers.is_repairing());
     assert!(!first.is_repairing());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn game_is_refused_while_its_instance_is_removed_and_while_any_instance_is_repaired() {
-    let (installers, _site, root, _) = installers("installer-game-allowed").await;
+    let InstallersSetup {
+        installers,
+        site: _site,
+        root,
+        ..
+    } = installers("installer-game-allowed").await;
     let ours = first_instance(&root).await;
     let other = another_instance(&root, "Test server").await;
     let (first, second) = (installers.of(&ours), installers.of(&other));
@@ -147,12 +181,16 @@ async fn game_is_refused_while_its_instance_is_removed_and_while_any_instance_is
     second.finish(installing, Ok(())).await.unwrap();
 
     assert!(installers.game_allowed(&ours).is_ok());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_repair_that_is_not_allowed_is_asked_about_while_it_counts_as_repairing() {
-    let (installers, site, root, _) = installers("installer-repair-refused").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-repair-refused").await;
     let installer = installers.of(&first_instance(&root).await);
     let source = pack(&site);
 
@@ -167,13 +205,17 @@ async fn a_repair_that_is_not_allowed_is_asked_about_while_it_counts_as_repairin
     assert!(matches!(result, Err(InstallError::GameRunning)));
     assert!(!installers.is_repairing());
     assert!(!installer.status().running);
-    assert!(site.requests().is_empty());
-    let _ = std::fs::remove_dir_all(&root);
+    assert!(site.targets().is_empty());
 }
 
 #[tokio::test]
 async fn cancel_ends_an_install_that_waits_for_another_launcher() {
-    let (installer, site, root, _) = installer("installer-cancel-wait").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-cancel-wait").await;
     let other = SharedLock::try_claim(&root.join("shared"))
         .unwrap()
         .unwrap();
@@ -186,7 +228,7 @@ async fn cancel_ends_an_install_that_waits_for_another_launcher() {
 
     assert!(matches!(install.await, Err(InstallError::Cancelled)));
     assert_eq!(installer.status(), idle(0, 0));
-    assert!(site.requests().is_empty());
+    assert!(site.targets().is_empty());
     assert!(!installer.cancel());
 
     drop(other);
@@ -197,12 +239,16 @@ async fn cancel_ends_an_install_that_waits_for_another_launcher() {
         .unwrap();
     let all = JAVA_BYTES + CLIENT_BYTES;
     assert_eq!(without_files(installer.status()), idle(all, all));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn cancel_is_refused_once_the_installed_release_is_being_replaced() {
-    let (installer, _site, root, _) = installer("installer-cancel-late").await;
+    let InstallerSetup {
+        installer,
+        site: _site,
+        root: _root,
+        ..
+    } = installer("installer-cancel-late").await;
     {
         let _running = installer.begin(Stop::Possible).unwrap();
         assert!(installer.status().cancellable);
@@ -221,24 +267,24 @@ async fn cancel_is_refused_once_the_installed_release_is_being_replaced() {
         installer.pass_the_last_stop(),
         Err(InstallError::Cancelled)
     ));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn cancelled_install_keeps_its_downloads_and_the_next_one_brings_only_the_rest() {
-    let (installer, site, root, _) = installer("installer-cancel-download").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-cancel-download").await;
     let source = pack(&site);
     let instance = root.join("instances/dev");
     let staged = instance.join("pack.new");
-    let asked_for = |page: &str| {
-        let requests = site.requests();
-        requests.iter().filter(|request| *request == page).count()
-    };
     site.hold("/files/13");
 
     let mut install = Box::pin(installer.modpack().install(&source));
     until_during(install.as_mut(), || {
-        asked_for("/files/13") == 1
+        site.asked_for("/files/13") == 1
             && staged.join("mods/create.jar").is_file()
             && staged.join("mods/optional.jar.disabled").is_file()
             && staged.join("shaderpacks/shader.zip").is_file()
@@ -259,13 +305,12 @@ async fn cancelled_install_keeps_its_downloads_and_the_next_one_brings_only_the_
     assert!(!instance.join("mods").exists());
 
     site.release("/files/13");
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installer.modpack().install(&source).await.unwrap();
 
-    assert_eq!(site.requests().split_off(requests), ["/files/13"]);
+    assert_eq!(site.targets().split_off(requests), ["/files/13"]);
     assert!(instance.join("resourcepacks/faithful.zip").is_file());
     assert!(instance.join("mods/create.jar").is_file());
     assert!(!staged.exists());
     assert!(installer.profile().await.is_ok());
-    let _ = std::fs::remove_dir_all(&root);
 }

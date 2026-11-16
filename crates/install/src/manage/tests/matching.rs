@@ -3,7 +3,12 @@ use super::*;
 #[tokio::test]
 async fn files_put_there_by_hand_are_matched_by_hash_on_modrinth_first_and_curseforge_for_the_rest()
 {
-    let (installer, site, root, _) = installer("manage-identify").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-identify").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -194,13 +199,16 @@ async fn files_put_there_by_hand_are_matched_by_hash_on_modrinth_first_and_curse
         identifications(curseforge.asked()),
         ["identify 3", "identify 1"]
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn files_of_a_pack_listed_by_hash_are_matched_on_modrinth_by_the_hash_of_the_record() {
-    let (installer, site, root, _) =
-        pack_file_installer("manage-identify-pack-file", "1.0.0").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = pack_file_installer("manage-identify-pack-file", "1.0.0").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = installer.instance.folder().to_owned();
@@ -315,12 +323,16 @@ async fn files_of_a_pack_listed_by_hash_are_matched_on_modrinth_by_the_hash_of_t
         item(&again, "mods/sodium.jar.disabled").title,
         "Project sodium"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_site_that_does_not_answer_leaves_the_files_unmatched_until_it_does() {
-    let (installer, site, root, _) = installer("manage-identify-failing").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-identify-failing").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -395,12 +407,16 @@ async fn a_site_that_does_not_answer_leaves_the_files_unmatched_until_it_does() 
         .unwrap();
     assert_eq!(blank.asked(), ["identify 2"], "the unknown one waits a day");
     assert_eq!(curseforge.asked(), ["identify 2"]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_match_of_a_project_the_modpack_holds_already_is_left_as_it_is() {
-    let (installer, site, root, _) = installer("manage-identify-held").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-identify-held").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -471,12 +487,16 @@ async fn a_match_of_a_project_the_modpack_holds_already_is_left_as_it_is() {
         .map(|file| file.path.clone())
         .collect();
     assert_eq!(paths, ["mods/twin-a.jar"]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_release_that_ships_a_project_the_player_added_takes_its_place_and_says_so() {
-    let (installer, site, root, _) = installer("manage-custom-replaced").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-custom-replaced").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -622,5 +642,4 @@ async fn a_release_that_ships_a_project_the_player_added_takes_its_place_and_say
         .content_plan(&modrinth, "sodium-v1")
         .await;
     assert!(matches!(refused, Err(InstallError::ContentInPack(name)) if name == "Project sodium"));
-    let _ = std::fs::remove_dir_all(&root);
 }

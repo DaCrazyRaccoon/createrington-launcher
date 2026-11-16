@@ -18,7 +18,7 @@ use crate::{
     error::manual_names,
     plan::{measure_overrides, plan_release, zip_hosts, Shipped},
     progress::{Progress, ProgressSnapshot},
-    testing::{archive_of, deflated_archive_of, scratch_dir, Site},
+    testing::{archive_of, deflated_archive_of, Site},
 };
 
 mod support;

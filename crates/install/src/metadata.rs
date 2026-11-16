@@ -191,7 +191,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(page.id, "1.21.1");
-        assert_eq!(site.requests().len(), 1);
+        assert_eq!(site.targets().len(), 1);
     }
 
     #[tokio::test]
@@ -207,7 +207,7 @@ mod tests {
         .await;
 
         assert!(matches!(result, Err(InstallError::Mismatch)));
-        assert_eq!(site.requests().len(), 4);
+        assert_eq!(site.targets().len(), 4);
     }
 
     #[tokio::test]
@@ -228,7 +228,7 @@ mod tests {
         )
         .await;
         assert!(matches!(refused, Err(InstallError::Mismatch)));
-        assert_eq!(site.requests().len(), 4);
+        assert_eq!(site.targets().len(), 4);
         let length = body.len() as u64;
         assert_eq!(
             (progress.snapshot().done, progress.snapshot().total),
@@ -288,13 +288,13 @@ mod tests {
     #[tokio::test]
     async fn page_larger_than_the_launcher_accepts_is_cut_off() {
         let site = Site::open().await;
-        site.page("/endless.json", &vec![b' '; MAX_PAGE_BYTES + 1]);
+        site.page("/endless.json", vec![b' '; MAX_PAGE_BYTES + 1]);
 
         let result =
             fetch_json::<Page>(&Downloader::for_tests(), &site.url("/endless.json"), None).await;
 
         assert!(matches!(result, Err(InstallError::Oversized)));
-        assert_eq!(site.requests().len(), 1);
+        assert_eq!(site.targets().len(), 1);
     }
 
     #[tokio::test]
@@ -305,7 +305,7 @@ mod tests {
             fetch_json::<Page>(&Downloader::for_tests(), &site.url("/missing.json"), None).await;
 
         assert!(matches!(result, Err(InstallError::Service { status: 404 })));
-        assert_eq!(site.requests().len(), 1);
+        assert_eq!(site.targets().len(), 1);
     }
 
     #[tokio::test]
@@ -319,7 +319,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(page.id, "1.21.1");
-        assert_eq!(site.requests().len(), 3);
+        assert_eq!(site.targets().len(), 3);
     }
 
     #[tokio::test]
@@ -335,7 +335,7 @@ mod tests {
 
         assert_eq!(page.id, "1.21.1");
         assert!(started.elapsed() >= Duration::from_secs(1));
-        assert_eq!(site.requests().len(), 2);
+        assert_eq!(site.targets().len(), 2);
     }
 
     #[tokio::test]

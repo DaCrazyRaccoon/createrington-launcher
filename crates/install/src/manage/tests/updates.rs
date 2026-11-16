@@ -2,7 +2,12 @@ use super::*;
 
 #[tokio::test]
 async fn a_site_that_does_not_answer_the_update_check_marks_the_answer_stale_instead_of_failing() {
-    let (installer, site, root, _) = installer("manage-updates-site-down").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("manage-updates-site-down").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let down = FakeContent::new(ProjectSource::Curseforge).down();
@@ -47,12 +52,16 @@ async fn a_site_that_does_not_answer_the_update_check_marks_the_answer_stale_ins
         ["newest 4"],
         "every file is asked about again, none was left in the cache"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn two_installed_files_of_one_project_each_get_their_own_answer() {
-    let (installer, site, root, _) = installer("manage-updates-twice").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("manage-updates-twice").await;
     let files = [
         MODS[0],
         Listed::new(61, "create-addon.jar", b"create addon"),
@@ -126,13 +135,17 @@ async fn two_installed_files_of_one_project_each_get_their_own_answer() {
         .unwrap();
     assert_eq!(again.updates.len(), 2);
     assert_eq!(curseforge.asked().len(), 1);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_release_ships_one_as_new(
 ) {
-    let (installer, site, root, _) = installer("manage-pack-update").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-pack-update").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -200,14 +213,14 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
         "pack replaced by 7000".into()
     )));
 
-    let before = site.requests().len();
+    let before = site.targets().len();
     installer.modpack().install(&source).await.unwrap();
     assert_eq!(
         names(&mods),
         ["create-7.jar.disabled", "optional.jar.disabled"]
     );
     assert_eq!(pack::record(&instance).await.unwrap().unwrap(), record);
-    let downloaded = site.requests()[before..]
+    let downloaded = site.targets()[before..]
         .iter()
         .filter(|path| path.starts_with("/files/"))
         .count();
@@ -316,14 +329,14 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
         .content_switch("mods/optional.jar.disabled", true)
         .await
         .unwrap();
-    let before = site.requests().len();
+    let before = site.targets().len();
     installer.modpack().install(&source).await.unwrap();
     assert_eq!(
         names(&mods),
         ["create-5.jar", "optional.jar"],
         "a downgrade holds while the release still ships the file it replaced"
     );
-    let downloaded = site.requests()[before..]
+    let downloaded = site.targets()[before..]
         .iter()
         .filter(|path| path.starts_with("/files/"))
         .count();
@@ -355,5 +368,4 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
         .choice_for(Some(&(ProjectSource::Curseforge, "1011".into())), 8000)
         .unwrap();
     assert_eq!(choice.replaced_by, None);
-    let _ = std::fs::remove_dir_all(&root);
 }

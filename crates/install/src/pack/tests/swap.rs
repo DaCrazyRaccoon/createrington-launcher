@@ -1,8 +1,10 @@
+use launcher_testing::Scratch;
+
 use super::*;
 
 #[tokio::test]
 async fn download_of_a_release_that_was_withdrawn_never_reaches_the_instance() {
-    let instance = scratch_dir("pack-update-withdrawn");
+    let instance = Scratch::new("pack-update-withdrawn");
     let site = Site::open().await;
     let first = [Listed::new(11, "create.jar", b"create mod")];
     let installed = publish_pack(&site, "1.21.1", LOADER, &first, OVERRIDES);
@@ -39,12 +41,11 @@ async fn download_of_a_release_that_was_withdrawn_never_reaches_the_instance() {
     );
     assert!(is_nothing_under_way(&instance));
     assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.3");
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn interrupted_swap_leaves_no_record_and_the_next_install_finishes_it() {
-    let instance = scratch_dir("pack-swap");
+    let instance = Scratch::new("pack-swap");
     let site = Site::open().await;
     let first = [
         Listed::new(11, "create-6.0.6.jar", b"create mod"),
@@ -87,19 +88,18 @@ async fn interrupted_swap_leaves_no_record_and_the_next_install_finishes_it() {
     assert_eq!(read("mods/added.jar"), b"added");
     assert_eq!(read("config/create.toml"), b"new pack settings");
     assert_eq!(read("kubejs/startup.js"), b"my script");
-    assert_eq!(asked_for(&site, "/files/41"), 1);
-    assert_eq!(asked_for(&site, "/files/16"), 1);
-    assert_eq!(asked_for(&site, "/files/12"), 1);
+    assert_eq!(site.asked_for("/files/41"), 1);
+    assert_eq!(site.asked_for("/files/16"), 1);
+    assert_eq!(site.asked_for("/files/12"), 1);
     assert!(is_nothing_under_way(&instance));
     let record = record(&instance).await.unwrap().unwrap();
     assert_eq!(record.version, "1.3.4");
     assert!(record.is_intact(&instance).await);
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn release_that_comes_out_after_an_interrupted_swap_replaces_both_before_it() {
-    let instance = scratch_dir("pack-swap-superseded");
+    let instance = Scratch::new("pack-swap-superseded");
     let site = Site::open().await;
     let first = [
         Listed::new(11, "create-6.0.6.jar", b"create mod"),
@@ -133,8 +133,7 @@ async fn release_that_comes_out_after_an_interrupted_swap_replaces_both_before_i
         std::fs::read(instance.join("kubejs/startup.js")).unwrap(),
         b"my script"
     );
-    assert_eq!(asked_for(&site, "/files/12"), 1);
+    assert_eq!(site.asked_for("/files/12"), 1);
     assert!(is_nothing_under_way(&instance));
     assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.5");
-    let _ = std::fs::remove_dir_all(&instance);
 }

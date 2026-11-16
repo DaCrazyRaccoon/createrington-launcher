@@ -1,7 +1,7 @@
+use launcher_testing::Scratch;
 use serde_json::{json, Value};
 
 use super::*;
-use crate::testing::scratch_dir;
 
 fn file_of(folder: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(folder.join(INSTANCE_FILE)).unwrap()).unwrap()
@@ -66,7 +66,7 @@ fn project(name: &str) -> Project {
 
 #[tokio::test]
 async fn an_instance_is_named_after_the_project_it_is_described_with() {
-    let root = scratch_dir("instance-describe");
+    let root = Scratch::new("instance-describe");
     let instances = Instances::new(&root, Channel::Dev);
     let first = instances.list().await.unwrap().remove(0);
     assert_eq!(first.project, None);
@@ -105,7 +105,7 @@ async fn an_instance_is_named_after_the_project_it_is_described_with() {
 
 #[tokio::test]
 async fn a_project_without_a_name_or_an_icon_leaves_the_instance_its_own() {
-    let root = scratch_dir("instance-describe-bare");
+    let root = Scratch::new("instance-describe-bare");
     let instances = Instances::new(&root, Channel::Dev);
     let first = instances.list().await.unwrap().remove(0);
     let bare = Project {
@@ -123,7 +123,7 @@ async fn a_project_without_a_name_or_an_icon_leaves_the_instance_its_own() {
 
 #[tokio::test]
 async fn an_instance_whose_stored_project_cannot_be_read_is_still_that_instance() {
-    let root = scratch_dir("instance-project-unreadable");
+    let root = Scratch::new("instance-project-unreadable");
     let folder = root.join("instances").join("Createrington Pack");
     for (number, unreadable) in [json!("createrington"), json!({ "name": 7 }), json!(null)]
         .into_iter()
@@ -165,7 +165,7 @@ async fn an_instance_whose_stored_project_cannot_be_read_is_still_that_instance(
 
 #[tokio::test]
 async fn an_instance_from_before_packs_had_names_is_the_main_pack() {
-    let root = scratch_dir("instance-slug");
+    let root = Scratch::new("instance-slug");
     let folder = |name: &str| root.join("instances").join(name);
     for (name, slug) in [("Old", None), ("Test", Some("test-server"))] {
         std::fs::create_dir_all(folder(name)).unwrap();
@@ -203,7 +203,7 @@ async fn an_instance_from_before_packs_had_names_is_the_main_pack() {
 
 #[tokio::test]
 async fn a_pack_gets_an_instance_of_its_own_once() {
-    let root = scratch_dir("instance-of-pack");
+    let root = Scratch::new("instance-of-pack");
     let instances = Instances::new(&root, Channel::Dev);
     let main = instances.list().await.unwrap().remove(0);
 
@@ -237,7 +237,7 @@ async fn a_pack_gets_an_instance_of_its_own_once() {
 
 #[tokio::test]
 async fn a_new_instance_of_a_pack_is_named_after_its_project() {
-    let root = scratch_dir("instance-of-pack-project");
+    let root = Scratch::new("instance-of-pack-project");
     let instances = Instances::new(&root, Channel::Dev);
     let pack = project("Createrington Test: Snapshot");
 
@@ -308,7 +308,7 @@ async fn a_new_instance_of_a_pack_is_named_after_its_project() {
 
 #[tokio::test]
 async fn a_pack_asked_for_first_in_a_new_channel_comes_after_createrington() {
-    let root = scratch_dir("instance-of-pack-first");
+    let root = Scratch::new("instance-of-pack-first");
     let instances = Instances::new(&root, Channel::Dev);
 
     let test = instances
@@ -329,7 +329,7 @@ async fn a_pack_asked_for_first_in_a_new_channel_comes_after_createrington() {
 
 #[tokio::test]
 async fn a_channel_without_an_instance_gets_an_empty_one_for_createrington() {
-    let root = scratch_dir("instance-first");
+    let root = Scratch::new("instance-first");
     let instances = Instances::new(&root, Channel::Staging);
 
     let listed = instances.list().await.unwrap();
@@ -371,7 +371,7 @@ async fn a_channel_without_an_instance_gets_an_empty_one_for_createrington() {
 #[tokio::test]
 async fn no_channel_puts_its_name_on_the_folder() {
     for channel in [Channel::Dev, Channel::Staging, Channel::Production] {
-        let root = scratch_dir(&format!("instance-channel-{channel:?}"));
+        let root = Scratch::new(&format!("instance-channel-{channel:?}"));
 
         let listed = Instances::new(&root, channel).list().await.unwrap();
 
@@ -381,7 +381,7 @@ async fn no_channel_puts_its_name_on_the_folder() {
 
 #[tokio::test]
 async fn a_game_folder_without_an_instance_file_is_left_as_it_is() {
-    let root = scratch_dir("instance-no-file");
+    let root = Scratch::new("instance-no-file");
     let folder = root.join("instances").join("staging");
     std::fs::create_dir_all(folder.join("mods")).unwrap();
     std::fs::write(folder.join("pack.json"), b"{\"version\":\"1.3.3\"}").unwrap();
@@ -400,7 +400,7 @@ async fn a_game_folder_without_an_instance_file_is_left_as_it_is() {
 
 #[tokio::test]
 async fn an_instance_another_channel_left_in_the_folder_is_not_listed() {
-    let root = scratch_dir("instance-channels");
+    let root = Scratch::new("instance-channels");
     let staging = Instances::new(&root, Channel::Staging);
     let production = Instances::new(&root, Channel::Production);
 
@@ -420,7 +420,7 @@ async fn an_instance_another_channel_left_in_the_folder_is_not_listed() {
 
 #[tokio::test]
 async fn a_folder_name_that_is_taken_gets_a_number() {
-    let root = scratch_dir("instance-taken");
+    let root = Scratch::new("instance-taken");
     std::fs::create_dir_all(root.join("instances/Createrington/saves")).unwrap();
     std::fs::write(root.join("instances/Createrington (2)"), b"a file").unwrap();
 
@@ -432,7 +432,7 @@ async fn a_folder_name_that_is_taken_gets_a_number() {
 
 #[tokio::test]
 async fn an_empty_folder_of_that_name_is_taken_over() {
-    let root = scratch_dir("instance-empty-folder");
+    let root = Scratch::new("instance-empty-folder");
     std::fs::create_dir_all(root.join("instances/Createrington")).unwrap();
 
     let listed = Instances::new(&root, Channel::Dev).list().await.unwrap();
@@ -469,7 +469,7 @@ fn waiting(root: &Path, folder: &str, format: u32) -> PathBuf {
 
 #[tokio::test]
 async fn the_folder_of_the_first_instance_is_named_after_its_modpack_once() {
-    let root = scratch_dir("instance-name-folder");
+    let root = Scratch::new("instance-name-folder");
     let instances = Instances::new(&root, Channel::Dev);
     let first = instances.list().await.unwrap().remove(0);
     let named_now = || instances.name_folder(&first.id);
@@ -505,7 +505,7 @@ async fn the_folder_of_the_first_instance_is_named_after_its_modpack_once() {
 
 #[tokio::test]
 async fn a_folder_that_has_the_name_of_the_modpack_already_stays_and_waits_no_longer() {
-    let root = scratch_dir("instance-name-same");
+    let root = Scratch::new("instance-name-same");
     let instances = Instances::new(&root, Channel::Dev);
     let first = instances.list().await.unwrap().remove(0);
     first.describe(&project("createrington")).await.unwrap();
@@ -521,7 +521,7 @@ async fn a_folder_that_has_the_name_of_the_modpack_already_stays_and_waits_no_lo
 
 #[tokio::test]
 async fn a_folder_that_is_kept_waits_no_longer_and_is_never_moved() {
-    let root = scratch_dir("instance-keep-folder");
+    let root = Scratch::new("instance-keep-folder");
     let instances = Instances::new(&root, Channel::Dev);
     let first = instances.list().await.unwrap().remove(0);
     let pack = project("Createrington Pack");
@@ -541,7 +541,7 @@ async fn a_folder_that_is_kept_waits_no_longer_and_is_never_moved() {
 
 #[tokio::test]
 async fn a_folder_whose_name_is_taken_gets_a_number() {
-    let root = scratch_dir("instance-name-taken");
+    let root = Scratch::new("instance-name-taken");
     std::fs::create_dir_all(root.join("instances/Createrington Pack/saves")).unwrap();
     std::fs::write(root.join("instances/Createrington Pack (2)"), b"a file").unwrap();
     let folder = waiting(&root, "Createrington", 1);
@@ -559,7 +559,7 @@ async fn a_folder_whose_name_is_taken_gets_a_number() {
 
 #[tokio::test]
 async fn an_instance_that_does_not_wait_for_a_name_is_never_moved() {
-    let root = scratch_dir("instance-name-own");
+    let root = Scratch::new("instance-name-own");
     let own = first_instance(&root).await;
     own.describe(&project("Createrington Pack")).await.unwrap();
     let newer = waiting(&root, "newer", 2);
@@ -577,7 +577,7 @@ async fn an_instance_that_does_not_wait_for_a_name_is_never_moved() {
 
 #[tokio::test]
 async fn a_copied_folder_is_an_instance_of_its_own() {
-    let root = scratch_dir("instance-copy");
+    let root = Scratch::new("instance-copy");
     let instances = Instances::new(&root, Channel::Dev);
     let first = instances.list().await.unwrap().remove(0);
     let copy = root.join("instances").join("Createrington - Copy");
@@ -601,7 +601,7 @@ async fn a_copied_folder_is_an_instance_of_its_own() {
 
 #[tokio::test]
 async fn a_copy_whose_name_comes_first_does_not_take_the_place_of_the_original() {
-    let root = scratch_dir("instance-copy-first");
+    let root = Scratch::new("instance-copy-first");
     let instances = Instances::new(&root, Channel::Dev);
     let first = instances.list().await.unwrap().remove(0);
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -626,7 +626,7 @@ async fn a_copy_whose_name_comes_first_does_not_take_the_place_of_the_original()
 
 #[tokio::test]
 async fn finding_an_instance_creates_nothing() {
-    let root = scratch_dir("instance-find");
+    let root = Scratch::new("instance-find");
     let instances = Instances::new(&root, Channel::Dev);
     let unknown = InstanceId::new();
 
@@ -649,7 +649,7 @@ async fn finding_an_instance_creates_nothing() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_folder_that_vanishes_while_the_list_is_read_is_left_out() {
-    let root = scratch_dir("instance-vanished");
+    let root = Scratch::new("instance-vanished");
     let folder = root.join("instances").join("Createrington");
     std::fs::create_dir_all(&folder).unwrap();
     let mut entries = fs::read_dir(root.join("instances")).await.unwrap();
@@ -661,7 +661,7 @@ async fn a_folder_that_vanishes_while_the_list_is_read_is_left_out() {
 
 #[tokio::test]
 async fn an_instance_of_a_newer_launcher_is_listed_and_left_as_it_is() {
-    let root = scratch_dir("instance-newer");
+    let root = Scratch::new("instance-newer");
     let folder = root.join("instances").join("Createrington");
     std::fs::create_dir_all(&folder).unwrap();
     let newer = json!({
@@ -690,7 +690,7 @@ async fn an_instance_of_a_newer_launcher_is_listed_and_left_as_it_is() {
 
 #[tokio::test]
 async fn instances_that_cannot_be_read_say_so_and_not_that_the_disk_is_full() {
-    let root = scratch_dir("instance-unlisted");
+    let root = Scratch::new("instance-unlisted");
     std::fs::write(root.join("instances"), b"not a folder").unwrap();
 
     let result = Instances::new(&root, Channel::Dev).list().await;
@@ -704,12 +704,11 @@ async fn instances_that_cannot_be_read_say_so_and_not_that_the_disk_is_full() {
         "{}",
         failure.message
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn an_instance_file_that_cannot_be_read_is_an_error_and_stays_as_it_is() {
-    let root = scratch_dir("instance-reread");
+    let root = Scratch::new("instance-reread");
     let origin = Origin::Modrinth {
         project_id: Some("1KVo5zza".into()),
         version_id: Some("packVers".into()),
@@ -776,7 +775,7 @@ async fn an_instance_file_that_cannot_be_read_is_an_error_and_stays_as_it_is() {
 
 #[tokio::test]
 async fn a_folder_without_a_readable_instance_file_is_not_an_instance() {
-    let root = scratch_dir("instance-unreadable");
+    let root = Scratch::new("instance-unreadable");
     let broken = root.join("instances").join("dev-broken");
     std::fs::create_dir_all(&broken).unwrap();
     std::fs::write(broken.join(INSTANCE_FILE), b"{ not json").unwrap();
@@ -930,7 +929,7 @@ fn an_instance_is_told_to_the_ui_without_its_folder() {
 
 #[tokio::test]
 async fn a_modrinth_instance_keeps_its_ids_and_project_and_is_read_without_them() {
-    let root = scratch_dir("instance-modrinth");
+    let root = Scratch::new("instance-modrinth");
     let instances = Instances::new(&root, Channel::Dev);
     let project = InstanceProject {
         name: "Fabulously Optimized".into(),
@@ -1013,7 +1012,7 @@ async fn a_modrinth_instance_keeps_its_ids_and_project_and_is_read_without_them(
 
 #[tokio::test]
 async fn a_custom_instance_is_made_for_its_game_and_has_no_pack() {
-    let root = scratch_dir("instance-custom");
+    let root = Scratch::new("instance-custom");
     let instances = Instances::new(&root, Channel::Dev);
 
     let plain = instances
@@ -1069,7 +1068,7 @@ async fn a_custom_instance_is_made_for_its_game_and_has_no_pack() {
 
 #[tokio::test]
 async fn a_custom_instance_with_a_loader_this_launcher_does_not_install_is_refused() {
-    let root = scratch_dir("instance-custom-loader");
+    let root = Scratch::new("instance-custom-loader");
     let instances = Instances::new(&root, Channel::Dev);
 
     let refused = instances
@@ -1085,7 +1084,7 @@ async fn a_custom_instance_with_a_loader_this_launcher_does_not_install_is_refus
 
 #[tokio::test]
 async fn a_custom_instance_written_by_hand_is_read() {
-    let root = scratch_dir("instance-custom-by-hand");
+    let root = Scratch::new("instance-custom-by-hand");
     let folder = root.join("instances").join("Vanilla 1.19");
     std::fs::create_dir_all(&folder).unwrap();
     let stored = json!({

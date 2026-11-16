@@ -2,7 +2,12 @@ use super::*;
 
 #[tokio::test]
 async fn contents_of_an_empty_instance_are_what_the_player_put_there() {
-    let (installer, site, root, _) = installer("installer-contents-empty").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-contents-empty").await;
     let source = pack(&site);
     let mods = root.join("instances/dev/mods");
     std::fs::create_dir_all(&mods).unwrap();
@@ -23,7 +28,6 @@ async fn contents_of_an_empty_instance_are_what_the_player_put_there() {
     assert_eq!(contents[0].title, "own");
     assert_eq!(contents[0].version, None);
     assert_eq!(asked(&source), before);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 const HANDMADE_TOML: &[u8] = br#"
@@ -40,7 +44,12 @@ displayURL = "https://example.com/handmade"
 
 #[tokio::test]
 async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
-    let (installers, site, root, _) = installers("installer-contents-named").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-contents-named").await;
     let source = pack(&site);
     let instance = first_instance(&root).await;
     installers
@@ -229,5 +238,4 @@ async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
         .await
         .unwrap();
     assert_eq!(asked(&source), before + 3);
-    let _ = std::fs::remove_dir_all(&root);
 }

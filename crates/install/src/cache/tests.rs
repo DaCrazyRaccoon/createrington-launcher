@@ -1,8 +1,9 @@
+use launcher_testing::Scratch;
+
 use super::*;
 use crate::{
     content::Identified,
     inspect::{FileInfo, INSPECTOR_VERSION},
-    testing::scratch_dir,
 };
 
 fn create() -> Project {
@@ -345,7 +346,7 @@ async fn what_the_app_says_later_replaces_what_it_said_before() {
 
 #[tokio::test]
 async fn cache_survives_the_launcher_and_a_damaged_one_is_made_again() {
-    let dir = scratch_dir("cache-file");
+    let dir = Scratch::new("cache-file");
     let path = dir.join("projects.sqlite");
     {
         let cache = ProjectCache::open(&path).unwrap();
@@ -374,12 +375,11 @@ async fn cache_survives_the_launcher_and_a_damaged_one_is_made_again() {
         std::fs::read(aside).unwrap(),
         b"not a database at all, just text"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn cache_that_cannot_be_opened_right_now_is_left_as_it_is() {
-    let dir = scratch_dir("cache-busy");
+    let dir = Scratch::new("cache-busy");
     let path = dir.join("projects.sqlite");
     {
         let cache = ProjectCache::open(&path).unwrap();
@@ -408,12 +408,11 @@ async fn cache_that_cannot_be_opened_right_now_is_left_as_it_is() {
     let found = reopened.lookup(vec![key(&create())]).await.unwrap();
     assert_eq!(found[0].project, create());
     drop(reopened);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn cache_of_another_version_is_emptied_and_kept_working() {
-    let dir = scratch_dir("cache-version");
+    let dir = Scratch::new("cache-version");
     let path = dir.join("projects.sqlite");
     {
         let cache = ProjectCache::open(&path).unwrap();
@@ -443,7 +442,6 @@ async fn cache_of_another_version_is_emptied_and_kept_working() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(version, SCHEMA_VERSION);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]

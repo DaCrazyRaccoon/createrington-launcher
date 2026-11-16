@@ -2,7 +2,12 @@ use super::*;
 
 #[tokio::test]
 async fn an_install_that_cannot_place_every_file_places_none_and_records_nothing() {
-    let (installer, site, root, _) = installer("manage-install-conflict").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-install-conflict").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -40,7 +45,6 @@ async fn an_install_that_cannot_place_every_file_places_none_and_records_nothing
         std::fs::read(instance.join("mods/lithium.jar")).unwrap(),
         b"dropped in by hand"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 async fn placing_create_7(
@@ -101,7 +105,12 @@ async fn create_in_record(instance: &Path) -> String {
 
 #[tokio::test]
 async fn a_file_that_cannot_be_moved_in_leaves_the_one_it_replaces_and_its_record() {
-    let (installer, site, root, _) = installer("manage-place-fails").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-place-fails").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -120,12 +129,16 @@ async fn a_file_that_cannot_be_moved_in_leaves_the_one_it_replaces_and_its_recor
     assert_eq!(std::fs::read(mods.join("create.jar")).unwrap(), before);
     assert_eq!(added, Added::default());
     assert_eq!(create_in_record(&instance).await, "mods/create.jar");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_file_whose_predecessor_cannot_be_removed_is_taken_back_out() {
-    let (installer, site, root, _) = installer("manage-place-remove-fails").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-place-remove-fails").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -152,12 +165,16 @@ async fn a_file_whose_predecessor_cannot_be_removed_is_taken_back_out() {
     );
     assert_eq!(added, Added::default());
     assert_eq!(create_in_record(&instance).await, "mods/create.jar");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_pack_file_without_an_id_is_refused_before_the_disk_is_touched() {
-    let (installer, site, root, _) = installer("manage-place-pack-file").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-place-pack-file").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -182,5 +199,4 @@ async fn a_pack_file_without_an_id_is_refused_before_the_disk_is_touched() {
     assert!(staging.join("create-7.jar").exists());
     assert_eq!(added, Added::default());
     assert_eq!(create_in_record(&instance).await, "mods/create.jar");
-    let _ = std::fs::remove_dir_all(&root);
 }

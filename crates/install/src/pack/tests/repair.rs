@@ -1,3 +1,5 @@
+use launcher_testing::Scratch;
+
 use super::*;
 
 async fn repair(instance: &Path, source: &FakeSource) -> Result<ProgressSnapshot, InstallError> {
@@ -22,7 +24,7 @@ async fn repair(instance: &Path, source: &FakeSource) -> Result<ProgressSnapshot
 
 #[tokio::test]
 async fn lost_file_is_brought_back_and_what_the_player_changed_stays() {
-    let instance = scratch_dir("pack-restore");
+    let instance = Scratch::new("pack-restore");
     let site = Site::open().await;
     let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
     install(&instance, &source, &Progress::new()).await.unwrap();
@@ -42,14 +44,13 @@ async fn lost_file_is_brought_back_and_what_the_player_changed_stays() {
     let restored = record(&instance).await.unwrap().unwrap();
     assert!(restored.is_intact(&instance).await);
     assert_eq!(restored, kept);
-    assert_eq!(asked_for(&site, "/files/11"), 2);
-    assert_eq!(asked_for(&site, "/files/13"), 1);
-    let _ = std::fs::remove_dir_all(&instance);
+    assert_eq!(site.asked_for("/files/11"), 2);
+    assert_eq!(site.asked_for("/files/13"), 1);
 }
 
 #[tokio::test]
 async fn file_the_player_renamed_is_renamed_back_without_a_download() {
-    let instance = scratch_dir("pack-renamed");
+    let instance = Scratch::new("pack-renamed");
     let site = Site::open().await;
     let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
     install(&instance, &source, &Progress::new()).await.unwrap();
@@ -89,14 +90,13 @@ async fn file_the_player_renamed_is_renamed_back_without_a_download() {
     install(&instance, &source, &Progress::new()).await.unwrap();
 
     assert_eq!(names(&mods), ["create.jar", "optional.jar"]);
-    assert_eq!(asked_for(&site, "/files/11"), 1);
-    assert_eq!(asked_for(&site, "/files/12"), 1);
-    let _ = std::fs::remove_dir_all(&instance);
+    assert_eq!(site.asked_for("/files/11"), 1);
+    assert_eq!(site.asked_for("/files/12"), 1);
 }
 
 #[tokio::test]
 async fn repair_checks_every_hash_and_puts_the_overrides_back() {
-    let instance = scratch_dir("pack-repair");
+    let instance = Scratch::new("pack-repair");
     let site = Site::open().await;
     let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
     install(&instance, &source, &Progress::new()).await.unwrap();
@@ -112,7 +112,7 @@ async fn repair_checks_every_hash_and_puts_the_overrides_back() {
     write("options.txt", b"my options");
     assert!(installed.is_intact(&instance).await);
     install(&instance, &source, &Progress::new()).await.unwrap();
-    assert_eq!(asked_for(&site, "/files/11"), 1);
+    assert_eq!(site.asked_for("/files/11"), 1);
     std::fs::remove_file(instance.join("resourcepacks/faithful.zip")).unwrap();
 
     let checked = repair(&instance, &source).await.unwrap();
@@ -131,16 +131,15 @@ async fn repair_checks_every_hash_and_puts_the_overrides_back() {
     assert_eq!(read("config/create.toml"), b"pack settings");
     assert_eq!(read("config/my-own.toml"), b"mine");
     assert_eq!(read("options.txt"), b"my options");
-    assert_eq!(asked_for(&site, "/files/11"), 2);
-    assert_eq!(asked_for(&site, "/files/13"), 2);
-    assert_eq!(asked_for(&site, "/files/14"), 1);
+    assert_eq!(site.asked_for("/files/11"), 2);
+    assert_eq!(site.asked_for("/files/13"), 2);
+    assert_eq!(site.asked_for("/files/14"), 1);
     assert_eq!(record(&instance).await.unwrap().unwrap(), installed);
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn update_and_repair_leave_the_manifest_of_their_release_in_the_game_folder() {
-    let instance = scratch_dir("pack-manifest");
+    let instance = Scratch::new("pack-manifest");
     let site = Site::open().await;
     let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
     install(&instance, &source, &Progress::new()).await.unwrap();
@@ -162,12 +161,11 @@ async fn update_and_repair_leave_the_manifest_of_their_release_in_the_game_folde
     std::fs::remove_file(&manifest).unwrap();
     install(&instance, &source, &Progress::new()).await.unwrap();
     assert_eq!(std::fs::read(&manifest).unwrap(), shipped_manifest(&files));
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn missing_manifest_comes_back_from_the_zip_of_the_installed_release_only() {
-    let instance = scratch_dir("pack-manifest-restore");
+    let instance = Scratch::new("pack-manifest-restore");
     let site = Site::open().await;
     let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
     install(&instance, &source, &Progress::new()).await.unwrap();
@@ -181,7 +179,7 @@ async fn missing_manifest_comes_back_from_the_zip_of_the_installed_release_only(
     std::fs::remove_file(&manifest).unwrap();
     restore_manifest(&instance, &installed).await;
     assert_eq!(std::fs::read(&manifest).unwrap(), shipped_manifest(&MODS));
-    assert_eq!(asked_for(&site, "/pack/pack.zip"), 1);
+    assert_eq!(site.asked_for("/pack/pack.zip"), 1);
 
     std::fs::remove_file(&manifest).unwrap();
     let other = PackRecord {
@@ -198,5 +196,4 @@ async fn missing_manifest_comes_back_from_the_zip_of_the_installed_release_only(
     restore_manifest(&instance, &installed).await;
     assert!(!manifest.exists());
     assert_eq!(record(&instance).await.unwrap(), Some(installed));
-    let _ = std::fs::remove_dir_all(&instance);
 }

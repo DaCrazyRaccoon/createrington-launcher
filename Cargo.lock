@@ -2601,6 +2601,7 @@ dependencies = [
  "launcher-api",
  "launcher-content",
  "launcher-core",
+ "launcher-testing",
  "libc",
  "log",
  "reqwest",

@@ -2,7 +2,12 @@ use super::*;
 
 #[tokio::test]
 async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_fitting_file() {
-    let (installer, site, _root, _) = installer("manage-search").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("manage-search").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let modrinth = FakeContent::new(ProjectSource::Modrinth)
@@ -181,7 +186,12 @@ async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_f
 #[tokio::test]
 async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependencies_and_their_records(
 ) {
-    let (installer, site, root, _) = installer("manage-add").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-add").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -458,12 +468,16 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
     assert!(!instance.join("mods/sodium.jar").exists());
     assert!(!instance.join("mods/lithium.jar.disabled").exists());
     assert!(!instance.join("added.json").exists());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn dependencies_a_project_lists_next_to_itself_are_read_in_one_request() {
-    let (installer, site, _, _) = installer("manage-add-listed").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("manage-add-listed").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let curseforge = FakeContent::new(ProjectSource::Curseforge)
@@ -598,7 +612,12 @@ async fn dependencies_a_project_lists_next_to_itself_are_read_in_one_request() {
 
 #[tokio::test]
 async fn a_switched_off_jar_does_not_hide_a_chosen_dependency() {
-    let (installer, site, root, _) = installer("manage-add-off").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-add-off").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -646,12 +665,16 @@ async fn a_switched_off_jar_does_not_hide_a_chosen_dependency() {
     assert!(installed.skipped.is_empty());
     assert!(instance.join("mods/lithium.jar").exists());
     assert!(instance.join("mods/lithium-by-hand.jar.disabled").exists());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_jar_is_not_switched_on_while_a_switched_on_jar_carries_its_mod() {
-    let (installer, site, root, _) = installer("manage-switch-twin").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-switch-twin").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -689,12 +712,16 @@ async fn a_jar_is_not_switched_on_while_a_switched_on_jar_carries_its_mod() {
         .content_switch("mods/lithium-twin.jar", false)
         .await
         .unwrap();
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_file_no_source_serves_is_looked_for_on_the_other_site_by_its_hash() {
-    let (installer, site, root, _) = installer("manage-elsewhere").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-elsewhere").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -805,5 +832,4 @@ async fn a_file_no_source_serves_is_looked_for_on_the_other_site_by_its_hash() {
         .unwrap();
     assert_eq!(folder, instance.join("shaderpacks"));
     assert!(folder.is_dir());
-    let _ = std::fs::remove_dir_all(&root);
 }

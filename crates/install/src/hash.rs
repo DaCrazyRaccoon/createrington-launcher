@@ -190,8 +190,9 @@ impl fmt::Debug for Sha1 {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
-    use crate::testing::scratch_dir;
 
     const ABC: &str = "a9993e364706816aba3e25717850c26c9cd0d89d";
 
@@ -228,13 +229,12 @@ mod tests {
 
     #[tokio::test]
     async fn hash_of_a_file_matches_the_hash_of_its_bytes() {
-        let dir = scratch_dir("hash-file");
+        let dir = Scratch::new("hash-file");
         let path = dir.join("abc.txt");
         std::fs::write(&path, b"abc").unwrap();
 
         assert_eq!(Sha1::of_file(&path).await.unwrap(), Sha1::of(b"abc"));
         assert!(Sha1::of_file(&dir.join("missing")).await.is_err());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -278,7 +278,7 @@ mod tests {
 
     #[test]
     fn hashes_of_a_file_are_streamed_and_match_the_hashes_of_its_bytes() {
-        let dir = scratch_dir("hash-both");
+        let dir = Scratch::new("hash-both");
         let path = dir.join("a b.jar");
         std::fs::write(&path, b"a b").unwrap();
         let big: Vec<u8> = (0..(STREAM_BUFFER * 3 + 7))
@@ -295,6 +295,5 @@ mod tests {
         assert_eq!(big_sha1, Sha1::of(&big));
         assert_eq!(big_fingerprint, curseforge_fingerprint(&big));
         assert!(hashes_of(&dir.join("missing")).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

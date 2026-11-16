@@ -1,7 +1,8 @@
+use launcher_testing::Scratch;
 use serde_json::json;
 
 use super::*;
-use crate::testing::{scratch_dir, Site};
+use crate::testing::Site;
 
 pub(crate) const VERSION: &str = "0.16.5";
 const MINECRAFT: &str = "1.21.1";
@@ -64,7 +65,7 @@ fn publish_profile_of(
             "{}/versions/loader/{minecraft_version}/{version}/profile/json",
             meta_path(family)
         ),
-        &serde_json::to_vec(profile).unwrap(),
+        serde_json::to_vec(profile).unwrap(),
     );
 }
 
@@ -74,7 +75,7 @@ fn publish_mappings(site: &Site, family: Family, minecraft_version: &str) {
             "{}/versions/intermediary/{minecraft_version}",
             meta_path(family)
         ),
-        &serde_json::to_vec(&json!([{"version": minecraft_version, "stable": true}])).unwrap(),
+        serde_json::to_vec(&json!([{"version": minecraft_version, "stable": true}])).unwrap(),
     );
 }
 
@@ -95,7 +96,7 @@ pub(crate) fn publish(site: &Site, version: &str, minecraft_version: &str) -> Me
     publish_mappings(site, Family::Fabric, minecraft_version);
     site.page(
         "/meta/versions/intermediary/1.99",
-        &serde_json::to_vec(&json!([])).unwrap(),
+        serde_json::to_vec(&json!([])).unwrap(),
     );
     Meta {
         url: site.url("/meta"),
@@ -135,14 +136,14 @@ pub(crate) fn publish_quilt(site: &Site, version: &str, minecraft_version: &str)
 
 struct Setup {
     site: Site,
-    shared: PathBuf,
+    shared: Scratch,
     meta: Meta,
     downloader: Downloader,
 }
 
 impl Setup {
     async fn new(test: &str) -> Self {
-        let shared = scratch_dir(test);
+        let shared = Scratch::new(test);
         let site = Site::open().await;
         let meta = publish(&site, VERSION, MINECRAFT);
         Self {
@@ -175,19 +176,10 @@ impl Setup {
         plan.install(&self.downloader, progress).await
     }
 
-    fn asked_for(&self, page: &str) -> usize {
-        let requests = self.site.requests();
-        requests.iter().filter(|request| *request == page).count()
-    }
-
     fn marker(&self) -> PathBuf {
         self.shared
             .join("fabric")
             .join(format!("{VERSION}-{MINECRAFT}.json"))
-    }
-
-    fn clean(self) {
-        let _ = std::fs::remove_dir_all(&self.shared);
     }
 }
 
@@ -247,22 +239,23 @@ async fn fabric_is_installed_with_its_libraries_and_a_record_in_minecrafts_form(
     assert_eq!(artifact.size, 3);
     assert_eq!(artifact.sha1, Sha1::of(b"asm"));
 
-    let requests = setup.site.requests().len();
+    let requests = setup.site.targets().len();
     let again = setup.plan(VERSION, MINECRAFT).await.unwrap().unwrap();
     again
         .install(&setup.downloader, &Progress::new())
         .await
         .unwrap();
     assert_eq!(
-        setup.asked_for(&format!("/{ASM_PATH}").replace("/libraries/", "/maven/")),
+        setup
+            .site
+            .asked_for(&format!("/{ASM_PATH}").replace("/libraries/", "/maven/")),
         1
     );
     assert_eq!(
-        setup.site.requests().len(),
+        setup.site.targets().len(),
         requests + 1,
         "only the profile is asked for again"
     );
-    setup.clean();
 }
 
 #[tokio::test]
@@ -285,13 +278,13 @@ async fn library_without_a_published_hash_is_fetched_with_the_hash_next_to_it() 
     let plan = setup.plan(old, MINECRAFT).await.unwrap().unwrap();
 
     assert_eq!(plan.size(), (b"asm".len() + b"old loader".len()) as u64);
-    assert_eq!(setup.asked_for(&format!("{jar}.sha1")), 1);
-    assert_eq!(setup.asked_for(jar), 1);
+    assert_eq!(setup.site.asked_for(&format!("{jar}.sha1")), 1);
+    assert_eq!(setup.site.asked_for(jar), 1);
     let progress = Progress::new();
     progress.expect(plan.size());
     plan.install(&setup.downloader, &progress).await.unwrap();
     assert_eq!(
-        setup.asked_for(jar),
+        setup.site.asked_for(jar),
         1,
         "the file is in place before the batch"
     );
@@ -308,7 +301,7 @@ async fn library_without_a_published_hash_is_fetched_with_the_hash_next_to_it() 
 
     setup.plan(old, MINECRAFT).await.unwrap().unwrap();
     assert_eq!(
-        setup.asked_for(jar),
+        setup.site.asked_for(jar),
         1,
         "a file in place with its hash is kept"
     );
@@ -322,7 +315,6 @@ async fn library_without_a_published_hash_is_fetched_with_the_hash_next_to_it() 
     .unwrap();
     let result = setup.plan(old, MINECRAFT).await.map(|plan| plan.is_some());
     assert!(matches!(result, Err(InstallError::Mismatch)));
-    setup.clean();
 }
 
 #[tokio::test]
@@ -349,10 +341,10 @@ async fn published_hash_without_a_size_is_kept_and_a_library_listed_twice_is_tak
     let plan = setup.plan(old, MINECRAFT).await.unwrap().unwrap();
 
     assert_eq!(plan.size(), (b"asm".len() + b"old loader".len()) as u64);
-    assert_eq!(setup.asked_for(&format!("{jar}.sha1")), 0);
-    assert_eq!(setup.asked_for(jar), 1);
-    assert_eq!(setup.asked_for(&format!("{asm}.sha1")), 1);
-    assert_eq!(setup.asked_for(asm), 1);
+    assert_eq!(setup.site.asked_for(&format!("{jar}.sha1")), 0);
+    assert_eq!(setup.site.asked_for(jar), 1);
+    assert_eq!(setup.site.asked_for(&format!("{asm}.sha1")), 1);
+    assert_eq!(setup.site.asked_for(asm), 1);
     assert_eq!(plan.record.files.len(), 3, "two libraries and the metadata");
     let stored: Value = serde_json::from_slice(&plan.metadata).unwrap();
     let names: Vec<_> = stored["libraries"]
@@ -372,7 +364,6 @@ async fn published_hash_without_a_size_is_kept_and_a_library_listed_twice_is_tak
     .unwrap();
     let result = setup.plan(old, MINECRAFT).await.map(|plan| plan.is_some());
     assert!(matches!(result, Err(InstallError::Mismatch)));
-    setup.clean();
 }
 
 #[tokio::test]
@@ -393,8 +384,12 @@ async fn fabric_that_lost_a_file_is_installed_again() {
         .await
         .unwrap()
         .is_some());
-    assert_eq!(setup.asked_for("/maven/org/ow2/asm/asm/9.6/asm-9.6.jar"), 1);
-    setup.clean();
+    assert_eq!(
+        setup
+            .site
+            .asked_for("/maven/org/ow2/asm/asm/9.6/asm-9.6.jar"),
+        1
+    );
 }
 
 #[tokio::test]
@@ -409,25 +404,24 @@ async fn version_that_was_never_published_and_minecraft_without_mappings_are_tol
 
     assert!(setup.plan(VERSION, "1.99").await.unwrap().is_none());
 
-    setup.site.refuse(
+    setup.site.answer(
         "/meta/versions/loader/1.99/0.16.5/profile/json",
         400,
-        usize::MAX,
-        None,
+        "",
+        "",
     );
     assert!(setup.plan(VERSION, "1.99").await.unwrap().is_none());
-    setup.site.refuse(
+    setup.site.answer(
         "/meta/versions/loader/1.21.1/0.16.5/profile/json",
         503,
-        usize::MAX,
-        None,
+        "",
+        "",
     );
     let result = setup
         .plan(VERSION, MINECRAFT)
         .await
         .map(|plan| plan.is_some());
     assert!(matches!(result, Err(InstallError::Service { status: 503 })));
-    setup.clean();
 }
 
 #[tokio::test]
@@ -443,8 +437,12 @@ async fn profile_for_another_minecraft_version_is_refused() {
     publish_mappings(&setup.site, Family::Fabric, "1.21.4");
 
     assert!(setup.plan(VERSION, "1.21.4").await.unwrap().is_none());
-    assert_eq!(setup.asked_for("/maven/org/ow2/asm/asm/9.6/asm-9.6.jar"), 0);
-    setup.clean();
+    assert_eq!(
+        setup
+            .site
+            .asked_for("/maven/org/ow2/asm/asm/9.6/asm-9.6.jar"),
+        0
+    );
 }
 
 #[tokio::test]
@@ -464,7 +462,12 @@ async fn file_outside_the_shared_folder_is_refused_before_a_library_is_downloade
             .map(|plan| plan.is_some());
         assert!(matches!(result, Err(InstallError::UnsafePath)), "{name}");
     }
-    assert_eq!(setup.asked_for("/maven/org/ow2/asm/asm/9.6/asm-9.6.jar"), 0);
+    assert_eq!(
+        setup
+            .site
+            .asked_for("/maven/org/ow2/asm/asm/9.6/asm-9.6.jar"),
+        0
+    );
     assert!(!setup.shared.join("libraries").exists());
 
     for (version, minecraft) in [("../0.16.5", MINECRAFT), (VERSION, "a/b"), ("", MINECRAFT)] {
@@ -481,7 +484,6 @@ async fn file_outside_the_shared_folder_is_refused_before_a_library_is_downloade
             "{version} {minecraft}"
         );
     }
-    setup.clean();
 }
 
 #[tokio::test]
@@ -497,7 +499,6 @@ async fn profile_in_a_form_the_launcher_does_not_know_is_refused() {
         .map(|plan| plan.is_some());
 
     assert!(matches!(result, Err(InstallError::Response(_))));
-    setup.clean();
 }
 
 #[tokio::test]
@@ -505,7 +506,7 @@ async fn versions_are_listed_with_the_stable_ones_first() {
     let site = Site::open().await;
     site.page(
         "/meta/versions/loader",
-        &serde_json::to_vec(&json!([
+        serde_json::to_vec(&json!([
             {"separator": ".", "build": 0, "maven": "net.fabricmc:fabric-loader:0.20.0", "version": "0.20.0", "stable": false},
             {"separator": ".", "build": 5, "maven": "net.fabricmc:fabric-loader:0.19.5", "version": "0.19.5", "stable": true},
             {"separator": ".", "build": 4, "maven": "net.fabricmc:fabric-loader:0.19.4", "version": "0.19.4", "stable": false},
@@ -516,11 +517,11 @@ async fn versions_are_listed_with_the_stable_ones_first() {
 
     site.page(
         "/meta/versions/intermediary/1.21.1",
-        &serde_json::to_vec(&json!([{"maven": "net.fabricmc:intermediary:1.21.1", "version": "1.21.1", "stable": true}])).unwrap(),
+        serde_json::to_vec(&json!([{"maven": "net.fabricmc:intermediary:1.21.1", "version": "1.21.1", "stable": true}])).unwrap(),
     );
     site.page(
         "/meta/versions/intermediary/1.99",
-        &serde_json::to_vec(&json!([])).unwrap(),
+        serde_json::to_vec(&json!([])).unwrap(),
     );
 
     let listed = versions(&Downloader::for_tests(), &site.url("/meta"), "1.21.1")
@@ -568,8 +569,8 @@ async fn quilt_is_installed_in_its_own_folder_with_the_hashes_next_to_its_librar
     planned.install(&setup.downloader, &progress).await.unwrap();
 
     let jar = "/maven/org/quiltmc/quilt-loader/0.29.2/quilt-loader-0.29.2.jar";
-    assert_eq!(setup.asked_for(&format!("{jar}.sha1")), 1);
-    assert_eq!(setup.asked_for(jar), 1);
+    assert_eq!(setup.site.asked_for(&format!("{jar}.sha1")), 1);
+    assert_eq!(setup.site.asked_for(jar), 1);
     assert_eq!(progress.snapshot().done, progress.snapshot().total);
     assert_eq!(
         std::fs::read(setup.shared.join(QUILT_LOADER_PATH)).unwrap(),
@@ -598,8 +599,7 @@ async fn quilt_is_installed_in_its_own_folder_with_the_hashes_next_to_its_librar
     assert_eq!(recorded.name, "Quilt 0.29.2 for Minecraft 1.21.1");
 
     plan_quilt().await.unwrap().unwrap();
-    assert_eq!(setup.asked_for(jar), 1, "a library in place is kept");
-    setup.clean();
+    assert_eq!(setup.site.asked_for(jar), 1, "a library in place is kept");
 }
 
 #[tokio::test]
@@ -622,8 +622,12 @@ async fn quilt_version_never_published_and_minecraft_quilt_has_no_page_for_are_t
         .map(|plan| plan.is_some());
     assert!(matches!(result, Err(InstallError::UnknownLoader(name)) if name == "Quilt 0.99.0"));
     assert!(plan_quilt(QUILT_VERSION, "1.99").await.unwrap().is_none());
-    assert_eq!(setup.asked_for("/quilt-meta/versions/intermediary/1.99"), 1);
-    setup.clean();
+    assert_eq!(
+        setup
+            .site
+            .asked_for("/quilt-meta/versions/intermediary/1.99"),
+        1
+    );
 }
 
 #[tokio::test]
@@ -631,7 +635,7 @@ async fn quilt_versions_without_a_stable_mark_are_stable_without_a_pre_release_p
     let site = Site::open().await;
     site.page(
         "/quilt-meta/versions/loader",
-        &serde_json::to_vec(&json!([
+        serde_json::to_vec(&json!([
             {"separator": ".", "build": 4, "maven": "org.quiltmc:quilt-loader:0.31.0-beta.4", "version": "0.31.0-beta.4"},
             {"separator": ".", "build": 1, "maven": "org.quiltmc:quilt-loader:0.30.1", "version": "0.30.1"},
             {"separator": ".", "build": 1, "maven": "org.quiltmc:quilt-loader:0.30.0-beta.1", "version": "0.30.0-beta.1"},
@@ -642,7 +646,7 @@ async fn quilt_versions_without_a_stable_mark_are_stable_without_a_pre_release_p
 
     site.page(
         "/quilt-meta/versions/intermediary/1.21.1",
-        &serde_json::to_vec(&json!([{"maven": "org.quiltmc:hashed:1.21.1", "version": "1.21.1"}]))
+        serde_json::to_vec(&json!([{"maven": "org.quiltmc:hashed:1.21.1", "version": "1.21.1"}]))
             .unwrap(),
     );
 

@@ -77,16 +77,17 @@ pub(crate) fn is_full(error: &io::Error) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
 
     #[cfg(any(windows, unix))]
     #[test]
     fn free_space_is_known_for_a_folder_that_does_not_exist_yet() {
-        let folder = crate::testing::scratch_dir("disk-free");
+        let folder = Scratch::new("disk-free");
         let free = free_space(&folder).unwrap();
         assert!(free > 0);
         assert!(free_space(&folder.join("not/there/yet")).unwrap() > 0);
-        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

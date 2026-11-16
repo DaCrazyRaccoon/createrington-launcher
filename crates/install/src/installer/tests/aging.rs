@@ -2,7 +2,12 @@ use super::*;
 
 #[tokio::test]
 async fn aged_projects_are_asked_about_once_a_day_per_instance_and_run() {
-    let (installers, site, root, _) = installers("installer-contents-refresh-daily").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-contents-refresh-daily").await;
     let source = pack(&site);
     let instance = first_instance(&root).await;
     installers
@@ -70,12 +75,16 @@ async fn aged_projects_are_asked_about_once_a_day_per_instance_and_run() {
         .await
         .unwrap();
     assert_eq!(asked(&source), before + 2);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_placed_pack_file_does_not_age_while_its_project_is_fresh() {
-    let (installers, site, root, _) = installers("installer-contents-file-rows-keep").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-contents-file-rows-keep").await;
     let source = pack(&site);
     let instance = first_instance(&root).await;
     installers
@@ -113,12 +122,16 @@ async fn a_placed_pack_file_does_not_age_while_its_project_is_fresh() {
         .unwrap();
     assert_eq!(asked(&source), before);
     assert_eq!(listed.items[0].title, "Project create.jar");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn aged_files_ride_along_with_files_the_cache_never_saw() {
-    let (installers, site, root, _) = installers("installer-contents-ride-along").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-contents-ride-along").await;
     let source = pack(&site);
     let instance = first_instance(&root).await;
     installers
@@ -168,12 +181,16 @@ async fn aged_files_ride_along_with_files_the_cache_never_saw() {
         .await
         .unwrap();
     assert_eq!(asked(&source), before + 1);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn file_the_app_knows_no_project_for_is_asked_about_once_a_day() {
-    let (installers, site, root, _) = installers("installer-contents-no-project").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-contents-no-project").await;
     let mut source = pack(&site);
     source.files[2].project = None;
     source.files[3].project = Some(Project {
@@ -242,5 +259,4 @@ async fn file_the_app_knows_no_project_for_is_asked_about_once_a_day() {
     assert_eq!(asked(&source), before + 1);
     assert_eq!(contents.items[2].title, "faithful");
     assert_eq!(contents.items[3].title, "Shader from Modrinth");
-    let _ = std::fs::remove_dir_all(&root);
 }

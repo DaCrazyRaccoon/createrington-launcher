@@ -3,7 +3,12 @@ use super::*;
 #[tokio::test]
 async fn a_switched_pack_file_keeps_its_state_through_the_check_and_an_update_and_repair_resets_it()
 {
-    let (installer, site, root, _) = installer("manage-switch").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-switch").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -80,13 +85,17 @@ async fn a_switched_pack_file_keeps_its_state_through_the_check_and_an_update_an
     assert_eq!(names(&mods), ["create-2.jar", "optional.jar.disabled"]);
     assert_eq!(added_record(&instance).await, Added::default());
     assert!(!instance.join("added.json").exists());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_deleted_pack_file_stays_deleted_through_the_check_and_an_update_and_repair_brings_it_back(
 ) {
-    let (installer, site, root, _) = installer("manage-remove-pack").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-remove-pack").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -160,12 +169,16 @@ async fn a_deleted_pack_file_stays_deleted_through_the_check_and_an_update_and_r
     let added = added_record(&instance).await;
     assert!(added.choices.is_empty());
     assert_eq!(added.files.len(), 1);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn the_jars_that_cannot_run_without_a_jar_are_named_before_it_is_deleted() {
-    let (installer, site, root, _) = installer("manage-remove-needed").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-remove-needed").await;
     installer.modpack().install(&pack(&site)).await.unwrap();
     let mods = root.join("instances/dev/mods");
     let requiring_create = |mod_id: &str| {
@@ -211,12 +224,16 @@ async fn the_jars_that_cannot_run_without_a_jar_are_named_before_it_is_deleted()
         RemovePlan::default(),
         "nothing runs with a jar that is switched off, so deleting it takes nothing away"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn deleting_one_of_two_pack_files_of_a_project_leaves_the_other() {
-    let (installer, site, root, _) = installer("manage-remove-twin").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-remove-twin").await;
     let listed = [
         MODS[0],
         Listed::new(15, "create-extras.jar", b"create extras"),
@@ -254,12 +271,16 @@ async fn deleting_one_of_two_pack_files_of_a_project_leaves_the_other() {
     let record = pack::record(&instance).await.unwrap().unwrap();
     assert!(record.files.iter().any(|file| file.file_id == Some(15)));
     assert!(record.files.iter().all(|file| file.file_id != Some(11)));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn a_switch_finds_its_file_by_the_name_from_before_an_earlier_switch() {
-    let (installer, site, root, _) = installer("manage-switch-twice").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-switch-twice").await;
     installer.modpack().install(&pack(&site)).await.unwrap();
     let mods = root.join("instances/dev/mods");
 
@@ -296,5 +317,4 @@ async fn a_switch_finds_its_file_by_the_name_from_before_an_earlier_switch() {
         .content_switch("mods/gone.jar", true)
         .await;
     assert!(matches!(missing, Err(InstallError::ContentMissing)));
-    let _ = std::fs::remove_dir_all(&root);
 }

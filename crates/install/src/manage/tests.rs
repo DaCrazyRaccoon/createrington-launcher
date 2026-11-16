@@ -13,7 +13,9 @@ use crate::{
     hash::Sha1,
     history::DownloadAction,
     identify::UNKNOWN_FOR_SECS,
-    installer::tests::{custom_installer, installer, pack, pack_file_installer, pack_of},
+    installer::tests::{
+        custom_installer, installer, pack, pack_file_installer, pack_of, InstallerSetup,
+    },
     pack::tests::{Listed, MODS},
     testing::{archive_of, Site},
 };
