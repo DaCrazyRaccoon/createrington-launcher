@@ -48,6 +48,9 @@ jobs:
       - name: Find comments in stylesheets
         run: node scripts/check-css-comments.mjs
 
+      - name: Find files over their size
+        run: node scripts/check-file-sizes.mjs
+
       - name: Check the commit subjects
         if: github.event_name == 'pull_request' && github.base_ref == 'dev'
         env:
