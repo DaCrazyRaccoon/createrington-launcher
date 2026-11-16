@@ -141,6 +141,8 @@ impl Kept {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
 
     #[test]
@@ -157,9 +159,8 @@ mod tests {
 
     #[test]
     fn keeps_a_png_once_and_refuses_what_is_not_one() {
-        let dir = std::env::temp_dir().join(format!("launcher-kept-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        let kept = Kept::pictures(dir.clone());
+        let dir = Scratch::new("kept");
+        let kept = Kept::pictures(dir.to_path_buf());
         let key = Key::of_bytes(b"first");
         assert!(!kept.has(key));
         assert_eq!(kept.read(key), None);
@@ -172,20 +173,17 @@ mod tests {
         let refused = kept.keep(Key::of_bytes(b"second"), b"not a png");
         assert!(matches!(refused, Err(SchematicsError::Picture)));
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn keeps_any_bytes_as_data_beside_pictures_of_the_same_key() {
-        let dir = std::env::temp_dir().join(format!("launcher-kept-data-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        let data = Kept::data(dir.clone());
-        let pictures = Kept::pictures(dir.clone());
+        let dir = Scratch::new("kept-data");
+        let data = Kept::data(dir.to_path_buf());
+        let pictures = Kept::pictures(dir.to_path_buf());
         let key = Key::of_bytes(b"numbers");
         data.keep(key, &[0, 0, 128, 63]).unwrap();
         assert_eq!(data.read(key), Some(vec![0, 0, 128, 63]));
         assert!(!pictures.has(key));
         assert!(dir.join(format!("{}.bin", key.hex())).is_file());
-        let _ = fs::remove_dir_all(&dir);
     }
 }

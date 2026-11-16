@@ -1,5 +1,6 @@
 use launcher_core::config::Channel;
 use launcher_install::Instances;
+use launcher_testing::{instance_in, Scratch};
 
 use super::*;
 use crate::{
@@ -8,22 +9,6 @@ use crate::{
     structure::tests::{moving_structure_nbt, structure_nbt},
     view::{drawn_as_items, pack_meshes, pack_meshes_within},
 };
-
-fn scratch(name: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("launcher-schematics-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-async fn instance_in(dir: &Path) -> Instance {
-    Instances::new(dir, Channel::Dev)
-        .list()
-        .await
-        .unwrap()
-        .remove(0)
-}
 
 fn shared(dir: &Path) -> PathBuf {
     let shared = dir.join("shared");
@@ -79,7 +64,7 @@ fn add_create(instance: &Instance) {
 
 #[tokio::test]
 async fn lists_the_schematics_with_their_size_and_reads_a_file_again_once_it_changed() {
-    let dir = scratch("list");
+    let dir = Scratch::new("list");
     let instance = instance_in(&dir).await;
     let schematics = Schematics::new(shared(&dir), dir.join("cache"));
     assert_eq!(schematics.list(&instance).await.unwrap(), Vec::new());
@@ -177,12 +162,11 @@ async fn lists_the_schematics_with_their_size_and_reads_a_file_again_once_it_cha
         .await
         .unwrap();
     assert!(!schematics.list(&instance).await.unwrap()[1].thumbnail);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn meshes_are_laid_end_to_end_as_little_endian_floats_and_kept_once() {
-    let dir = scratch("meshes");
+    let dir = Scratch::new("meshes");
     let kept = Kept::data(dir.join("cache"));
     let group = |texture: &str, corners: &[f32]| obj::Group {
         texture: texture.to_owned(),
@@ -215,12 +199,11 @@ fn meshes_are_laid_end_to_end_as_little_endian_floats_and_kept_once() {
         pack_meshes(BTreeMap::new(), &kept).unwrap(),
         (BTreeMap::new(), None)
     );
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn a_mesh_past_the_limit_is_left_out_and_the_rest_keep_their_places() {
-    let dir = scratch("meshes-limit");
+    let dir = Scratch::new("meshes-limit");
     let kept = Kept::data(dir.join("cache"));
     let group = |texture: &str| obj::Group {
         texture: texture.to_owned(),
@@ -237,12 +220,11 @@ fn a_mesh_past_the_limit_is_left_out_and_the_rest_keep_their_places() {
     assert!(placed["b:wheel"].is_empty());
     let bytes = kept.read(Key::parse(&key.unwrap()).unwrap()).unwrap();
     assert_eq!(bytes.len(), 15 * 4);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn the_view_carries_the_blocks_and_how_they_look_from_the_jars() {
-    let dir = scratch("view");
+    let dir = Scratch::new("view");
     let instance = instance_in(&dir).await;
     add_create(&instance);
     let schematics = Schematics::new(shared(&dir), dir.join("cache"));
@@ -300,12 +282,11 @@ async fn the_view_carries_the_blocks_and_how_they_look_from_the_jars() {
         .await
         .unwrap_err();
     assert_eq!(refused.kind(), SchematicsFailureKind::NotInstalled);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn the_view_carries_the_sub_levels_and_counts_them_apart() {
-    let dir = scratch("moving");
+    let dir = Scratch::new("moving");
     let instance = instance_in(&dir).await;
     add_create(&instance);
     let schematics = Schematics::new(shared(&dir), dir.join("cache"));
@@ -375,12 +356,11 @@ async fn the_view_carries_the_sub_levels_and_counts_them_apart() {
     assert_eq!(saved.palette[5].name, "minecraft:stone");
     assert_eq!(saved.sub_levels.len(), 1);
     assert_eq!(saved.sub_levels[0].position, [0.5, 2.0, 0.25]);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn swapped_blocks_are_drawn_and_saved_over_the_file_or_as_a_new_one() {
-    let dir = scratch("swap");
+    let dir = Scratch::new("swap");
     let instance = instance_in(&dir).await;
     add_create(&instance);
     let schematics = Schematics::new(shared(&dir), dir.join("cache"));
@@ -487,7 +467,6 @@ async fn swapped_blocks_are_drawn_and_saved_over_the_file_or_as_a_new_one() {
             .collect::<Vec<_>>(),
         ["ship.nbt", "ship (stone).nbt"]
     );
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -529,7 +508,7 @@ fn a_block_whose_parts_are_drawn_in_code_never_draws_its_item_model() {
 
 #[tokio::test]
 async fn the_section_shows_with_create_or_with_a_schematic_in_the_folder() {
-    let dir = scratch("shown");
+    let dir = Scratch::new("shown");
     let instance = instance_in(&dir).await;
     let schematics = Schematics::new(shared(&dir), dir.join("cache"));
     assert!(!schematics.is_shown(&instance, Some("1.21.1")).await);
@@ -542,12 +521,11 @@ async fn the_section_shows_with_create_or_with_a_schematic_in_the_folder() {
     add_create(&instance);
     assert!(!schematics.is_shown(&instance, None).await);
     assert!(schematics.is_shown(&instance, Some("1.21.1")).await);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn an_import_copies_schematics_under_free_names_and_refuses_other_files() {
-    let dir = scratch("import");
+    let dir = Scratch::new("import");
     let instance = instance_in(&dir).await;
     let schematics = Schematics::new(shared(&dir), dir.join("cache"));
     let downloads = dir.join("downloads");
@@ -578,12 +556,11 @@ async fn an_import_copies_schematics_under_free_names_and_refuses_other_files() 
     assert_eq!(schematics.list(&instance).await.unwrap().len(), 2);
     assert_eq!(plain(" ..a:b?c. "), "a_b_c");
     assert_eq!(plain("..."), "schematic");
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn a_copy_that_fails_leaves_no_file_under_the_name_it_took() {
-    let dir = scratch("import-cut-off");
+    let dir = Scratch::new("import-cut-off");
     let folder = dir.join("schematics");
     fs::create_dir_all(&folder).unwrap();
     let unreadable = dir.join("folder.nbt");
@@ -600,12 +577,11 @@ fn a_copy_that_fails_leaves_no_file_under_the_name_it_took() {
     let copied = copy_new(&folder, "ship", &dir.join("ship.nbt")).unwrap();
     assert_eq!(copied, "ship.nbt");
     assert_eq!(fs::read(folder.join(&copied)).unwrap(), structure_nbt());
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn names_from_the_window_never_leave_the_folder_and_a_delete_removes_the_file() {
-    let dir = scratch("names");
+    let dir = Scratch::new("names");
     let instance = instance_in(&dir).await;
     let schematics = Schematics::new(shared(&dir), dir.join("cache"));
     let folder = Schematics::folder(&instance);
@@ -630,7 +606,6 @@ async fn names_from_the_window_never_leave_the_folder_and_a_delete_removes_the_f
     schematics.delete(&instance, "ship.nbt").await.unwrap();
     assert!(!folder.join("ship.nbt").exists());
     assert!(instance.folder().join("outside.nbt").exists());
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
