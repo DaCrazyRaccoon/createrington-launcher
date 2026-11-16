@@ -2531,6 +2531,7 @@ name = "launcher-content"
 version = "0.5.3"
 dependencies = [
  "launcher-api",
+ "launcher-testing",
  "log",
  "reqwest",
  "serde",

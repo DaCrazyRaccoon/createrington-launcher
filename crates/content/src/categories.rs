@@ -131,7 +131,7 @@ mod tests {
     async fn a_list_is_asked_for_once_per_kind() {
         let site = Site::open().await;
         site.page("/tag/category", TAGS);
-        let modrinth = Modrinth::at(&site.url()).unwrap();
+        let modrinth = Modrinth::at(&site.url("")).unwrap();
         let categories = Categories::new();
 
         let first = categories.get(&modrinth, &ContentKind::Mod).await.unwrap();
@@ -151,7 +151,7 @@ mod tests {
         let site = Site::open().await;
         site.once("/tag/category", 404, "", "");
         site.page("/tag/category", TAGS);
-        let modrinth = Modrinth::at(&site.url()).unwrap();
+        let modrinth = Modrinth::at(&site.url("")).unwrap();
         let categories = Categories::new();
 
         assert!(categories.get(&modrinth, &ContentKind::Mod).await.is_err());

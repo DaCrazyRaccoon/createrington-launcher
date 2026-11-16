@@ -21,4 +21,5 @@ tokio = { workspace = true, features = ["rt", "sync", "time"] }
 ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "time"] }
+launcher-testing = { path = "../testing" }
+tokio = { workspace = true, features = ["macros", "rt", "time"] }

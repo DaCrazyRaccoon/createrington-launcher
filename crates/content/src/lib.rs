@@ -45,7 +45,7 @@ mod tests {
         let modrinth_site = Site::open().await;
         modrinth_site.page("/search", MODRINTH_SEARCH);
         modrinth_site.page("/version/uMOpc5uV", MODRINTH_VERSION);
-        let modrinth = Modrinth::at(&modrinth_site.url()).unwrap();
+        let modrinth = Modrinth::at(&modrinth_site.url("")).unwrap();
         let app_site = Site::open().await;
         app_site.page("/api/launcher/content/search", APP_SEARCH);
         app_site.page("/api/launcher/content/files/7064120", APP_FILE);

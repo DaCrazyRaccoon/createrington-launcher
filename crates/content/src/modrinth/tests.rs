@@ -9,7 +9,7 @@ use super::{
     versions::{Hashes, VersionFile},
     *,
 };
-use crate::testing::Site;
+use crate::testing::{lines_of, Site};
 
 const SEARCH: &str = r#"{"hits":[
         {"project_id":"AANobbMI","project_type":"mod","slug":"sodium","author":"jellysquid3","title":"Sodium","description":"A high-performance rendering engine.","categories":["neoforge","optimization"],"downloads":238232231,"icon_url":"https://cdn.modrinth.com/data/AANobbMI/icon_96.webp"},
@@ -36,7 +36,7 @@ const VERSIONS: &str = r#"[
     ]"#;
 
 fn modrinth(site: &Site) -> Modrinth {
-    Modrinth::at(&site.url()).unwrap()
+    Modrinth::at(&site.url("")).unwrap()
 }
 
 fn query(text: &str, kind: ContentKind) -> ContentQuery {
@@ -91,14 +91,14 @@ async fn search_asks_with_facets_and_names_the_launcher() {
             total_pages: 1059
         }
     );
-    let targets = site.targets();
+    let targets = lines_of(&site);
     assert_eq!(
         targets,
         [
             r#"GET /search?query=sodium&facets=[["project_type:mod"],["versions:1.21.1"],["categories:neoforge"]]&index=relevance&offset=40&limit=20"#
         ]
     );
-    let head = &site.requests()[0];
+    let head = &site.requests()[0].head;
     let user_agent = head
         .lines()
         .find_map(|line| line.strip_prefix("user-agent: "))
@@ -121,7 +121,7 @@ async fn search_without_text_lists_the_most_downloaded_and_a_pack_has_no_loader(
         .unwrap();
 
     assert_eq!(
-        site.targets(),
+        lines_of(&site),
         [
             r#"GET /search?query=&facets=[["project_type:resourcepack"],["versions:1.21.1"]]&index=downloads&offset=40&limit=20"#
         ]
@@ -160,7 +160,7 @@ async fn pack_search_names_every_loader_of_the_fit_in_one_group_and_no_version()
         "https://modrinth.com/modpack/fabulously-optimized"
     );
     assert_eq!(
-        site.targets(),
+        lines_of(&site),
         [
             r#"GET /search?query=optimized&facets=[["project_type:modpack"],["categories:neoforge","categories:fabric"],["categories:optimization"]]&index=relevance&offset=0&limit=20"#
         ]
@@ -187,7 +187,7 @@ async fn pack_search_narrows_to_the_picked_loader_and_version_within_the_fit() {
     modrinth.search_packs(&query, &fit()).await.unwrap();
 
     assert_eq!(
-        site.targets(),
+        lines_of(&site),
         [
             r#"GET /search?query=&facets=[["project_type:modpack"],["categories:fabric"],["versions:1.20.1"]]&index=downloads&offset=0&limit=20"#
         ]
@@ -212,7 +212,7 @@ async fn pack_search_narrows_to_the_picked_loader_and_version_within_the_fit() {
         assert_eq!(found.pagination.total, 0);
     }
     assert_eq!(
-        site.targets().len(),
+        lines_of(&site).len(),
         1,
         "a loader or version outside the fit asks nothing"
     );
@@ -275,7 +275,7 @@ async fn filters_become_facets_and_the_sort_its_index() {
         .unwrap();
 
     assert_eq!(
-        site.targets(),
+        lines_of(&site),
         [
             r#"GET /search?query=chest&facets=[["project_type:mod"],["versions:1.21.1"],["categories:neoforge"],["categories:storage"],["categories:utility"],["client_side:required","client_side:optional"],["server_side:optional","server_side:unsupported"]]&index=newest&offset=40&limit=20"#,
             r#"GET /search?query=chest&facets=[["project_type:mod"],["versions:1.21.1"],["categories:neoforge"],["categories:storage"],["categories:utility"],["server_side:required","server_side:optional"],["client_side:optional","client_side:unsupported"]]&index=newest&offset=40&limit=20"#,
@@ -300,7 +300,7 @@ async fn a_license_open_source_and_an_age_become_facets_for_every_kind() {
 
     modrinth(&site).search(&query).await.unwrap();
 
-    let target = &site.targets()[0];
+    let target = &lines_of(&site)[0];
     assert!(
         target.starts_with(r#"GET /search?query=&facets=[["project_type:resourcepack"],["versions:1.21.1"],["license:MIT"],["open_source:true"],["modified_timestamp>="#),
         "{target}"
@@ -321,7 +321,7 @@ async fn no_more_categories_are_sent_than_curseforge_takes() {
 
     modrinth(&site).search(&query).await.unwrap();
 
-    let target = &site.targets()[0];
+    let target = &lines_of(&site)[0];
     assert!(target.contains(r#"["categories:c10"]"#), "{target}");
     assert!(!target.contains(r#"["categories:c11"]"#), "{target}");
 }
@@ -386,7 +386,7 @@ async fn categories_are_the_tags_headed_categories_of_the_kind_with_readable_nam
 async fn projects_are_found_by_id_in_one_search_and_unlisted_ones_looked_up() {
     let site = Site::open().await;
     site.page("/search", SEARCH);
-    site.page("/projects", &format!("[{PACK_PROJECT}]"));
+    site.page("/projects", format!("[{PACK_PROJECT}]"));
 
     let found = modrinth(&site)
         .projects(&["HVnmMxH1", "AANobbMI", "1KVo5zza", "AANobbMI", "gone0000"])
@@ -407,7 +407,7 @@ async fn projects_are_found_by_id_in_one_search_and_unlisted_ones_looked_up() {
         "https://modrinth.com/modpack/fabulously-optimized"
     );
     assert_eq!(
-        site.targets(),
+        lines_of(&site),
         [
             r#"GET /search?facets=[["project_id:HVnmMxH1","project_id:AANobbMI","project_id:1KVo5zza","project_id:gone0000"]]&limit=4"#,
             r#"GET /projects?ids=["HVnmMxH1","gone0000"]"#
@@ -456,7 +456,7 @@ async fn details_hold_everything_the_site_tells_and_the_author_from_the_listing(
     assert!(details.updated_at.is_some());
     assert_eq!(details.gallery.len(), 2);
     assert_eq!(
-        site.targets(),
+        lines_of(&site),
         [
             "GET /project/sodium",
             r#"GET /search?facets=[["project_id:AANobbMI"]]&limit=1"#
@@ -479,7 +479,7 @@ async fn files_are_filtered_by_the_target_paged_and_read_with_their_dependencies
     let site = Site::open().await;
     site.page("/project/AANobbMI", PROJECT);
     site.page("/project/AANobbMI/version", VERSIONS);
-    site.page("/versions", &format!("[{DEPENDENCY_VERSION}]"));
+    site.page("/versions", format!("[{DEPENDENCY_VERSION}]"));
     let target = ContentTarget {
         minecraft_version: Some("1.21.1".into()),
         loader: Some(ContentLoader::Neoforge),
@@ -540,7 +540,7 @@ async fn files_are_filtered_by_the_target_paged_and_read_with_their_dependencies
     );
     assert!(file.dependencies[2].required);
     assert_eq!(
-        site.targets(),
+        lines_of(&site),
         [
             "GET /project/AANobbMI",
             r#"GET /project/AANobbMI/version?game_versions=["1.21.1"]&loaders=["neoforge"]"#,
@@ -570,7 +570,7 @@ async fn files_are_filtered_by_the_target_paged_and_read_with_their_dependencies
         .await
         .unwrap();
     assert_eq!(
-        site.targets()[3..],
+        lines_of(&site)[3..],
         [
             "GET /project/AANobbMI".to_owned(),
             "GET /project/AANobbMI/version".to_owned(),
@@ -584,14 +584,14 @@ async fn files_are_filtered_by_the_target_paged_and_read_with_their_dependencies
 async fn a_dependency_whose_version_is_gone_is_left_out() {
     let site = Site::open().await;
     let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
-    site.page("/version/uMOpc5uV", &versions[0].to_string());
+    site.page("/version/uMOpc5uV", versions[0].to_string());
     site.page("/versions", "[]");
 
     let file = modrinth(&site).file("uMOpc5uV").await.unwrap();
 
     assert_eq!(file.dependencies.len(), 2);
     assert_eq!(
-        site.targets(),
+        lines_of(&site),
         ["GET /version/uMOpc5uV", r#"GET /versions?ids=["someVers"]"#]
     );
 }
@@ -601,7 +601,7 @@ async fn files_of_a_project_of_an_unknown_kind_are_not_listed_but_a_modpacks_are
     let site = Site::open().await;
     site.page(
         "/project/plugin00",
-        &MODPACK_PROJECT
+        MODPACK_PROJECT
             .replace("1KVo5zza", "plugin00")
             .replace("\"modpack\"", "\"plugin\""),
     );
@@ -630,7 +630,7 @@ async fn files_of_a_project_of_an_unknown_kind_are_not_listed_but_a_modpacks_are
         .unwrap();
 
     assert!(listed.files.is_empty());
-    assert_eq!(site.targets()[2], "GET /project/1KVo5zza/version");
+    assert_eq!(lines_of(&site)[2], "GET /project/1KVo5zza/version");
 }
 
 #[tokio::test]
@@ -655,7 +655,7 @@ async fn an_id_that_is_not_modrinths_names_nothing_without_a_request() {
     let found = modrinth.projects(&["a/b", "AANobbMI"]).await.unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(
-        site.targets(),
+        lines_of(&site),
         [r#"GET /search?facets=[["project_id:AANobbMI"]]&limit=1"#]
     );
 }
@@ -673,7 +673,7 @@ async fn pages_are_asked_for_within_what_a_site_accepts() {
     let found = modrinth(&site).search(&query).await.unwrap();
 
     assert_eq!(found.pagination.limit, 50);
-    assert!(site.targets()[0].ends_with("&offset=50&limit=50"));
+    assert!(lines_of(&site)[0].ends_with("&offset=50&limit=50"));
 }
 
 #[tokio::test]
@@ -716,7 +716,7 @@ async fn files_of_a_resource_pack_are_not_filtered_by_a_loader() {
     assert!(listed.files.is_empty());
     assert_eq!(listed.pagination.total_pages, 0);
     assert_eq!(
-        site.targets()[1],
+        lines_of(&site)[1],
         r#"GET /project/HVnmMxH1/version?game_versions=["1.21.1"]"#
     );
 }
@@ -747,7 +747,7 @@ async fn mods_for_quilt_are_asked_for_quilt_or_fabric_and_a_quilt_modpack_for_qu
         .await
         .unwrap();
 
-    let targets = site.targets();
+    let targets = lines_of(&site);
     assert_eq!(
         targets[0],
         r#"GET /search?query=sodium&facets=[["project_type:mod"],["versions:1.21.1"],["categories:quilt","categories:fabric"]]&index=relevance&offset=40&limit=20"#
@@ -779,8 +779,8 @@ async fn files_of_a_missing_project_are_not_found() {
 async fn one_file_is_read_by_its_version_id() {
     let site = Site::open().await;
     let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
-    site.page("/version/uMOpc5uV", &versions[0].to_string());
-    site.page("/version/noFiles0", &versions[2].to_string());
+    site.page("/version/uMOpc5uV", versions[0].to_string());
+    site.page("/version/noFiles0", versions[2].to_string());
 
     let file = modrinth(&site).file("uMOpc5uV").await.unwrap();
     assert_eq!(file.id, "uMOpc5uV");
@@ -798,7 +798,7 @@ async fn files_are_read_by_their_version_ids_at_once_and_answered_in_the_order_a
     let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
     site.page(
         "/versions",
-        &serde_json::Value::Array(vec![versions[2].clone(), versions[0].clone()]).to_string(),
+        serde_json::Value::Array(vec![versions[2].clone(), versions[0].clone()]).to_string(),
     );
 
     let files = modrinth(&site)
@@ -809,7 +809,7 @@ async fn files_are_read_by_their_version_ids_at_once_and_answered_in_the_order_a
     assert_eq!(files.len(), 1, "a version without a file is left out");
     assert_eq!(files[0].id, "uMOpc5uV");
     assert_eq!(files[0].dependencies.len(), 2);
-    let requests = site.targets();
+    let requests = lines_of(&site);
     assert_eq!(requests.len(), 2);
     assert_eq!(
         requests[0], r#"GET /versions?ids=["uMOpc5uV","noFiles0","zzzzzzzz"]"#,
@@ -851,11 +851,11 @@ async fn dependencies_named_by_version_are_looked_up_in_one_batch() {
     let needed: serde_json::Value = serde_json::from_str(DEPENDENCY_VERSION).unwrap();
     site.page(
         "/versions?ids=%5B%22aaaaaaaa%22%2C%22bbbbbbbb%22%2C%22cccccccc%22%5D",
-        &listed.to_string(),
+        listed.to_string(),
     );
     site.page(
         "/versions",
-        &serde_json::Value::Array(vec![needed, other]).to_string(),
+        serde_json::Value::Array(vec![needed, other]).to_string(),
     );
 
     let files = modrinth(&site)
@@ -877,7 +877,7 @@ async fn dependencies_named_by_version_are_looked_up_in_one_batch() {
     );
     assert_eq!(projects(&files[1]), ["ByVersio", "OtherPrj"]);
     assert_eq!(projects(&files[2]), ["OtherPrj"]);
-    let requests = site.targets();
+    let requests = lines_of(&site);
     assert_eq!(
         requests.len(),
         2,
@@ -893,8 +893,8 @@ async fn dependencies_named_by_version_are_looked_up_in_one_batch() {
 async fn a_changelog_is_read_from_the_version_of_its_project_alone() {
     let site = Site::open().await;
     let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
-    site.page("/version/uMOpc5uV", &versions[0].to_string());
-    site.page("/version/jfHZ5pyN", &versions[1].to_string());
+    site.page("/version/uMOpc5uV", versions[0].to_string());
+    site.page("/version/jfHZ5pyN", versions[1].to_string());
     let modrinth = modrinth(&site);
 
     let changelog = modrinth.changelog("AANobbMI", "uMOpc5uV").await.unwrap();
@@ -913,7 +913,7 @@ async fn a_changelog_is_read_from_the_version_of_its_project_alone() {
     assert_eq!(
         requests
             .iter()
-            .filter(|head| head.contains("/version/"))
+            .filter(|request| request.target.contains("/version/"))
             .count(),
         3,
         "no dependency is asked for, and an odd ID goes nowhere"
@@ -929,7 +929,7 @@ async fn newest_versions_are_asked_by_hash_at_once_and_only_a_newer_one_is_named
         "bbbb": versions[1],
         "cccc": versions[2],
     });
-    site.page("/version_files/update", &answer.to_string());
+    site.page("/version_files/update", answer.to_string());
     let installed = |file_id: &str, sha1: &str, kind: ContentKind| InstalledContent {
         project_id: "AANobbMI".into(),
         file_id: file_id.into(),
@@ -976,7 +976,7 @@ async fn newest_versions_are_asked_by_hash_at_once_and_only_a_newer_one_is_named
         ]
     );
     assert_eq!(
-        site.targets(),
+        lines_of(&site),
         ["POST /version_files/update", "POST /version_files/update"]
     );
     assert!(modrinth(&site)
@@ -984,7 +984,7 @@ async fn newest_versions_are_asked_by_hash_at_once_and_only_a_newer_one_is_named
         .await
         .unwrap()
         .is_empty());
-    assert_eq!(site.targets().len(), 2);
+    assert_eq!(lines_of(&site).len(), 2);
 }
 
 #[tokio::test]
@@ -996,11 +996,11 @@ async fn a_file_above_the_level_is_not_offered_an_older_one_that_meets_it() {
     newer_beta["date_published"] = serde_json::json!("2026-09-01T00:00:00Z");
     site.page(
         "/version_files/update",
-        &serde_json::json!({ "aaaa": versions[0], "bbbb": versions[0] }).to_string(),
+        serde_json::json!({ "aaaa": versions[0], "bbbb": versions[0] }).to_string(),
     );
     site.page(
         "/version_files",
-        &serde_json::json!({ "aaaa": newer_beta, "bbbb": versions[1] }).to_string(),
+        serde_json::json!({ "aaaa": newer_beta, "bbbb": versions[1] }).to_string(),
     );
     let installed = |file_id: &str, sha1: &str| InstalledContent {
         project_id: "AANobbMI".into(),
@@ -1028,7 +1028,7 @@ async fn a_file_above_the_level_is_not_offered_an_older_one_that_meets_it() {
         .collect();
     assert_eq!(offered, [("jfHZ5pyN", "uMOpc5uV")]);
     assert_eq!(
-        site.targets(),
+        lines_of(&site),
         ["POST /version_files/update", "POST /version_files"]
     );
 }
@@ -1047,8 +1047,8 @@ async fn files_are_identified_by_hash_at_once_as_the_file_that_carries_the_hash(
         BETA: versions[1],
         STRAY: versions[2],
     });
-    site.page("/version_files", &answer.to_string());
-    site.page("/versions", &format!("[{DEPENDENCY_VERSION}]"));
+    site.page("/version_files", answer.to_string());
+    site.page("/versions", format!("[{DEPENDENCY_VERSION}]"));
     site.page("/search", SEARCH);
     let hashed = |sha1: &str| HashedFile {
         sha1: sha1.into(),
@@ -1092,17 +1092,16 @@ async fn files_are_identified_by_hash_at_once_as_the_file_that_carries_the_hash(
     assert_eq!(identified[2].file.id, "jfHZ5pyN");
     assert_eq!(identified[2].version.as_deref(), Some("beta"));
     let requests = site.requests();
-    assert!(requests[0].starts_with("POST /version_files "));
-    assert!(
-        requests[0].ends_with(&format!(
+    assert!(requests[0].head.starts_with("POST /version_files "));
+    assert_eq!(
+        requests[0].body_text(),
+        format!(
             r#"{{"hashes":["{PRIMARY}","dddd","{SOURCES}","{BETA}","{STRAY}"],"algorithm":"sha1"}}"#
-        )),
-        "{}",
-        requests[0]
+        )
     );
     assert!(requests
         .iter()
-        .any(|request| request.starts_with("GET /search?")));
+        .any(|request| request.head.starts_with("GET /search?")));
     let before = site.requests().len();
     assert!(modrinth(&site)
         .identify(&[hashed("")])
@@ -1146,7 +1145,7 @@ async fn an_exhausted_window_is_waited_out_before_the_next_request() {
         "/version/jfHZ5pyN",
         200,
         "X-Ratelimit-Limit: 300\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: 1\r\n",
-        &versions[1].to_string(),
+        versions[1].to_string(),
     );
     let modrinth = modrinth(&site);
 
@@ -1164,7 +1163,7 @@ async fn a_refusal_for_the_rate_limit_is_asked_again_once() {
     let site = Site::open().await;
     let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
     site.once("/version/jfHZ5pyN", 429, "X-Ratelimit-Reset: 1\r\n", "");
-    site.page("/version/jfHZ5pyN", &versions[1].to_string());
+    site.page("/version/jfHZ5pyN", versions[1].to_string());
     let modrinth = modrinth(&site);
 
     let started = Instant::now();
@@ -1192,7 +1191,7 @@ async fn a_window_that_is_too_long_to_wait_for_is_refused_at_once() {
         "/version/jfHZ5pyN",
         200,
         "X-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: 3600\r\n",
-        &versions[1].to_string(),
+        versions[1].to_string(),
     );
     let modrinth = modrinth(&site);
 
@@ -1220,7 +1219,7 @@ async fn an_absurd_reset_is_refused_instead_of_overflowing_the_clock() {
         "/version/jfHZ5pyN",
         200,
         "X-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: 18446744073709551615\r\n",
-        &versions[1].to_string(),
+        versions[1].to_string(),
     );
     let refused = modrinth(&site);
 
@@ -1279,7 +1278,7 @@ async fn a_pack_file_is_known_by_its_hash_with_the_project_it_belongs_to() {
         }
     );
     assert_eq!(
-        site.targets()[0],
+        lines_of(&site)[0],
         format!("GET /version_file/{PACK}?algorithm=sha1")
     );
 
@@ -1287,7 +1286,7 @@ async fn a_pack_file_is_known_by_its_hash_with_the_project_it_belongs_to() {
     const GONE: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     site.page(
         &format!("/version_file/{GONE}"),
-        &PACK_VERSION.replace("1KVo5zza", "goneProj"),
+        PACK_VERSION.replace("1KVo5zza", "goneProj"),
     );
     assert_eq!(
         modrinth.pack_of(GONE).await.unwrap(),
