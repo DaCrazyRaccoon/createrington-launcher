@@ -161,6 +161,7 @@ fn png(picture: &[u8]) -> Result<Vec<u8>, image::ImageError> {
 #[cfg(test)]
 mod tests {
     use image::{ImageReader, Rgba};
+    use launcher_testing::{Scratch, Site};
 
     use super::*;
 
@@ -207,43 +208,23 @@ mod tests {
 
     #[tokio::test]
     async fn the_bundled_icon_is_written_as_it_is() {
-        let dir = std::env::temp_dir().join(format!("launcher-bundled-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("bundled");
         let png = picture(16, 16, ImageFormat::Png);
 
         let path = Icons::new(&dir).unwrap().bundled(&png).await.unwrap();
 
         assert_eq!(path, dir.join("launcher.png"));
         assert_eq!(std::fs::read(&path).unwrap(), png);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn icon_is_downloaded_and_written_under_its_key() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let body = picture(32, 32, ImageFormat::Png);
-        tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut request = [0; 1024];
-            let _ = stream.read(&mut request).await.unwrap();
-            let head = format!(
-                "HTTP/1.1 200 OK\r\ncontent-type: image/png\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-                body.len()
-            );
-            stream.write_all(head.as_bytes()).await.unwrap();
-            stream.write_all(&body).await.unwrap();
-        });
-        let dir = std::env::temp_dir().join(format!("launcher-icons-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let site = Site::open().await;
+        site.page("/pack.png", picture(32, 32, ImageFormat::Png));
+        let dir = Scratch::new("icons");
 
         let icons = Icons::new(&dir).unwrap();
-        let path = icons
-            .icon("abc", &format!("http://{address}/pack.png"))
-            .await
-            .unwrap();
+        let path = icons.icon("abc", &site.url("/pack.png")).await.unwrap();
 
         assert_eq!(path, dir.join(format!("abc.{ICON_EXTENSION}")));
         assert!(std::fs::metadata(&path).unwrap().len() > 0);
@@ -251,6 +232,5 @@ mod tests {
         icons.forget("abc").await.unwrap();
         assert!(!path.exists());
         icons.forget("abc").await.unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
