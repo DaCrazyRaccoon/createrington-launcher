@@ -2490,8 +2490,10 @@ dependencies = [
 name = "launcher-api"
 version = "0.5.3"
 dependencies = [
+ "form_urlencoded",
  "httpdate",
  "log",
+ "percent-encoding",
  "reqwest",
  "serde",
  "serde_json",

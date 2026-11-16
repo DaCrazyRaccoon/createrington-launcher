@@ -8,8 +8,10 @@ publish.workspace = true
 bindings = ["dep:ts-rs"]
 
 [dependencies]
+form_urlencoded = "1"
 httpdate = "1"
 log.workspace = true
+percent-encoding = "2"
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
