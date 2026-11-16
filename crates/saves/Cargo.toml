@@ -8,18 +8,18 @@ publish.workspace = true
 bindings = ["dep:ts-rs", "launcher-install/bindings"]
 
 [dependencies]
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+chrono = { workspace = true, features = ["clock"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 launcher-install = { path = "../install" }
-log = "0.4"
+log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-thiserror = "2"
-tokio = { version = "1", features = ["fs", "rt"] }
-trash = "5"
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "rt"] }
+trash.workspace = true
 ts-rs = { workspace = true, optional = true }
-zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { workspace = true, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 launcher-core = { path = "../core" }
-tokio = { version = "1", features = ["fs", "macros", "rt", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["fs", "macros", "rt", "rt-multi-thread"] }

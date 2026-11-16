@@ -50,15 +50,15 @@ launcher-screenshots = { path = "../crates/screenshots" }
 launcher-servers = { path = "../crates/servers" }
 launcher-shortcuts = { path = "../crates/shortcuts" }
 tauri = { version = "2", features = [] }
-tokio = { version = "1", features = ["macros"] }
+tokio = { workspace = true, features = ["macros"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls"] }
 serde.workspace = true
 serde_json.workspace = true
-log = "0.4"
+log.workspace = true
 percent-encoding = "2"
 tauri-plugin-log = "2"
-thiserror = "2"
+thiserror.workspace = true
 ts-rs = { workspace = true, optional = true }

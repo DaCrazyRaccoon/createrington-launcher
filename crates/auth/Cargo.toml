@@ -10,22 +10,22 @@ bindings = ["dep:ts-rs", "launcher-api/bindings", "launcher-core/bindings"]
 [dependencies]
 launcher-api = { path = "../api" }
 launcher-core = { path = "../core" }
-base64 = "0.22"
-chrono = { version = "0.4", default-features = false, features = ["alloc"] }
+base64.workspace = true
+chrono = { workspace = true, features = ["alloc"] }
 getrandom = "0.3"
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
-thiserror = "2"
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 ts-rs = { workspace = true, optional = true }
 url = "2"
-log = "0.4"
+log.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
