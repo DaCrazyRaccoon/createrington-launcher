@@ -37,6 +37,10 @@ const ACCOUNTS_FILE: &str = "accounts.json";
 const TOKENS_DIR: &str = "tokens";
 const SHORTCUT_ICONS: &str = "shortcuts";
 
+#[expect(
+    clippy::expect_used,
+    reason = "the window cannot open, so the launcher has nothing to show the error in"
+)]
 pub fn run() {
     let startup = Startup::begin();
     plugins::log_panics();
