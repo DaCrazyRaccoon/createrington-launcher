@@ -89,25 +89,28 @@ impl ApiClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{client::tests::serve, error::ErrorCode};
+    use crate::{
+        client::tests::{sent, serve},
+        error::ErrorCode,
+    };
 
     const SESSION: &str = r#"{"success":true,"data":{"accessToken":"access","expiresIn":900,"refreshToken":"refresh-2","player":{"minecraftUuid":"01234567-89ab-cdef-0123-456789abcdef","minecraftUsername":"saunhardy"}}}"#;
 
     #[tokio::test]
     async fn challenge_returns_the_server_id() {
         let body = r#"{"success":true,"data":{"serverId":"abc123","expiresIn":60}}"#;
-        let (api, request) = serve(200, body).await;
+        let (api, site) = serve(200, body).await;
 
         let challenge = api.challenge().await.ok().unwrap();
         assert_eq!(challenge.server_id, "abc123");
-        let request = request.await.unwrap();
+        let request = sent(&site).remove(0);
         assert!(request.starts_with("POST /api/launcher/auth/challenge "));
         assert!(request.ends_with("{}"));
     }
 
     #[tokio::test]
     async fn verify_sends_the_claim_and_reads_the_session() {
-        let (api, request) = serve(200, SESSION).await;
+        let (api, site) = serve(200, SESSION).await;
 
         let session = api.verify("saunhardy", "abc123").await.ok().unwrap();
         assert_eq!(session.access_token, "access");
@@ -115,17 +118,17 @@ mod tests {
         assert_eq!(session.refresh_token, "refresh-2");
         assert_eq!(session.player.minecraft_username, "saunhardy");
 
-        let request = request.await.unwrap();
+        let request = sent(&site).remove(0);
         assert!(request.starts_with("POST /api/launcher/auth/verify "));
         assert!(request.ends_with(r#"{"username":"saunhardy","serverId":"abc123"}"#));
     }
 
     #[tokio::test]
     async fn refresh_sends_the_refresh_token() {
-        let (api, request) = serve(200, SESSION).await;
+        let (api, site) = serve(200, SESSION).await;
 
         assert!(api.refresh("refresh-1").await.is_ok());
-        let request = request.await.unwrap();
+        let request = sent(&site).remove(0);
         assert!(request.starts_with("POST /api/launcher/auth/refresh "));
         assert!(request.ends_with(r#"{"refreshToken":"refresh-1"}"#));
     }
@@ -145,12 +148,9 @@ mod tests {
     #[tokio::test]
     async fn logout_needs_no_data_in_the_answer() {
         let body = r#"{"success":true,"message":"Logged out successfully"}"#;
-        let (api, request) = serve(200, body).await;
+        let (api, site) = serve(200, body).await;
 
         assert!(api.logout("refresh-1").await.is_ok());
-        assert!(request
-            .await
-            .unwrap()
-            .starts_with("POST /api/launcher/auth/logout "));
+        assert!(sent(&site)[0].starts_with("POST /api/launcher/auth/logout "));
     }
 }

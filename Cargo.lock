@@ -2492,6 +2492,7 @@ version = "0.5.3"
 dependencies = [
  "form_urlencoded",
  "httpdate",
+ "launcher-testing",
  "log",
  "percent-encoding",
  "reqwest",
