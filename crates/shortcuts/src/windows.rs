@@ -19,6 +19,7 @@ struct Com {
 
 impl Com {
     fn enter() -> Self {
+        // SAFETY: the call takes no pointer, and a success is balanced by `CoUninitialize` when this guard drops on the same thread.
         let result =
             unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
         Self {
@@ -30,6 +31,7 @@ impl Com {
 impl Drop for Com {
     fn drop(&mut self) {
         if self.initialized {
+            // SAFETY: `CoInitializeEx` succeeded on this thread when the guard was made, and this is its one matching call.
             unsafe { CoUninitialize() };
         }
     }
@@ -51,6 +53,7 @@ pub(crate) fn write(shortcut: &Shortcut, path: &Path) -> io::Result<()> {
         .collect::<Vec<_>>()
         .join(" ");
     let icon = shortcut.icon.as_deref().unwrap_or(&shortcut.program);
+    // SAFETY: `_com` keeps COM initialised on this thread for the whole block (when it is not, the first call fails), every string is an `HSTRING` that outlives its call, and the interfaces release themselves when they drop.
     unsafe {
         let link: IShellLinkW =
             CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(io::Error::other)?;
