@@ -2621,6 +2621,7 @@ dependencies = [
 name = "launcher-presence"
 version = "0.5.3"
 dependencies = [
+ "launcher-testing",
  "log",
  "serde",
  "serde_json",
