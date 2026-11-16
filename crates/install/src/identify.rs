@@ -71,7 +71,10 @@ impl Asking {
 }
 
 /// Which project and file each file put there by hand is, by its hashes: from the cache for a hash matched before, else from Modrinth first, since it answers for everyone, and CurseForge through the app only for what Modrinth said it does not know, now or within the day, each site only when `ask_modrinth` or `ask_app` allows and both within `IDENTIFY_TIMEOUT` together. The files of a pack that lists them by path and hash alone are matched the same way by the SHA-1 in `record`, on Modrinth only, without reading them. A match is kept by hash for good; a site's answer that it does not know a hash is kept for a day, and only that site is spared the question meanwhile. A site that fails or takes too long is logged and nothing is believed about the hashes it was asked about: while Modrinth is not answering, CurseForge is not asked either, so a file Modrinth publishes is never recorded as CurseForge's because of one outage. The hashes themselves are kept per file, so a file is read once until it changes. The entries are left as they are: the caller records the matches.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the two sites and the two switches are what the callers vary, a struct would be built for one call"
+)]
 pub(crate) async fn identify_entries(
     instance: &Path,
     entries: &[ContentEntry],
@@ -151,7 +154,6 @@ pub(crate) async fn identify_entries(
 }
 
 /// Which project and file each of `sha1s` is, as `identify_entries` says: from the cache, else Modrinth first and CurseForge through the app for the rest, within `IDENTIFY_TIMEOUT` together. `read` holds CurseForge's fingerprint of every hash read off a file: only those are asked on CurseForge, and only theirs come with the dependencies the cache keeps.
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn match_hashes(
     sha1s: &[String],
     read: &HashMap<String, u32>,

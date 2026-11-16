@@ -72,7 +72,10 @@ impl Game {
     }
 
     /// Starts the game as `play` does, once `allowed` lets it. `allowed` is asked after the game counts as running, so whatever it asks about and that checks `is_any_running` before it starts cannot start next to this game. The steps of `around` run while the game still counts as running: `before` once the pre-launch command has run, `after` once the game has ended and before the post-exit command.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the caller hands in each step of the launch where it happens, a struct would only rename them"
+    )]
     pub async fn play_when<Noted, Before, After>(
         &self,
         instance: &Instance,
