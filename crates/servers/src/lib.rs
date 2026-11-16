@@ -310,21 +310,14 @@ fn status_of(cached: Option<&CachedStatus>) -> ServerStatus {
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use launcher_core::config::Channel;
     use launcher_install::Instances;
+    use launcher_testing::Scratch;
 
     use super::*;
     use crate::list::tests::file;
-
-    fn scratch_dir(test: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("launcher-servers-{test}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
 
     fn servers_in(dir: &Path) -> Servers {
         Servers::new(&Layout::new(dir)).unwrap()
@@ -352,7 +345,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_games_servers_are_listed_in_order_with_their_stars() {
-        let dir = scratch_dir("list");
+        let dir = Scratch::new("list");
         let servers = servers_in(&dir);
         let instance = instance_with_list(
             &dir,
@@ -387,7 +380,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_server_that_two_modpacks_list_is_one_row_that_names_both() {
-        let dir = scratch_dir("twice");
+        let dir = Scratch::new("twice");
         let servers = servers_in(&dir);
         let first = instance_with_list(
             &dir,
@@ -423,7 +416,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_modpack_whose_list_cannot_be_read_is_skipped() {
-        let dir = scratch_dir("skipped");
+        let dir = Scratch::new("skipped");
         let servers = servers_in(&dir);
         let broken = instance_with_list(&dir, Channel::Dev, &[]).await;
         std::fs::write(broken.folder().join(SERVERS_FILE), [0x1f, 0x8b, 0x08]).unwrap();
@@ -441,7 +434,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_check_remembers_what_the_server_said_for_the_next_list() {
-        let dir = scratch_dir("check");
+        let dir = Scratch::new("check");
         let servers = servers_in(&dir);
         let port = crate::ping::tests::fake_server(
             r#"{"players":{"max":20,"online":1,"sample":[{"name":"matej","id":"069a79f4-44e9-4726-a5be-fca90e38aaf5"},{"name":"§7Hidden","id":"00000000-0000-0000-0000-000000000000"}]},"favicon":"data:image/png;base64,bmV3","description":"§6Hi"}"#,
@@ -498,7 +491,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_star_or_a_check_needs_a_real_address() {
-        let dir = scratch_dir("address");
+        let dir = Scratch::new("address");
         let servers = servers_in(&dir);
         assert!(matches!(
             servers.star("not an address", true).await,
