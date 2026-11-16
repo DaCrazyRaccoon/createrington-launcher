@@ -14,7 +14,7 @@ use super::site_of;
 use crate::error::{OpenFailure, ShellError};
 
 #[tauri::command]
-pub async fn instances_list(
+pub(crate) async fn instances_list(
     instances: State<'_, Instances>,
     startup: State<'_, Startup>,
 ) -> Result<Vec<Instance>, InstallFailure> {
@@ -24,7 +24,7 @@ pub async fn instances_list(
 }
 
 #[tauri::command]
-pub async fn instance_folder_open(
+pub(crate) async fn instance_folder_open(
     instance: InstanceId,
     app: AppHandle,
     instances: State<'_, Instances>,
@@ -38,7 +38,7 @@ pub async fn instance_folder_open(
 }
 
 #[tauri::command]
-pub async fn instance_of_pack(
+pub(crate) async fn instance_of_pack(
     slug: String,
     name: String,
     project: Option<InstanceProject>,
@@ -48,14 +48,14 @@ pub async fn instance_of_pack(
 }
 
 #[tauri::command]
-pub async fn minecraft_versions(
+pub(crate) async fn minecraft_versions(
     installers: State<'_, Installers>,
 ) -> Result<Vec<String>, InstallFailure> {
     Ok(installers.minecraft_versions().await?)
 }
 
 #[tauri::command]
-pub async fn loader_versions(
+pub(crate) async fn loader_versions(
     loader: LoaderKind,
     minecraft_version: String,
     installers: State<'_, Installers>,
@@ -66,7 +66,7 @@ pub async fn loader_versions(
 }
 
 #[tauri::command]
-pub async fn instance_create_custom(
+pub(crate) async fn instance_create_custom(
     name: String,
     minecraft_version: String,
     loader: Option<String>,
@@ -78,7 +78,7 @@ pub async fn instance_create_custom(
 }
 
 #[tauri::command]
-pub async fn instance_import_pack_file(
+pub(crate) async fn instance_import_pack_file(
     path: String,
     app: AppHandle,
     installers: State<'_, Installers>,
@@ -92,7 +92,7 @@ pub async fn instance_import_pack_file(
 }
 
 #[tauri::command]
-pub async fn pack_file_peek(
+pub(crate) async fn pack_file_peek(
     path: String,
     installers: State<'_, Installers>,
 ) -> Result<PackFilePreview, InstallFailure> {

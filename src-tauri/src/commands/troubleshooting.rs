@@ -22,7 +22,7 @@ use crate::{
 };
 
 #[tauri::command]
-pub fn data_open(app: AppHandle) -> Result<(), ShellFailure> {
+pub(crate) fn data_open(app: AppHandle) -> Result<(), ShellFailure> {
     let folder = app.path().app_local_data_dir().map_err(ShellError::from)?;
     app.opener()
         .open_path(folder.to_string_lossy(), None::<&str>)
@@ -31,12 +31,14 @@ pub fn data_open(app: AppHandle) -> Result<(), ShellFailure> {
 }
 
 #[tauri::command]
-pub async fn cache_usage(installers: State<'_, Installers>) -> Result<CacheUsage, InstallFailure> {
+pub(crate) async fn cache_usage(
+    installers: State<'_, Installers>,
+) -> Result<CacheUsage, InstallFailure> {
     Ok(installers.cache_usage().await)
 }
 
 #[tauri::command]
-pub async fn cache_clear(
+pub(crate) async fn cache_clear(
     installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<CacheUsage, InstallFailure> {
@@ -45,7 +47,7 @@ pub async fn cache_clear(
 }
 
 #[tauri::command]
-pub async fn java_remove(
+pub(crate) async fn java_remove(
     installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
@@ -53,7 +55,7 @@ pub async fn java_remove(
 }
 
 #[tauri::command]
-pub async fn diagnostics(
+pub(crate) async fn diagnostics(
     game: State<'_, Game>,
     installers: State<'_, Installers>,
     instances: State<'_, Instances>,
@@ -86,7 +88,7 @@ async fn pick_report_file(app: &AppHandle) -> Option<PathBuf> {
 }
 
 #[tauri::command]
-pub async fn diagnostics_save(
+pub(crate) async fn diagnostics_save(
     app: AppHandle,
     game: State<'_, Game>,
     installers: State<'_, Installers>,
@@ -107,7 +109,7 @@ pub async fn diagnostics_save(
 }
 
 #[tauri::command]
-pub async fn launcher_log_share(
+pub(crate) async fn launcher_log_share(
     game: State<'_, Game>,
     share: State<'_, LogShare>,
 ) -> Result<String, GameFailure> {
@@ -115,7 +117,7 @@ pub async fn launcher_log_share(
 }
 
 #[tauri::command]
-pub async fn launcher_settings_reset(
+pub(crate) async fn launcher_settings_reset(
     window: WebviewWindow,
     game: State<'_, Game>,
     presence: State<'_, Presence>,

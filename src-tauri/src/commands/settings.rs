@@ -36,10 +36,10 @@ impl Context {
     }
 }
 
-pub struct PendingSetAside(Mutex<Option<String>>);
+pub(crate) struct PendingSetAside(Mutex<Option<String>>);
 
 impl PendingSetAside {
-    pub fn new(kept: Option<&Path>) -> Self {
+    pub(crate) fn new(kept: Option<&Path>) -> Self {
         let name = kept
             .and_then(Path::file_name)
             .map(|name| name.to_string_lossy().into_owned());
@@ -48,7 +48,7 @@ impl PendingSetAside {
 }
 
 #[tauri::command]
-pub fn settings_set_aside_take(pending: State<'_, PendingSetAside>) -> Option<String> {
+pub(crate) fn settings_set_aside_take(pending: State<'_, PendingSetAside>) -> Option<String> {
     pending
         .0
         .lock()
@@ -57,12 +57,14 @@ pub fn settings_set_aside_take(pending: State<'_, PendingSetAside>) -> Option<St
 }
 
 #[tauri::command]
-pub async fn launcher_settings_get(game: State<'_, Game>) -> Result<LauncherValues, GameFailure> {
+pub(crate) async fn launcher_settings_get(
+    game: State<'_, Game>,
+) -> Result<LauncherValues, GameFailure> {
     Ok(game.launcher_settings().await)
 }
 
 #[tauri::command]
-pub async fn launcher_settings_save(
+pub(crate) async fn launcher_settings_save(
     change: LauncherChange,
     window: WebviewWindow,
     game: State<'_, Game>,
@@ -138,7 +140,7 @@ pub(super) fn apply(
 }
 
 #[tauri::command]
-pub async fn launcher_overrides_get(
+pub(crate) async fn launcher_overrides_get(
     instances: State<'_, Instances>,
     game: State<'_, Game>,
 ) -> Result<Overrides, GameFailure> {
@@ -147,7 +149,7 @@ pub async fn launcher_overrides_get(
 }
 
 #[tauri::command]
-pub async fn options_get(
+pub(crate) async fn options_get(
     instance: InstanceId,
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
@@ -159,7 +161,7 @@ pub async fn options_get(
 }
 
 #[tauri::command]
-pub async fn options_save(
+pub(crate) async fn options_save(
     instance: InstanceId,
     change: OptionsChange,
     instances: State<'_, Instances>,
@@ -174,11 +176,14 @@ pub async fn options_save(
 }
 
 #[tauri::command]
-pub async fn view_opening_get(game: State<'_, Game>) -> Result<Opening, GameFailure> {
+pub(crate) async fn view_opening_get(game: State<'_, Game>) -> Result<Opening, GameFailure> {
     Ok(game.opening().await)
 }
 
 #[tauri::command]
-pub async fn view_last_set(view: LastView, game: State<'_, Game>) -> Result<(), GameFailure> {
+pub(crate) async fn view_last_set(
+    view: LastView,
+    game: State<'_, Game>,
+) -> Result<(), GameFailure> {
     Ok(game.set_last_view(view).await?)
 }

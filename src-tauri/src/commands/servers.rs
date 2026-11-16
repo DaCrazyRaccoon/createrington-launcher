@@ -3,7 +3,7 @@ use launcher_servers::{ServerRow, ServerStatus, Servers, ServersFailure};
 use tauri::State;
 
 #[tauri::command]
-pub async fn servers_list(
+pub(crate) async fn servers_list(
     instances: State<'_, Instances>,
     servers: State<'_, Servers>,
 ) -> Result<Vec<ServerRow>, ServersFailure> {
@@ -12,7 +12,7 @@ pub async fn servers_list(
 }
 
 #[tauri::command]
-pub async fn server_check(
+pub(crate) async fn server_check(
     key: String,
     servers: State<'_, Servers>,
 ) -> Result<ServerStatus, ServersFailure> {
@@ -20,7 +20,7 @@ pub async fn server_check(
 }
 
 #[tauri::command]
-pub async fn server_star(
+pub(crate) async fn server_star(
     key: String,
     on: bool,
     servers: State<'_, Servers>,

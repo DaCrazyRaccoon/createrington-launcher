@@ -18,7 +18,7 @@ use crate::{
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
-pub struct ScreenshotRow {
+pub(crate) struct ScreenshotRow {
     #[serde(flatten)]
     screenshot: Screenshot,
     thumbnail_url: String,
@@ -34,7 +34,7 @@ fn screenshot_row(instance: &InstanceId, screenshot: Screenshot) -> ScreenshotRo
 }
 
 #[tauri::command]
-pub async fn screenshots_list(
+pub(crate) async fn screenshots_list(
     instance: InstanceId,
     instances: State<'_, Instances>,
     screenshots: State<'_, Screenshots>,
@@ -48,7 +48,7 @@ pub async fn screenshots_list(
 }
 
 #[tauri::command]
-pub async fn screenshot_delete(
+pub(crate) async fn screenshot_delete(
     instance: InstanceId,
     name: String,
     instances: State<'_, Instances>,
@@ -59,7 +59,7 @@ pub async fn screenshot_delete(
 }
 
 #[tauri::command]
-pub async fn screenshot_copy(
+pub(crate) async fn screenshot_copy(
     instance: InstanceId,
     name: String,
     instances: State<'_, Instances>,
@@ -70,7 +70,7 @@ pub async fn screenshot_copy(
 }
 
 #[tauri::command]
-pub async fn screenshot_save(
+pub(crate) async fn screenshot_save(
     instance: InstanceId,
     name: String,
     image: String,
@@ -90,7 +90,7 @@ fn videos_folder(app: &AppHandle) -> Result<PathBuf, ScreenshotsError> {
 }
 
 #[tauri::command]
-pub async fn video_save(
+pub(crate) async fn video_save(
     request: Request<'_>,
     app: AppHandle,
 ) -> Result<String, ScreenshotsFailure> {
@@ -109,7 +109,7 @@ pub async fn video_save(
 }
 
 #[tauri::command]
-pub async fn video_reveal(name: String, app: AppHandle) -> Result<(), OpenFailure> {
+pub(crate) async fn video_reveal(name: String, app: AppHandle) -> Result<(), OpenFailure> {
     let folder = videos_folder(&app)?;
     let path = launcher_screenshots::video_file(&folder, &name).await?;
     app.opener()
@@ -119,7 +119,7 @@ pub async fn video_reveal(name: String, app: AppHandle) -> Result<(), OpenFailur
 }
 
 #[tauri::command]
-pub async fn screenshot_reveal(
+pub(crate) async fn screenshot_reveal(
     instance: InstanceId,
     name: String,
     app: AppHandle,
@@ -135,7 +135,7 @@ pub async fn screenshot_reveal(
 }
 
 #[tauri::command]
-pub async fn screenshots_folder_open(
+pub(crate) async fn screenshots_folder_open(
     instance: InstanceId,
     app: AppHandle,
     instances: State<'_, Instances>,

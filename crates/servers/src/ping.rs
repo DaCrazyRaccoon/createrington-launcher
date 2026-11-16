@@ -53,7 +53,7 @@ pub enum PingError {
 }
 
 /// Asks the server at `target` for its status, the way the game's multiplayer screen does: a handshake naming the address the player typed, `named`, then a status request. The whole exchange has to finish within `timeout`.
-pub async fn ping(
+pub(crate) async fn ping(
     named: (&str, u16),
     target: (&str, u16),
     timeout: Duration,

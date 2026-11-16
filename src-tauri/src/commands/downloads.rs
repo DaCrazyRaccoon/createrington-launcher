@@ -4,12 +4,12 @@ use launcher_install::{
 use tauri::State;
 
 #[tauri::command]
-pub fn downloads_running(installers: State<'_, Installers>) -> RunningDownloads {
+pub(crate) fn downloads_running(installers: State<'_, Installers>) -> RunningDownloads {
     installers.downloads()
 }
 
 #[tauri::command]
-pub async fn downloads_history(
+pub(crate) async fn downloads_history(
     installers: State<'_, Installers>,
 ) -> Result<Vec<DownloadEntry>, InstallFailure> {
     let entries = installers
@@ -22,7 +22,7 @@ pub async fn downloads_history(
 }
 
 #[tauri::command]
-pub async fn downloads_forget(
+pub(crate) async fn downloads_forget(
     ids: Vec<i64>,
     installers: State<'_, Installers>,
 ) -> Result<(), InstallFailure> {
@@ -36,7 +36,7 @@ pub async fn downloads_forget(
 }
 
 #[tauri::command]
-pub async fn downloads_dropped(
+pub(crate) async fn downloads_dropped(
     item: DownloadItem,
     installers: State<'_, Installers>,
 ) -> Result<(), InstallFailure> {

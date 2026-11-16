@@ -24,7 +24,7 @@ pub(super) fn shown_modpack(instance: &Instance) -> Modpack {
 }
 
 #[tauri::command]
-pub async fn presence_page(
+pub(crate) async fn presence_page(
     instance: Option<InstanceId>,
     page: Page,
     instances: State<'_, Instances>,
@@ -39,6 +39,6 @@ pub async fn presence_page(
 }
 
 #[tauri::command]
-pub fn presence_leave(presence: State<'_, Presence>) {
+pub(crate) fn presence_leave(presence: State<'_, Presence>) {
     presence.leave();
 }

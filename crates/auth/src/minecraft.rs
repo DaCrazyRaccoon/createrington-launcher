@@ -33,7 +33,7 @@ pub struct Profile {
     pub offline: bool,
 }
 
-pub struct MinecraftToken {
+pub(crate) struct MinecraftToken {
     pub access_token: String,
     pub lifetime: Duration,
 }
@@ -93,7 +93,7 @@ impl From<ProfileResponse> for Profile {
     }
 }
 
-pub async fn login(
+pub(crate) async fn login(
     http: &Client,
     url: &str,
     xsts: &XstsToken,
@@ -113,7 +113,11 @@ pub async fn login(
 }
 
 /// `NotOwned` when the account has no Minecraft.
-pub async fn profile(http: &Client, url: &str, access_token: &str) -> Result<Profile, AuthError> {
+pub(crate) async fn profile(
+    http: &Client,
+    url: &str,
+    access_token: &str,
+) -> Result<Profile, AuthError> {
     let response = http.get(url).bearer_auth(access_token).send().await?;
     match response.status() {
         StatusCode::NOT_FOUND => Err(AuthError::NotOwned),
@@ -123,7 +127,7 @@ pub async fn profile(http: &Client, url: &str, access_token: &str) -> Result<Pro
 }
 
 /// Proves the player's identity to the server `server_id`, the way the game does on joining one.
-pub async fn join(
+pub(crate) async fn join(
     http: &Client,
     url: &str,
     access_token: &str,

@@ -55,7 +55,7 @@ pub fn read_server_list(bytes: &[u8]) -> Result<Vec<ListedServer>, NbtError> {
 }
 
 /// The server list of the game folder `folder`. A folder without the file has no servers.
-pub async fn load(folder: &Path) -> Result<Vec<ListedServer>, ListError> {
+pub(crate) async fn load(folder: &Path) -> Result<Vec<ListedServer>, ListError> {
     let path = folder.join(SERVERS_FILE);
     let file = match tokio::fs::File::open(&path).await {
         Ok(file) => file,

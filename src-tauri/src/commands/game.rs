@@ -27,13 +27,13 @@ const BACKING_UP_EVENT: &str = "backing-up";
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
-pub struct BackingUp {
+pub(crate) struct BackingUp {
     pub instance: InstanceId,
     pub worlds: u32,
 }
 
 #[tauri::command]
-pub async fn game_start(
+pub(crate) async fn game_start(
     instance: InstanceId,
     server: Option<String>,
     world: Option<String>,
@@ -171,22 +171,22 @@ pub async fn game_start(
 }
 
 #[tauri::command]
-pub fn game_status(instance: InstanceId, game: State<'_, Game>) -> bool {
+pub(crate) fn game_status(instance: InstanceId, game: State<'_, Game>) -> bool {
     game.is_running(&instance)
 }
 
 #[tauri::command]
-pub fn game_running(game: State<'_, Game>) -> Option<InstanceId> {
+pub(crate) fn game_running(game: State<'_, Game>) -> Option<InstanceId> {
     game.running()
 }
 
 #[tauri::command]
-pub fn game_stop(instance: InstanceId, game: State<'_, Game>) -> bool {
+pub(crate) fn game_stop(instance: InstanceId, game: State<'_, Game>) -> bool {
     game.stop(&instance)
 }
 
 #[tauri::command]
-pub async fn game_last_played(
+pub(crate) async fn game_last_played(
     instances: State<'_, Instances>,
     game: State<'_, Game>,
 ) -> Result<HashMap<InstanceId, u64>, InstallFailure> {
@@ -200,7 +200,7 @@ pub async fn game_last_played(
 }
 
 #[tauri::command]
-pub async fn game_playtime(
+pub(crate) async fn game_playtime(
     instance: InstanceId,
     instances: State<'_, Instances>,
     game: State<'_, Game>,
@@ -210,7 +210,7 @@ pub async fn game_playtime(
 }
 
 #[tauri::command]
-pub async fn log_share(
+pub(crate) async fn log_share(
     instance: InstanceId,
     instances: State<'_, Instances>,
     game: State<'_, Game>,

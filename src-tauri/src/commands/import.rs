@@ -30,12 +30,15 @@ async fn found(launcher: Launcher, folder: &str, auth: &Auth) -> Result<Found, I
 }
 
 #[tauri::command]
-pub async fn import_scan(launcher: Launcher, auth: State<'_, Auth>) -> Result<Scan, ImportFailure> {
+pub(crate) async fn import_scan(
+    launcher: Launcher,
+    auth: State<'_, Auth>,
+) -> Result<Scan, ImportFailure> {
     Ok(launcher_import::scan(&roots(launcher)?, launcher, &offers(&auth).await).await?)
 }
 
 #[tauri::command]
-pub async fn import_holdings(
+pub(crate) async fn import_holdings(
     launcher: Launcher,
     folder: String,
     auth: State<'_, Auth>,
@@ -50,7 +53,7 @@ pub async fn import_holdings(
 }
 
 #[tauri::command]
-pub async fn import_sizes(
+pub(crate) async fn import_sizes(
     launcher: Launcher,
     folder: String,
     auth: State<'_, Auth>,
@@ -67,7 +70,7 @@ pub async fn import_sizes(
 }
 
 #[tauri::command]
-pub async fn import_start(
+pub(crate) async fn import_start(
     launcher: Launcher,
     folder: String,
     kinds: Vec<Kind>,
@@ -98,7 +101,7 @@ pub async fn import_start(
 }
 
 #[tauri::command]
-pub async fn import_carry(
+pub(crate) async fn import_carry(
     instance: InstanceId,
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,

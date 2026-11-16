@@ -37,13 +37,13 @@ fn is_written(level: log::Level, target: &str, verbose: bool) -> bool {
             && OWN_TARGETS.iter().any(|own| target.starts_with(own)))
 }
 
-pub fn set_verbose(on: bool) {
+pub(crate) fn set_verbose(on: bool) {
     if VERBOSE.swap(on, Ordering::Relaxed) != on {
         log::info!("verbose logging is {}", if on { "on" } else { "off" });
     }
 }
 
-pub fn log() -> TauriPlugin<Wry> {
+pub(crate) fn log() -> TauriPlugin<Wry> {
     let file = TargetKind::LogDir {
         file_name: Some(LOG_FILE_NAME.into()),
     };
@@ -63,7 +63,7 @@ pub fn log() -> TauriPlugin<Wry> {
         .build()
 }
 
-pub fn launch_args() -> Vec<String> {
+pub(crate) fn launch_args() -> Vec<String> {
     std::env::args_os()
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
@@ -90,7 +90,7 @@ fn launch_again(app: &AppHandle, args: Vec<String>) {
     }
 }
 
-pub fn single_instance() -> TauriPlugin<Wry> {
+pub(crate) fn single_instance() -> TauriPlugin<Wry> {
     tauri::plugin::Builder::new("single-instance")
         .setup(|app, _| {
             match instance::claim(&window::layout(app)?.data(), &launch_args()) {
@@ -122,7 +122,7 @@ pub fn single_instance() -> TauriPlugin<Wry> {
         .build()
 }
 
-pub async fn forward_membership(
+pub(crate) async fn forward_membership(
     app: AppHandle,
     mut changes: tokio::sync::watch::Receiver<Option<Membership>>,
 ) {
@@ -136,7 +136,7 @@ pub async fn forward_membership(
     }
 }
 
-pub fn log_panics() {
+pub(crate) fn log_panics() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
         log::error!("launcher crashed: {panic}");
@@ -152,7 +152,7 @@ pub fn log_panics() {
     }));
 }
 
-pub fn note_crashes(note: CrashNote) {
+pub(crate) fn note_crashes(note: CrashNote) {
     if CRASH_NOTE.set(note).is_err() {
         log::warn!("crashes are already noted");
     }
