@@ -1,14 +1,10 @@
-use std::{fs, io, path::PathBuf};
+use std::{mem, path::PathBuf};
 
+use launcher_core::state::{self, Versioned};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
-use crate::{
-    error::StoreError,
-    membership::{plain_uuid, write_whole},
-    minecraft::Profile,
-};
-
-const FORMAT: u32 = 1;
+use crate::{error::StoreError, membership::plain_uuid, minecraft::Profile};
 
 /// One Minecraft account signed in on this machine, as the window lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +14,10 @@ pub struct Account {
     pub uuid: String,
     pub name: String,
     pub skin_url: Option<String>,
+    /// What a newer launcher keeps about the account, so that this one writes it back.
+    #[serde(flatten)]
+    #[cfg_attr(feature = "bindings", ts(skip))]
+    pub unknown: Map<String, Value>,
 }
 
 impl From<&Profile> for Account {
@@ -26,6 +26,7 @@ impl From<&Profile> for Account {
             uuid: plain_uuid(&profile.uuid),
             name: profile.name.clone(),
             skin_url: profile.skin_url.clone(),
+            unknown: Map::new(),
         }
     }
 }
@@ -35,13 +36,24 @@ impl From<&Profile> for Account {
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Accounts {
-    #[serde(default = "launcher_core::format::first")]
+    #[serde(default = "launcher_core::format::first", skip_serializing)]
     #[cfg_attr(feature = "bindings", ts(skip))]
     format: u32,
     #[serde(default)]
     pub active: Option<String>,
     #[serde(default)]
     pub accounts: Vec<Account>,
+    #[serde(flatten)]
+    #[cfg_attr(feature = "bindings", ts(skip))]
+    unknown: Map<String, Value>,
+}
+
+impl Versioned for Accounts {
+    const FORMAT: u32 = 1;
+
+    fn written_in(&self) -> u32 {
+        self.format
+    }
 }
 
 impl Accounts {
@@ -77,7 +89,10 @@ impl Accounts {
             .iter_mut()
             .find(|listed| listed.uuid == account.uuid)
         {
-            Some(listed) => *listed = account,
+            Some(listed) => {
+                let unknown = mem::take(&mut listed.unknown);
+                *listed = Account { unknown, ..account };
+            }
             None => self.accounts.push(account),
         }
     }
@@ -131,39 +146,23 @@ impl AccountsFile {
 
 impl AccountStore for AccountsFile {
     fn load(&self) -> Result<Accounts, StoreError> {
-        let json = match fs::read(&self.path) {
-            Ok(json) => json,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Accounts::default()),
-            Err(error) => return Err(StoreError::File(Box::new(error))),
-        };
-        match serde_json::from_slice::<Accounts>(&json) {
-            Ok(mut accounts) => {
-                if accounts.active_account().is_none() {
-                    accounts.active = None;
-                }
-                Ok(accounts)
-            }
-            Err(error) => {
-                log::warn!(
-                    "{} is not valid, starting over: {error}",
-                    self.path.display()
-                );
-                Ok(Accounts::default())
-            }
+        let mut accounts: Accounts =
+            state::read_to_change(&self.path).map_err(|error| StoreError::File(Box::new(error)))?;
+        if accounts.active_account().is_none() {
+            accounts.active = None;
         }
+        Ok(accounts)
     }
 
     fn save(&self, accounts: &Accounts) -> Result<(), StoreError> {
-        let accounts = Accounts {
-            format: accounts.format.max(FORMAT),
-            ..accounts.clone()
-        };
-        write_whole(&self.path, &accounts).map_err(|error| StoreError::File(Box::new(error)))
+        state::write(&self.path, accounts).map_err(|error| StoreError::File(Box::new(error)))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use launcher_testing::Scratch;
 
     use super::*;
@@ -173,6 +172,7 @@ mod tests {
             uuid: uuid.into(),
             name: uuid.to_uppercase(),
             skin_url: None,
+            unknown: Map::new(),
         }
     }
 
@@ -281,6 +281,56 @@ mod tests {
 
         fs::write(&path, b"{\"accounts\":").unwrap();
         assert_eq!(AccountsFile::at(&path).load().unwrap(), Accounts::default());
+    }
+
+    #[test]
+    fn a_list_that_holds_nothing_valid_is_kept_aside_before_a_new_one_is_written() {
+        let scratch = Scratch::new("aside");
+        let path = scratch.join("data").join("accounts.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, b"{\"accounts\":").unwrap();
+        let file = AccountsFile::at(&path);
+
+        assert_eq!(file.load().unwrap(), Accounts::default());
+        file.save(&listing(&["a"], "a")).unwrap();
+
+        let kept = scratch.join("data").join("accounts.json.broken");
+        assert_eq!(fs::read(kept).unwrap(), b"{\"accounts\":");
+        assert_eq!(file.load().unwrap().accounts, [account("a")]);
+    }
+
+    #[test]
+    fn what_a_newer_launcher_wrote_about_the_list_and_an_account_is_written_back() {
+        let scratch = Scratch::new("newer");
+        let path = scratch.join("data").join("accounts.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            br#"{"format":3,"active":"a","lastSwitch":1790000000,"accounts":[
+                {"uuid":"a","name":"A","skinUrl":null,"cape":"migrator"},
+                {"uuid":"b","name":"B","skinUrl":null}]}"#,
+        )
+        .unwrap();
+        let file = AccountsFile::at(&path);
+
+        let mut accounts = file.load().unwrap();
+        accounts.keep(Account {
+            name: "Renamed".into(),
+            ..account("a")
+        });
+        accounts.remove("b", None);
+        file.save(&accounts).unwrap();
+
+        let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({
+                "format": 3,
+                "active": "a",
+                "lastSwitch": 1790000000,
+                "accounts": [{"uuid": "a", "name": "Renamed", "skinUrl": null, "cape": "migrator"}],
+            })
+        );
     }
 
     #[test]
