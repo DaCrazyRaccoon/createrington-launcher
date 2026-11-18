@@ -3,6 +3,7 @@ use std::sync::{
     Arc, Mutex, PoisonError,
 };
 
+use launcher_core::files::blocking;
 use serde::Serialize;
 use tokio::sync::OnceCell;
 
@@ -177,7 +178,7 @@ impl CurseforgeKey {
         })?;
         let store = Arc::clone(&self.store);
         let key = key.to_owned();
-        blocking(move || store.save(&key)).await?;
+        blocking(crashed, move || store.save(&key)).await?;
         *self.site.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(site));
         self.refused.store(false, Ordering::Relaxed);
         log::info!("a CurseForge key was set, content is asked for directly");
@@ -187,7 +188,7 @@ impl CurseforgeKey {
     pub async fn clear(&self) -> Result<KeyStatus, KeyError> {
         self.ready().await;
         let store = Arc::clone(&self.store);
-        blocking(move || store.clear()).await?;
+        blocking(crashed, move || store.clear()).await?;
         *self.site.lock().unwrap_or_else(PoisonError::into_inner) = None;
         self.refused.store(false, Ordering::Relaxed);
         log::info!("the CurseForge key was removed, content is asked for through the app");
@@ -207,7 +208,7 @@ impl CurseforgeKey {
             .loaded
             .get_or_try_init(|| async {
                 let store = Arc::clone(&self.store);
-                let key = blocking(move || store.load()).await?;
+                let key = blocking(crashed, move || store.load()).await?;
                 let Some(key) = key else {
                     return Ok(());
                 };
@@ -227,12 +228,8 @@ impl CurseforgeKey {
     }
 }
 
-async fn blocking<T: Send + 'static>(
-    action: impl FnOnce() -> Result<T, KeyStoreError> + Send + 'static,
-) -> Result<T, KeyStoreError> {
-    tokio::task::spawn_blocking(action)
-        .await
-        .map_err(|error| KeyStoreError(format!("{STORE_CRASHED} ({error})").into()))?
+fn crashed(error: std::io::Error) -> KeyStoreError {
+    KeyStoreError(format!("{STORE_CRASHED} ({error})").into())
 }
 
 #[cfg(test)]
