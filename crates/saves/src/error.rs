@@ -1,9 +1,10 @@
 use std::io;
 
 use launcher_install::{InstallError, InstallFailureKind};
+use launcher_nbt::NbtError;
 use serde::Serialize;
 
-use crate::level::{NbtError, MAX_NAME_CHARS};
+use crate::level::MAX_NAME_CHARS;
 
 /// Why the worlds or the backups could not be listed, or a change to one of them was not made. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]

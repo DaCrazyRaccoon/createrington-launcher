@@ -2698,6 +2698,7 @@ dependencies = [
  "flate2",
  "jiff 1.0.1",
  "launcher-install",
+ "launcher-nbt",
  "launcher-testing",
  "log",
  "serde",
