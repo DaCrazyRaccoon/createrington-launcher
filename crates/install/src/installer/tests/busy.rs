@@ -4,13 +4,14 @@ use super::*;
 async fn second_install_is_refused_while_one_runs() {
     let InstallerSetup {
         installer,
-        site: _site,
+        site,
         root: _root,
         ..
-    } = installer("installer-twice").await;
+    } = custom_installer("installer-twice", "1.21.1", None).await;
+    let source = pack(&site);
     let running = installer.running.claim().unwrap();
 
-    let result = installer.modpack().install_game("1.21.1", None, None).await;
+    let result = installer.modpack().install(&source).await;
 
     assert!(matches!(result, Err(InstallError::InProgress)));
     assert!(installer.status().running);
@@ -56,15 +57,16 @@ async fn install_waits_for_another_launcher_and_says_so() {
         site,
         root,
         ..
-    } = installer("installer-wait").await;
+    } = custom_installer("installer-wait", "1.21.1", None).await;
     let installer = Arc::new(installer);
+    let source = pack(&site);
     let other = SharedLock::try_claim(&root.join("shared"))
         .unwrap()
         .unwrap();
 
     let install = tokio::spawn({
         let installer = installer.clone();
-        async move { installer.modpack().install_game("1.21.1", None, None).await }
+        async move { installer.modpack().install(&source).await }
     });
     until("the installer to wait", || {
         installer.status().waiting.is_some()
@@ -93,24 +95,25 @@ async fn install_that_waits_for_another_modpack_of_this_launcher_says_so() {
     let InstallersSetup {
         installers,
         site,
-        root,
+        root: _root,
         ..
     } = installers("installer-wait-modpack").await;
-    let first = installers.of(&first_instance(&root).await);
-    let second = installers.of(&another_instance(&root, "Test server").await);
+    let first = custom_in(&installers, "First", "1.21.1", None).await;
+    let second = custom_in(&installers, "Second", "1.21.1", None).await;
+    let source = Arc::new(pack(&site));
     site.hold("/all.json");
 
     let one = tokio::spawn({
-        let first = first.clone();
-        async move { first.modpack().install_game("1.21.1", None, None).await }
+        let (first, source) = (first.clone(), source.clone());
+        async move { first.modpack().install(source.as_ref()).await }
     });
     until("the request for the versions", || {
         site.asked_for("/all.json") > 0
     })
     .await;
     let two = tokio::spawn({
-        let second = second.clone();
-        async move { second.modpack().install_game("1.21.1", None, None).await }
+        let (second, source) = (second.clone(), source.clone());
+        async move { second.modpack().install(source.as_ref()).await }
     });
     until("the second installer to wait", || {
         second.status().waiting.is_some()
@@ -215,13 +218,14 @@ async fn cancel_ends_an_install_that_waits_for_another_launcher() {
         site,
         root,
         ..
-    } = installer("installer-cancel-wait").await;
+    } = custom_installer("installer-cancel-wait", "1.21.1", None).await;
+    let source = pack(&site);
     let other = SharedLock::try_claim(&root.join("shared"))
         .unwrap()
         .unwrap();
     assert!(!installer.cancel());
 
-    let mut install = Box::pin(installer.modpack().install_game("1.21.1", None, None));
+    let mut install = Box::pin(installer.modpack().install(&source));
     until_during(install.as_mut(), || installer.status().waiting.is_some()).await;
     assert!(installer.status().cancellable);
     assert!(installer.cancel());
@@ -232,11 +236,7 @@ async fn cancel_ends_an_install_that_waits_for_another_launcher() {
     assert!(!installer.cancel());
 
     drop(other);
-    installer
-        .modpack()
-        .install_game("1.21.1", None, None)
-        .await
-        .unwrap();
+    installer.modpack().install(&source).await.unwrap();
     let all = JAVA_BYTES + CLIENT_BYTES;
     assert_eq!(without_files(installer.status()), idle(all, all));
 }
