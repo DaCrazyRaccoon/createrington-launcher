@@ -19,6 +19,7 @@ bindings = [
 jiff.workspace = true
 launcher-api = { path = "../api" }
 launcher-content = { path = "../content" }
+launcher-core = { path = "../core" }
 launcher-install = { path = "../install" }
 log.workspace = true
 rusqlite = { workspace = true, features = ["bundled"] }

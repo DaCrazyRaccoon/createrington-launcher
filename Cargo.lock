@@ -2637,6 +2637,7 @@ dependencies = [
  "jiff 1.0.1",
  "launcher-api",
  "launcher-content",
+ "launcher-core",
  "launcher-install",
  "launcher-testing",
  "log",
