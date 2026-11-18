@@ -2,7 +2,12 @@ use super::*;
 
 #[tokio::test]
 async fn repair_finds_the_files_that_kept_their_size_in_every_part() {
-    let (installer, site, root, _) = installer("installer-repair").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("installer-repair").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let javaw = root
@@ -18,9 +23,9 @@ async fn repair_finds_the_files_that_kept_their_size_in_every_part() {
         std::fs::write(file, vec![b'x'; contents.len()]).unwrap();
     }
 
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installer.modpack().install(&source).await.unwrap();
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
     assert_eq!(std::fs::read(&javaw).unwrap(), b"xxxxx");
 
     installer.modpack().repair(&source).await.unwrap();
@@ -35,16 +40,20 @@ async fn repair_finds_the_files_that_kept_their_size_in_every_part() {
     assert!(status.progress.total > JAVA_BYTES + CLIENT_BYTES + PACK_BYTES);
     assert!(installer.profile().await.is_ok());
 
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     installer.modpack().repair(&source).await.unwrap();
-    let asked: Vec<_> = site.requests().split_off(requests);
+    let asked: Vec<_> = site.targets().split_off(requests);
     assert!(asked.is_empty(), "{asked:?}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn repair_needs_the_app_even_when_a_release_is_installed() {
-    let (installer, site, root, _) = installer("installer-repair-offline").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("installer-repair-offline").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
 
@@ -57,5 +66,4 @@ async fn repair_needs_the_app_even_when_a_release_is_installed() {
         InstallFailureKind::AppUnavailable
     );
     assert!(installer.profile().await.is_ok());
-    let _ = std::fs::remove_dir_all(&root);
 }

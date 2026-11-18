@@ -1,8 +1,10 @@
+use launcher_testing::Scratch;
+
 use super::*;
 use crate::{
     error::GameFailureKind,
     jvm_settings::JavaSetting,
-    testing::{game_in, instance_in, other_instance_in, scratch_dir},
+    testing::{game_in, instance_in, other_instance_in},
 };
 
 const NO_CONTEXT: JvmContext<'static> = JvmContext {
@@ -19,7 +21,7 @@ fn launcher_memory(memory_mb: u64) -> LauncherChange {
 
 #[tokio::test]
 async fn launchers_memory_is_stored_outside_the_instance() {
-    let dir = scratch_dir("save-launcher-memory");
+    let dir = Scratch::new("save-launcher-memory");
     let game = game_in(&dir);
     let instance = instance_in(&dir).await;
     let default = game.memory(&instance).await;
@@ -35,12 +37,11 @@ async fn launchers_memory_is_stored_outside_the_instance() {
     assert_eq!(game.memory(&instance).await.in_effect_mb(), default.min_mb);
     assert!(dir.join("settings.json").is_file());
     assert!(!instance.folder().join("launcher.json").exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn start_settings_are_read_from_the_file_in_one_go() {
-    let dir = scratch_dir("start-settings");
+    let dir = Scratch::new("start-settings");
     let game = game_in(&dir);
     let defaults = game.start_settings().await;
     assert_eq!(defaults.window.theme, Theme::Dark);
@@ -59,12 +60,11 @@ async fn start_settings_are_read_from_the_file_in_one_go() {
     assert!(stored.window.system_window_frame);
     assert!(stored.verbose_logging);
     assert_eq!(stored.parallel_downloads.count(), 4);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out() {
-    let dir = scratch_dir("save-launcher-all");
+    let dir = Scratch::new("save-launcher-all");
     let game = game_in(&dir);
     let settings_file = dir.join("settings.json");
     let defaults = game.launcher_settings().await;
@@ -294,12 +294,11 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
         std::fs::read_to_string(&settings_file).unwrap(),
         "{\n  \"format\": 1,\n  \"windowSize\": {\n    \"width\": 1280,\n    \"height\": 720\n  }\n}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn an_instance_takes_the_launchers_window_unless_it_has_its_own() {
-    let dir = scratch_dir("save-options-window");
+    let dir = Scratch::new("save-options-window");
     let game = game_in(&dir);
     let instance = instance_in(&dir).await;
     let instance_file = instance.folder().join("launcher.json");
@@ -395,12 +394,11 @@ async fn an_instance_takes_the_launchers_window_unless_it_has_its_own() {
     assert_eq!(back.size, None);
     assert_eq!(back.fullscreen, None);
     assert!(!instance_file.exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_refused_launcher_change_stores_none_of_the_others() {
-    let dir = scratch_dir("save-launcher-refused");
+    let dir = Scratch::new("save-launcher-refused");
     let game = game_in(&dir);
     let settings_file = dir.join("settings.json");
 
@@ -447,12 +445,11 @@ async fn a_refused_launcher_change_stores_none_of_the_others() {
     assert!(matches!(size, Err(GameError::WindowSize(_))), "{size:?}");
     assert!(!settings_file.exists());
     assert!(game.launcher_settings().await.discord_presence);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn an_instance_takes_the_launchers_flags_unless_it_has_its_own_which_may_be_none() {
-    let dir = scratch_dir("save-options-launcher-flags");
+    let dir = Scratch::new("save-options-launcher-flags");
     let game = game_in(&dir);
     let instance = instance_in(&dir).await;
     let instance_file = instance.folder().join("launcher.json");
@@ -526,12 +523,11 @@ async fn an_instance_takes_the_launchers_flags_unless_it_has_its_own_which_may_b
         .jvm;
     assert!(!back.extra_flags_on && !back.environment_on);
     assert!(!instance_file.exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_launcher_change_that_changes_nothing_writes_no_file() {
-    let dir = scratch_dir("save-launcher-unchanged");
+    let dir = Scratch::new("save-launcher-unchanged");
     let game = game_in(&dir);
 
     let stored = game
@@ -544,12 +540,11 @@ async fn a_launcher_change_that_changes_nothing_writes_no_file() {
 
     assert!(stored.discord_presence);
     assert!(!dir.join("settings.json").exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_reset_forgets_every_launcher_setting_and_leaves_an_instance_its_own() {
-    let dir = scratch_dir("reset-launcher");
+    let dir = Scratch::new("reset-launcher");
     let game = game_in(&dir);
     let instance = instance_in(&dir).await;
     let settings_file = dir.join("settings.json");
@@ -571,12 +566,11 @@ async fn a_reset_forgets_every_launcher_setting_and_leaves_an_instance_its_own()
     assert!(!settings_file.exists());
     assert_eq!(game.memory(&instance).await.in_effect_mb(), 2048);
     assert!(game.reset_launcher_settings().await.is_ok());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn content_management_is_off_until_it_is_turned_on_and_stays_with_the_instance() {
-    let dir = scratch_dir("save-content-management");
+    let dir = Scratch::new("save-content-management");
     let game = game_in(&dir);
     let instance = instance_in(&dir).await;
     let instance_file = instance.folder().join("launcher.json");
@@ -617,12 +611,11 @@ async fn content_management_is_off_until_it_is_turned_on_and_stays_with_the_inst
     .await
     .unwrap();
     assert!(!instance_file.exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn every_option_is_stored_in_one_write() {
-    let dir = scratch_dir("save-options-all");
+    let dir = Scratch::new("save-options-all");
     let game = game_in(&dir);
     let instance = instance_in(&dir).await;
     let min_mb = game.memory(&instance).await.min_mb;
@@ -720,12 +713,11 @@ async fn every_option_is_stored_in_one_write() {
         .unwrap();
     assert_eq!(back.memory.custom_mb, None);
     assert!(back.content_management);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_refused_change_stores_none_of_the_others() {
-    let dir = scratch_dir("save-options-refused");
+    let dir = Scratch::new("save-options-refused");
     let game = game_in(&dir);
     let instance = instance_in(&dir).await;
     let instance_file = instance.folder().join("launcher.json");
@@ -774,7 +766,6 @@ async fn a_refused_change_stores_none_of_the_others() {
     assert!(matches!(java, Err(GameError::Java(_))), "{java:?}");
     assert!(!instance_file.exists());
     assert!(!game.content_management(&instance).await);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

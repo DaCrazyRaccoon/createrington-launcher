@@ -16,7 +16,7 @@ fn choice_of(theme: Theme) -> &'static str {
     }
 }
 
-pub fn theme_script(theme: Theme, system_frame: bool) -> String {
+pub(crate) fn theme_script(theme: Theme, system_frame: bool) -> String {
     let choice = choice_of(theme);
     format!(
         r#"(() => {{
@@ -42,7 +42,7 @@ pub fn theme_script(theme: Theme, system_frame: bool) -> String {
     )
 }
 
-pub fn paint_theme(window: &WebviewWindow, theme: Theme) -> tauri::Result<()> {
+pub(crate) fn paint_theme(window: &WebviewWindow, theme: Theme) -> tauri::Result<()> {
     let color = match theme {
         Theme::Dark => DARK_BACKGROUND,
         Theme::Oled => OLED_BACKGROUND,
@@ -53,7 +53,7 @@ pub fn paint_theme(window: &WebviewWindow, theme: Theme) -> tauri::Result<()> {
     window.set_background_color(Some(color))
 }
 
-pub fn fit_scale(window: &WebviewWindow, scale: InterfaceScale) -> tauri::Result<bool> {
+pub(crate) fn fit_scale(window: &WebviewWindow, scale: InterfaceScale) -> tauri::Result<bool> {
     let factor = scale.factor();
     window.set_zoom(factor)?;
     let Some(config) = window
@@ -95,15 +95,15 @@ pub fn fit_scale(window: &WebviewWindow, scale: InterfaceScale) -> tauri::Result
     Ok(true)
 }
 
-pub fn layout(app: &AppHandle) -> tauri::Result<Layout> {
+pub(crate) fn layout(app: &AppHandle) -> tauri::Result<Layout> {
     Ok(Layout::new(app.path().app_local_data_dir()?))
 }
 
-pub fn main(app: &AppHandle) -> Option<WebviewWindow> {
+pub(crate) fn main(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(MAIN_WINDOW)
 }
 
-pub fn show_main(app: &AppHandle) {
+pub(crate) fn show_main(app: &AppHandle) {
     let Some(window) = main(app) else {
         return;
     };
@@ -112,19 +112,19 @@ pub fn show_main(app: &AppHandle) {
     let _ = window.set_focus();
 }
 
-pub fn minimize_main(app: &AppHandle) {
+pub(crate) fn minimize_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.minimize();
     }
 }
 
-pub fn hide_main(app: &AppHandle) {
+pub(crate) fn hide_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.hide();
     }
 }
 
-pub fn is_main_hidden(app: &AppHandle) -> bool {
+pub(crate) fn is_main_hidden(app: &AppHandle) -> bool {
     main(app)
         .and_then(|window| window.is_visible().ok())
         .is_some_and(|visible| !visible)

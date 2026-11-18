@@ -4,17 +4,23 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[lints]
+workspace = true
+
 [features]
 bindings = ["dep:ts-rs"]
 
 [dependencies]
+form_urlencoded = "1"
 httpdate = "1"
-log = "0.4"
+log.workspace = true
+percent-encoding = "2"
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-thiserror = "2"
+thiserror.workspace = true
 ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt"] }
+launcher-testing = { path = "../testing" }
+tokio = { workspace = true, features = ["macros", "rt"] }

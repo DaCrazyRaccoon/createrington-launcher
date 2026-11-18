@@ -52,7 +52,7 @@ mod tests {
     async fn a_changelog_is_asked_for_once() {
         let site = Site::open().await;
         site.page("/version/uMOpc5uV", VERSION);
-        let modrinth = Modrinth::at(&site.url()).unwrap();
+        let modrinth = Modrinth::at(&site.url("")).unwrap();
         let changelogs = Changelogs::new();
 
         let first = changelogs.get(&modrinth, "AANobbMI", "uMOpc5uV").await;
@@ -68,7 +68,7 @@ mod tests {
         let site = Site::open().await;
         site.once("/version/uMOpc5uV", 404, "", "");
         site.page("/version/uMOpc5uV", VERSION);
-        let modrinth = Modrinth::at(&site.url()).unwrap();
+        let modrinth = Modrinth::at(&site.url("")).unwrap();
         let changelogs = Changelogs::new();
 
         let failed = changelogs.get(&modrinth, "AANobbMI", "uMOpc5uV").await;

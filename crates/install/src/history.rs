@@ -497,8 +497,9 @@ fn now() -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
-    use crate::testing::scratch_dir;
 
     fn item(name: &str, action: DownloadAction) -> DownloadItem {
         DownloadItem {
@@ -593,7 +594,7 @@ mod tests {
 
     #[tokio::test]
     async fn run_the_launcher_never_saw_the_end_of_is_interrupted_on_the_next_start() {
-        let dir = scratch_dir("history-interrupted");
+        let dir = Scratch::new("history-interrupted");
         let path = dir.join("downloads.sqlite");
         let items = [item("jade", DownloadAction::Install)];
         {
@@ -622,7 +623,6 @@ mod tests {
         assert!(of("jade").finished_at > 0);
         assert_eq!(of("sodium").status, DownloadStatus::Completed);
         drop(reopened);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
@@ -706,7 +706,7 @@ mod tests {
 
     #[tokio::test]
     async fn history_of_a_newer_launcher_is_left_alone() {
-        let dir = scratch_dir("history-newer");
+        let dir = Scratch::new("history-newer");
         let path = dir.join("downloads.sqlite");
         {
             let history = DownloadHistory::open(&path).unwrap();
@@ -733,12 +733,11 @@ mod tests {
             .unwrap();
         assert_eq!((version, rows), (99, 1));
         drop(file);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn file_that_is_no_history_is_set_aside_and_made_again() {
-        let dir = scratch_dir("history-damaged");
+        let dir = Scratch::new("history-damaged");
         let path = dir.join("downloads.sqlite");
         std::fs::write(&path, b"this is not a database").unwrap();
 
@@ -752,12 +751,11 @@ mod tests {
         let reopened = DownloadHistory::open(&path).unwrap();
         assert_eq!(names(&reopened.entries().await.unwrap()), ["jade"]);
         drop(reopened);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn history_that_cannot_be_opened_right_now_is_left_as_it_is() {
-        let dir = scratch_dir("history-busy");
+        let dir = Scratch::new("history-busy");
         let path = dir.join("downloads.sqlite");
         {
             let history = DownloadHistory::open(&path).unwrap();
@@ -780,7 +778,6 @@ mod tests {
         let reopened = DownloadHistory::open(&path).unwrap();
         assert_eq!(names(&reopened.entries().await.unwrap()), ["jade"]);
         drop(reopened);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

@@ -4,14 +4,20 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[lints]
+workspace = true
+
 [features]
 bindings = ["dep:ts-rs"]
 
 [dependencies]
-chrono = { version = "0.4", default-features = false, features = ["alloc"] }
-log = "0.4"
+jiff.workspace = true
+log.workspace = true
 os_info = { version = "3", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 ts-rs = { workspace = true, optional = true }
 uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+launcher-testing = { path = "../testing" }

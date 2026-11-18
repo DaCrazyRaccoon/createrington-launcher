@@ -152,8 +152,10 @@ fn found_of(profile: Profile, folder: &Path) -> Option<Found> {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
-    use crate::testing::{scratch_dir, world};
+    use crate::testing::world;
 
     fn database(app: &Path) {
         std::fs::create_dir_all(app).unwrap();
@@ -170,14 +172,13 @@ mod tests {
 
     #[test]
     fn data_without_the_app_has_nothing_and_says_so() {
-        let data = scratch_dir("mr-none");
+        let data = Scratch::new("mr-none");
         assert_eq!(scan(&data).unwrap(), (false, Vec::new()));
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]
     fn profiles_are_read_from_the_database_and_one_without_a_folder_is_left_out() {
-        let data = scratch_dir("mr-scan");
+        let data = Scratch::new("mr-scan");
         let app = data.join("ModrinthApp");
         database(&app);
         let cogs = app.join(PROFILES).join("Createrington_ Cogs & Steam");
@@ -212,7 +213,6 @@ mod tests {
             })
         );
         assert_eq!(linked.last_played, None);
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     fn instances_database(app: &Path) -> Connection {
@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn instances_are_read_in_the_layout_the_app_has_now_while_it_holds_them_in_its_log() {
-        let data = scratch_dir("mr-instances");
+        let data = Scratch::new("mr-instances");
         let app = data.join("ModrinthApp");
         let running = instances_database(&app);
         assert!(app.join("app.db-wal").is_file());
@@ -279,7 +279,6 @@ mod tests {
         assert_eq!(linked.memory_mb, None);
         running.execute_batch("ROLLBACK;").unwrap();
         drop(running);
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]

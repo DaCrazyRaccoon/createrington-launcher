@@ -445,13 +445,14 @@ fn remove_empty(shared: &Path, folder: &Path) {
 #[cfg(test)]
 mod tests {
     use launcher_core::config::Channel;
+    use launcher_testing::Scratch;
     use serde_json::json;
 
     use super::*;
     use crate::{
         forge::tests::VERSION,
         hash::Sha1,
-        installer::tests::installers,
+        installer::tests::{installers, pack, InstallersSetup},
         installers::Installers,
         instance::{tests::another_instance, Instances},
         java::tests::COMPONENT,
@@ -470,14 +471,19 @@ mod tests {
     struct Setup {
         installers: Installers,
         _site: Site,
-        root: PathBuf,
+        root: Scratch,
         shared: PathBuf,
         current: Instance,
         old: Instance,
     }
 
     async fn two_versions(test: &str) -> Setup {
-        let (installers, site, root, _) = installers(test).await;
+        let InstallersSetup {
+            installers,
+            site,
+            root,
+            ..
+        } = installers(test).await;
         publish_versions(
             &site,
             &[
@@ -492,13 +498,10 @@ mod tests {
             .await
             .unwrap();
         let old = instances.create_custom("Old", OLD, None).await.unwrap();
-        for (instance, minecraft) in [(&current, "1.21.1"), (&old, OLD)] {
-            installers
-                .of(instance)
-                .modpack()
-                .install_game(minecraft, None, None)
-                .await
-                .unwrap();
+        let source = pack(&site);
+        for instance in [&current, &old] {
+            let installer = installers.of(instance);
+            installer.modpack().install(&source).await.unwrap();
         }
         Setup {
             installers,
@@ -574,11 +577,10 @@ mod tests {
             .is_some());
         assert!(java::installed(shared, COMPONENT).await.unwrap().is_some());
         assert_eq!(tidy(&setup.installers).await, Some(Tidied::default()));
-        let _ = std::fs::remove_dir_all(&setup.root);
     }
 
     #[tokio::test]
-    async fn removing_every_instance_takes_java_and_every_client_with_it() {
+    async fn removing_every_instance_takes_java_the_loader_and_every_client_with_it() {
         let setup = two_versions("tidy-everything").await;
         setup.installers.remove(&setup.old).await.unwrap();
         setup.installers.remove(&setup.current).await.unwrap();
@@ -594,13 +596,13 @@ mod tests {
                 format!("java/{COMPONENT}"),
                 format!("minecraft/{OLD}"),
                 "minecraft/1.21.1".to_owned(),
+                format!("neoforge/{VERSION}"),
             ]
         );
-        for folder in ["java", "minecraft", "libraries", "assets"] {
+        for folder in ["java", "minecraft", "neoforge", "libraries", "assets"] {
             assert!(is_empty(&setup.shared.join(folder)), "{folder}");
         }
         assert!(is_empty(&setup.root.join("instances")));
-        let _ = std::fs::remove_dir_all(&setup.root);
     }
 
     #[tokio::test]
@@ -612,19 +614,22 @@ mod tests {
         let tidied = tidy(&setup.installers).await.unwrap();
 
         assert_eq!(tidied.parts, [format!("minecraft/{OLD}")]);
-        let _ = std::fs::remove_dir_all(&setup.root);
     }
 
     #[tokio::test]
     async fn lock_that_cannot_be_claimed_is_an_error() {
-        let (installers, _site, root, _) = installers("tidy-no-lock").await;
+        let InstallersSetup {
+            installers,
+            site: _site,
+            root,
+            ..
+        } = installers("tidy-no-lock").await;
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("shared"), b"not a folder").unwrap();
 
         let tidied = installers.tidy_shared(|| false).await;
 
         assert!(matches!(tidied, Err(InstallError::Disk(_))));
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]
@@ -645,7 +650,6 @@ mod tests {
         drop(held);
         let made = tokio::time::timeout(std::time::Duration::from_secs(5), create).await;
         assert_eq!(made.unwrap().unwrap().unwrap().name, "Later");
-        let _ = std::fs::remove_dir_all(&setup.root);
     }
 
     #[tokio::test]
@@ -677,7 +681,6 @@ mod tests {
 
         let tidied = tidy(&setup.installers).await.unwrap();
         assert_eq!(tidied.parts, [format!("minecraft/{OLD}")]);
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[tokio::test]
@@ -699,7 +702,6 @@ mod tests {
 
         let tidied = tidy(installers).await.unwrap();
         assert_eq!(tidied.parts, [format!("minecraft/{OLD}")]);
-        let _ = std::fs::remove_dir_all(&setup.root);
     }
 
     #[tokio::test]
@@ -728,7 +730,6 @@ mod tests {
         std::fs::remove_file(pack.folder().join(SWAP_FILE)).unwrap();
         let tidied = tidy(installers).await.unwrap();
         assert_eq!(tidied.parts, [format!("minecraft/{OLD}")]);
-        let _ = std::fs::remove_dir_all(&setup.root);
     }
 
     #[tokio::test]
@@ -776,6 +777,5 @@ mod tests {
         ] {
             assert!(shared.join(kept).is_file(), "{kept}");
         }
-        let _ = std::fs::remove_dir_all(&setup.root);
     }
 }

@@ -23,7 +23,7 @@ pub enum SchematicsError {
     #[error("The schematic could not be added. Check that the disk is not full.")]
     Import(#[source] io::Error),
     #[error("It could not be moved to the recycle bin.")]
-    Delete(#[source] trash::Error),
+    Delete(#[source] io::Error),
     #[error("The picture could not be read.")]
     Picture,
     #[error("The picture could not be kept. Check that the disk is not full.")]

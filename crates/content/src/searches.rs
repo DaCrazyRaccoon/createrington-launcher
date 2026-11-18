@@ -283,7 +283,7 @@ mod tests {
     async fn modrinth() -> (FakeSite, Modrinth) {
         let site = FakeSite::open().await;
         site.page("/search", MODRINTH_SEARCH);
-        let modrinth = Modrinth::at(&site.url()).unwrap();
+        let modrinth = Modrinth::at(&site.url("")).unwrap();
         (site, modrinth)
     }
 
@@ -324,7 +324,7 @@ mod tests {
         assert_eq!(remembering.count(&sorted).await.unwrap(), 1);
         assert_eq!(remembering.count(&sorted).await.unwrap(), 1);
         assert_eq!(site.requests().len(), 2);
-        assert!(site.targets()[1].contains("limit=1"));
+        assert!(testing::lines_of(&site)[1].contains("limit=1"));
     }
 
     #[tokio::test]
@@ -358,7 +358,7 @@ mod tests {
     #[tokio::test]
     async fn a_failure_is_asked_again() {
         let site = FakeSite::open().await;
-        let modrinth = Modrinth::at(&site.url()).unwrap();
+        let modrinth = Modrinth::at(&site.url("")).unwrap();
         let searches = Searches::new();
         let remembering = through(&searches, &modrinth);
 

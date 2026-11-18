@@ -1,3 +1,5 @@
+use launcher_testing::Scratch;
+
 use super::*;
 
 fn served_from(pack: &mut Pack, served_by: Option<PackFileSource>, project: Option<ProjectSource>) {
@@ -49,7 +51,7 @@ async fn pack_zip_is_asked_for_on_the_hosts_of_its_source_else_of_where_the_pack
 
 #[tokio::test]
 async fn pack_zip_of_a_source_this_launcher_does_not_know_is_refused_before_it_is_asked_for() {
-    let instance = scratch_dir("pack-zip-hosts");
+    let instance = Scratch::new("pack-zip-hosts");
     let site = Site::open().await;
     let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
 
@@ -57,19 +59,18 @@ async fn pack_zip_of_a_source_this_launcher_does_not_know_is_refused_before_it_i
     served_from(&mut source.pack.lock().unwrap(), unknown, None);
     let refused = install(&instance, &source, &Progress::new()).await;
     assert!(matches!(refused, Err(InstallError::Refused(names)) if names == [ZIP_FILE]));
-    assert_eq!(asked_for(&site, "/pack/pack.zip"), 0);
+    assert_eq!(site.asked_for("/pack/pack.zip"), 0);
 
     let storage = Some(PackFileSource::Storage);
     served_from(&mut source.pack.lock().unwrap(), storage, None);
     install(&instance, &source, &Progress::new()).await.unwrap();
-    assert_eq!(asked_for(&site, "/pack/pack.zip"), 1);
+    assert_eq!(site.asked_for("/pack/pack.zip"), 1);
     assert!(instance.join("mods/create.jar").is_file());
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn file_listed_twice_is_asked_for_and_installed_once() {
-    let instance = scratch_dir("pack-twice");
+    let instance = Scratch::new("pack-twice");
     let site = Site::open().await;
     let files = [
         Listed::new(11, "create.jar", b"create mod"),
@@ -88,5 +89,4 @@ async fn file_listed_twice_is_asked_for_and_installed_once() {
         std::fs::read(instance.join("mods/create.jar")).unwrap(),
         b"create mod"
     );
-    let _ = std::fs::remove_dir_all(&instance);
 }

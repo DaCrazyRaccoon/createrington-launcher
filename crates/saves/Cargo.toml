@@ -4,22 +4,24 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[lints]
+workspace = true
+
 [features]
 bindings = ["dep:ts-rs", "launcher-install/bindings"]
 
 [dependencies]
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 launcher-install = { path = "../install" }
-log = "0.4"
+log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-thiserror = "2"
-tokio = { version = "1", features = ["fs", "rt"] }
-trash = "5"
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "rt"] }
 ts-rs = { workspace = true, optional = true }
-zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { workspace = true, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
-launcher-core = { path = "../core" }
-tokio = { version = "1", features = ["fs", "macros", "rt", "rt-multi-thread"] }
+launcher-testing = { path = "../testing", features = ["instances"] }
+tokio = { workspace = true, features = ["fs", "macros", "rt", "rt-multi-thread"] }

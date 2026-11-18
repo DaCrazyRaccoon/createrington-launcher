@@ -134,7 +134,7 @@ mod tests {
     async fn each_site_answers_as_the_site_it_holds() {
         let modrinth_site = FakeSite::open().await;
         modrinth_site.page("/search", MODRINTH_SEARCH);
-        let modrinth = Modrinth::at(&modrinth_site.url()).unwrap();
+        let modrinth = Modrinth::at(&modrinth_site.url("")).unwrap();
         let app_site = FakeSite::open().await;
         app_site.page("/api/launcher/content/search", APP_SEARCH);
         app_site.page("/api/launcher/content/files/7064120", APP_FILE);

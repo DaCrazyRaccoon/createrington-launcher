@@ -19,14 +19,14 @@ const SUCCESS_PAGE: &str = "Almost there. You can close this tab and return to t
 const FAILURE_PAGE: &str =
     "Sign-in did not complete. Close this tab and try again from the launcher.";
 
-pub struct Loopback {
+pub(crate) struct Loopback {
     listener: TcpListener,
     listener_v6: Option<TcpListener>,
     port: u16,
 }
 
 impl Loopback {
-    pub async fn bind() -> io::Result<Self> {
+    pub(crate) async fn bind() -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let port = listener.local_addr()?.port();
         let listener_v6 = TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await.ok();
@@ -48,11 +48,15 @@ impl Loopback {
         Ok(stream)
     }
 
-    pub fn redirect_uri(&self) -> String {
+    pub(crate) fn redirect_uri(&self) -> String {
         format!("http://localhost:{}", self.port)
     }
 
-    pub async fn receive(self, expected_state: &str, wait: Duration) -> Result<String, AuthError> {
+    pub(crate) async fn receive(
+        self,
+        expected_state: &str,
+        wait: Duration,
+    ) -> Result<String, AuthError> {
         match timeout(wait, self.accept_redirect(expected_state)).await {
             Ok(result) => result,
             Err(_) => Err(AuthError::TimedOut),
@@ -127,7 +131,7 @@ fn request_target(head: &[u8]) -> Result<&str, RedirectError> {
 }
 
 /// Extracts the authorization code from a request target such as `/?code=..&state=..`.
-pub fn parse_redirect(target: &str, expected_state: &str) -> Result<String, RedirectError> {
+pub(crate) fn parse_redirect(target: &str, expected_state: &str) -> Result<String, RedirectError> {
     let (path, query) = target.split_once('?').ok_or(RedirectError::Malformed)?;
     if path != "/" {
         return Err(RedirectError::Malformed);

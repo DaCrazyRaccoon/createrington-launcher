@@ -14,16 +14,16 @@ use tokio::sync::oneshot;
 
 use crate::window;
 
-pub const LAUNCH_EVENT: &str = "launch-request";
+pub(crate) const LAUNCH_EVENT: &str = "launch-request";
 
-pub struct PendingLaunch(Mutex<Option<LaunchRequest>>);
+pub(crate) struct PendingLaunch(Mutex<Option<LaunchRequest>>);
 
 impl PendingLaunch {
-    pub fn new(request: Option<LaunchRequest>) -> Self {
+    pub(crate) fn new(request: Option<LaunchRequest>) -> Self {
         Self(Mutex::new(request))
     }
 
-    pub fn put(&self, request: LaunchRequest) {
+    pub(crate) fn put(&self, request: LaunchRequest) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(request);
     }
 
@@ -33,7 +33,7 @@ impl PendingLaunch {
 }
 
 #[tauri::command]
-pub fn launch_request_take(pending: State<'_, PendingLaunch>) -> Option<LaunchRequest> {
+pub(crate) fn launch_request_take(pending: State<'_, PendingLaunch>) -> Option<LaunchRequest> {
     pending.take()
 }
 
@@ -77,7 +77,7 @@ async fn launcher_icon(_app: &AppHandle) -> Option<PathBuf> {
 }
 
 #[tauri::command]
-pub async fn shortcut_create(
+pub(crate) async fn shortcut_create(
     instance: InstanceId,
     server: Option<String>,
     world: Option<String>,

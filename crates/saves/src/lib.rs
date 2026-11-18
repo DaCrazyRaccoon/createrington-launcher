@@ -140,8 +140,9 @@ pub enum Restore {
 }
 
 /// The worlds and the world backups of every instance, with at most one change at a time per instance.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Saves {
+    discard: fn(&Path) -> io::Result<()>,
     changing: Mutex<HashSet<InstanceId>>,
     known_backups: Arc<Mutex<HashMap<PathBuf, KnownBackup>>>,
     known_sizes: Arc<Mutex<HashMap<PathBuf, KnownSize>>>,
@@ -172,8 +173,14 @@ impl Drop for Changing<'_> {
 }
 
 impl Saves {
-    pub fn new() -> Self {
-        Self::default()
+    /// `discard` takes a world or a backup the player deletes: the launcher passes the recycle bin.
+    pub fn new(discard: fn(&Path) -> io::Result<()>) -> Self {
+        Self {
+            discard,
+            changing: Mutex::default(),
+            known_backups: Arc::default(),
+            known_sizes: Arc::default(),
+        }
     }
 
     /// Whether a world of this instance is being changed, so the game must not start on it.
@@ -374,6 +381,7 @@ impl Saves {
         let _changing = self.change(instance, game_running)?;
         let saves = Self::folder(instance);
         let stem = file[..file.len() - ZIP.len()].to_owned();
+        let discard = self.discard;
         blocking(move || {
             let layout = files::backup_layout(&zip)
                 .map_err(SavesError::BadBackup)?
@@ -493,29 +501,17 @@ impl Saves {
     ) -> Result<(), SavesError> {
         let world = self.world(instance, folder).await?;
         let _changing = self.change(instance, game_running)?;
-        blocking(move || discard(&world)).await
+        let discard = self.discard;
+        blocking(move || discard(&world).map_err(SavesError::Delete)).await
     }
 
     /// Moves the backup to the recycle bin, never while a change to the instance's worlds runs: it may be restoring this backup.
     pub async fn delete_backup(&self, instance: &Instance, file: &str) -> Result<(), SavesError> {
         let path = self.backup_file(instance, file).await?;
         let _changing = self.change(instance, || false)?;
-        blocking(move || discard(&path)).await
+        let discard = self.discard;
+        blocking(move || discard(&path).map_err(SavesError::Delete)).await
     }
-}
-
-#[cfg(not(test))]
-fn discard(path: &Path) -> Result<(), SavesError> {
-    trash::delete(path).map_err(SavesError::Delete)
-}
-
-#[cfg(test)]
-fn discard(path: &Path) -> Result<(), SavesError> {
-    match path.is_dir() {
-        true => fs::remove_dir_all(path),
-        false => fs::remove_file(path),
-    }
-    .map_err(SavesError::Restore)
 }
 
 fn suffixed(name: &str, suffix: &str) -> String {

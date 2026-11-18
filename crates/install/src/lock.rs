@@ -54,34 +54,33 @@ mod tests {
         Arc,
     };
 
+    use launcher_testing::Scratch;
+
     use super::*;
-    use crate::testing::scratch_dir;
 
     #[test]
     fn only_one_launcher_holds_the_lock() {
-        let dir = scratch_dir("lock-exclusive");
+        let dir = Scratch::new("lock-exclusive");
         let shared = dir.join("shared");
 
         let first = SharedLock::try_claim(&shared).unwrap().unwrap();
         assert!(SharedLock::try_claim(&shared).unwrap().is_none());
         drop(first);
         assert!(SharedLock::try_claim(&shared).unwrap().is_some());
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn free_lock_is_claimed_without_waiting() {
-        let dir = scratch_dir("lock-free");
+        let dir = Scratch::new("lock-free");
 
         let lock = SharedLock::claim(&dir.join("shared"), || panic!("nothing to wait for")).await;
         assert!(lock.is_ok());
         drop(lock);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn second_launcher_waits_and_says_so() {
-        let dir = scratch_dir("lock-wait");
+        let dir = Scratch::new("lock-wait");
         let shared = dir.join("shared");
         let first = SharedLock::try_claim(&shared).unwrap().unwrap();
         let waited = Arc::new(AtomicBool::new(false));
@@ -98,6 +97,5 @@ mod tests {
 
         let second = tokio::time::timeout(Duration::from_secs(5), second).await;
         assert!(second.unwrap().unwrap().is_ok());
-        let _ = fs::remove_dir_all(&dir);
     }
 }

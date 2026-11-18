@@ -1,9 +1,10 @@
 use std::{
     fs::{self, File},
     io::{Cursor, Write},
-    path::{Path, PathBuf},
+    path::Path,
 };
 
+use launcher_testing::Scratch;
 use zip::{write::SimpleFileOptions, ZipWriter};
 
 use super::*;
@@ -26,19 +27,15 @@ pub(crate) fn jar_bytes(files: &[(&str, &[u8])]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "launcher-schematics-assets-{name}-{}",
-        std::process::id()
-    ));
-    let _ = fs::remove_dir_all(&dir);
+fn with_mods_folder(name: &str) -> Scratch {
+    let dir = Scratch::new(name);
     fs::create_dir_all(dir.join("mods")).unwrap();
     dir
 }
 
 #[test]
 fn a_block_is_resolved_through_its_models_into_textures_also_from_a_nested_jar() {
-    let dir = scratch("resolve");
+    let dir = with_mods_folder("resolve");
     let client = dir.join("client.jar");
     jar(
         &client,
@@ -194,12 +191,11 @@ fn a_block_is_resolved_through_its_models_into_textures_also_from_a_nested_jar()
     assert!(index.is_of(&stamps(&client, &dir.join("mods"))));
     jar(&dir.join("mods").join("new.jar"), &[]);
     assert!(!index.is_of(&stamps(&client, &dir.join("mods"))));
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn obj_models_of_parts_and_of_used_blockstates_become_meshes() {
-    let dir = scratch("bogey");
+    let dir = with_mods_folder("bogey");
     let client = dir.join("client.jar");
     jar(
         &client,
@@ -327,12 +323,11 @@ fn obj_models_of_parts_and_of_used_blockstates_become_meshes() {
         resolved.textures["create:block/belt/red_scroll"],
         b"red png"
     );
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn an_obj_model_reads_the_material_library_its_mtl_override_names() {
-    let dir = scratch("mtl-override");
+    let dir = with_mods_folder("mtl-override");
     let client = dir.join("client.jar");
     jar(
         &client,
@@ -371,12 +366,11 @@ fn an_obj_model_reads_the_material_library_its_mtl_override_names() {
     .unwrap();
     assert_eq!(groups.len(), 1);
     assert_eq!(groups[0].texture, "create_bb:block/bogie/wheel");
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn a_block_entity_draws_its_item_model_when_that_has_every_box_of_its_own_and_more() {
-    let dir = scratch("item-models");
+    let dir = with_mods_folder("item-models");
     let client = dir.join("client.jar");
     jar(
         &client,
@@ -557,7 +551,6 @@ fn a_block_entity_draws_its_item_model_when_that_has_every_box_of_its_own_and_mo
             );
         }
     }
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -609,7 +602,7 @@ fn a_blockstate_draws_the_models_deepslate_picks_for_a_state() {
 
 #[test]
 fn an_id_that_climbs_out_of_its_folder_is_never_read() {
-    let dir = scratch("climb");
+    let dir = with_mods_folder("climb");
     let client = dir.join("client.jar");
     jar(
         &client,
@@ -631,12 +624,11 @@ fn an_id_that_climbs_out_of_its_folder_is_never_read() {
     assert!(files
         .read(&index, "minecraft:a//x", "blockstates", "json")
         .is_none());
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn the_jars_tell_which_blocks_fill_their_space_and_what_a_state_draws() {
-    let dir = scratch("whole");
+    let dir = with_mods_folder("whole");
     let client = dir.join("client.jar");
     jar(
         &client,
@@ -702,5 +694,4 @@ fn the_jars_tell_which_blocks_fill_their_space_and_what_a_state_draws() {
     assert!(jars
         .variants("create:unknown", &properties("up"))
         .is_empty());
-    let _ = fs::remove_dir_all(&dir);
 }

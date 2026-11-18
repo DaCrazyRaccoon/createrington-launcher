@@ -1,8 +1,10 @@
+use launcher_testing::Scratch;
+
 use super::*;
 
 #[tokio::test]
 async fn newer_release_replaces_the_files_that_changed_and_leaves_the_rest() {
-    let instance = scratch_dir("pack-update");
+    let instance = Scratch::new("pack-update");
     let site = Site::open().await;
     let faithful = || Listed {
         folder: PackFolder::Resourcepacks,
@@ -36,8 +38,8 @@ async fn newer_release_replaces_the_files_that_changed_and_leaves_the_rest() {
         std::fs::read(instance.join("mods/create-6.0.7.jar")).unwrap(),
         b"newer create"
     );
-    assert_eq!(asked_for(&site, "/files/12"), 1);
-    assert_eq!(asked_for(&site, "/files/13"), 1);
+    assert_eq!(site.asked_for("/files/12"), 1);
+    assert_eq!(site.asked_for("/files/13"), 1);
     assert_eq!(progress.snapshot().total, 12 + 5 + OVERRIDES_BYTES);
     assert_eq!(progress.snapshot().done, 12 + 5 + OVERRIDES_BYTES);
     assert!(is_nothing_under_way(&instance));
@@ -46,12 +48,11 @@ async fn newer_release_replaces_the_files_that_changed_and_leaves_the_rest() {
     assert!(record.is_release(&source.pack()));
     assert!(record.is_intact(&instance).await);
     assert_eq!(file_ids(&record), [41, 12, 16, 13]);
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn update_overwrites_only_the_overrides_the_pack_changed() {
-    let instance = scratch_dir("pack-update-overrides");
+    let instance = Scratch::new("pack-update-overrides");
     let site = Site::open().await;
     let first: Overrides = &[
         ("config/create.toml", b"pack settings"),
@@ -95,20 +96,19 @@ async fn update_overwrites_only_the_overrides_the_pack_changed() {
     assert!(!instance.join("kubejs/stale.js").exists());
     assert_eq!(read("options.txt"), b"my options");
     assert_eq!(read("servers.dat"), b"my servers");
-    assert_eq!(asked_for(&site, "/files/11"), 1);
+    assert_eq!(site.asked_for("/files/11"), 1);
     let record = record(&instance).await.unwrap().unwrap();
     assert_eq!(
         record.shipped("config/jei.toml"),
         Some(Sha1::of(b"new jei settings"))
     );
     assert_eq!(record.shipped("kubejs/stale.js"), None);
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn override_of_a_hundred_megabytes_installs_from_the_pack_file() {
     const BIG: usize = 100_000_000;
-    let instance = scratch_dir("pack-big-override");
+    let instance = Scratch::new("pack-big-override");
     let site = Site::open().await;
     let shader: &'static [u8] = Box::leak(vec![0u8; BIG].into_boxed_slice());
     let overrides: Overrides = Box::leak(Box::new([
@@ -144,12 +144,11 @@ async fn override_of_a_hundred_megabytes_installs_from_the_pack_file() {
         Some(Sha1::of(shader))
     );
     assert!(record.is_intact(&instance).await);
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn overrides_past_the_budget_fail_the_plan_naming_the_pack_and_the_entry() {
-    let dir = scratch_dir("pack-overrides-budget");
+    let dir = Scratch::new("pack-overrides-budget");
     let zip = dir.join("pack.zip");
     std::fs::write(
         &zip,
@@ -214,12 +213,11 @@ async fn overrides_past_the_budget_fail_the_plan_naming_the_pack_and_the_entry()
         text,
         "Createrington ships more than this launcher takes from one modpack: overrides/kubejs/startup.js takes its files past 4.0 GB."
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn update_stages_only_the_overrides_it_writes_and_brings_back_one_that_went_missing() {
-    let instance = scratch_dir("pack-update-staged-overrides");
+    let instance = Scratch::new("pack-update-staged-overrides");
     let site = Site::open().await;
     let first: Overrides = &[
         ("config/create.toml", b"pack settings"),
@@ -281,12 +279,11 @@ async fn update_stages_only_the_overrides_it_writes_and_brings_back_one_that_wen
     let snapshot = progress.snapshot();
     assert_eq!(snapshot.done, snapshot.total);
     assert!(is_nothing_under_way(&instance));
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn update_that_cannot_finish_its_downloads_leaves_the_installed_release_as_it_was() {
-    let instance = scratch_dir("pack-update-failed");
+    let instance = Scratch::new("pack-update-failed");
     let site = Site::open().await;
     let first = [
         Listed::new(11, "create-6.0.6.jar", b"create mod"),
@@ -328,24 +325,23 @@ async fn update_that_cannot_finish_its_downloads_leaves_the_installed_release_as
     assert!(instance.join("pack.new/mods/create-6.0.7.jar").is_file());
 
     std::fs::write(instance.join("pack.new/mods/blocked.jar"), b"blocked mod").unwrap();
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     install(&instance, &source, &Progress::new()).await.unwrap();
 
     assert_eq!(
         names(&instance.join("mods")),
         ["blocked.jar", "create-6.0.7.jar", "jei.jar"]
     );
-    assert_eq!(site.requests().len(), requests);
-    assert_eq!(asked_for(&site, "/files/12"), 1);
+    assert_eq!(site.targets().len(), requests);
+    assert_eq!(site.asked_for("/files/12"), 1);
     assert!(!instance.join("kubejs/startup.js").exists());
     assert!(is_nothing_under_way(&instance));
     assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.4");
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn update_stopped_before_the_swap_leaves_the_installed_release_as_it_was() {
-    let instance = scratch_dir("pack-update-stopped");
+    let instance = Scratch::new("pack-update-stopped");
     let site = Site::open().await;
     let first = [
         Listed::new(11, "create-6.0.6.jar", b"create mod"),
@@ -388,14 +384,13 @@ async fn update_stopped_before_the_swap_leaves_the_installed_release_as_it_was()
     );
     assert!(instance.join("pack.new/mods/create-6.0.7.jar").is_file());
 
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     install(&instance, &source, &Progress::new()).await.unwrap();
 
     assert_eq!(
         names(&instance.join("mods")),
         ["create-6.0.7.jar", "jei.jar"]
     );
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
     assert!(is_nothing_under_way(&instance));
-    let _ = std::fs::remove_dir_all(&instance);
 }

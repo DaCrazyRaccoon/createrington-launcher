@@ -382,14 +382,11 @@ fn trimmed(lines: &[&str], seam: Option<usize>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use tokio::{
-        io::{AsyncReadExt, AsyncWriteExt},
-        net::TcpListener,
-        task::JoinHandle,
-    };
+    use launcher_testing::Site;
+
+    use launcher_testing::Scratch;
 
     use super::*;
-    use crate::testing::scratch_dir;
 
     const TOKEN: &str = "eyJraWQiOiJhYzg0YSIsImFsZyI6IkhTMjU2In0.eyJ4dWlkIjoiMjUzNTQyMzQ1Njc4OTAxMiJ9.c2lnbmF0dXJl-_x";
 
@@ -553,7 +550,7 @@ mod tests {
 
     #[tokio::test]
     async fn runaway_log_is_read_only_at_its_start_and_its_end() {
-        let dir = scratch_dir("share-runaway");
+        let dir = Scratch::new("share-runaway");
         let log = dir.join("game.log");
         let filler = "x".repeat(90);
         let lines: String = (0..260_000)
@@ -578,58 +575,23 @@ mod tests {
         assert!(lines
             .iter()
             .all(|line| line.len() == 97 || line.starts_with('[')));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
-    async fn serve(status: u16, body: &'static str) -> (LogShare, JoinHandle<String>) {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let request = tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut request = Vec::new();
-            let mut chunk = [0u8; 4096];
-            loop {
-                let read = stream.read(&mut chunk).await.unwrap();
-                if read == 0 {
-                    break;
-                }
-                request.extend_from_slice(&chunk[..read]);
-                let text = String::from_utf8_lossy(&request);
-                let Some((head, sent)) = text.split_once("\r\n\r\n") else {
-                    continue;
-                };
-                let length: usize = head
-                    .lines()
-                    .find_map(|line| {
-                        let line = line.to_ascii_lowercase();
-                        line.strip_prefix("content-length: ")?.parse().ok()
-                    })
-                    .unwrap_or(0);
-                if sent.len() >= length {
-                    break;
-                }
-            }
-            let response = format!(
-                "HTTP/1.1 {status} Answer\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            stream.write_all(response.as_bytes()).await.unwrap();
-            String::from_utf8_lossy(&request).into_owned()
-        });
-        let upload_url = format!("http://{address}/1/log");
-        let share = LogShare::at(&upload_url, vec!["matej".into()]).unwrap();
-        (share, request)
+    async fn serve(status: u16, body: &str) -> (LogShare, Site) {
+        let site = Site::in_turn([(status, "", body)]).await;
+        let share = LogShare::at(&site.url("/1/log"), vec!["matej".into()]).unwrap();
+        (share, site)
     }
 
     #[tokio::test]
     async fn shared_log_leaves_without_the_token_and_the_user_name() {
-        let dir = scratch_dir("share-ok");
+        let dir = Scratch::new("share-ok");
         let log = dir.join("game.log");
         let lines = format!(
             "Starting Minecraft for matej\nargs [--gameDir, C:\\Users\\matej\\AppData, --accessToken, {TOKEN}]\nStopping!\n"
         );
         std::fs::write(&log, lines).unwrap();
-        let (share, request) = serve(
+        let (share, site) = serve(
             200,
             r#"{"success":true,"id":"HpAwPry","url":"https://mclo.gs/HpAwPry"}"#,
         )
@@ -638,23 +600,22 @@ mod tests {
         let url = share.share(&log).await.unwrap();
 
         assert_eq!(url, "https://mclo.gs/HpAwPry");
-        let request = request.await.unwrap();
-        assert!(request.starts_with("POST /1/log HTTP/1.1"));
-        let body: serde_json::Value =
-            serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let request = site.requests().remove(0);
+        assert!(request.head.starts_with("POST /1/log HTTP/1.1"));
+        let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
         assert_eq!(body["source"], "Createrington Launcher");
         assert_eq!(
             body["content"],
             "Starting Minecraft for ********\nargs [--gameDir, C:\\Users\\********\\AppData, --accessToken, ********]\nStopping!\n"
         );
-        assert!(!request.contains(TOKEN));
-        assert!(!request.contains("matej"));
-        let _ = std::fs::remove_dir_all(&dir);
+        let sent = format!("{}{}", request.head, request.body_text());
+        assert!(!sent.contains(TOKEN));
+        assert!(!sent.contains("matej"));
     }
 
     #[tokio::test]
     async fn answer_that_is_no_address_of_a_log_counts_as_refused() {
-        let dir = scratch_dir("share-refused");
+        let dir = Scratch::new("share-refused");
         let log = dir.join("game.log");
         std::fs::write(&log, "a log\n").unwrap();
 
@@ -684,12 +645,11 @@ mod tests {
                 "{status} {body}"
             );
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn log_that_is_not_there_is_not_uploaded() {
-        let dir = scratch_dir("share-none");
+        let dir = Scratch::new("share-none");
         let share = LogShare::at("http://127.0.0.1:9/1/log", Vec::new()).unwrap();
 
         let missing = share.share(&dir.join("game.log")).await;
@@ -703,6 +663,5 @@ mod tests {
         std::fs::write(dir.join("game.log"), "a log\n").unwrap();
         let unreachable = share.share(&dir.join("game.log")).await;
         assert!(matches!(unreachable, Err(ShareError::Network(_))));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

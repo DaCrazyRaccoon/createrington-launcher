@@ -695,7 +695,7 @@ dependencies = [
 
 [[package]]
 name = "createrington-launcher"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "launcher-api",
  "launcher-auth",
@@ -723,6 +723,7 @@ dependencies = [
  "tauri-plugin-updater",
  "thiserror 2.0.21",
  "tokio",
+ "trash",
  "ts-rs",
 ]
 
@@ -2026,7 +2027,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.62.2",
+ "windows-core 0.61.2",
 ]
 
 [[package]]
@@ -2306,9 +2307,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0ab1baf72f08796de0260609515130699b890ac25f30e610ad894bc5856cafdb"
 dependencies = [
  "defmt",
- "jiff-core",
- "jiff-static",
- "jiff-tzdb-platform",
+ "jiff-core 0.1.1",
+ "jiff-static 0.2.37",
+ "jiff-tzdb-platform 0.1.3",
+ "log",
+ "portable-atomic",
+ "portable-atomic-util",
+ "serde_core",
+ "windows-link 0.2.1",
+]
+
+[[package]]
+name = "jiff"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed5d126d72eb017f10b302e73bdeca446bea405ee449af4d9e7866d6b082d83e"
+dependencies = [
+ "jiff-core 1.0.1",
+ "jiff-static 1.0.1",
+ "jiff-tzdb-platform 1.0.0",
  "log",
  "portable-atomic",
  "portable-atomic-util",
@@ -2327,15 +2344,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "jiff-core"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6b46a105a9874634dd96231021526bf24ca04955a5998c59a9c7666e634b7b8"
+dependencies = [
+ "log",
+]
+
+[[package]]
 name = "jiff-static"
 version = "0.2.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "378268a1116ad67ae6228701118ac9f491d78fda38a40a1f1a9e1348de6f7212"
 dependencies = [
- "jiff-core",
+ "jiff-core 0.1.1",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "jiff-static"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0127e9bde3c6130d6169e7d8d68676e4be69c4bf7573c308b6f960a5089c428"
+dependencies = [
+ "jiff-core 1.0.1",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.6",
 ]
 
 [[package]]
@@ -2345,12 +2383,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "142bd39932ad231f10513df9ab62661fead8719872150b7ad02a2df79f4e141e"
 
 [[package]]
+name = "jiff-tzdb"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc"
+
+[[package]]
 name = "jiff-tzdb-platform"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "875a5a69ac2bab1a891711cf5eccbec1ce0341ea805560dcd90b7a2e925132e8"
 dependencies = [
- "jiff-tzdb",
+ "jiff-tzdb 0.1.8",
+]
+
+[[package]]
+name = "jiff-tzdb-platform"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e"
+dependencies = [
+ "jiff-tzdb 1.0.0",
 ]
 
 [[package]]
@@ -2488,10 +2541,13 @@ dependencies = [
 
 [[package]]
 name = "launcher-api"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
+ "form_urlencoded",
  "httpdate",
+ "launcher-testing",
  "log",
+ "percent-encoding",
  "reqwest",
  "serde",
  "serde_json",
@@ -2502,14 +2558,15 @@ dependencies = [
 
 [[package]]
 name = "launcher-auth"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "base64 0.22.1",
- "chrono",
  "getrandom 0.3.4",
+ "jiff 1.0.1",
  "keyring",
  "launcher-api",
  "launcher-core",
+ "launcher-testing",
  "log",
  "reqwest",
  "serde",
@@ -2524,9 +2581,10 @@ dependencies = [
 
 [[package]]
 name = "launcher-content"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "launcher-api",
+ "launcher-testing",
  "log",
  "reqwest",
  "serde",
@@ -2538,9 +2596,10 @@ dependencies = [
 
 [[package]]
 name = "launcher-core"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
- "chrono",
+ "jiff 1.0.1",
+ "launcher-testing",
  "log",
  "os_info",
  "serde",
@@ -2551,12 +2610,13 @@ dependencies = [
 
 [[package]]
 name = "launcher-game"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "launcher-api",
  "launcher-auth",
  "launcher-core",
  "launcher-install",
+ "launcher-testing",
  "libc",
  "log",
  "reqwest",
@@ -2570,12 +2630,13 @@ dependencies = [
 
 [[package]]
 name = "launcher-import"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
- "chrono",
+ "jiff 1.0.1",
  "launcher-api",
  "launcher-content",
  "launcher-install",
+ "launcher-testing",
  "log",
  "rusqlite",
  "serde",
@@ -2587,12 +2648,13 @@ dependencies = [
 
 [[package]]
 name = "launcher-install"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "async-trait",
  "launcher-api",
  "launcher-content",
  "launcher-core",
+ "launcher-testing",
  "libc",
  "log",
  "reqwest",
@@ -2611,8 +2673,9 @@ dependencies = [
 
 [[package]]
 name = "launcher-presence"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
+ "launcher-testing",
  "log",
  "serde",
  "serde_json",
@@ -2623,69 +2686,68 @@ dependencies = [
 
 [[package]]
 name = "launcher-saves"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
- "chrono",
  "flate2",
- "launcher-core",
+ "jiff 1.0.1",
  "launcher-install",
+ "launcher-testing",
  "log",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
- "trash",
  "ts-rs",
  "zip",
 ]
 
 [[package]]
 name = "launcher-schematics"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "base64 0.22.1",
  "flate2",
  "image",
  "launcher-core",
  "launcher-install",
+ "launcher-testing",
  "log",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "toml 1.1.6+spec-1.1.0",
- "trash",
  "ts-rs",
  "zip",
 ]
 
 [[package]]
 name = "launcher-screenshots"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "arboard",
  "base64 0.22.1",
- "chrono",
  "image",
- "launcher-core",
+ "jiff 1.0.1",
  "launcher-install",
+ "launcher-testing",
  "log",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
- "trash",
  "ts-rs",
 ]
 
 [[package]]
 name = "launcher-servers"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "base64 0.22.1",
  "hickory-resolver",
  "launcher-core",
  "launcher-install",
+ "launcher-testing",
  "log",
  "reqwest",
  "rusqlite",
@@ -2698,10 +2760,11 @@ dependencies = [
 
 [[package]]
 name = "launcher-shortcuts"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "image",
  "launcher-install",
+ "launcher-testing",
  "log",
  "reqwest",
  "serde",
@@ -2710,6 +2773,15 @@ dependencies = [
  "tokio",
  "ts-rs",
  "windows 0.61.3",
+]
+
+[[package]]
+name = "launcher-testing"
+version = "0.5.4"
+dependencies = [
+ "launcher-core",
+ "launcher-install",
+ "tokio",
 ]
 
 [[package]]
@@ -4093,9 +4165,9 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.5"
+version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "891efababe418670775f199f0d233d84843c227a0949a883ce15b37c78d6629d"
+checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
 dependencies = [
  "bitflags 2.13.2",
  "errno",
@@ -4403,7 +4475,7 @@ dependencies = [
  "hex",
  "indexmap 1.9.3",
  "indexmap 2.14.2",
- "jiff",
+ "jiff 0.2.37",
  "schemars 0.9.0",
  "schemars 1.2.2",
  "serde_core",
@@ -5555,11 +5627,11 @@ dependencies = [
 
 [[package]]
 name = "trash"
-version = "5.2.9"
+version = "5.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be89b3fe156965d29ac4f8522f3a640c655affdd9f21cb4f36857f0c92c00317"
+checksum = "7363f9516b65bd2e855f4e6c3338b1a98efc2773c25349c958908897e1170ded"
 dependencies = [
- "chrono",
+ "jiff 1.0.1",
  "libc",
  "log",
  "objc2",
@@ -5569,6 +5641,7 @@ dependencies = [
  "scopeguard",
  "urlencoding",
  "windows 0.62.2",
+ "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -6720,7 +6793,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "proc-macro2",
  "syn 2.0.119",

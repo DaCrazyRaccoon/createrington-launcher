@@ -14,6 +14,8 @@ use launcher_api::{
 };
 use launcher_content::{ContentSource, Modrinth};
 use launcher_core::config::Channel;
+pub(crate) use launcher_testing::until;
+use launcher_testing::Scratch;
 use serde_json::json;
 use tokio::sync::Notify;
 
@@ -57,7 +59,7 @@ use crate::{
         InstallOutcome,
     },
     runtime::LOADER_WORK_BYTES,
-    testing::{archive_of, scratch_dir, Site},
+    testing::{archive_of, Site},
     versions::{PackAction, PackState, ReleaseGame},
 };
 

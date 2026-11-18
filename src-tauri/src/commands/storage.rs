@@ -3,14 +3,14 @@ use launcher_install::{InstallFailure, Installers, Instances, StorageUsage, Tidi
 use tauri::State;
 
 #[tauri::command]
-pub async fn storage_usage(
+pub(crate) async fn storage_usage(
     installers: State<'_, Installers>,
 ) -> Result<StorageUsage, InstallFailure> {
     Ok(installers.storage_usage().await?)
 }
 
 #[tauri::command]
-pub async fn logs_usage(
+pub(crate) async fn logs_usage(
     instances: State<'_, Instances>,
     game: State<'_, Game>,
 ) -> Result<LogsUsage, InstallFailure> {
@@ -19,7 +19,7 @@ pub async fn logs_usage(
 }
 
 #[tauri::command]
-pub async fn unused_remove(
+pub(crate) async fn unused_remove(
     installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<Tidied, InstallFailure> {
@@ -27,7 +27,7 @@ pub async fn unused_remove(
 }
 
 #[tauri::command]
-pub async fn logs_remove_old(
+pub(crate) async fn logs_remove_old(
     instances: State<'_, Instances>,
     game: State<'_, Game>,
 ) -> Result<u64, InstallFailure> {

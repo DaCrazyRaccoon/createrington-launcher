@@ -21,7 +21,7 @@ jobs:
   format:
     runs-on: oracle
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup
         uses: ./.gitea/actions/setup
@@ -32,7 +32,9 @@ jobs:
   lint:
     runs-on: oracle
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
 
       - name: Setup
         uses: ./.gitea/actions/setup
@@ -46,10 +48,22 @@ jobs:
       - name: Find comments in stylesheets
         run: node scripts/check-css-comments.mjs
 
+      - name: Find files over their size
+        run: node scripts/check-file-sizes.mjs
+
+      - name: Check that the version files agree
+        run: node scripts/check-version.mjs
+
+      - name: Check the commit subjects
+        if: github.event_name == 'pull_request' && github.base_ref == 'dev'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/check-commit-subjects.mjs --range "$BASE_SHA..HEAD"
+
   typecheck:
     runs-on: oracle
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup
         uses: ./.gitea/actions/setup
@@ -60,7 +74,7 @@ jobs:
   test:
     runs-on: oracle
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup
         uses: ./.gitea/actions/setup
@@ -71,7 +85,7 @@ jobs:
   build-web:
     runs-on: oracle
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup
         uses: ./.gitea/actions/setup
@@ -85,7 +99,7 @@ jobs:
   unused:
     runs-on: oracle
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup
         uses: ./.gitea/actions/setup
@@ -96,7 +110,7 @@ jobs:
   audit:
     runs-on: oracle
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup
         uses: ./.gitea/actions/setup
@@ -107,7 +121,7 @@ jobs:
   rust-format:
     runs-on: hetzner
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup Rust
         uses: ./.gitea/actions/setup-rust
@@ -120,13 +134,20 @@ jobs:
       - name: Find doc comments on private items
         run: cargo xtask private-docs
 
+      - name: Keep Tauri out of the crates
+        run: |
+          if git grep -n -i tauri -- 'crates/*/Cargo.toml'; then
+            echo "A crate must compile and test without Tauri: only src-tauri depends on it."
+            exit 1
+          fi
+
   rust-deps:
     runs-on: hetzner
     env:
       CARGO_DENY_VERSION: "0.20.2"
       CARGO_MACHETE_VERSION: "0.9.2"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup Rust
         uses: ./.gitea/actions/setup-rust
@@ -135,7 +156,7 @@ jobs:
 
       - name: Cache dependency tools
         if: env.CI_PERSISTENT_RUST != '1'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/bin/cargo-deny
@@ -158,7 +179,7 @@ jobs:
   rust:
     runs-on: hetzner
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install Tauri system packages
         run: |
@@ -202,8 +223,9 @@ jobs:
     runs-on: hetzner
     env:
       WINDOWS_TARGET: x86_64-pc-windows-msvc
+      CARGO_XWIN_VERSION: "0.23.1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install cross-compile packages
         run: |
@@ -230,7 +252,7 @@ jobs:
 
       - name: Cache target directory
         if: env.CI_PERSISTENT_RUST != '1'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: target
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-target-windows-check-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
@@ -239,15 +261,17 @@ jobs:
 
       - name: Cache cargo-xwin
         if: env.CI_PERSISTENT_RUST != '1'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/bin/cargo-xwin
             ~/.cache/cargo-xwin
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-xwin-v1
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-xwin-${{ env.CARGO_XWIN_VERSION }}
 
       - name: Install cargo-xwin
-        run: command -v cargo-xwin > /dev/null || cargo install --locked cargo-xwin
+        run: |
+          cargo-xwin --version 2> /dev/null | grep -qF "cargo-xwin $CARGO_XWIN_VERSION" \
+            || cargo install --locked "cargo-xwin@$CARGO_XWIN_VERSION"
 
       - name: Build UI
         run: pnpm build:web

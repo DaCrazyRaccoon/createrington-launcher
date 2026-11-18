@@ -7,7 +7,7 @@ use tauri::{
 
 use super::{answer, SchemeRequest};
 
-pub const SCHEME: &str = "schematic";
+pub(crate) const SCHEME: &str = "schematic";
 const BASE_URL: &str = if cfg!(windows) {
     "http://schematic.localhost/"
 } else {
@@ -17,7 +17,7 @@ const CACHE_CONTROL: &str = "private, max-age=31536000, immutable";
 const THUMBNAIL: &str = "thumbnail";
 const ATLAS: &str = "atlas";
 
-pub fn thumbnail_url(instance: &InstanceId, schematic: &Schematic) -> String {
+pub(crate) fn thumbnail_url(instance: &InstanceId, schematic: &Schematic) -> String {
     let params = [
         ("instance", instance.to_string()),
         ("kind", THUMBNAIL.to_owned()),
@@ -32,7 +32,7 @@ pub fn thumbnail_url(instance: &InstanceId, schematic: &Schematic) -> String {
         .unwrap_or_default()
 }
 
-pub fn atlas_url(instance: &InstanceId, key: &str) -> String {
+pub(crate) fn atlas_url(instance: &InstanceId, key: &str) -> String {
     let params = [
         ("instance", instance.to_string()),
         ("kind", ATLAS.to_owned()),
@@ -43,7 +43,7 @@ pub fn atlas_url(instance: &InstanceId, key: &str) -> String {
         .unwrap_or_default()
 }
 
-pub fn serve(app: AppHandle, request: SchemeRequest, responder: UriSchemeResponder) {
+pub(crate) fn serve(app: AppHandle, request: SchemeRequest, responder: UriSchemeResponder) {
     tauri::async_runtime::spawn(async move {
         let response = match bytes(&app, request.uri()).await {
             Ok(bytes) => Response::builder()

@@ -12,12 +12,12 @@ use tauri::{AppHandle, Manager, State};
 use super::{instance_if_not_running, page_of, site_of, tidy_shared};
 
 #[tauri::command]
-pub async fn packs_list(auth: State<'_, Auth>) -> Result<Vec<PackOffer>, InstallFailure> {
+pub(crate) async fn packs_list(auth: State<'_, Auth>) -> Result<Vec<PackOffer>, InstallFailure> {
     Ok(auth.packs().await.map_err(InstallError::from)?)
 }
 
 #[tauri::command]
-pub async fn pack_search(
+pub(crate) async fn pack_search(
     source: ProjectSource,
     text: String,
     filters: ContentFilters,
@@ -33,7 +33,7 @@ pub async fn pack_search(
 }
 
 #[tauri::command]
-pub async fn pack_count(
+pub(crate) async fn pack_count(
     source: ProjectSource,
     text: String,
     filters: ContentFilters,
@@ -48,7 +48,7 @@ pub async fn pack_count(
 }
 
 #[tauri::command]
-pub async fn pack_details(
+pub(crate) async fn pack_details(
     source: ProjectSource,
     project_id: String,
     app: AppHandle,
@@ -62,7 +62,7 @@ pub async fn pack_details(
 }
 
 #[tauri::command]
-pub async fn pack_versions(
+pub(crate) async fn pack_versions(
     source: ProjectSource,
     project_id: String,
     page: u32,
@@ -77,7 +77,7 @@ pub async fn pack_versions(
 }
 
 #[tauri::command]
-pub async fn pack_newest(
+pub(crate) async fn pack_newest(
     source: ProjectSource,
     project_id: String,
     loader: Option<ContentLoader>,
@@ -93,7 +93,7 @@ pub async fn pack_newest(
 }
 
 #[tauri::command]
-pub async fn instance_add_pack_version(
+pub(crate) async fn instance_add_pack_version(
     source: ProjectSource,
     version_id: String,
     app: AppHandle,
@@ -107,7 +107,7 @@ pub async fn instance_add_pack_version(
 }
 
 #[tauri::command]
-pub async fn instance_pack_versions(
+pub(crate) async fn instance_pack_versions(
     instance: InstanceId,
     page: u32,
     auth: State<'_, Auth>,
@@ -123,7 +123,7 @@ pub async fn instance_pack_versions(
 }
 
 #[tauri::command]
-pub async fn pack_remove(
+pub(crate) async fn pack_remove(
     instance: InstanceId,
     app: AppHandle,
     instances: State<'_, Instances>,
@@ -141,7 +141,7 @@ pub async fn pack_remove(
 }
 
 #[tauri::command]
-pub async fn pack_state(
+pub(crate) async fn pack_state(
     instance: InstanceId,
     ask_app: bool,
     auth: State<'_, Auth>,
@@ -157,7 +157,7 @@ pub async fn pack_state(
 }
 
 #[tauri::command]
-pub async fn pack_releases(
+pub(crate) async fn pack_releases(
     instance: InstanceId,
     page: u32,
     limit: u32,

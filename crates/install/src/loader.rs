@@ -69,7 +69,10 @@ pub(crate) trait LoaderFamily: Sync {
     ) -> Result<Vec<LoaderVersion>, InstallError>;
 
     /// Everything the loader version still needs for `minecraft_version`, worked out before the first file is downloaded. An installer this needs is downloaded here, counted into `progress`. `None` when the version is made for another Minecraft version.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "every loader plans from the same inputs the installer already holds"
+    )]
     async fn plan(
         &self,
         shared: &Path,

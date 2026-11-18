@@ -23,7 +23,7 @@ use launcher_shortcuts::Icons;
 use tauri::{Manager, WebviewWindowBuilder};
 
 use crate::{
-    adapters::{Keyring, ManagedSession},
+    adapters::{recycle, Keyring, ManagedSession},
     commands::{
         launcher::PendingCrash,
         settings::PendingSetAside,
@@ -37,6 +37,10 @@ const ACCOUNTS_FILE: &str = "accounts.json";
 const TOKENS_DIR: &str = "tokens";
 const SHORTCUT_ICONS: &str = "shortcuts";
 
+#[expect(
+    clippy::expect_used,
+    reason = "the window cannot open, so the launcher has nothing to show the error in"
+)]
 pub fn run() {
     let startup = Startup::begin();
     plugins::log_panics();
@@ -134,9 +138,9 @@ pub fn run() {
             app.manage(installers);
             events::start(app.handle());
             app.manage(Servers::new(&layout)?);
-            app.manage(Screenshots::new(&layout));
-            app.manage(Saves::new());
-            app.manage(Schematics::new(layout.shared(), layout.cache()));
+            app.manage(Screenshots::new(&layout, recycle));
+            app.manage(Saves::new(recycle));
+            app.manage(Schematics::new(layout.shared(), layout.cache(), recycle));
             app.manage(Icons::new(layout.data().join(SHORTCUT_ICONS))?);
             app.manage(modrinth);
             app.manage(Changelogs::new());

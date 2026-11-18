@@ -35,7 +35,7 @@ pub enum SavesError {
     #[error("The world could not be renamed.")]
     Write(#[source] io::Error),
     #[error("It could not be moved to the recycle bin.")]
-    Delete(#[source] trash::Error),
+    Delete(#[source] io::Error),
     #[error(transparent)]
     Install(#[from] InstallError),
 }

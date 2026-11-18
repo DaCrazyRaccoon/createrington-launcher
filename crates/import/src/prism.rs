@@ -174,22 +174,23 @@ fn unquoted(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
-    use crate::testing::{scratch_dir, world, write};
+    use crate::testing::{world, write};
 
     const MANAGED: &str = "[General]\nConfigVersion=1.2\nManagedPack=true\nManagedPackID=1KVo5zza\nManagedPackName=Fabulously Optimized\nManagedPackType=modrinth\nManagedPackVersionID=aBcD1234\nManagedPackVersionName=6.4.0\nname=\"Fabulously \\\"Optimized\\\"\"\nlastLaunchTime=1761400000000\nOverrideMemory=true\nMaxMemAlloc=6144\n";
     const COMPONENTS: &str = r#"{"components":[{"uid":"net.minecraft","version":"1.21.4"},{"uid":"net.fabricmc.fabric-loader","version":"0.16.10"}],"formatVersion":1}"#;
 
     #[test]
     fn data_without_prism_has_nothing_and_says_so() {
-        let data = scratch_dir("prism-none");
+        let data = Scratch::new("prism-none");
         assert_eq!(scan(&data).unwrap(), (false, Vec::new()));
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]
     fn instances_are_read_from_their_settings_and_components() {
-        let data = scratch_dir("prism-scan");
+        let data = Scratch::new("prism-scan");
         let instance = data.join(APP).join("instances").join("FO");
         write(&instance.join(INSTANCE_FILE), MANAGED);
         write(&instance.join(COMPONENTS_FILE), COMPONENTS);
@@ -219,12 +220,11 @@ mod tests {
                 version: Some("6.4.0".into()),
             })
         );
-        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]
     fn the_instances_folder_its_settings_name_is_used() {
-        let data = scratch_dir("prism-elsewhere");
+        let data = Scratch::new("prism-elsewhere");
         let elsewhere = data.join("Games");
         write(
             &data.join(APP).join(SETTINGS),
@@ -245,6 +245,5 @@ mod tests {
         assert_eq!(found[0].loader, None);
         assert_eq!(found[0].pack, None);
         assert_eq!(found[0].last_played, None);
-        let _ = std::fs::remove_dir_all(&data);
     }
 }

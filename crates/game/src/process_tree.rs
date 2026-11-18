@@ -164,26 +164,17 @@ fn processes_in_group(group: u32) -> Option<Vec<u32>> {
 mod tests {
     use std::{process::Stdio, time::Duration};
 
+    use launcher_testing::{until, Scratch};
+
     use super::*;
     use crate::{
         hooks,
-        testing::{hook_script, scratch_dir, wrapper_script},
+        testing::{hook_script, wrapper_script},
     };
-
-    async fn until(mut reached: impl FnMut() -> bool) -> bool {
-        let waited = async {
-            while !reached() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        };
-        tokio::time::timeout(Duration::from_secs(20), waited)
-            .await
-            .is_ok()
-    }
 
     #[tokio::test]
     async fn the_tree_holds_what_its_first_process_starts_and_ends_all_of_it() {
-        let dir = scratch_dir("process-tree");
+        let dir = Scratch::new("process-tree");
         let mut command = Command::new(wrapper_script(&dir));
         command
             .args([&hook_script(&dir), "sleep"])
@@ -199,22 +190,17 @@ mod tests {
             let running = tree.processes();
             running.contains(&wrapper) && running.len() > 1
         };
-        assert!(until(|| started(&tree)).await, "{:?}", tree.processes());
+        until("the wrapper and its child in the tree", || started(&tree)).await;
 
         tree.end(&mut first).unwrap();
         let ended = tokio::time::timeout(Duration::from_secs(20), first.wait()).await;
         assert!(ended.is_ok());
-        assert!(
-            until(|| tree.processes().is_empty()).await,
-            "{:?}",
-            tree.processes()
-        );
-        let _ = std::fs::remove_dir_all(&dir);
+        until("the tree to empty", || tree.processes().is_empty()).await;
     }
 
     #[tokio::test]
     async fn letting_the_tree_go_ends_nothing() {
-        let dir = scratch_dir("process-tree-let-go");
+        let dir = Scratch::new("process-tree-let-go");
         let mut command = Command::new(hook_script(&dir));
         command
             .arg("sleep")
@@ -235,6 +221,5 @@ mod tests {
         again.end(&mut first).unwrap();
         let ended = tokio::time::timeout(Duration::from_secs(20), first.wait()).await;
         assert!(ended.is_ok());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

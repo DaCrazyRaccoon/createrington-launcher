@@ -8,7 +8,7 @@ use crate::window;
 const TITLE: &str = "Createrington Launcher";
 
 #[derive(Clone, Copy)]
-pub enum Purpose {
+pub(crate) enum Purpose {
     Install,
     Repair,
 }
@@ -24,13 +24,13 @@ fn was_refused(error: &InstallError) -> bool {
     )
 }
 
-pub fn is_in_front(app: &AppHandle) -> bool {
+pub(crate) fn is_in_front(app: &AppHandle) -> bool {
     window::main(app)
         .and_then(|window| window.is_focused().ok())
         .unwrap_or(false)
 }
 
-pub async fn show(app: &AppHandle, notice: Notice, body: &str) {
+pub(crate) async fn show(app: &AppHandle, notice: Notice, body: &str) {
     send(app, notice, body, is_in_front(app)).await;
 }
 
@@ -50,7 +50,7 @@ async fn send(app: &AppHandle, notice: Notice, body: &str, in_front: bool) {
     }
 }
 
-pub async fn install_done(
+pub(crate) async fn install_done(
     app: &AppHandle,
     name: &str,
     purpose: Purpose,
@@ -67,7 +67,7 @@ pub async fn install_done(
     show(app, notice, &body).await;
 }
 
-pub async fn crashed(app: &AppHandle, name: &str, was_in_front: bool) {
+pub(crate) async fn crashed(app: &AppHandle, name: &str, was_in_front: bool) {
     send(
         app,
         Notice::Crash,

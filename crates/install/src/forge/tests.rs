@@ -1,12 +1,13 @@
 use std::time::Duration;
 
+use launcher_testing::Scratch;
 use serde_json::{json, Value};
 
 use super::*;
 use crate::{
     maven,
     processors::tests::{tool_jar, TOOL, TOOL_CLASS, TOOL_PATH},
-    testing::{archive_of, calls, fake_java, scratch_dir, Site},
+    testing::{archive_of, calls, fake_java, Site},
 };
 
 pub(crate) const VERSION: &str = "21.1.249";
@@ -335,6 +336,7 @@ fn minecraft(site: &Site) -> VersionMetadata {
 }
 
 struct Setup {
+    _scratch: Scratch,
     site: Site,
     shared: PathBuf,
     java: PathBuf,
@@ -345,12 +347,15 @@ struct Setup {
 
 impl Setup {
     async fn new(test: &str, processors: Value) -> Self {
-        let shared = scratch_dir(test);
+        let scratch = Scratch::new(test);
+        let shared = scratch.join("shared");
+        std::fs::create_dir_all(&shared).unwrap();
         let site = Site::open().await;
         let maven = publish(&site, VERSION, "1.21.1", processors);
         let minecraft = minecraft(&site);
         Self {
-            java: fake_java(),
+            java: fake_java(&scratch),
+            _scratch: scratch,
             site,
             shared,
             maven,
@@ -393,23 +398,14 @@ impl Setup {
         calls(&self.shared.join("neoforge").join(VERSION))
     }
 
-    fn asked_for(&self, page: &str) -> usize {
-        let requests = self.site.requests();
-        requests.iter().filter(|request| *request == page).count()
-    }
-
     fn marker(&self) -> PathBuf {
         self.shared.join("neoforge").join(format!("{VERSION}.json"))
-    }
-
-    fn clean(self) {
-        let _ = std::fs::remove_dir_all(&self.shared);
     }
 }
 
 #[tokio::test]
 async fn record_written_before_formats_were_numbered_is_still_read() {
-    let dir = scratch_dir("neoforge-format-1");
+    let dir = Scratch::new("neoforge-format-1");
     let path = dir.join("21.1.249.json");
     std::fs::write(&path, include_str!("../fixtures/format-1/neoforge.json")).unwrap();
 
@@ -417,7 +413,6 @@ async fn record_written_before_formats_were_numbered_is_still_read() {
 
     assert_eq!(record.files.len(), 2);
     assert_eq!(record.files[1].size, 505708);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -434,7 +429,7 @@ async fn neoforge_is_installed_with_libraries_processor_outputs_and_a_record() {
     let read = |path: &str| std::fs::read(setup.shared.join(path)).unwrap();
     assert_eq!(read(&format!("libraries/{TOOL_PATH}")), tool_jar());
     assert_eq!(read(MAPPINGS), b"mappings");
-    assert_eq!(setup.asked_for(MAPPINGS_PAGE), 1);
+    assert_eq!(setup.site.asked_for(MAPPINGS_PAGE), 1);
     assert!(read(PATCHED).starts_with(b"made"));
     assert!(!setup.shared.join("server.txt").exists());
 
@@ -479,7 +474,6 @@ async fn neoforge_is_installed_with_libraries_processor_outputs_and_a_record() {
         &loader.arguments.jvm[0],
         Argument::Plain(value) if value == "-DignoreList=client-extra,${version_name}.jar,client.jar"
     ));
-    setup.clean();
 }
 
 #[tokio::test]
@@ -506,12 +500,11 @@ async fn install_interrupted_during_the_processors_is_repeated_and_ends_with_the
         .is_some());
     assert_eq!(setup.calls().len(), 2);
     assert_eq!(progress.snapshot().done, progress.snapshot().total);
-    assert_eq!(setup.asked_for(&format!("/maven/{TOOL_PATH}")), 1);
-    assert_eq!(setup.asked_for(MAPPINGS_PAGE), 1);
+    assert_eq!(setup.site.asked_for(&format!("/maven/{TOOL_PATH}")), 1);
+    assert_eq!(setup.site.asked_for(MAPPINGS_PAGE), 1);
     let installer =
         format!("/maven/net/neoforged/neoforge/{VERSION}/neoforge-{VERSION}-installer.jar");
-    assert_eq!(setup.asked_for(&installer), 1);
-    setup.clean();
+    assert_eq!(setup.site.asked_for(&installer), 1);
 }
 
 #[tokio::test]
@@ -545,7 +538,6 @@ async fn processors_count_as_files_while_they_run() {
 
     install.await.unwrap();
     assert_eq!(files(), (2, 2));
-    setup.clean();
 }
 
 #[tokio::test]
@@ -574,7 +566,6 @@ async fn processor_is_ended_when_the_install_is_dropped() {
     setup.install(&Progress::new()).await.unwrap();
     assert!(setup.shared.join(PATCHED).is_file());
     assert_eq!(setup.calls().len(), 2);
-    setup.clean();
 }
 
 #[tokio::test]
@@ -587,7 +578,6 @@ async fn processor_that_leaves_its_output_unwritten_fails_the_install() {
     assert!(matches!(result, Err(InstallError::Processor(_))));
     assert_eq!(setup.calls().len(), 1);
     assert!(!setup.marker().exists());
-    setup.clean();
 }
 
 #[tokio::test]
@@ -603,7 +593,6 @@ async fn output_left_by_an_earlier_run_does_not_count_for_this_one() {
     assert!(matches!(result, Err(InstallError::Processor(_))));
     assert!(!stale.exists());
     assert!(!setup.marker().exists());
-    setup.clean();
 }
 
 #[tokio::test]
@@ -624,8 +613,7 @@ async fn neoforge_that_lost_a_file_is_installed_again() {
         .await
         .unwrap()
         .is_some());
-    assert_eq!(setup.asked_for(&format!("/maven/{TOOL_PATH}")), 1);
-    setup.clean();
+    assert_eq!(setup.site.asked_for(&format!("/maven/{TOOL_PATH}")), 1);
 }
 
 #[tokio::test]
@@ -652,7 +640,7 @@ async fn file_outside_the_shared_folder_is_refused_before_a_library_is_downloade
         let result = setup.plan(VERSION).await.map(|plan| plan.is_some());
         assert!(matches!(result, Err(InstallError::UnsafePath)), "{index}");
     }
-    assert_eq!(setup.asked_for(&format!("/maven/{TOOL_PATH}")), 0);
+    assert_eq!(setup.site.asked_for(&format!("/maven/{TOOL_PATH}")), 0);
     assert!(setup.calls().is_empty());
     assert!(!setup.shared.join("neoforge/21.1.249/install").exists());
     let left: Vec<_> = std::fs::read_dir(&setup.shared)
@@ -669,7 +657,6 @@ async fn file_outside_the_shared_folder_is_refused_before_a_library_is_downloade
         let result = setup.plan(version).await.map(|plan| plan.is_some());
         assert!(matches!(result, Err(InstallError::UnsafePath)), "{version}");
     }
-    setup.clean();
 }
 
 #[tokio::test]
@@ -699,7 +686,6 @@ async fn the_installer_counts_into_the_progress_once() {
         .unwrap()
         .unwrap();
     assert_eq!(progress.snapshot(), counted);
-    setup.clean();
 }
 
 #[tokio::test]
@@ -711,7 +697,6 @@ async fn version_that_was_never_published_is_reported() {
     assert!(
         matches!(result, Err(InstallError::UnknownLoader(name)) if name == "NeoForge 21.1.999")
     );
-    setup.clean();
 }
 
 #[tokio::test]
@@ -721,7 +706,7 @@ async fn installer_that_does_not_match_its_published_hash_is_refused() {
     let (page, _) = publish_installer(&setup.site, VERSION, &profile, &version);
     setup
         .site
-        .page(&page, &archive_of(&[(PROFILE_ENTRY, b"{}")]));
+        .page(&page, archive_of(&[(PROFILE_ENTRY, b"{}")]));
 
     let result = setup.plan(VERSION).await.map(|plan| plan.is_some());
     assert!(matches!(result, Err(InstallError::Mismatch)));
@@ -733,7 +718,6 @@ async fn installer_that_does_not_match_its_published_hash_is_refused() {
         .shared
         .join("neoforge/21.1.249/install/installer.jar")
         .exists());
-    setup.clean();
 }
 
 #[tokio::test]
@@ -749,7 +733,6 @@ async fn neoforge_for_another_minecraft_version_and_a_library_without_a_download
     publish_installer(&setup.site, VERSION, &profile, &version);
     let result = setup.plan(VERSION).await.map(|plan| plan.is_some());
     assert!(matches!(result, Err(InstallError::Profile)));
-    setup.clean();
 }
 
 #[tokio::test]
@@ -768,7 +751,7 @@ async fn forge_is_installed_from_its_maven_with_the_client_its_processors_write(
     let snapshot = progress.snapshot();
     assert_eq!(snapshot.done, snapshot.total);
     assert_eq!(snapshot.total, maven.size);
-    assert_eq!(setup.asked_for(MAPPINGS_PAGE), 0);
+    assert_eq!(setup.site.asked_for(MAPPINGS_PAGE), 0);
     let calls = calls(&setup.shared.join("forge/1.21.1-52.1.0"));
     assert_eq!(calls.len(), 2, "{calls:?}");
     assert!(calls[0].contains("--sanitize"), "{}", calls[0]);
@@ -793,7 +776,6 @@ async fn forge_is_installed_from_its_maven_with_the_client_its_processors_write(
         .await
         .unwrap()
         .is_none());
-    setup.clean();
 }
 
 #[tokio::test]
@@ -819,7 +801,6 @@ async fn forge_build_that_was_never_published_for_the_minecraft_version_is_repor
         setup.plan_of(&escape).await,
         Err(InstallError::UnsafePath)
     ));
-    setup.clean();
 }
 
 #[tokio::test]
@@ -845,7 +826,7 @@ async fn neoforge_for_minecraft_1_20_1_is_planned_from_its_forge_named_installer
             .join("1.20.1-47.1.106")
             .join(METADATA_FILE)
     );
-    assert_eq!(setup.asked_for(page), 1);
+    assert_eq!(setup.site.asked_for(page), 1);
     let unpublished = Build {
         version: "47.1.999",
         ..build
@@ -854,7 +835,6 @@ async fn neoforge_for_minecraft_1_20_1_is_planned_from_its_forge_named_installer
         setup.plan_of(&unpublished).await,
         Err(InstallError::UnknownLoader(name)) if name == "NeoForge 47.1.999 for Minecraft 1.20.1"
     ));
-    setup.clean();
 }
 
 #[tokio::test]
@@ -873,6 +853,5 @@ async fn neoforge_for_a_minecraft_version_before_its_first_is_reported_as_never_
         Err(InstallError::LoaderNeverMade { loader, minecraft })
             if loader == "NeoForge" && minecraft == "1.19.4"
     ));
-    assert!(setup.site.requests().is_empty());
-    setup.clean();
+    assert!(setup.site.targets().is_empty());
 }

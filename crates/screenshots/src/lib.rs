@@ -11,8 +11,8 @@ use std::{
 };
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
-use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
 use image::ImageReader;
+use jiff::{tz::TimeZone, Timestamp};
 use launcher_install::{Instance, Layout};
 use serde::Serialize;
 
@@ -62,13 +62,16 @@ pub struct Picture {
 
 /// The screenshots of every instance and the thumbnails the launcher keeps of them.
 pub struct Screenshots {
+    discard: fn(&Path) -> io::Result<()>,
     thumbnails: Thumbnails,
     clipboard: Arc<Mutex<Option<arboard::Clipboard>>>,
 }
 
 impl Screenshots {
-    pub fn new(layout: &Layout) -> Self {
+    /// `discard` takes a screenshot the player deletes: the launcher passes the recycle bin.
+    pub fn new(layout: &Layout, discard: fn(&Path) -> io::Result<()>) -> Self {
         Self {
+            discard,
             thumbnails: Thumbnails::new(layout.cache().join(THUMBNAILS_DIR)),
             clipboard: Arc::new(Mutex::new(None)),
         }
@@ -171,7 +174,8 @@ impl Screenshots {
     /// Moves the screenshot to the recycle bin.
     pub async fn delete(&self, instance: &Instance, name: &str) -> Result<(), ScreenshotsError> {
         let (path, _) = file(instance, name).await?;
-        blocking(move || trash::delete(&path).map_err(ScreenshotsError::Delete)).await
+        let discard = self.discard;
+        blocking(move || discard(&path).map_err(ScreenshotsError::Delete)).await
     }
 
     /// Writes a PNG the window drew into the screenshots folder as `<stem>.png`, or `<stem>_1.png` and on when that name is taken, and answers the name. A character the file system refuses in `stem` becomes `_`. `png` is the picture's bytes in base64.
@@ -341,17 +345,17 @@ async fn blocking<T: Send + 'static>(
 
 impl Taken {
     fn from_unix(seconds: u64) -> Self {
-        Self::from_unix_in(seconds, &Local)
+        Self::from_unix_in(seconds, TimeZone::system())
     }
 
-    fn from_unix_in(seconds: u64, zone: &impl TimeZone) -> Self {
+    fn from_unix_in(seconds: u64, zone: TimeZone) -> Self {
         let moment = i64::try_from(seconds)
             .ok()
-            .and_then(|seconds| DateTime::from_timestamp(seconds, 0))
-            .unwrap_or(DateTime::UNIX_EPOCH)
-            .with_timezone(zone);
+            .and_then(|seconds| Timestamp::from_second(seconds).ok())
+            .unwrap_or(Timestamp::UNIX_EPOCH)
+            .to_zoned_datetime(zone);
         Self {
-            year: moment.year().clamp(0, i32::from(u16::MAX)) as u16,
+            year: moment.year().max(0) as u16,
             month: moment.month() as u8,
             day: moment.day() as u8,
             hour: moment.hour() as u8,
@@ -366,24 +370,12 @@ mod tests {
     use std::path::Path;
 
     use image::{ImageBuffer, Rgba};
-    use launcher_core::config::Channel;
-    use launcher_install::Instances;
+    use launcher_testing::{remove, remove_nothing, Scratch};
 
     use super::*;
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "launcher-screenshots-{name}-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     async fn instance_in(dir: &Path) -> Instance {
-        let instances = Instances::new(dir, Channel::Dev);
-        let instance = instances.list().await.unwrap().remove(0);
+        let instance = launcher_testing::instance_in(dir).await;
         std::fs::create_dir_all(Screenshots::folder(&instance)).unwrap();
         instance
     }
@@ -396,9 +388,8 @@ mod tests {
 
     #[test]
     fn a_moment_becomes_the_date_on_the_clock_of_its_zone() {
-        let utc = chrono::Utc;
         assert_eq!(
-            Taken::from_unix_in(0, &utc),
+            Taken::from_unix_in(0, TimeZone::UTC),
             Taken {
                 year: 1970,
                 month: 1,
@@ -409,7 +400,7 @@ mod tests {
             }
         );
         assert_eq!(
-            Taken::from_unix_in(951_782_400, &utc),
+            Taken::from_unix_in(951_782_400, TimeZone::UTC),
             Taken {
                 year: 2000,
                 month: 2,
@@ -427,27 +418,27 @@ mod tests {
             minute: 30,
             second: 5,
         };
-        assert_eq!(Taken::from_unix_in(1_792_020_605, &utc), late);
-        let ahead = chrono::FixedOffset::east_opt(2 * 3600).unwrap();
+        assert_eq!(Taken::from_unix_in(1_792_020_605, TimeZone::UTC), late);
+        let ahead = TimeZone::fixed(jiff::tz::Offset::constant(2));
         assert_eq!(
-            Taken::from_unix_in(1_792_020_605, &ahead),
+            Taken::from_unix_in(1_792_020_605, ahead),
             Taken {
                 day: 15,
                 hour: 1,
                 ..late
             }
         );
-        let behind = chrono::FixedOffset::west_opt(5 * 3600).unwrap();
+        let behind = TimeZone::fixed(jiff::tz::Offset::constant(-5));
         assert_eq!(
-            Taken::from_unix_in(1_792_020_605, &behind),
+            Taken::from_unix_in(1_792_020_605, behind),
             Taken { hour: 18, ..late }
         );
-        assert_eq!(Taken::from_unix_in(u64::MAX, &utc).year, 1970);
+        assert_eq!(Taken::from_unix_in(u64::MAX, TimeZone::UTC).year, 1970);
     }
 
     #[tokio::test]
     async fn a_recorded_video_is_saved_under_a_free_name_and_found_again() {
-        let dir = scratch("video");
+        let dir = Scratch::new("video");
         let folder = dir.join("Videos");
         let webm = b"\x1a\x45\xdf\xa3 rest of the video".to_vec();
         let first = save_video(folder.clone(), "ship: build", webm.clone())
@@ -478,7 +469,7 @@ mod tests {
 
     #[tokio::test]
     async fn lists_the_pictures_newest_first_and_nothing_else() {
-        let dir = scratch("list");
+        let dir = Scratch::new("list");
         let instance = instance_in(&dir).await;
         let folder = Screenshots::folder(&instance);
         for name in [
@@ -491,7 +482,7 @@ mod tests {
             std::fs::write(folder.join(name), b"x").unwrap();
         }
         std::fs::create_dir_all(folder.join("subfolder.png")).unwrap();
-        let screenshots = Screenshots::new(&Layout::new(&dir));
+        let screenshots = Screenshots::new(&Layout::new(&dir), remove);
 
         let rows = screenshots.list(&instance).await.unwrap();
         let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
@@ -508,22 +499,20 @@ mod tests {
         assert_eq!(rows[0].taken, None);
         assert_eq!(rows[0].bytes, 1);
         assert!(rows[0].modified_at > 1_700_000_000);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn a_picture_the_game_did_not_name_is_placed_by_the_local_time_it_was_written() {
-        let dir = scratch("clocks");
+        let dir = Scratch::new("clocks");
         let instance = instance_in(&dir).await;
         let folder = Screenshots::folder(&instance);
         let written: u32 = 1_791_990_000;
-        let local = chrono::Local
-            .timestamp_opt(i64::from(written), 0)
-            .single()
-            .unwrap();
+        let local = Timestamp::from_second(i64::from(written))
+            .unwrap()
+            .to_zoned_datetime(TimeZone::system());
         let named = |minutes: i64| {
-            (local + chrono::TimeDelta::minutes(minutes))
-                .format("%Y-%m-%d_%H.%M.%S.png")
+            (&local + jiff::SignedDuration::from_mins(minutes))
+                .strftime("%Y-%m-%d_%H.%M.%S.png")
                 .to_string()
         };
         let (earlier, later) = (named(-1), named(1));
@@ -536,34 +525,32 @@ mod tests {
             .unwrap()
             .set_modified(UNIX_EPOCH + std::time::Duration::from_secs(u64::from(written)))
             .unwrap();
-        let screenshots = Screenshots::new(&Layout::new(&dir));
+        let screenshots = Screenshots::new(&Layout::new(&dir), remove);
 
         let rows = screenshots.list(&instance).await.unwrap();
         let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
         assert_eq!(names, [later.as_str(), "pasted.png", earlier.as_str()]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn a_missing_folder_holds_no_screenshots() {
-        let dir = scratch("missing");
+        let dir = Scratch::new("missing");
         let instance = instance_in(&dir).await;
         std::fs::remove_dir_all(Screenshots::folder(&instance)).unwrap();
-        let screenshots = Screenshots::new(&Layout::new(&dir));
+        let screenshots = Screenshots::new(&Layout::new(&dir), remove);
 
         assert_eq!(screenshots.list(&instance).await.unwrap(), Vec::new());
         assert!(Screenshots::folder_made(&instance).await.unwrap().is_dir());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn the_list_says_which_thumbnails_are_made() {
-        let dir = scratch("made");
+        let dir = Scratch::new("made");
         let instance = instance_in(&dir).await;
         let folder = Screenshots::folder(&instance);
         picture(&folder.join("2026-10-07_18.32.11.png"));
         picture(&folder.join("2026-10-09_09.00.00.png"));
-        let screenshots = Screenshots::new(&Layout::new(&dir));
+        let screenshots = Screenshots::new(&Layout::new(&dir), remove);
         let made = |rows: Vec<Screenshot>| -> Vec<(String, bool)> {
             rows.into_iter()
                 .map(|row| (row.name, row.thumbnail_made))
@@ -588,17 +575,45 @@ mod tests {
                 ("2026-10-07_18.32.11.png".to_owned(), true)
             ]
         );
-        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_deleted_screenshot_goes_to_the_discarder_and_one_it_refuses_stays() {
+        let dir = Scratch::new("delete");
+        let instance = instance_in(&dir).await;
+        let folder = Screenshots::folder(&instance);
+        let name = "2026-10-07_18.32.11.png";
+        picture(&folder.join(name));
+        std::fs::write(dir.join("outside.png"), b"x").unwrap();
+
+        let refusing = Screenshots::new(&Layout::new(&dir), remove_nothing);
+        let refused = refusing.delete(&instance, name).await.unwrap_err();
+        assert_eq!(refused.kind(), ScreenshotsFailureKind::Delete);
+        assert!(folder.join(name).is_file());
+
+        let screenshots = Screenshots::new(&Layout::new(&dir), remove);
+        for bad in ["../outside.png", "missing.png", ""] {
+            let unknown = screenshots.delete(&instance, bad).await.unwrap_err();
+            assert_eq!(
+                unknown.kind(),
+                ScreenshotsFailureKind::UnknownScreenshot,
+                "{bad}"
+            );
+        }
+        screenshots.delete(&instance, name).await.unwrap();
+        assert!(!folder.join(name).exists());
+        assert!(dir.join("outside.png").is_file());
+        assert_eq!(screenshots.list(&instance).await.unwrap(), Vec::new());
     }
 
     #[tokio::test]
     async fn serves_the_thumbnail_and_the_original_of_a_named_file_only() {
-        let dir = scratch("serve");
+        let dir = Scratch::new("serve");
         let instance = instance_in(&dir).await;
         let folder = Screenshots::folder(&instance);
         picture(&folder.join("2026-10-07_18.32.11.png"));
         std::fs::write(dir.join("outside.png"), b"x").unwrap();
-        let screenshots = Screenshots::new(&Layout::new(&dir));
+        let screenshots = Screenshots::new(&Layout::new(&dir), remove);
 
         let thumbnail = screenshots
             .thumbnail(&instance, "2026-10-07_18.32.11.png")
@@ -635,7 +650,6 @@ mod tests {
                 "{name}"
             );
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -669,10 +683,10 @@ mod tests {
 
     #[tokio::test]
     async fn saves_a_png_under_the_stem_and_steps_the_name_when_it_is_taken() {
-        let dir = scratch("save");
+        let dir = Scratch::new("save");
         let instance = instance_in(&dir).await;
         let layout = Layout::new(&dir);
-        let screenshots = Screenshots::new(&layout);
+        let screenshots = Screenshots::new(&layout, remove);
         let first = screenshots
             .save(&instance, "heli 2026-10-31_00.07.09", png_base64())
             .await
@@ -685,15 +699,14 @@ mod tests {
         assert_eq!(second, "heli 2026-10-31_00.07.09_1.png");
         let saved = Screenshots::folder(&instance).join(&first);
         assert!(ImageReader::open(&saved).unwrap().decode().is_ok());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn refuses_a_picture_that_is_not_a_png() {
-        let dir = scratch("save-refused");
+        let dir = Scratch::new("save-refused");
         let instance = instance_in(&dir).await;
         let layout = Layout::new(&dir);
-        let screenshots = Screenshots::new(&layout);
+        let screenshots = Screenshots::new(&layout, remove);
         let not_png = screenshots
             .save(&instance, "x", BASE64.encode(b"hello"))
             .await
@@ -710,15 +723,14 @@ mod tests {
                 .count(),
             0
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn cleans_a_name_the_file_system_refuses_and_keeps_it_in_the_folder() {
-        let dir = scratch("save-cleaned");
+        let dir = Scratch::new("save-cleaned");
         let instance = instance_in(&dir).await;
         let layout = Layout::new(&dir);
-        let screenshots = Screenshots::new(&layout);
+        let screenshots = Screenshots::new(&layout, remove);
         for (stem, saved) in [
             ("../x", "_x.png"),
             ("a/b", "a_b.png"),
@@ -736,6 +748,5 @@ mod tests {
             assert!(Screenshots::folder(&instance).join(&name).is_file());
         }
         assert!(!instance.folder().join("x.png").exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

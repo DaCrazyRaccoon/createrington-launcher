@@ -101,6 +101,8 @@ fn write_now(_shortcut: &Shortcut, _path: &Path) -> Result<(), ShortcutError> {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
 
     #[test]
@@ -143,8 +145,7 @@ mod tests {
     #[cfg(any(windows, target_os = "linux"))]
     #[tokio::test]
     async fn a_shortcut_is_written_where_it_was_asked() {
-        let dir = std::env::temp_dir().join(format!("launcher-shortcut-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("shortcut");
         std::fs::create_dir_all(&dir).unwrap();
         let shortcut = Shortcut {
             program: std::env::current_exe().unwrap(),
@@ -158,6 +159,5 @@ mod tests {
 
         assert_eq!(written, dir.join(format!("Pack.{}", EXTENSION.unwrap())));
         assert!(std::fs::metadata(&written).unwrap().len() > 0);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

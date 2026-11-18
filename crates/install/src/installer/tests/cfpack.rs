@@ -13,8 +13,13 @@ async fn curseforge_pack_installer(
     test: &str,
     version: &str,
     files: &[Listed],
-) -> (Installer, FakeSource, Site, PathBuf) {
-    let (installers, site, root, _) = installers(test).await;
+) -> (Installer, FakeSource, Site, Scratch) {
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers(test).await;
     let source = publish_pack(
         &site,
         "1.21.1",
@@ -36,8 +41,12 @@ async fn curseforge_pack_installer(
 
 #[tokio::test]
 async fn the_newest_version_of_a_pack_is_asked_for_once_a_minute_per_game() {
-    let (installers, site, root, _) =
-        installers_remembering("installer-cf-pack-newest-kept", LATEST_FRESH_FOR).await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers_remembering("installer-cf-pack-newest-kept", LATEST_FRESH_FOR).await;
     let source = publish_pack(
         &site,
         "1.21.1",
@@ -224,12 +233,11 @@ async fn curseforge_pack_instance_follows_the_newest_file_the_app_lists_and_keep
         installer.versions().pack_state(&source).await.unwrap(),
         expected(PackAction::Play, "2.0.0", true)
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn curseforge_pack_zip_instance_installs_its_files_through_the_app_and_starts() {
-    let (installer, source, site, root) =
+    let (installer, source, site, _root) =
         curseforge_pack_installer("installer-cf-pack", "2.0.0", &MODS).await;
     let folder = installer.instance.folder().to_owned();
     let expected = |action: PackAction, installed: Option<&str>| PackState {
@@ -287,10 +295,9 @@ async fn curseforge_pack_zip_instance_installs_its_files_through_the_app_and_sta
     installer.modpack().install(&source).await.unwrap();
     assert_eq!(asked(&source), 2, "a complete release asks nothing again");
     assert!(site
-        .requests()
+        .targets()
         .iter()
         .all(|request| !request.contains("/version_files")));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
@@ -302,7 +309,7 @@ async fn curseforge_pack_zip_stops_before_a_blocked_file_and_names_its_page_and_
             ..Listed::new(21, "blocked.jar", b"blocked mod")
         },
     ];
-    let (installer, source, _, root) =
+    let (installer, source, _, _root) =
         curseforge_pack_installer("installer-cf-pack-manual", "1.0.0", &files).await;
     let folder = installer.instance.folder().to_owned();
 
@@ -331,12 +338,16 @@ async fn curseforge_pack_zip_stops_before_a_blocked_file_and_names_its_page_and_
     );
     let record = pack::record(&folder).await.unwrap().unwrap();
     assert_eq!(pack::tests::file_ids(&record), [11, 21]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn curseforge_pack_zip_that_lists_a_file_nobody_places_names_it_and_installs_nothing() {
-    let (installers, site, root, _) = installers("installer-cf-pack-gone").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-cf-pack-gone").await;
     let served = [Listed::new(11, "create.jar", b"create mod")];
     let source = publish_pack(
         &site,
@@ -372,7 +383,6 @@ async fn curseforge_pack_zip_that_lists_a_file_nobody_places_names_it_and_instal
     );
     assert!(!instance.folder().join("mods").exists());
     assert_eq!(pack::record(instance.folder()).await.unwrap(), None);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
@@ -384,7 +394,7 @@ async fn file_curseforge_blocks_comes_from_modrinth_when_it_has_the_same_bytes()
             ..Listed::new(21, "blocked.jar", b"blocked mod")
         },
     ];
-    let (installer, source, site, root) =
+    let (installer, source, site, _root) =
         curseforge_pack_installer("installer-cf-pack-mirror", "1.0.0", &files).await;
     let folder = installer.instance.folder().to_owned();
     let sha1 = Sha1::of(b"blocked mod").to_string();
@@ -416,15 +426,19 @@ async fn file_curseforge_blocks_comes_from_modrinth_when_it_has_the_same_bytes()
         .unwrap();
     assert_eq!(blocked.source, Some(PackFileSource::Modrinth));
     assert!(site
-        .requests()
+        .targets()
         .iter()
         .any(|request| request.starts_with("/version_files")));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn curseforge_pack_zip_is_imported_as_an_instance_named_by_curseforge_or_by_its_manifest() {
-    let (installers, site, root, _) = installers("installer-cf-import").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-cf-import").await;
     let picked = root.join("picked");
     let zip = write_pack_zip(&picked, "1.3.3", &MODS);
     let zip_path = picked.join("pack.zip");
@@ -518,12 +532,16 @@ async fn curseforge_pack_zip_is_imported_as_an_instance_named_by_curseforge_or_b
         Err(InstallError::ContentSite(_))
     ));
     assert_eq!(folders(), 2, "a refused import makes no instance");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn curseforge_pack_version_is_added_from_its_zip_or_refused_when_its_author_blocks_it() {
-    let (installers, site, root, _) = installers("installer-cf-add").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-cf-add").await;
     publish_versions(
         &site,
         &[
@@ -584,12 +602,16 @@ async fn curseforge_pack_version_is_added_from_its_zip_or_refused_when_its_autho
         1,
         "a zip the launcher cannot download makes no instance"
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn pack_file_of_an_added_version_is_a_run_of_the_new_instance_and_can_be_cancelled() {
-    let (installers, site, root, _) = installers("installer-add-pack-run").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-add-pack-run").await;
     publish_versions(
         &site,
         &[
@@ -603,7 +625,7 @@ async fn pack_file_of_an_added_version_is_a_run_of_the_new_instance_and_can_be_c
     let fitting = pack_version_on_modrinth(&site, "packVers", "neoforge", "1.21.1", &pack);
     site.page("/search", PACK_SEARCH_ON_MODRINTH.as_bytes());
     site.page("/project/1KVo5zza", PACK_PROJECT_ON_MODRINTH.as_bytes());
-    site.page("/version/packVers", &serde_json::to_vec(&fitting).unwrap());
+    site.page("/version/packVers", serde_json::to_vec(&fitting).unwrap());
     let modrinth = Modrinth::at(&site.url("")).unwrap();
     installers
         .catalog()
@@ -654,7 +676,7 @@ async fn pack_file_of_an_added_version_is_a_run_of_the_new_instance_and_can_be_c
     site.hold("/files/fo.mrpack");
     tokio::select! {
         biased;
-        () = until(|| !installers.running().is_empty()) => {}
+        () = until("an install under way", || !installers.running().is_empty()) => {}
         _ = installers.catalog().add_pack_version(&modrinth, "packVers") => {
             panic!("the add must still be under way")
         }
@@ -689,7 +711,7 @@ async fn pack_file_of_an_added_version_is_a_run_of_the_new_instance_and_can_be_c
     let not_a_pack = b"not a pack";
     site.page("/files/fo.mrpack", not_a_pack);
     let wrong = pack_version_on_modrinth(&site, "notPack0", "neoforge", "1.21.1", not_a_pack);
-    site.page("/version/notPack0", &serde_json::to_vec(&wrong).unwrap());
+    site.page("/version/notPack0", serde_json::to_vec(&wrong).unwrap());
     let result = installers
         .catalog()
         .add_pack_version(&modrinth, "notPack0")
@@ -718,5 +740,4 @@ async fn pack_file_of_an_added_version_is_a_run_of_the_new_instance_and_can_be_c
     assert!(installers.running().is_empty());
     assert!(!added.folder().join("pack.adding").exists());
     assert_eq!(history().await, 0);
-    let _ = std::fs::remove_dir_all(&root);
 }

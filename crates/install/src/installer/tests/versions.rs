@@ -2,18 +2,23 @@ use super::*;
 
 #[tokio::test]
 async fn fabric_and_quilt_versions_are_listed_from_their_meta_servers() {
-    let (installers, site, root, _) = installers("installer-fabric-versions").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root: _root,
+        ..
+    } = installers("installer-fabric-versions").await;
     site.page(
         "/meta/versions/intermediary/1.21.1",
-        &serde_json::to_vec(&json!([{"version": "1.21.1"}])).unwrap(),
+        serde_json::to_vec(&json!([{"version": "1.21.1"}])).unwrap(),
     );
     site.page(
         "/quilt-meta/versions/intermediary/1.21.1",
-        &serde_json::to_vec(&json!([{"version": "1.21.1"}])).unwrap(),
+        serde_json::to_vec(&json!([{"version": "1.21.1"}])).unwrap(),
     );
     site.page(
         "/meta/versions/loader",
-        &serde_json::to_vec(&json!([
+        serde_json::to_vec(&json!([
             {"version": "0.20.0", "stable": false},
             {"version": "0.19.5", "stable": true},
         ]))
@@ -40,7 +45,7 @@ async fn fabric_and_quilt_versions_are_listed_from_their_meta_servers() {
     );
     site.page(
         "/quilt-meta/versions/loader",
-        &serde_json::to_vec(&json!([
+        serde_json::to_vec(&json!([
             {"version": "0.30.2-beta.1"},
             {"version": "0.29.2"},
         ]))
@@ -60,12 +65,16 @@ async fn fabric_and_quilt_versions_are_listed_from_their_meta_servers() {
         .await
         .unwrap()
         .is_empty());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn neoforge_and_forge_versions_are_listed_from_their_mavens_for_the_minecraft_version() {
-    let (installers, site, root, _) = installers("installer-maven-versions").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root: _root,
+        ..
+    } = installers("installer-maven-versions").await;
     site.page(
         "/maven/net/neoforged/neoforge/maven-metadata.xml",
         b"<metadata><versioning><versions><version>21.1.0-beta</version><version>21.1.9</version><version>21.10.64</version><version>26.3.0.94</version><version>21.1.10</version></versions></versioning></metadata>",
@@ -119,12 +128,16 @@ async fn neoforge_and_forge_versions_are_listed_from_their_mavens_for_the_minecr
         .await
         .unwrap()
         .is_empty());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn minecraft_versions_are_read_once_and_a_custom_instance_is_made_for_one_of_them() {
-    let (installers, site, root, _) = installers("installer-versions").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-versions").await;
     publish_versions(
         &site,
         &[
@@ -134,7 +147,7 @@ async fn minecraft_versions_are_read_once_and_a_custom_instance_is_made_for_one_
         ],
     );
     let manifests = || {
-        site.requests()
+        site.targets()
             .iter()
             .filter(|page| page.as_str() == "/version_manifest_v2.json")
             .count()
@@ -180,5 +193,4 @@ async fn minecraft_versions_are_read_once_and_a_custom_instance_is_made_for_one_
         }
     );
     assert_eq!(manifests(), 1);
-    let _ = std::fs::remove_dir_all(&root);
 }

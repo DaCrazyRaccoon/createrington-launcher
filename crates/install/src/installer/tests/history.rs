@@ -2,7 +2,12 @@ use super::*;
 
 #[tokio::test]
 async fn pack_is_installed_with_what_it_runs_on_and_then_only_the_app_is_asked() {
-    let (installer, site, root, loader_bytes) = installer("installer-pack").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        loader_bytes,
+    } = installer("installer-pack").await;
     let source = pack(&site);
     assert!(matches!(
         installer.profile().await,
@@ -26,18 +31,22 @@ async fn pack_is_installed_with_what_it_runs_on_and_then_only_the_app_is_asked()
         format!("neoforge-{VERSION}")
     );
 
-    let requests = site.requests().len();
+    let requests = site.targets().len();
     let questions = asked(&source);
     installer.modpack().install(&source).await.unwrap();
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
     assert_eq!(asked(&source), questions + 1);
     assert_eq!(installer.status(), idle(0, 0));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn runs_that_download_enter_the_history_and_a_check_that_finds_all_in_place_does_not() {
-    let (installer, site, root, _) = installer("installer-history").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("installer-history").await;
     let source = pack(&site);
     let zip = source.pack.lock().unwrap().zip.file_name.clone();
 
@@ -90,12 +99,16 @@ async fn runs_that_download_enter_the_history_and_a_check_that_finds_all_in_plac
         ]
     );
     assert_eq!(installer.download(), None);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn file_that_is_in_place_stays_completed_when_its_run_fails_and_one_left_out_is_not_listed() {
-    let (installer, _site, root, _) = installer("installer-settled").await;
+    let InstallerSetup {
+        installer,
+        site: _site,
+        root: _root,
+        ..
+    } = installer("installer-settled").await;
     let item = |name: &str| DownloadItem {
         kind: DownloadKind::Mod,
         action: DownloadAction::Install,
@@ -130,12 +143,16 @@ async fn file_that_is_in_place_stays_completed_when_its_run_fails_and_one_left_o
             ),
         ]
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn the_pack_zip_downloads_while_preparing_and_the_files_as_the_pack() {
-    let (installer, site, root, _) = installer("installer-zip-preparing").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("installer-zip-preparing").await;
     let source = pack(&site);
     let zip = source.pack().zip.size;
     site.hold("/pack/pack.zip");
@@ -143,7 +160,7 @@ async fn the_pack_zip_downloads_while_preparing_and_the_files_as_the_pack() {
 
     let mut install = Box::pin(installer.modpack().install(&source));
     until_during(install.as_mut(), || {
-        site.requests()
+        site.targets()
             .iter()
             .any(|request| request == "/pack/pack.zip")
     })
@@ -153,7 +170,7 @@ async fn the_pack_zip_downloads_while_preparing_and_the_files_as_the_pack() {
     assert_eq!(preparing.progress.total - preparing.progress.done, zip);
     site.release("/pack/pack.zip");
     until_during(install.as_mut(), || {
-        site.requests().iter().any(|request| request == "/files/13")
+        site.targets().iter().any(|request| request == "/files/13")
     })
     .await;
     let downloading = installer.status();
@@ -162,12 +179,16 @@ async fn the_pack_zip_downloads_while_preparing_and_the_files_as_the_pack() {
     site.release("/files/13");
 
     install.await.unwrap();
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn run_is_listed_as_running_from_when_it_says_what_it_downloads_until_it_ends() {
-    let (installers, site, root, _) = installers("installer-running").await;
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-running").await;
     let source = pack(&site);
     let instance = first_instance(&root).await;
     let installer = installers.of(&instance);
@@ -176,7 +197,7 @@ async fn run_is_listed_as_running_from_when_it_says_what_it_downloads_until_it_e
 
     let mut install = Box::pin(installer.modpack().install(&source));
     until_during(install.as_mut(), || {
-        site.requests().iter().any(|request| request == "/files/13")
+        site.targets().iter().any(|request| request == "/files/13")
     })
     .await;
     let running = installers.running();
@@ -197,5 +218,4 @@ async fn run_is_listed_as_running_from_when_it_says_what_it_downloads_until_it_e
     let entries = installers.history().entries().await.unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].status, DownloadStatus::Cancelled);
-    let _ = std::fs::remove_dir_all(&root);
 }

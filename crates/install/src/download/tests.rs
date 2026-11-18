@@ -4,19 +4,20 @@ use std::{
     time::Instant,
 };
 
+use launcher_api::{ContentDownload, PackFileSource, ProjectSource, ReleaseType};
+use launcher_testing::Scratch;
+use launcher_testing::{read_request, unreachable_url, until};
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::AsyncWriteExt,
     net::{TcpListener, TcpStream},
 };
-
-use launcher_api::{ContentDownload, PackFileSource, ProjectSource, ReleaseType};
 
 use super::*;
 use crate::{
     error::with_causes,
     progress::{Progress, ProgressSnapshot},
     retry::RETRIES,
-    testing::{build, scratch_dir, NoSession, Site},
+    testing::{build, NoSession, Site},
 };
 
 const SERVER_DELAY: Duration = Duration::from_millis(50);
@@ -80,16 +81,8 @@ where
 }
 
 async fn read_head(stream: &mut TcpStream) -> String {
-    let mut request = Vec::new();
-    let mut chunk = [0u8; 1024];
-    while !request.windows(4).any(|window| window == b"\r\n\r\n") {
-        let read = stream.read(&mut chunk).await.unwrap();
-        if read == 0 {
-            break;
-        }
-        request.extend_from_slice(&chunk[..read]);
-    }
-    String::from_utf8_lossy(&request).into_owned()
+    let request = read_request(stream).await;
+    request.map(|request| request.head).unwrap_or_default()
 }
 
 async fn stall_halfway(stream: &mut TcpStream) {
@@ -108,17 +101,6 @@ fn stalled(address: SocketAddr, dir: &Path) -> Download {
         size: STALLED_SIZE,
         sha1: Sha1::of(b"never reached"),
     }
-}
-
-async fn until(condition: impl Fn() -> bool) {
-    let waiting = async {
-        while !condition() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(10), waiting)
-        .await
-        .expect("the condition must come true");
 }
 
 fn downloader() -> Downloader {
@@ -156,17 +138,9 @@ fn published(site: &Site, dir: &Path, name: &str) -> Download {
     }
 }
 
-fn asked_for(site: &Site, name: &str) -> usize {
-    let page = format!("/{name}");
-    site.requests()
-        .iter()
-        .filter(|request| **request == page)
-        .count()
-}
-
 #[tokio::test]
 async fn downloaded_file_lands_in_place_and_counts_its_bytes() {
-    let dir = scratch_dir("download-ok");
+    let dir = Scratch::new("download-ok");
     let server = serve(|_| (200, b"minecraft".to_vec())).await;
     let download = server.download(&dir.join("libraries"), "client.jar", b"minecraft");
     let progress = Progress::new();
@@ -180,12 +154,11 @@ async fn downloaded_file_lands_in_place_and_counts_its_bytes() {
     assert!(!part_path(&download.path).exists());
     assert_eq!(bytes(&progress), (9, 9));
     assert_eq!(files(&progress), (1, 1));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn file_already_in_place_is_not_downloaded_again() {
-    let dir = scratch_dir("download-skip");
+    let dir = Scratch::new("download-skip");
     let server = serve(|_| (200, b"minecraft".to_vec())).await;
     let download = server.download(&dir, "client.jar", b"minecraft");
     std::fs::write(&download.path, b"minecraft").unwrap();
@@ -196,12 +169,11 @@ async fn file_already_in_place_is_not_downloaded_again() {
     assert_eq!(server.hits(), 0);
     assert_eq!(bytes(&progress), (9, 9));
     assert_eq!(files(&progress), (1, 1));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn wrong_file_in_place_is_replaced() {
-    let dir = scratch_dir("download-replace");
+    let dir = Scratch::new("download-replace");
     let server = serve(|_| (200, b"minecraft".to_vec())).await;
     let download = server.download(&dir, "client.jar", b"minecraft");
     std::fs::write(&download.path, b"minecrafT").unwrap();
@@ -213,12 +185,11 @@ async fn wrong_file_in_place_is_replaced() {
 
     assert_eq!(server.hits(), 1);
     assert_eq!(std::fs::read(&download.path).unwrap(), b"minecraft");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn file_that_never_matches_fails_after_one_retry_and_leaves_nothing() {
-    let dir = scratch_dir("download-mismatch");
+    let dir = Scratch::new("download-mismatch");
     let server = serve(|_| (200, b"tampered!".to_vec())).await;
     let download = server.download(&dir, "client.jar", b"minecraft");
     let progress = Progress::new();
@@ -234,12 +205,11 @@ async fn file_that_never_matches_fails_after_one_retry_and_leaves_nothing() {
     assert!(!part_path(&download.path).exists());
     assert_eq!(bytes(&progress), (0, 9));
     assert_eq!(files(&progress), (0, 1));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn second_mismatch_fails_the_file_even_after_a_passing_refusal_between() {
-    let dir = scratch_dir("download-mismatch-apart");
+    let dir = Scratch::new("download-mismatch-apart");
     let server = serve(|hit| match hit {
         1 => (503, b"busy".to_vec()),
         _ => (200, b"tampered!".to_vec()),
@@ -257,12 +227,11 @@ async fn second_mismatch_fails_the_file_even_after_a_passing_refusal_between() {
     ));
     assert_eq!(server.hits(), 3);
     assert!(!download.path.exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn file_corrupted_once_in_transfer_is_fetched_again() {
-    let dir = scratch_dir("download-mismatch-once");
+    let dir = Scratch::new("download-mismatch-once");
     let server = serve(|hit| match hit {
         0 => (200, b"tampered!".to_vec()),
         _ => (200, b"minecraft".to_vec()),
@@ -279,12 +248,11 @@ async fn file_corrupted_once_in_transfer_is_fetched_again() {
     assert_eq!(server.hits(), 2);
     assert_eq!(std::fs::read(&download.path).unwrap(), b"minecraft");
     assert_eq!(bytes(&progress), (9, 9));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn answer_longer_than_published_is_cut_off() {
-    let dir = scratch_dir("download-too-long");
+    let dir = Scratch::new("download-too-long");
     let server = serve(|_| (200, b"minecraft and more".to_vec())).await;
     let download = server.download(&dir, "client.jar", b"minecraft");
 
@@ -297,12 +265,11 @@ async fn answer_longer_than_published_is_cut_off() {
         [DownloadError::Mismatch { .. }]
     ));
     assert!(!download.path.exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn failed_download_is_retried() {
-    let dir = scratch_dir("download-retry");
+    let dir = Scratch::new("download-retry");
     let server = serve(|hit| match hit {
         0 => (503, b"busy".to_vec()),
         1 => (200, b"mine".to_vec()),
@@ -320,12 +287,11 @@ async fn failed_download_is_retried() {
     assert_eq!(server.hits(), 3);
     assert_eq!(std::fs::read(&download.path).unwrap(), b"minecraft");
     assert_eq!(bytes(&progress), (9, 9));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn lasting_refusal_is_reported_with_its_status_without_a_retry() {
-    let dir = scratch_dir("download-status");
+    let dir = Scratch::new("download-status");
     let server = serve(|_| (404, b"gone".to_vec())).await;
     let download = server.download(&dir, "client.jar", b"minecraft");
 
@@ -336,12 +302,11 @@ async fn lasting_refusal_is_reported_with_its_status_without_a_retry() {
         [DownloadError::Status { status: 404, .. }]
     ));
     assert_eq!(server.hits(), 1);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn passing_refusal_is_retried_until_the_retries_run_out() {
-    let dir = scratch_dir("download-busy");
+    let dir = Scratch::new("download-busy");
     let server = serve(|_| (503, b"busy".to_vec())).await;
     let download = server.download(&dir, "client.jar", b"minecraft");
 
@@ -352,12 +317,11 @@ async fn passing_refusal_is_retried_until_the_retries_run_out() {
         [DownloadError::Status { status: 503, .. }]
     ));
     assert_eq!(server.hits(), 4);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn wait_the_server_asks_for_is_kept() {
-    let dir = scratch_dir("download-asked-wait");
+    let dir = Scratch::new("download-asked-wait");
     let site = Site::open().await;
     site.page("/client.jar", b"minecraft");
     site.refuse("/client.jar", 429, 1, Some(1));
@@ -376,19 +340,15 @@ async fn wait_the_server_asks_for_is_kept() {
         .unwrap();
 
     assert!(started.elapsed() >= Duration::from_secs(1));
-    assert_eq!(site.requests().len(), 2);
+    assert_eq!(site.targets().len(), 2);
     assert_eq!(std::fs::read(&download.path).unwrap(), b"minecraft");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn unreachable_server_is_a_network_error_that_keeps_the_address_out() {
-    let dir = scratch_dir("download-network");
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    drop(listener);
+    let dir = Scratch::new("download-network");
     let download = Download {
-        url: format!("http://{address}/client.jar?signature=secret"),
+        url: format!("{}/client.jar?signature=secret", unreachable_url()),
         hosts: Hosts::Any,
         path: dir.join("client.jar"),
         size: 9,
@@ -405,12 +365,11 @@ async fn unreachable_server_is_a_network_error_that_keeps_the_address_out() {
     assert!(matches!(error, DownloadError::Network { .. }));
     assert!(!with_causes(&error).contains("secret"));
     assert!(!format!("{error:?}").contains("secret"));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn no_more_downloads_run_at_once_than_the_count_chosen() {
-    let dir = scratch_dir("download-parallel");
+    let dir = Scratch::new("download-parallel");
     let server = serve(|_| (200, b"asset".to_vec())).await;
     let downloads = |folder: &Path| -> Vec<_> {
         (0..24)
@@ -439,7 +398,6 @@ async fn no_more_downloads_run_at_once_than_the_count_chosen() {
     assert!((2..=3).contains(&peak), "peak was {peak}");
     assert_eq!(server.hits(), 48);
     assert_eq!(bytes(&progress), (240, 240));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -453,7 +411,7 @@ fn count_outside_the_range_is_moved_to_its_nearest_end() {
 
 #[tokio::test]
 async fn download_that_trickles_is_cut_and_retried_until_the_retries_run_out() {
-    let dir = scratch_dir("download-trickle");
+    let dir = Scratch::new("download-trickle");
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let hits = Arc::new(AtomicUsize::new(0));
@@ -493,12 +451,11 @@ async fn download_that_trickles_is_cut_and_retried_until_the_retries_run_out() {
     assert!(!part.exists());
     assert!(!download.path.exists());
     assert_eq!(bytes(&progress), (0, STALLED_SIZE));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn body_smaller_than_the_pace_is_not_cut_when_it_comes_after_a_window() {
-    let dir = scratch_dir("download-late-small");
+    let dir = Scratch::new("download-late-small");
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let published = b"a small pack file".to_vec();
@@ -530,12 +487,11 @@ async fn body_smaller_than_the_pace_is_not_cut_when_it_comes_after_a_window() {
         .unwrap();
 
     assert_eq!(std::fs::read(&download.path).unwrap(), published);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn download_that_keeps_pace_is_not_cut_however_long_it_takes() {
-    let dir = scratch_dir("download-steady");
+    let dir = Scratch::new("download-steady");
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let published = vec![b'x'; 15 * 2048];
@@ -574,12 +530,11 @@ async fn download_that_keeps_pace_is_not_cut_however_long_it_takes() {
         bytes(&progress),
         (published.len() as u64, published.len() as u64)
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn file_listed_twice_is_downloaded_once() {
-    let dir = scratch_dir("download-twice");
+    let dir = Scratch::new("download-twice");
     let server = serve(|_| (200, b"asset".to_vec())).await;
     let download = server.download(&dir, "asset", b"asset");
     let progress = Progress::new();
@@ -591,12 +546,11 @@ async fn file_listed_twice_is_downloaded_once() {
 
     assert_eq!(server.hits(), 1);
     assert_eq!(bytes(&progress), (5, 5));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn refused_file_does_not_stop_the_rest_of_the_batch() {
-    let dir = scratch_dir("download-keep-going");
+    let dir = Scratch::new("download-keep-going");
     let site = Site::open().await;
     let names: Vec<_> = (0..12).map(|index| format!("mod-{index}.jar")).collect();
     for name in &names {
@@ -622,20 +576,19 @@ async fn refused_file_does_not_stop_the_rest_of_the_batch() {
     site.page("/gone.jar", b"gone.jar");
     downloader().fetch(batch(), &Progress::new()).await.unwrap();
 
-    assert_eq!(asked_for(&site, "gone.jar"), 2);
+    assert_eq!(site.asked_for("/gone.jar"), 2);
     for name in &names {
-        assert_eq!(asked_for(&site, name), 1, "{name}");
+        assert_eq!(site.asked_for(&format!("/{name}")), 1, "{name}");
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn every_file_that_failed_is_named() {
-    let dir = scratch_dir("download-named");
+    let dir = Scratch::new("download-named");
     let site = Site::open().await;
     site.page("/create.jar", b"create.jar");
     site.page("/tampered.jar", b"something else");
-    site.refuse("/busy.jar", 503, usize::MAX, None);
+    site.answer("/busy.jar", 503, "", "");
     let downloads = ["tampered.jar", "create.jar", "gone.jar", "busy.jar"]
         .map(|name| published(&site, &dir, name))
         .to_vec();
@@ -650,12 +603,11 @@ async fn every_file_that_failed_is_named() {
         "could not download busy.jar, gone.jar, tampered.jar"
     );
     assert!(dir.join("create.jar").is_file());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn too_many_failed_files_stop_the_batch() {
-    let dir = scratch_dir("download-limit");
+    let dir = Scratch::new("download-limit");
     let site = Site::open().await;
     let downloads: Vec<_> = (0..40)
         .map(|index| published(&site, &dir, &format!("gone-{index}.jar")))
@@ -664,13 +616,12 @@ async fn too_many_failed_files_stop_the_batch() {
     let result = downloader().fetch(downloads, &Progress::new()).await;
 
     assert_eq!(failed_files(result).len(), FAILED_FILES_LIMIT);
-    assert!(site.requests().len() < 40);
-    let _ = std::fs::remove_dir_all(&dir);
+    assert!(site.targets().len() < 40);
 }
 
 #[tokio::test]
 async fn failure_that_is_not_about_one_file_stops_the_batch_and_cleans_up() {
-    let dir = scratch_dir("download-abort");
+    let dir = Scratch::new("download-abort");
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let release = Arc::new(AtomicBool::new(false));
@@ -708,7 +659,7 @@ async fn failure_that_is_not_about_one_file_stops_the_batch_and_cleans_up() {
         let (downloads, progress) = (vec![slow.clone(), broken], progress.clone());
         async move { downloader().fetch(downloads, &progress).await }
     });
-    until(|| progress.snapshot().done > 0).await;
+    until("the first bytes", || progress.snapshot().done > 0).await;
     assert!(part_path(&slow.path).exists());
     release.store(true, Ordering::SeqCst);
 
@@ -716,12 +667,11 @@ async fn failure_that_is_not_about_one_file_stops_the_batch_and_cleans_up() {
     assert!(matches!(result, Err(DownloadError::Io { .. })));
     assert!(!part_path(&slow.path).exists());
     assert_eq!(bytes(&progress), (0, STALLED_SIZE + 9));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn cancelled_batch_cleans_up_after_itself() {
-    let dir = scratch_dir("download-cancel");
+    let dir = Scratch::new("download-cancel");
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -737,19 +687,18 @@ async fn cancelled_batch_cleans_up_after_itself() {
         let progress = progress.clone();
         async move { downloader().fetch(vec![download], &progress).await }
     });
-    until(|| progress.snapshot().done > 0).await;
+    until("the first bytes", || progress.snapshot().done > 0).await;
     assert!(part.exists());
     batch.abort();
     let _ = batch.await;
 
-    until(|| progress.snapshot().done == 0).await;
+    until("the bytes taken back", || progress.snapshot().done == 0).await;
     assert!(!part.exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn stopped_batch_has_cleaned_up_by_the_time_it_ends() {
-    let dir = scratch_dir("download-stop");
+    let dir = Scratch::new("download-stop");
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -761,7 +710,7 @@ async fn stopped_batch_has_cleaned_up_by_the_time_it_ends() {
     let part = part_path(&download.path);
     let progress = Progress::new();
     let stop = async {
-        until(|| progress.snapshot().done > 0).await;
+        until("the first bytes", || progress.snapshot().done > 0).await;
         assert!(part.exists());
     };
 
@@ -773,13 +722,12 @@ async fn stopped_batch_has_cleaned_up_by_the_time_it_ends() {
     assert!(!part.exists());
     assert!(!download.path.exists());
     assert_eq!(bytes(&progress), (0, STALLED_SIZE));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[cfg(windows)]
 #[tokio::test]
 async fn names_that_differ_only_in_case_are_one_file_on_windows() {
-    let dir = scratch_dir("download-case");
+    let dir = Scratch::new("download-case");
     let server = serve(|_| (200, b"asset".to_vec())).await;
     let downloads = vec![
         server.download(&dir, "Asset", b"asset"),
@@ -791,7 +739,6 @@ async fn names_that_differ_only_in_case_are_one_file_on_windows() {
 
     assert_eq!(server.hits(), 1);
     assert_eq!(bytes(&progress), (5, 5));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[cfg(windows)]
@@ -799,7 +746,7 @@ async fn names_that_differ_only_in_case_are_one_file_on_windows() {
 async fn file_held_open_for_a_moment_is_still_replaced() {
     use std::os::windows::fs::OpenOptionsExt;
 
-    let dir = scratch_dir("download-held");
+    let dir = Scratch::new("download-held");
     let server = serve(|_| (200, b"minecraft".to_vec())).await;
     let download = server.download(&dir, "client.jar", b"minecraft");
     std::fs::write(&download.path, b"minecrafT").unwrap();
@@ -819,7 +766,6 @@ async fn file_held_open_for_a_moment_is_still_replaced() {
         .unwrap();
 
     assert_eq!(std::fs::read(&download.path).unwrap(), b"minecraft");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -867,7 +813,7 @@ fn served(site: &Site, name: &str, sha1: &str, served_by: PackFileSource) -> Con
 
 #[tokio::test]
 async fn content_file_from_either_site_is_refused_when_its_hash_does_not_match() {
-    let dir = scratch_dir("download-content-mismatch");
+    let dir = Scratch::new("download-content-mismatch");
     let site = Site::open().await;
     let wrong = Sha1::of(b"something else").to_string();
     let mods = dir.join("mods");
@@ -891,12 +837,11 @@ async fn content_file_from_either_site_is_refused_when_its_hash_does_not_match()
         assert!(!download.path.exists());
         assert!(!part_path(&download.path).exists());
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn content_file_with_the_published_hash_lands_in_its_folder() {
-    let dir = scratch_dir("download-content-ok");
+    let dir = Scratch::new("download-content-ok");
     let site = Site::open().await;
     let right = Sha1::of(b"sodium.jar").to_string();
     let sodium = served(&site, "sodium.jar", &right, PackFileSource::Modrinth);
@@ -909,7 +854,6 @@ async fn content_file_with_the_published_hash_lands_in_its_folder() {
 
     assert_eq!(download.path, dir.join("mods").join("sodium.jar"));
     assert_eq!(std::fs::read(&download.path).unwrap(), b"sodium.jar");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -1180,7 +1124,7 @@ fn a_redirect_stays_with_the_hosts_of_the_source_it_started_from() {
 
 #[tokio::test]
 async fn an_address_off_the_list_is_refused_before_anything_is_asked() {
-    let dir = scratch_dir("download-refused-address");
+    let dir = Scratch::new("download-refused-address");
     let site = Site::open().await;
     site.page("/a.jar", b"a.jar");
     site.page("/b.jar", b"b.jar");
@@ -1206,7 +1150,7 @@ async fn an_address_off_the_list_is_refused_before_anything_is_asked() {
         .await;
     assert_eq!(refused(result), ["a.jar"]);
 
-    assert!(site.requests().is_empty(), "{:?}", site.requests());
+    assert!(site.targets().is_empty(), "{:?}", site.targets());
     assert!(!dir.join("a.jar").exists());
     assert!(!dir.join("b.jar").exists());
 
@@ -1218,13 +1162,12 @@ async fn an_address_off_the_list_is_refused_before_anything_is_asked() {
         .fetch(vec![listed("b.jar", Hosts::Modrinth)], &Progress::new())
         .await
         .unwrap();
-    assert_eq!(site.requests(), ["/a.jar", "/b.jar"]);
-    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(site.targets(), ["/a.jar", "/b.jar"]);
 }
 
 #[tokio::test]
 async fn a_redirect_to_another_host_is_refused_and_one_within_the_hosts_followed() {
-    let dir = scratch_dir("download-redirect");
+    let dir = Scratch::new("download-redirect");
     let site = Site::open().await;
     site.page("/a.jar", b"a.jar");
     let target = site.url("/a.jar");
@@ -1240,16 +1183,15 @@ async fn a_redirect_to_another_host_is_refused_and_one_within_the_hosts_followed
         .fetch(vec![through(away)], &Progress::new())
         .await;
     assert_eq!(refused(result), ["a.jar"]);
-    assert!(site.requests().is_empty(), "{:?}", site.requests());
+    assert!(site.targets().is_empty(), "{:?}", site.targets());
     assert!(!dir.join("a.jar").exists());
 
     downloader()
         .fetch(vec![through(within)], &Progress::new())
         .await
         .unwrap();
-    assert_eq!(site.requests(), ["/a.jar"]);
+    assert_eq!(site.targets(), ["/a.jar"]);
     assert_eq!(std::fs::read(dir.join("a.jar")).unwrap(), b"a.jar");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -1387,7 +1329,7 @@ fn head_of(site: &Site, page: &str) -> Vec<String> {
 
 #[tokio::test]
 async fn storage_file_on_the_app_is_asked_for_as_the_player_and_a_curseforge_file_is_not() {
-    let dir = scratch_dir("download-app-session");
+    let dir = Scratch::new("download-app-session");
     let site = Site::open().await;
     site.page("/files/7", b"storage.jar");
     site.page("/a.jar", b"a.jar");
@@ -1426,12 +1368,11 @@ async fn storage_file_on_the_app_is_asked_for_as_the_player_and_a_curseforge_fil
     assert!(!to_curseforge.contains("x-launcher-"), "{to_curseforge}");
     assert_eq!(std::fs::read(&storage.path).unwrap(), b"storage.jar");
     assert_eq!(std::fs::read(&curseforge.path).unwrap(), b"a.jar");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn session_the_app_refuses_is_renewed_once() {
-    let dir = scratch_dir("download-app-renew");
+    let dir = Scratch::new("download-app-renew");
     let site = Site::open().await;
     site.page("/files/7", b"storage.jar");
     site.refuse("/files/7", 401, 1, None);
@@ -1459,7 +1400,7 @@ async fn session_the_app_refuses_is_renewed_once() {
     );
     assert_eq!(std::fs::read(&storage.path).unwrap(), b"storage.jar");
 
-    site.refuse("/files/7", 401, usize::MAX, None);
+    site.answer("/files/7", 401, "", "");
     let again = Download {
         path: dir.join("again.jar"),
         ..storage
@@ -1471,15 +1412,14 @@ async fn session_the_app_refuses_is_renewed_once() {
         [DownloadError::Status { status: 401, .. }]
     ));
     assert_eq!(head_of(&site, "/files/7").len(), 4);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn storage_file_without_an_app_session_is_asked_for_once_without_a_bearer() {
-    let dir = scratch_dir("download-app-no-session");
+    let dir = Scratch::new("download-app-no-session");
     let site = Site::open().await;
     site.page("/files/7", b"storage.jar");
-    site.refuse("/files/7", 401, usize::MAX, None);
+    site.answer("/files/7", 401, "", "");
     let guard = Guard {
         app: Some(address(&site.url(""))),
         test_server: true,
@@ -1505,12 +1445,11 @@ async fn storage_file_without_an_app_session_is_asked_for_once_without_a_bearer(
     assert!(!only.contains("authorization:"), "{only}");
     assert!(only.contains("\r\nx-launcher-version: 0.2.0\r\n"), "{only}");
     assert!(!storage.path.exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_redirect_from_the_app_is_not_followed() {
-    let dir = scratch_dir("download-app-redirect");
+    let dir = Scratch::new("download-app-redirect");
     let site = Site::open().await;
     site.page("/files/7", b"storage.jar");
     let app = redirecting(site.url("/files/7")).await;
@@ -1531,14 +1470,13 @@ async fn a_redirect_from_the_app_is_not_followed() {
     let result = downloader.fetch(vec![storage], &Progress::new()).await;
 
     assert_eq!(refused(result), ["storage.jar"]);
-    assert!(site.requests().is_empty(), "{:?}", site.requests());
+    assert!(site.targets().is_empty(), "{:?}", site.targets());
     assert!(!dir.join("storage.jar").exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_chain_of_redirects_is_given_up_after_the_limit_and_not_tried_again() {
-    let dir = scratch_dir("download-redirect-limit");
+    let dir = Scratch::new("download-redirect-limit");
     let server = redirecting_to_itself().await;
     let download = Download {
         hosts: Hosts::Curseforge,
@@ -1550,7 +1488,6 @@ async fn a_chain_of_redirects_is_given_up_after_the_limit_and_not_tried_again() 
     assert_eq!(refused(result), ["a.jar"]);
     assert_eq!(server.hits(), 1 + REDIRECT_LIMIT);
     assert!(!dir.join("a.jar").exists());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 const WHOLE: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
@@ -1642,7 +1579,7 @@ fn range(from: usize) -> Option<String> {
 
 #[tokio::test]
 async fn dropped_download_goes_on_where_it_stopped() {
-    let dir = scratch_dir("download-resume");
+    let dir = Scratch::new("download-resume");
     let progress = Progress::new();
     let (server, asked) = serve_raw(&progress, |hit| match hit {
         0 => dropped_at_cut(RANGES),
@@ -1663,12 +1600,11 @@ async fn dropped_download_goes_on_where_it_stopped() {
     assert_eq!(header(&second, "if-range").as_deref(), Some("\"v1\""));
     assert_eq!(done_when_asked(&asked), [0, CUT as u64]);
     assert_eq!(bytes(&progress), (36, 36));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn validator_from_last_modified_is_sent_when_there_is_no_strong_etag() {
-    let dir = scratch_dir("download-resume-modified");
+    let dir = Scratch::new("download-resume-modified");
     let modified = "Last-Modified: Tue, 10 Nov 2026 08:00:00 GMT\r\n";
     let headers = format!("Accept-Ranges: bytes\r\nETag: W/\"v1\"\r\n{modified}");
     let progress = Progress::new();
@@ -1690,12 +1626,11 @@ async fn validator_from_last_modified_is_sent_when_there_is_no_strong_etag() {
         header(&second, "if-range").as_deref(),
         Some("Tue, 10 Nov 2026 08:00:00 GMT")
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn file_that_changed_on_its_server_is_sent_whole_and_starts_over() {
-    let dir = scratch_dir("download-resume-changed");
+    let dir = Scratch::new("download-resume-changed");
     let progress = Progress::new();
     let (server, asked) = serve_raw(&progress, |hit| match hit {
         0 => dropped_at_cut(RANGES),
@@ -1718,7 +1653,6 @@ async fn file_that_changed_on_its_server_is_sent_whole_and_starts_over() {
     assert_eq!(ranges_asked(&asked), [None, range(CUT)]);
     assert_eq!(done_when_asked(&asked), [0, CUT as u64]);
     assert_eq!(bytes(&progress), (36, 36));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -1733,7 +1667,7 @@ async fn server_without_ranges_or_a_strong_validator_is_asked_for_the_whole_file
             "Accept-Ranges: bytes\r\nETag: \"v1\"\r\nContent-Encoding: gzip\r\n",
         ),
     ] {
-        let dir = scratch_dir(&format!("download-resume-{case}"));
+        let dir = Scratch::new(&format!("download-resume-{case}"));
         let progress = Progress::new();
         let (server, asked) = serve_raw(&progress, move |hit| match hit {
             0 => dropped_at_cut(headers),
@@ -1751,13 +1685,12 @@ async fn server_without_ranges_or_a_strong_validator_is_asked_for_the_whole_file
         assert_eq!(ranges_asked(&asked), [None, None], "{case}");
         assert_eq!(done_when_asked(&asked), [0, 0], "{case}");
         assert_eq!(bytes(&progress), (36, 36), "{case}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
 #[tokio::test]
 async fn resume_that_does_not_match_is_caught_by_the_hash_and_fetched_whole() {
-    let dir = scratch_dir("download-resume-bad");
+    let dir = Scratch::new("download-resume-bad");
     let progress = Progress::new();
     let (server, asked) = serve_raw(&progress, |hit| match hit {
         0 => dropped_at_cut(RANGES),
@@ -1776,7 +1709,6 @@ async fn resume_that_does_not_match_is_caught_by_the_hash_and_fetched_whole() {
     assert_eq!(ranges_asked(&asked), [None, range(CUT), None]);
     assert_eq!(done_when_asked(&asked), [0, CUT as u64, 0]);
     assert_eq!(bytes(&progress), (36, 36));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -1788,7 +1720,7 @@ async fn answer_that_does_not_go_on_from_the_part_is_not_appended() {
             reply("416 Range Not Satisfiable", "", 0, b""),
         ),
     ] {
-        let dir = scratch_dir(&format!("download-resume-{case}"));
+        let dir = Scratch::new(&format!("download-resume-{case}"));
         let progress = Progress::new();
         let (server, asked) = serve_raw(&progress, move |hit| match hit {
             0 => dropped_at_cut(RANGES),
@@ -1807,13 +1739,12 @@ async fn answer_that_does_not_go_on_from_the_part_is_not_appended() {
         assert_eq!(ranges_asked(&asked), [None, range(CUT), None], "{case}");
         assert_eq!(done_when_asked(&asked), [0, CUT as u64, 0], "{case}");
         assert_eq!(bytes(&progress), (36, 36), "{case}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
 #[tokio::test]
 async fn download_that_keeps_dropping_goes_on_each_time_and_leaves_nothing_when_it_fails() {
-    let dir = scratch_dir("download-resume-fails");
+    let dir = Scratch::new("download-resume-fails");
     let progress = Progress::new();
     let (server, asked) = serve_raw(&progress, |hit| match hit {
         0 => dropped_at_cut(RANGES),
@@ -1840,5 +1771,4 @@ async fn download_that_keeps_dropping_goes_on_each_time_and_leaves_nothing_when_
     assert!(!part_path(&download.path).exists());
     assert!(!download.path.exists());
     assert_eq!(bytes(&progress), (0, 36));
-    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -6,7 +6,7 @@ use tauri::{
 
 use super::{answer, SchemeRequest};
 
-pub const SCHEME: &str = "logo";
+pub(crate) const SCHEME: &str = "logo";
 const BASE_URL: &str = if cfg!(windows) {
     "http://logo.localhost/"
 } else {
@@ -14,7 +14,7 @@ const BASE_URL: &str = if cfg!(windows) {
 };
 const CACHE_CONTROL: &str = "private, max-age=3600";
 
-pub fn url(instance: &InstanceId, item: &ContentItem) -> Option<String> {
+pub(crate) fn url(instance: &InstanceId, item: &ContentItem) -> Option<String> {
     let entry = item.logo.as_deref()?;
     let params = [
         ("instance", instance.to_string()),
@@ -26,7 +26,7 @@ pub fn url(instance: &InstanceId, item: &ContentItem) -> Option<String> {
         .map(String::from)
 }
 
-pub fn serve(app: AppHandle, request: SchemeRequest, responder: UriSchemeResponder) {
+pub(crate) fn serve(app: AppHandle, request: SchemeRequest, responder: UriSchemeResponder) {
     tauri::async_runtime::spawn(async move {
         let response = match bytes(&app, request.uri()).await {
             Ok((bytes, media_type)) => Response::builder()

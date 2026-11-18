@@ -1,11 +1,11 @@
-use std::{future::Future, pin::Pin};
+use std::{future::Future, io, path::Path, pin::Pin};
 
 use launcher_api::AppSession;
 use launcher_auth::{Auth, KeyringStore, TokenStore};
 use launcher_content::{KeyStore, KeyStoreError};
 use tauri::{AppHandle, Manager};
 
-pub struct ManagedSession(pub AppHandle);
+pub(crate) struct ManagedSession(pub AppHandle);
 
 impl AppSession for ManagedSession {
     fn bearer(&self) -> Pin<Box<dyn Future<Output = Option<String>> + Send + '_>> {
@@ -17,7 +17,7 @@ impl AppSession for ManagedSession {
     }
 }
 
-pub struct Keyring(pub KeyringStore);
+pub(crate) struct Keyring(pub KeyringStore);
 
 impl KeyStore for Keyring {
     fn load(&self) -> Result<Option<String>, KeyStoreError> {
@@ -37,4 +37,8 @@ impl KeyStore for Keyring {
             .clear()
             .map_err(|error| KeyStoreError(Box::new(error)))
     }
+}
+
+pub(crate) fn recycle(path: &Path) -> io::Result<()> {
+    trash::delete(path).map_err(io::Error::other)
 }

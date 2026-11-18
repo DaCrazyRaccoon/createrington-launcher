@@ -120,10 +120,10 @@ fn instance_line(instance: &InstanceFacts) -> String {
     }
     let played = instance
         .last_played
-        .and_then(|seconds| chrono::DateTime::from_timestamp(i64::try_from(seconds).ok()?, 0))
+        .and_then(|seconds| jiff::Timestamp::from_second(i64::try_from(seconds).ok()?).ok())
         .map_or_else(
             || "never played".to_owned(),
-            |at| format!("last played {}", at.format("%Y-%m-%d %H:%M UTC")),
+            |at| format!("last played {}", at.strftime("%Y-%m-%d %H:%M UTC")),
         );
     parts.push(played);
     format!("{}: {}", instance.name, parts.join(", "))
@@ -138,8 +138,8 @@ fn section(text: &mut String, heading: &str, body: Option<&str>) {
 pub fn file_name(now: u64) -> String {
     let day = i64::try_from(now)
         .ok()
-        .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
-        .map(|at| format!("-{}", at.format("%Y-%m-%d")))
+        .and_then(|seconds| jiff::Timestamp::from_second(seconds).ok())
+        .map(|at| format!("-{}", at.strftime("%Y-%m-%d")))
         .unwrap_or_default();
     format!("createrington-diagnostics{day}.txt")
 }
@@ -248,15 +248,13 @@ mod tests {
 
     #[test]
     fn the_tail_keeps_the_last_lines() {
-        let dir = std::env::temp_dir().join(format!("launcher-tail-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = launcher_testing::Scratch::new("tail");
         let log = dir.join("launcher.log");
         let written: Vec<String> = (1..=500).map(|n| format!("line {n}")).collect();
         std::fs::write(&log, written.join("\n") + "\n").unwrap();
 
         let kept = tail(&log, 200).unwrap();
         let short = tail(&log, 1000).unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
 
         assert_eq!(kept.lines().count(), 200);
         assert!(kept.starts_with("line 301\n"));
@@ -266,15 +264,13 @@ mod tests {
 
     #[test]
     fn the_tail_of_a_long_log_starts_on_a_whole_line() {
-        let dir = std::env::temp_dir().join(format!("launcher-tail-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = launcher_testing::Scratch::new("tail");
         let log = dir.join("launcher.log");
         let line = "x".repeat(99);
         let written: Vec<String> = (0..5_000).map(|n| format!("{n:04}{line}")).collect();
         std::fs::write(&log, written.join("\n")).unwrap();
 
         let kept = tail(&log, 10_000).unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
 
         let first = kept.lines().next().unwrap();
         assert_eq!(first.len(), 103, "{first}");

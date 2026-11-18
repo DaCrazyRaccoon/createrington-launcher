@@ -15,16 +15,16 @@ use crate::{
     window,
 };
 
-pub struct PendingCrash(Mutex<Option<LastCrash>>);
+pub(crate) struct PendingCrash(Mutex<Option<LastCrash>>);
 
 impl PendingCrash {
-    pub fn new(crash: Option<LastCrash>) -> Self {
+    pub(crate) fn new(crash: Option<LastCrash>) -> Self {
         Self(Mutex::new(crash))
     }
 }
 
 #[tauri::command]
-pub fn crash_last_take(pending: State<'_, PendingCrash>) -> Option<LastCrash> {
+pub(crate) fn crash_last_take(pending: State<'_, PendingCrash>) -> Option<LastCrash> {
     pending
         .0
         .lock()
@@ -33,12 +33,12 @@ pub fn crash_last_take(pending: State<'_, PendingCrash>) -> Option<LastCrash> {
 }
 
 #[tauri::command]
-pub fn launcher_info() -> LauncherInfo {
+pub(crate) fn launcher_info() -> LauncherInfo {
     config::launcher_info()
 }
 
 #[tauri::command]
-pub fn apply_open(app: AppHandle) -> Result<(), ShellFailure> {
+pub(crate) fn apply_open(app: AppHandle) -> Result<(), ShellFailure> {
     app.opener()
         .open_url(config::apply_url(), None::<&str>)
         .map_err(ShellError::browser)?;
@@ -46,7 +46,7 @@ pub fn apply_open(app: AppHandle) -> Result<(), ShellFailure> {
 }
 
 #[tauri::command]
-pub fn link_open(app: AppHandle, url: String) -> Result<(), ShellFailure> {
+pub(crate) fn link_open(app: AppHandle, url: String) -> Result<(), ShellFailure> {
     if !link::is_web_link(&url) {
         return Err(ShellError::NotAWebLink.into());
     }
@@ -57,7 +57,7 @@ pub fn link_open(app: AppHandle, url: String) -> Result<(), ShellFailure> {
 }
 
 #[tauri::command]
-pub async fn release_notes(app: AppHandle) -> Result<ReleaseNotes, ShellFailure> {
+pub(crate) async fn release_notes(app: AppHandle) -> Result<ReleaseNotes, ShellFailure> {
     let dir = window::layout(&app).map_err(ShellError::from)?.data();
     let load = move || notes::load(&dir, config::launcher_info().version);
     let loaded = tauri::async_runtime::spawn_blocking(load)
@@ -67,7 +67,7 @@ pub async fn release_notes(app: AppHandle) -> Result<ReleaseNotes, ShellFailure>
 }
 
 #[tauri::command]
-pub async fn release_notes_seen(app: AppHandle) -> Result<(), ShellFailure> {
+pub(crate) async fn release_notes_seen(app: AppHandle) -> Result<(), ShellFailure> {
     let dir = window::layout(&app).map_err(ShellError::from)?.data();
     let mark = move || notes::mark_seen(&dir, config::launcher_info().version);
     tauri::async_runtime::spawn_blocking(mark)
@@ -78,17 +78,17 @@ pub async fn release_notes_seen(app: AppHandle) -> Result<(), ShellFailure> {
 }
 
 #[tauri::command]
-pub fn window_show(app: AppHandle) {
+pub(crate) fn window_show(app: AppHandle) {
     window::show_main(&app);
 }
 
 #[tauri::command]
-pub fn log_frontend(share: State<'_, LogShare>, report: UiReport) {
+pub(crate) fn log_frontend(share: State<'_, LogShare>, report: UiReport) {
     report.write(&share);
 }
 
 #[tauri::command]
-pub fn logs_open(app: AppHandle) -> Result<(), ShellFailure> {
+pub(crate) fn logs_open(app: AppHandle) -> Result<(), ShellFailure> {
     let folder = app.path().app_log_dir().map_err(ShellError::from)?;
     app.opener()
         .open_path(folder.to_string_lossy(), None::<&str>)

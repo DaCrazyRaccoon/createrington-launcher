@@ -261,6 +261,8 @@ fn read_sample(text: &str) -> Vec<SampledPlayer> {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
 
     fn status(online: bool, favicon: Option<&str>) -> CachedStatus {
@@ -285,11 +287,7 @@ mod tests {
 
     #[tokio::test]
     async fn file_that_is_no_cache_is_set_aside_and_made_again() {
-        let dir = std::env::temp_dir().join(format!(
-            "launcher-servers-cache-damaged-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("servers-cache-damaged");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("servers.sqlite");
         std::fs::write(&path, b"this is not a database").unwrap();
@@ -313,16 +311,11 @@ mod tests {
         let reopened = Cache::open(&path).unwrap();
         assert!(reopened.statuses().await.unwrap().contains_key("a.example"));
         drop(reopened);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
     async fn cache_that_cannot_be_opened_right_now_is_left_as_it_is() {
-        let dir = std::env::temp_dir().join(format!(
-            "launcher-servers-cache-busy-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("servers-cache-busy");
         let path = dir.join("servers.sqlite");
         let fresh = |online: bool| CachedStatus {
             checked_at: u64::try_from(now()).unwrap(),
@@ -355,7 +348,6 @@ mod tests {
         assert!(kept.contains_key("a.example"));
         assert!(!kept.contains_key("b.example"));
         drop(reopened);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

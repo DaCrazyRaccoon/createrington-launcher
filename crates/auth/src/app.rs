@@ -10,7 +10,7 @@ use crate::{
 const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
 const LONGEST_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
 
-pub enum AppAnswer {
+pub(crate) enum AppAnswer {
     Member(SessionData),
     NotAMember,
     Banned,
@@ -44,14 +44,14 @@ impl From<ApiError> for AppAnswer {
     }
 }
 
-pub struct AppAccess {
+pub(crate) struct AppAccess {
     pub access_token: String,
     pub refresh_token: String,
     expires_at: Instant,
 }
 
 impl AppAccess {
-    pub fn is_valid(&self) -> bool {
+    pub(crate) fn is_valid(&self) -> bool {
         Instant::now() + EXPIRY_MARGIN < self.expires_at
     }
 }
@@ -67,27 +67,27 @@ impl From<SessionData> for AppAccess {
     }
 }
 
-pub fn bind(uuid: &str, refresh_token: &str) -> String {
+pub(crate) fn bind(uuid: &str, refresh_token: &str) -> String {
     format!("{}:{refresh_token}", plain_uuid(uuid))
 }
 
-pub fn refresh_token_of(entry: &str, uuid: &str) -> Option<String> {
+pub(crate) fn refresh_token_of(entry: &str, uuid: &str) -> Option<String> {
     let (owner, refresh_token) = entry.split_once(':')?;
     (owner == plain_uuid(uuid)).then(|| refresh_token.to_owned())
 }
 
-pub fn refresh_token_in(entry: &str) -> Option<&str> {
+pub(crate) fn refresh_token_in(entry: &str) -> Option<&str> {
     entry
         .split_once(':')
         .map(|(_, refresh_token)| refresh_token)
 }
 
-pub fn is_same_player(uuid: &str, other: &str) -> bool {
+pub(crate) fn is_same_player(uuid: &str, other: &str) -> bool {
     plain_uuid(uuid) == plain_uuid(other)
 }
 
 /// What the app's answer makes of the player: the verdict, the app session a member gets, and whether the app answered at all this time.
-pub struct Admitted {
+pub(crate) struct Admitted {
     pub membership: Membership,
     pub access: Option<AppAccess>,
     pub reachable: bool,
@@ -96,7 +96,7 @@ pub struct Admitted {
 /// The one rule on who may use the launcher: every verified Minecraft account gets in. A member
 /// gets an app session, everybody else none, and while the app cannot be asked the player
 /// starts from `remembered`, the app's last verdict on this account.
-pub fn admit(answer: AppAnswer, remembered: Membership) -> Result<Admitted, AuthError> {
+pub(crate) fn admit(answer: AppAnswer, remembered: Membership) -> Result<Admitted, AuthError> {
     let (membership, access, reachable) = match answer {
         AppAnswer::Member(session) => (Membership::Member, Some(session.into()), true),
         AppAnswer::NotAMember => (Membership::NotAMember, None, true),

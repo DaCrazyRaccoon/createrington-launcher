@@ -417,7 +417,7 @@ pub(crate) fn listed_with(mut newer: FakeSource, older: &FakeSource, zip: Pack) 
 pub(crate) fn set_aside(site: &Site, source: &FakeSource) -> Pack {
     let mut pack = source.pack();
     let page = format!("/pack/{}.zip", pack.version);
-    site.page(&page, &site.body("/pack/pack.zip"));
+    site.page(&page, site.body("/pack/pack.zip"));
     pack.zip.url = site.url(&page);
     pack
 }
@@ -454,11 +454,6 @@ pub(crate) async fn install(
 pub(crate) fn next(site: &Site, files: &[Listed], overrides: Overrides) -> FakeSource {
     let source = publish_pack(site, "1.21.1", LOADER, files, overrides);
     released_as(source, "1.3.4", 9020000)
-}
-
-pub(crate) fn asked_for(site: &Site, page: &str) -> usize {
-    let requests = site.requests();
-    requests.iter().filter(|request| *request == page).count()
 }
 
 pub(crate) fn names(folder: &Path) -> Vec<String> {

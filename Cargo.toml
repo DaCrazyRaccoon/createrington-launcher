@@ -3,15 +3,34 @@ resolver = "2"
 members = ["src-tauri", "crates/*", "xtask"]
 
 [workspace.package]
-version = "0.5.3"
+version = "0.5.4"
 edition = "2021"
 publish = false
 
 [workspace.dependencies]
+base64 = "0.22"
+image = { version = "0.25", default-features = false }
+jiff = { version = "1", default-features = false, features = ["std"] }
+log = "0.4"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json", "form", "query"] }
+rusqlite = "0.41"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+thiserror = "2"
+tokio = "1"
+trash = "5"
 ts-rs = { version = "12", features = ["no-serde-warnings"] }
+windows-sys = "0.59"
+zip = { version = "9", default-features = false }
+
+[workspace.lints.rust]
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+expect_used = "deny"
+panic = "deny"
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
 
 [profile.release]
 codegen-units = 1

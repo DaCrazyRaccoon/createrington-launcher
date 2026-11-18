@@ -2,10 +2,15 @@ use super::*;
 
 #[tokio::test]
 async fn install_that_does_not_fit_on_the_drive_is_refused_before_its_downloads() {
-    let (mut installer, site, root, loader_bytes) = installer("installer-disk-full").await;
+    let InstallerSetup {
+        mut installer,
+        site,
+        root,
+        loader_bytes,
+    } = installer("installer-disk-full").await;
     let source = pack(&site);
     let instance = root.join("instances/dev");
-    let downloaded = |page: &str| site.requests().iter().any(|request| request == page);
+    let downloaded = |page: &str| site.targets().iter().any(|request| request == page);
 
     installer.ask_free_space = |_| Ok(250_000_000);
     let refused = installer.modpack().install(&source).await;
@@ -27,12 +32,16 @@ async fn install_that_does_not_fit_on_the_drive_is_refused_before_its_downloads(
     assert!(!root.join("shared/minecraft/1.21.1/client.jar").exists());
     assert!(!instance.join("pack.new").exists());
     assert!(!instance.join("mods").exists());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn install_goes_on_when_the_free_space_cannot_be_asked() {
-    let (mut installer, site, root, loader_bytes) = installer("installer-disk-unknown").await;
+    let InstallerSetup {
+        mut installer,
+        site,
+        root: _root,
+        loader_bytes,
+    } = installer("installer-disk-unknown").await;
     let source = pack(&site);
 
     installer.ask_free_space = |_| Err(io::ErrorKind::Unsupported.into());
@@ -40,12 +49,16 @@ async fn install_goes_on_when_the_free_space_cannot_be_asked() {
 
     let all = JAVA_BYTES + CLIENT_BYTES + loader_bytes + PACK_BYTES + source.pack().zip.size;
     assert_eq!(without_files(installer.status()), idle(all, all));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn complete_install_is_ready_on_a_full_drive() {
-    let (mut installer, site, root, _) = installer("installer-disk-full-ready").await;
+    let InstallerSetup {
+        mut installer,
+        site,
+        root: _root,
+        ..
+    } = installer("installer-disk-full-ready").await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
 
@@ -53,12 +66,16 @@ async fn complete_install_is_ready_on_a_full_drive() {
     installer.modpack().install(&source).await.unwrap();
 
     assert!(installer.profile().await.is_ok());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn lost_file_needs_its_own_room_and_the_spare() {
-    let (mut installer, site, root, _) = installer("installer-disk-full-mend").await;
+    let InstallerSetup {
+        mut installer,
+        site,
+        root,
+        ..
+    } = installer("installer-disk-full-mend").await;
     let source = pack(&site);
     let instance = root.join("instances/dev");
     installer.modpack().install(&source).await.unwrap();
@@ -79,12 +96,16 @@ async fn lost_file_needs_its_own_room_and_the_spare() {
     installer.ask_free_space = |_| Ok(200_000_000);
     installer.modpack().install(&source).await.unwrap();
     assert!(instance.join("mods/create.jar").is_file());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn write_that_fails_on_a_full_drive_is_told_like_an_install_that_does_not_fit() {
-    let (mut installer, _site, root, _) = installer("installer-disk-ran-full").await;
+    let InstallerSetup {
+        mut installer,
+        site: _site,
+        root: _root,
+        ..
+    } = installer("installer-disk-ran-full").await;
     let progress = Progress::new();
     progress.expect(500_000_000);
     progress.advance(200_000_000);
@@ -116,12 +137,16 @@ async fn write_that_fails_on_a_full_drive_is_told_like_an_install_that_does_not_
         installer.told_when_full(full(), &progress).await,
         Err(InstallError::Disk(_))
     ));
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
 async fn full_drive_is_told_without_an_amount_while_nothing_is_left_to_download() {
-    let (mut installer, _site, root, _) = installer("installer-disk-full-unplanned").await;
+    let InstallerSetup {
+        mut installer,
+        site: _site,
+        root: _root,
+        ..
+    } = installer("installer-disk-full-unplanned").await;
     installer.ask_free_space = |_| Ok(0);
     let full = || Err::<(), _>(InstallError::Disk(io::ErrorKind::StorageFull.into()));
 
@@ -138,5 +163,4 @@ async fn full_drive_is_told_without_an_amount_while_nothing_is_left_to_download(
         installer.told_when_full(full(), &checked).await,
         Err(InstallError::Disk(_))
     ));
-    let _ = std::fs::remove_dir_all(&root);
 }

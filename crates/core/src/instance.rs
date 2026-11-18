@@ -146,19 +146,14 @@ fn read_port(port_file: &Path) -> Option<u16> {
 
 #[cfg(test)]
 mod tests {
-    use std::{path::PathBuf, time::Instant};
+    use std::time::Instant;
+
+    use launcher_testing::Scratch;
 
     use super::*;
 
     const LOCK_RELEASED_WITHIN: Duration = Duration::from_secs(10);
     const LOCK_RETRY_INTERVAL: Duration = Duration::from_millis(20);
-
-    fn scratch_dir(test: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("launcher-instance-{test}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        dir
-    }
 
     fn first(dir: &Path) -> Running {
         let deadline = Instant::now() + LOCK_RELEASED_WITHIN;
@@ -183,7 +178,7 @@ mod tests {
 
     #[test]
     fn second_launcher_is_refused_and_wakes_the_first() {
-        let dir = scratch_dir("second");
+        let dir = Scratch::new("second");
         let running = first(&dir);
 
         assert!(matches!(
@@ -192,12 +187,11 @@ mod tests {
         ));
         assert!(running.wait_for_second().unwrap().is_empty());
         drop(running);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn second_launcher_hands_its_arguments_to_the_first() {
-        let dir = scratch_dir("arguments");
+        let dir = Scratch::new("arguments");
         let running = first(&dir);
         let args = ["--play".to_owned(), "Créé pack".to_owned()];
 
@@ -207,12 +201,11 @@ mod tests {
         ));
         assert_eq!(running.wait_for_second().unwrap(), args);
         drop(running);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn first_launcher_reads_no_arguments_from_a_launcher_that_sends_none() {
-        let dir = scratch_dir("silent");
+        let dir = Scratch::new("silent");
         let running = first(&dir);
         let port = read_port(&dir.join("launcher.port")).unwrap();
         drop(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap());
@@ -223,12 +216,11 @@ mod tests {
         drop(garbled);
         assert!(running.wait_for_second().unwrap().is_empty());
         drop(running);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn first_launcher_ignores_arguments_from_a_sender_without_its_token() {
-        let dir = scratch_dir("stranger");
+        let dir = Scratch::new("stranger");
         let running = first(&dir);
         let port = read_port(&dir.join("launcher.port")).unwrap();
         let args = ["--play".to_owned(), "abc".to_owned()];
@@ -240,12 +232,11 @@ mod tests {
         send_args(bare, "", &args).unwrap();
         assert!(running.wait_for_second().unwrap().is_empty());
         drop(running);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn every_first_launcher_has_a_token_of_its_own() {
-        let dir = scratch_dir("token");
+        let dir = Scratch::new("token");
         let before = first(&dir);
         let token = fs::read_to_string(dir.join("launcher.token")).unwrap();
         assert_eq!(token, before.token);
@@ -263,12 +254,11 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600);
         }
         drop(after);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn second_launcher_reports_a_first_it_cannot_reach() {
-        let dir = scratch_dir("unreachable");
+        let dir = Scratch::new("unreachable");
         let running = first(&dir);
         fs::remove_file(dir.join("launcher.port")).unwrap();
 
@@ -277,25 +267,21 @@ mod tests {
             Claim::Second { notified: false }
         ));
         drop(running);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn launchers_of_two_folders_run_side_by_side() {
-        let staging_dir = scratch_dir("folders-staging");
-        let dev_dir = scratch_dir("folders-dev");
+        let staging_dir = Scratch::new("folders-staging");
+        let dev_dir = Scratch::new("folders-dev");
         let staging = first(&staging_dir);
         let dev = first(&dev_dir);
         drop((staging, dev));
-        let _ = fs::remove_dir_all(&staging_dir);
-        let _ = fs::remove_dir_all(&dev_dir);
     }
 
     #[test]
     fn lock_is_free_again_once_the_first_launcher_is_gone() {
-        let dir = scratch_dir("restart");
+        let dir = Scratch::new("restart");
         drop(first(&dir));
         drop(first(&dir));
-        let _ = fs::remove_dir_all(&dir);
     }
 }

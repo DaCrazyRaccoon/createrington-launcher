@@ -1,5 +1,10 @@
 use std::{env, fs, path::PathBuf};
 
+#[expect(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a build script stops the build by panicking, with the message cargo shows"
+)]
 fn main() {
     println!("cargo:rerun-if-env-changed=LAUNCHER_CHANNEL");
 

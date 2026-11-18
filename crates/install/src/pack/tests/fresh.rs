@@ -1,8 +1,10 @@
+use launcher_testing::Scratch;
+
 use super::*;
 
 #[tokio::test]
 async fn records_written_before_formats_were_numbered_are_still_read() {
-    let instance = scratch_dir("pack-format-1");
+    let instance = Scratch::new("pack-format-1");
     let write = |name: &str, fixture: &str| std::fs::write(instance.join(name), fixture);
 
     write(
@@ -42,12 +44,11 @@ async fn records_written_before_formats_were_numbered_are_still_read() {
     unkeep(&instance, &kept).await.unwrap();
     let rewritten = std::fs::read_to_string(instance.join(RECORD_FILE)).unwrap();
     assert!(rewritten.starts_with(r#"{"format":1,"version":"1.3.3","#));
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn release_goes_into_the_folders_the_app_names_with_its_overrides_and_a_record() {
-    let instance = scratch_dir("pack-install");
+    let instance = Scratch::new("pack-install");
     let site = Site::open().await;
     let overrides: Overrides = &[
         ("config/create.toml", b"pack settings"),
@@ -107,12 +108,11 @@ async fn release_goes_into_the_folders_the_app_names_with_its_overrides_and_a_re
     assert_eq!(record.overrides.len(), 1);
     assert_eq!(record.overrides[0].path, "config/create.toml");
     assert_eq!(record.overrides[0].sha1, Sha1::of(b"pack settings"));
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn record_from_before_gets_its_projects_and_sources_from_the_app_without_a_download() {
-    let instance = scratch_dir("pack-details");
+    let instance = Scratch::new("pack-details");
     let site = Site::open().await;
     let mut source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
     install(&instance, &source, &Progress::new()).await.unwrap();
@@ -129,7 +129,7 @@ async fn record_from_before_gets_its_projects_and_sources_from_the_app_without_a
     assert!(!written.contains("project_id"));
     assert!(record(&instance).await.unwrap().unwrap().lacks_details());
     source.files.retain(|file| file.file_id != 13);
-    let requests = site.requests().len();
+    let requests = site.targets().len();
 
     let cache = cache();
     source.unreachable.store(true, Ordering::SeqCst);
@@ -164,7 +164,7 @@ async fn record_from_before_gets_its_projects_and_sources_from_the_app_without_a
             (14, Some(1014), Some(PackFileSource::Curseforge)),
         ]
     );
-    assert_eq!(site.requests().len(), requests);
+    assert_eq!(site.targets().len(), requests);
     assert!(after.is_intact(&instance).await);
 
     source.files.clear();
@@ -172,12 +172,11 @@ async fn record_from_before_gets_its_projects_and_sources_from_the_app_without_a
         .await
         .unwrap();
     assert_eq!(record(&instance).await.unwrap().unwrap(), after);
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn first_install_overwrites_what_is_there_except_the_files_that_belong_to_the_player() {
-    let instance = scratch_dir("pack-player-files");
+    let instance = Scratch::new("pack-player-files");
     let site = Site::open().await;
     let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
     std::fs::create_dir_all(instance.join("config")).unwrap();
@@ -201,12 +200,11 @@ async fn first_install_overwrites_what_is_there_except_the_files_that_belong_to_
         .find(|file| file.path == "options.txt")
         .unwrap();
     assert_eq!(options.sha1, Sha1::of(b"pack options"));
-    let _ = std::fs::remove_dir_all(&instance);
 }
 
 #[tokio::test]
 async fn interrupted_install_continues_where_it_stopped() {
-    let instance = scratch_dir("pack-resume");
+    let instance = Scratch::new("pack-resume");
     let site = Site::open().await;
     let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
     site.remove("/files/13");
@@ -223,14 +221,13 @@ async fn interrupted_install_continues_where_it_stopped() {
     assert!(record(&instance).await.unwrap().is_some());
     assert!(instance.join("mods/create.jar").is_file());
     assert!(is_nothing_under_way(&instance));
-    assert_eq!(asked_for(&site, "/files/11"), 1);
-    assert_eq!(asked_for(&site, "/pack/pack.zip"), 1);
-    let _ = std::fs::remove_dir_all(&instance);
+    assert_eq!(site.asked_for("/files/11"), 1);
+    assert_eq!(site.asked_for("/pack/pack.zip"), 1);
 }
 
 #[tokio::test]
 async fn file_the_player_has_to_fetch_holds_the_install_until_it_is_there() {
-    let instance = scratch_dir("pack-manual");
+    let instance = Scratch::new("pack-manual");
     let site = Site::open().await;
     let files = [
         Listed::new(11, "create.jar", b"create mod"),
@@ -270,13 +267,12 @@ async fn file_the_player_has_to_fetch_holds_the_install_until_it_is_there() {
     let record = record(&instance).await.unwrap().unwrap();
     assert_eq!(file_ids(&record), [11, 21]);
     assert_eq!(names(&instance.join("mods")), ["blocked.jar", "create.jar"]);
-    assert_eq!(asked_for(&site, "/files/11"), 1);
-    let _ = std::fs::remove_dir_all(&instance);
+    assert_eq!(site.asked_for("/files/11"), 1);
 }
 
 #[tokio::test]
 async fn file_of_a_source_the_launcher_has_no_hosts_for_is_not_asked_for_and_is_fetched_by_hand() {
-    let instance = scratch_dir("pack-unknown-source");
+    let instance = Scratch::new("pack-unknown-source");
     let site = Site::open().await;
     let files = [
         Listed::new(11, "create.jar", b"create mod"),
@@ -314,15 +310,14 @@ async fn file_of_a_source_the_launcher_has_no_hosts_for_is_not_asked_for_and_is_
         names(&instance.join("mods")),
         ["create.jar", "mirrored.jar"]
     );
-    assert_eq!(asked_for(&site, "/files/11"), 1);
-    assert_eq!(asked_for(&site, "/files/21"), 0);
-    assert_eq!(asked_for(&site, "/files/22"), 0);
-    let _ = std::fs::remove_dir_all(&instance);
+    assert_eq!(site.asked_for("/files/11"), 1);
+    assert_eq!(site.asked_for("/files/21"), 0);
+    assert_eq!(site.asked_for("/files/22"), 0);
 }
 
 #[tokio::test]
 async fn mods_of_a_release_that_never_finished_do_not_stay_next_to_the_next_one() {
-    let instance = scratch_dir("pack-leftovers");
+    let instance = Scratch::new("pack-leftovers");
     let site = Site::open().await;
     let first = [
         Listed::new(11, "create-6.0.6.jar", b"create mod"),
@@ -352,8 +347,7 @@ async fn mods_of_a_release_that_never_finished_do_not_stay_next_to_the_next_one(
         names(&instance.join("mods")),
         ["create-6.0.7.jar", "jei.jar", "my-own-mod.jar"]
     );
-    assert_eq!(asked_for(&site, "/files/12"), 1);
+    assert_eq!(site.asked_for("/files/12"), 1);
     assert!(is_nothing_under_way(&instance));
     assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.4");
-    let _ = std::fs::remove_dir_all(&instance);
 }

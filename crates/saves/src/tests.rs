@@ -1,25 +1,9 @@
 use std::io::Write;
 
-use launcher_core::config::Channel;
-use launcher_install::Instances;
+use launcher_testing::{instance_in, remove, remove_nothing, Scratch};
 use zip::{write::SimpleFileOptions, ZipWriter};
 
 use super::*;
-
-fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("launcher-saves-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-async fn instance_in(dir: &Path) -> Instance {
-    Instances::new(dir, Channel::Dev)
-        .list()
-        .await
-        .unwrap()
-        .remove(0)
-}
 
 fn world(instance: &Instance, folder: &str, name: &str) -> PathBuf {
     let path = Saves::folder(instance).join(folder);
@@ -56,7 +40,7 @@ fn a_name_with_a_suffix_stays_within_the_limit() {
 
 #[tokio::test]
 async fn lists_the_worlds_with_what_their_files_say() {
-    let dir = scratch("list");
+    let dir = Scratch::new("list");
     let instance = instance_in(&dir).await;
     let base = world(&instance, "New World", "Rails 'n Sails base");
     fs::write(base.join(ICON), b"\x89PNG icon").unwrap();
@@ -76,7 +60,7 @@ async fn lists_the_worlds_with_what_their_files_say() {
     fs::write(broken.join(files::LEVEL_DAT), b"not gzip").unwrap();
     fs::create_dir_all(Saves::folder(&instance).join("Not a world")).unwrap();
     fs::create_dir_all(Saves::folder(&instance).join(".New World.restoring")).unwrap();
-    let saves = Saves::new();
+    let saves = Saves::new(remove);
 
     let worlds = saves.list(&instance, false).await.unwrap();
     assert_eq!(worlds.len(), 2);
@@ -103,27 +87,25 @@ async fn lists_the_worlds_with_what_their_files_say() {
     let sizes = saves.sizes(&instance).await.unwrap();
     assert!(sizes["New World"] > 4096);
     assert_eq!(sizes.len(), 2);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_missing_saves_folder_holds_no_worlds_and_no_backups() {
-    let dir = scratch("missing");
+    let dir = Scratch::new("missing");
     let instance = instance_in(&dir).await;
-    let saves = Saves::new();
+    let saves = Saves::new(remove);
     assert_eq!(saves.list(&instance, true).await.unwrap(), Vec::new());
     assert_eq!(saves.backups(&instance).await.unwrap(), Vec::new());
     assert!(Saves::folder_made(&instance, true).await.unwrap().is_dir());
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn names_from_the_window_never_leave_the_folders() {
-    let dir = scratch("names");
+    let dir = Scratch::new("names");
     let instance = instance_in(&dir).await;
     world(&instance, "New World", "World");
     fs::write(dir.join("outside.zip"), b"x").unwrap();
-    let saves = Saves::new();
+    let saves = Saves::new(remove);
     for bad in ["..", "../New World", "New World/..", "C:\\x", "", "missing"] {
         assert_eq!(
             saves.world(&instance, bad).await.unwrap_err().kind(),
@@ -143,15 +125,41 @@ async fn names_from_the_window_never_leave_the_folders() {
             "{bad}"
         );
     }
-    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_deleted_world_goes_to_the_discarder_and_one_it_refuses_stays() {
+    let dir = Scratch::new("delete");
+    let instance = instance_in(&dir).await;
+    let gone = world(&instance, "New World", "Base");
+    let kept = world(&instance, "Other", "Other");
+    let saves = Saves::new(remove);
+
+    let running = saves.delete(&instance, "New World", || true).await;
+    assert_eq!(running.unwrap_err().kind(), SavesFailureKind::GameRunning);
+    assert!(gone.is_dir());
+    saves.delete(&instance, "New World", idle).await.unwrap();
+    assert!(!gone.exists());
+    assert!(kept.is_dir());
+    assert!(!saves.is_changing(&instance.id));
+
+    let refusing = Saves::new(remove_nothing);
+    let backup = refusing.back_up(&instance, "Other", idle).await.unwrap();
+    let world = refusing.delete(&instance, "Other", idle).await;
+    assert_eq!(world.unwrap_err().kind(), SavesFailureKind::Delete);
+    let zip = refusing.delete_backup(&instance, &backup.file).await;
+    assert_eq!(zip.unwrap_err().kind(), SavesFailureKind::Delete);
+    assert!(kept.is_dir());
+    assert_eq!(refusing.backups(&instance).await.unwrap().len(), 1);
+    assert!(!refusing.is_changing(&instance.id));
 }
 
 #[tokio::test]
 async fn a_backup_comes_back_as_a_copy_and_in_place() {
-    let dir = scratch("backup");
+    let dir = Scratch::new("backup");
     let instance = instance_in(&dir).await;
     let base = world(&instance, "New World", "Base");
-    let saves = Saves::new();
+    let saves = Saves::new(remove);
 
     let backup = saves.back_up(&instance, "New World", idle).await.unwrap();
     assert!(backup.file.ends_with("_New World.zip"), "{}", backup.file);
@@ -202,12 +210,11 @@ async fn a_backup_comes_back_as_a_copy_and_in_place() {
         .map(|world| world.folder)
         .collect();
     assert_eq!(names.len(), 2, "{names:?}");
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn the_games_own_backup_is_listed_and_a_zip_without_a_world_is_not_restored() {
-    let dir = scratch("games-backup");
+    let dir = Scratch::new("games-backup");
     let instance = instance_in(&dir).await;
     let backups = Saves::backups_folder(&instance);
     fs::create_dir_all(&backups).unwrap();
@@ -229,7 +236,7 @@ async fn the_games_own_backup_is_listed_and_a_zip_without_a_world_is_not_restore
     escaping.write_all(b"x").unwrap();
     escaping.finish().unwrap();
     fs::write(backups.join("notes.zip"), b"not a zip").unwrap();
-    let saves = Saves::new();
+    let saves = Saves::new(remove);
 
     let listed = saves.backups(&instance).await.unwrap();
     assert_eq!(listed.len(), 3);
@@ -276,15 +283,14 @@ async fn the_games_own_backup_is_listed_and_a_zip_without_a_world_is_not_restore
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     assert_eq!(left, ["Hardcore"]);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_duplicate_and_a_rename_keep_the_world_and_change_its_name() {
-    let dir = scratch("duplicate");
+    let dir = Scratch::new("duplicate");
     let instance = instance_in(&dir).await;
     let base = world(&instance, "New World", "Base");
-    let saves = Saves::new();
+    let saves = Saves::new(remove);
 
     let copy = saves.duplicate(&instance, "New World", idle).await.unwrap();
     assert_eq!(copy, "New World (1)");
@@ -314,15 +320,14 @@ async fn a_duplicate_and_a_rename_keep_the_world_and_change_its_name() {
             .unwrap_err();
         assert_eq!(error.kind(), SavesFailureKind::Name, "{bad:?}");
     }
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn nothing_changes_while_the_game_runs_or_another_change_does() {
-    let dir = scratch("guard");
+    let dir = Scratch::new("guard");
     let instance = instance_in(&dir).await;
     world(&instance, "New World", "Base");
-    let saves = Saves::new();
+    let saves = Saves::new(remove);
 
     let running = saves
         .back_up(&instance, "New World", || true)
@@ -353,15 +358,14 @@ async fn nothing_changes_while_the_game_runs_or_another_change_does() {
     saves.delete_backup(&instance, &backup.file).await.unwrap();
     assert!(!saves.is_changing(&instance.id));
     assert!(saves.backups(&instance).await.unwrap().is_empty());
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn the_players_own_backup_of_a_world_whose_folder_ends_in_auto_is_not_pruned() {
-    let dir = scratch("auto-folder");
+    let dir = Scratch::new("auto-folder");
     let instance = instance_in(&dir).await;
     let played = world(&instance, "Base.auto", "Base");
-    let saves = Saves::new();
+    let saves = Saves::new(remove);
     let level = played.join(files::LEVEL_DAT);
     let saved_at = |seconds: u64| {
         fs::File::options()
@@ -400,16 +404,15 @@ async fn the_players_own_backup_of_a_world_whose_folder_ends_in_auto_is_not_prun
     assert_eq!(own.len(), 1, "{listed:?}");
     assert_eq!(own[0].file, manual.file);
     assert_eq!(listed.len(), 2);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn the_worlds_the_game_saved_are_backed_up_and_only_the_last_few_automatic_ones_stay() {
-    let dir = scratch("auto-backups");
+    let dir = Scratch::new("auto-backups");
     let instance = instance_in(&dir).await;
     let played = world(&instance, "New World", "Base");
     let untouched = world(&instance, "Other", "Other world");
-    let saves = Saves::new();
+    let saves = Saves::new(remove);
     let level = played.join(files::LEVEL_DAT);
     let saved_at = |seconds: u64| {
         fs::File::options()
@@ -499,15 +502,14 @@ async fn the_worlds_the_game_saved_are_backed_up_and_only_the_last_few_automatic
         .unwrap_err();
     assert_eq!(busy.kind(), SavesFailureKind::Busy);
     drop(held);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_size_is_measured_again_once_the_game_saved_the_world() {
-    let dir = scratch("sizes");
+    let dir = Scratch::new("sizes");
     let instance = instance_in(&dir).await;
     let base = world(&instance, "New World", "Base");
-    let saves = Saves::new();
+    let saves = Saves::new(remove);
     let level = base.join(files::LEVEL_DAT);
     let saved_at = |seconds: u64| {
         fs::File::options()
@@ -528,16 +530,15 @@ async fn a_size_is_measured_again_once_the_game_saved_the_world() {
         saves.sizes(&instance).await.unwrap()["New World"],
         first + 8192
     );
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
 async fn a_backup_is_read_again_once_its_zip_changed() {
-    let dir = scratch("known-backups");
+    let dir = Scratch::new("known-backups");
     let instance = instance_in(&dir).await;
     world(&instance, "New World", "Base");
     world(&instance, "Other", "Other world");
-    let saves = Saves::new();
+    let saves = Saves::new(remove);
     let backup = saves.back_up(&instance, "New World", idle).await.unwrap();
     assert_eq!(
         saves.backups(&instance).await.unwrap()[0].name.as_deref(),
@@ -549,7 +550,6 @@ async fn a_backup_is_read_again_once_its_zip_changed() {
     let listed = saves.backups(&instance).await.unwrap();
     assert_eq!(listed[0].name.as_deref(), Some("Other world"));
     assert_eq!(listed[0].folder.as_deref(), Some("Other"));
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

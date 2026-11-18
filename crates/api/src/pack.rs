@@ -1,6 +1,6 @@
 use std::{future::Future, time::Duration};
 
-use reqwest::Url;
+use percent_encoding::{utf8_percent_encode, AsciiSet, CONTROLS};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
@@ -9,7 +9,20 @@ use crate::{
     error::ApiError,
 };
 
-const PACKS_ADDRESS: &str = "http://app.invalid/api/launcher/packs";
+const PACKS_PATH: &str = "/api/launcher/packs";
+const PATH_SEGMENT: &AsciiSet = &CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'#')
+    .add(b'%')
+    .add(b'/')
+    .add(b'<')
+    .add(b'>')
+    .add(b'?')
+    .add(b'\\')
+    .add(b'`')
+    .add(b'{')
+    .add(b'}');
 const RELEASES_MAX_LIMIT: u32 = 25;
 const RESOLVE_PATH: &str = "/api/launcher/packs/files/resolve";
 const RESOLVE_MAX_FILES: usize = 1000;
@@ -378,19 +391,20 @@ pub trait PackSource: Sync {
 }
 
 fn pack_path(slug: &str, endpoint: &str) -> String {
-    let mut url = Url::parse(PACKS_ADDRESS).unwrap_or_else(|_| unreachable!());
-    url.path_segments_mut()
-        .unwrap_or_else(|_| unreachable!())
-        .push(slug)
-        .push(endpoint);
-    url.path().to_owned()
+    let mut path = PACKS_PATH.to_owned();
+    for segment in [slug, endpoint] {
+        if !matches!(segment, "." | "..") {
+            path.push('/');
+            path.extend(utf8_percent_encode(segment, PATH_SEGMENT));
+        }
+    }
+    path
 }
 
 impl ApiClient {
     /// Every pack the app offers to the player, in the order its owner set.
     pub async fn packs(&self, access_token: &str) -> Result<Vec<PackOffer>, ApiError> {
-        let path = Url::parse(PACKS_ADDRESS).unwrap_or_else(|_| unreachable!());
-        let offers: PackOffers = self.get_as(path.path(), access_token).await?;
+        let offers: PackOffers = self.get_as(PACKS_PATH, access_token).await?;
         Ok(offers.packs)
     }
 
@@ -467,7 +481,7 @@ impl ApiClient {
 mod tests {
     use super::*;
     use crate::{
-        client::tests::{serve, serve_all, serve_each},
+        client::tests::{sent, serve, serve_all, serve_each},
         error::ErrorCode,
     };
 
@@ -488,7 +502,7 @@ mod tests {
 
     #[tokio::test]
     async fn latest_pack_is_asked_for_as_the_player_and_read() {
-        let (api, request) = serve(200, LATEST).await;
+        let (api, site) = serve(200, LATEST).await;
 
         let pack = api.latest_pack("app-token", "createrington").await.unwrap();
 
@@ -506,7 +520,7 @@ mod tests {
         assert_eq!(pack.zip.file_id, 9010443);
         assert_eq!(pack.zip.size, 4521337);
         assert_eq!(pack.zip.served_by, Some(PackFileSource::Curseforge));
-        let request = request.await.unwrap();
+        let request = sent(&site).remove(0);
         assert!(request.starts_with("GET /api/launcher/packs/createrington/latest "));
         assert!(request
             .to_ascii_lowercase()
@@ -526,7 +540,7 @@ mod tests {
                 {{"slug":"elsewhere","source":"a-new-source","name":"Elsewhere","summary":null,"iconUrl":null,"server":null,"latest":{{"version":7}}}}
             ]}}}}"#
         );
-        let (api, request) = serve(200, body.leak()).await;
+        let (api, site) = serve(200, &body).await;
 
         let packs = api.packs("app-token").await.unwrap();
 
@@ -541,7 +555,7 @@ mod tests {
         assert_eq!(packs[1].icon_url, None, "an empty address is no picture");
         assert_eq!(packs[2].source, PackOrigin::Other("a-new-source".into()));
         assert_eq!(packs[2].latest, None);
-        let request = request.await.unwrap();
+        let request = sent(&site).remove(0);
         assert!(request.starts_with("GET /api/launcher/packs "), "{request}");
         assert!(request
             .to_ascii_lowercase()
@@ -550,13 +564,13 @@ mod tests {
 
     #[tokio::test]
     async fn slug_is_asked_for_as_one_part_of_the_path() {
-        let (api, request) = serve(200, LATEST).await;
+        let (api, site) = serve(200, LATEST).await;
 
         api.latest_pack("app-token", "test server/../x?y")
             .await
             .unwrap();
 
-        let request = request.await.unwrap();
+        let request = sent(&site).remove(0);
         assert!(
             request.starts_with("GET /api/launcher/packs/test%20server%2F..%2Fx%3Fy/latest "),
             "{request}"
@@ -578,8 +592,7 @@ mod tests {
         ];
 
         for answer in answers {
-            let answer: &'static str = answer.leak();
-            let (api, _request) = serve(200, answer).await;
+            let (api, _request) = serve(200, &answer).await;
 
             let pack = api.latest_pack("app-token", "createrington").await.unwrap();
 
@@ -591,13 +604,11 @@ mod tests {
 
     #[tokio::test]
     async fn latest_pack_is_asked_with_the_last_etag_and_an_unchanged_answer_is_read_again() {
-        let newer: &'static str = LATEST
-            .replace(r#""version":"1.3.3""#, r#""version":"1.3.4""#)
-            .leak();
-        let (api, requests) = serve_each(vec![
+        let newer = LATEST.replace(r#""version":"1.3.3""#, r#""version":"1.3.4""#);
+        let (api, site) = serve_each(vec![
             (200, "ETag: \"first\"\r\n", LATEST),
             (304, "ETag: \"first\"\r\n", ""),
-            (200, "ETag: \"second\"\r\n", newer),
+            (200, "ETag: \"second\"\r\n", &newer),
             (304, "ETag: \"second\"\r\n", ""),
             (200, "", LATEST),
             (200, "", LATEST),
@@ -614,7 +625,7 @@ mod tests {
             versions,
             ["1.3.3", "1.3.3", "1.3.4", "1.3.4", "1.3.3", "1.3.3"]
         );
-        let requests = requests.await.unwrap();
+        let requests = sent(&site);
         let tags: Vec<_> = requests
             .iter()
             .map(|request| if_none_match(request))
@@ -634,7 +645,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_etag_of_one_pack_is_not_sent_for_another() {
-        let (api, requests) = serve_each(vec![
+        let (api, site) = serve_each(vec![
             (200, "ETag: \"first\"\r\n", LATEST),
             (200, "ETag: \"other\"\r\n", LATEST),
             (304, "", ""),
@@ -645,7 +656,7 @@ mod tests {
         api.latest_pack("app-token", "other").await.unwrap();
         api.latest_pack("app-token", "other").await.unwrap();
 
-        let requests = requests.await.unwrap();
+        let requests = sent(&site);
         let tags: Vec<_> = requests
             .iter()
             .map(|request| if_none_match(request))
@@ -666,7 +677,7 @@ mod tests {
             {"version":"1.0.0","releasedAt":null,"minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.200","name":"neoforge","version":"21.1.200"},"javaMajorVersion":21,"zip":{"fileId":1,"fileName":"a.zip","url":"https://edge.forgecdn.net/a.zip","size":1,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"},
              "changelog":{"previousVersion":null,"notes":null,"added":[],"updated":[],"removed":[]}}
         ],"pagination":{"page":2,"limit":2,"total":6,"totalPages":3}}}"#;
-        let (api, request) = serve(200, body).await;
+        let (api, site) = serve(200, body).await;
 
         let page = api
             .pack_releases("app-token", "createrington", 2, 2)
@@ -714,7 +725,7 @@ mod tests {
         assert_eq!(first.changelog.previous_version, None);
         assert_eq!(first.changelog.notes, None);
 
-        let request = request.await.unwrap();
+        let request = sent(&site).remove(0);
         assert!(
             request.starts_with("GET /api/launcher/packs/createrington/releases?page=2&limit=2 ")
         );
@@ -730,7 +741,7 @@ mod tests {
 
     #[tokio::test]
     async fn named_release_is_found_in_the_list_with_its_zip() {
-        let (api, request) = serve(200, TWO_RELEASES).await;
+        let (api, site) = serve(200, TWO_RELEASES).await;
 
         let pack = api
             .pack_release("app-token", "createrington", "1.3.3")
@@ -743,7 +754,7 @@ mod tests {
         assert_eq!(pack.zip.file_id, 9010443);
         assert_eq!(pack.zip.url, "https://edge.forgecdn.net/a.zip");
         assert_eq!(pack.zip.served_by, None);
-        let request = request.await.unwrap();
+        let request = sent(&site).remove(0);
         assert!(
             request.starts_with(
                 "GET /api/launcher/packs/createrington/releases?version=1.3.3&page=0&limit=25 "
@@ -783,7 +794,7 @@ mod tests {
 
     #[tokio::test]
     async fn named_release_on_a_later_page_is_found_there() {
-        let (api, requests) = serve_all(vec![FIRST_OF_TWO_PAGES, SECOND_OF_TWO_PAGES]).await;
+        let (api, site) = serve_all(vec![FIRST_OF_TWO_PAGES, SECOND_OF_TWO_PAGES]).await;
 
         let pack = api
             .pack_release("app-token", "createrington", "1.3.3")
@@ -791,12 +802,12 @@ mod tests {
             .unwrap();
 
         assert_eq!(pack.map(|pack| pack.zip.file_id), Some(9010443));
-        assert!(asked_for_both_pages(&requests.await.unwrap(), "1.3.3"));
+        assert!(asked_for_both_pages(&sent(&site), "1.3.3"));
     }
 
     #[tokio::test]
     async fn lookup_of_a_release_on_no_page_ends_with_the_last_page() {
-        let (api, requests) = serve_all(vec![FIRST_OF_TWO_PAGES, SECOND_OF_TWO_PAGES]).await;
+        let (api, site) = serve_all(vec![FIRST_OF_TWO_PAGES, SECOND_OF_TWO_PAGES]).await;
 
         let pack = api
             .pack_release("app-token", "createrington", "1.3.2")
@@ -804,7 +815,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(pack, None);
-        assert!(asked_for_both_pages(&requests.await.unwrap(), "1.3.2"));
+        assert!(asked_for_both_pages(&sent(&site), "1.3.2"));
     }
 
     #[tokio::test]
@@ -819,7 +830,7 @@ mod tests {
 
     #[tokio::test]
     async fn files_are_resolved_by_their_ids() {
-        let (api, request) = serve(200, FILES).await;
+        let (api, site) = serve(200, FILES).await;
 
         let resolved = api
             .resolve_pack_files("app-token", &[6641610, 8584761, 2, 77])
@@ -856,7 +867,7 @@ mod tests {
             Some(PackFileSource::Other("a-new-source".into()))
         );
 
-        let request = request.await.unwrap();
+        let request = sent(&site).remove(0);
         assert!(request.starts_with("POST /api/launcher/packs/files/resolve "));
         assert!(request
             .to_ascii_lowercase()

@@ -7,7 +7,7 @@ use tauri::{
 
 use super::{answer, SchemeRequest};
 
-pub const SCHEME: &str = "shot";
+pub(crate) const SCHEME: &str = "shot";
 const BASE_URL: &str = if cfg!(windows) {
     "http://shot.localhost/"
 } else {
@@ -17,11 +17,11 @@ const CACHE_CONTROL: &str = "private, max-age=31536000, immutable";
 const THUMBNAIL: &str = "thumbnail";
 const ORIGINAL: &str = "original";
 
-pub fn thumbnail_url(instance: &InstanceId, screenshot: &Screenshot) -> String {
+pub(crate) fn thumbnail_url(instance: &InstanceId, screenshot: &Screenshot) -> String {
     url(instance, screenshot, THUMBNAIL)
 }
 
-pub fn original_url(instance: &InstanceId, screenshot: &Screenshot) -> String {
+pub(crate) fn original_url(instance: &InstanceId, screenshot: &Screenshot) -> String {
     url(instance, screenshot, ORIGINAL)
 }
 
@@ -40,7 +40,7 @@ fn url(instance: &InstanceId, screenshot: &Screenshot, size: &str) -> String {
         .unwrap_or_default()
 }
 
-pub fn serve(app: AppHandle, request: SchemeRequest, responder: UriSchemeResponder) {
+pub(crate) fn serve(app: AppHandle, request: SchemeRequest, responder: UriSchemeResponder) {
     tauri::async_runtime::spawn(async move {
         let response = match bytes(&app, request.uri()).await {
             Ok((bytes, media_type)) => Response::builder()

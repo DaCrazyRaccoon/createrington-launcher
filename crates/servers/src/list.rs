@@ -55,7 +55,7 @@ pub fn read_server_list(bytes: &[u8]) -> Result<Vec<ListedServer>, NbtError> {
 }
 
 /// The server list of the game folder `folder`. A folder without the file has no servers.
-pub async fn load(folder: &Path) -> Result<Vec<ListedServer>, ListError> {
+pub(crate) async fn load(folder: &Path) -> Result<Vec<ListedServer>, ListError> {
     let path = folder.join(SERVERS_FILE);
     let file = match tokio::fs::File::open(&path).await {
         Ok(file) => file,
@@ -85,6 +85,8 @@ pub enum ListError {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
     use crate::nbt::tests::string;
 
@@ -175,9 +177,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_folder_without_the_file_has_no_servers() {
-        let dir =
-            std::env::temp_dir().join(format!("launcher-servers-file-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("servers-file");
         std::fs::create_dir_all(&dir).unwrap();
         assert_eq!(load(&dir).await.unwrap(), []);
 

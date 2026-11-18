@@ -4,18 +4,22 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[lints]
+workspace = true
+
 [features]
 bindings = ["dep:ts-rs", "launcher-api/bindings"]
 
 [dependencies]
 launcher-api = { path = "../api" }
-log = "0.4"
+log.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-thiserror = "2"
-tokio = { version = "1", features = ["rt", "sync", "time"] }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
 ts-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "time"] }
+launcher-testing = { path = "../testing" }
+tokio = { workspace = true, features = ["macros", "rt", "time"] }

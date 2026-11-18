@@ -1,9 +1,11 @@
 use std::path::Path;
 
+use launcher_testing::Scratch;
+
 use super::*;
 use crate::{
-    installer::tests::{custom_installer, installer, pack},
-    testing::{archive_of, scratch_dir},
+    installer::tests::{custom_installer, installer, pack, InstallerSetup},
+    testing::archive_of,
 };
 
 fn jar(mod_id: &str) -> Vec<u8> {
@@ -18,8 +20,8 @@ fn write(path: &Path, contents: &[u8]) {
     std::fs::write(path, contents).unwrap();
 }
 
-fn other_instance(test: &str) -> PathBuf {
-    let other = scratch_dir(test);
+fn other_instance(test: &str) -> Scratch {
+    let other = Scratch::new(test);
     write(&other.join("saves/world/level.dat"), b"level");
     write(&other.join("saves/world/region/r.0.0.mca"), b"region");
     write(&other.join("saves/world/session.lock"), b"\xe2\x98\x83");
@@ -43,7 +45,12 @@ fn carry_of(other: &Path, entries: &[&str]) -> Carry {
 
 #[tokio::test]
 async fn an_instance_without_a_pack_gets_the_files_at_the_end_of_its_install() {
-    let (installer, site, _root, _) = custom_installer("carry-custom", "1.21.1", None).await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = custom_installer("carry-custom", "1.21.1", None).await;
     let other = other_instance("carry-custom-other");
     let instance = installer.instance.folder().to_owned();
     let carrying = installer.carrying();
@@ -101,12 +108,16 @@ async fn an_instance_without_a_pack_gets_the_files_at_the_end_of_its_install() {
         std::fs::read(instance.join("servers.dat")).unwrap(),
         b"player servers"
     );
-    let _ = std::fs::remove_dir_all(&other);
 }
 
 #[tokio::test]
 async fn an_installed_modpack_keeps_its_content_and_takes_the_players_settings() {
-    let (installer, site, _root, _) = installer("carry-installed").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("carry-installed").await;
     installer.modpack().install(&pack(&site)).await.unwrap();
     let instance = installer.instance.folder().to_owned();
     write(&instance.join("mods/jei-1.0.jar"), &jar("jei"));
@@ -142,12 +153,16 @@ async fn an_installed_modpack_keeps_its_content_and_takes_the_players_settings()
     assert!(instance.join("mods/sodium.jar").is_file());
     assert!(!instance.join("mods/jei-0.9.jar").exists());
     assert!(!instance.join(CARRY_FILE).exists());
-    let _ = std::fs::remove_dir_all(&other);
 }
 
 #[tokio::test]
 async fn only_the_jars_named_come_along_when_the_import_names_them() {
-    let (installer, site, _root, _) = installer("carry-jars").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("carry-jars").await;
     installer.modpack().install(&pack(&site)).await.unwrap();
     let instance = installer.instance.folder().to_owned();
     let other = other_instance("carry-jars-other");
@@ -163,12 +178,16 @@ async fn only_the_jars_named_come_along_when_the_import_names_them() {
     assert!(instance.join("mods/iris.jar.disabled").is_file());
     assert!(!instance.join("mods/sodium.jar").exists());
     assert!(!instance.join("mods/old-pack-mod.jar").exists());
-    let _ = std::fs::remove_dir_all(&other);
 }
 
 #[tokio::test]
 async fn what_a_copy_that_was_cut_off_left_of_a_world_is_taken_away() {
-    let (installer, site, _root, _) = installer("carry-staged").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("carry-staged").await;
     installer.modpack().install(&pack(&site)).await.unwrap();
     let instance = installer.instance.folder().to_owned();
     write(
@@ -190,12 +209,16 @@ async fn what_a_copy_that_was_cut_off_left_of_a_world_is_taken_away() {
     );
     assert!(!instance.join("saves/.world.importing").exists());
     assert!(!instance.join("saves/world (1)").exists());
-    let _ = std::fs::remove_dir_all(&other);
 }
 
 #[tokio::test]
 async fn an_import_that_fails_is_tried_once_and_no_later_install_tries_it_again() {
-    let (installer, site, _root, _) = installer("carry-gone").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("carry-gone").await;
     installer.modpack().install(&pack(&site)).await.unwrap();
     let other = other_instance("carry-gone-other");
     let carrying = installer.carrying();
@@ -215,7 +238,12 @@ async fn an_import_that_fails_is_tried_once_and_no_later_install_tries_it_again(
 
 #[tokio::test]
 async fn nothing_noted_ends_at_once() {
-    let (installer, site, _root, _) = installer("carry-nothing").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("carry-nothing").await;
     installer.modpack().install(&pack(&site)).await.unwrap();
     installer.carrying().run().await.unwrap();
     assert!(!installer.status().running);
@@ -224,7 +252,12 @@ async fn nothing_noted_ends_at_once() {
 #[cfg(windows)]
 #[tokio::test]
 async fn a_world_the_other_game_has_open_is_refused_before_anything_is_copied() {
-    let (installer, site, _root, _) = installer("carry-open").await;
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("carry-open").await;
     installer.modpack().install(&pack(&site)).await.unwrap();
     let other = other_instance("carry-open-other");
     let carrying = installer.carrying();
@@ -249,7 +282,6 @@ async fn a_world_the_other_game_has_open_is_refused_before_anything_is_copied() 
     assert!(!instance.join(CARRY_FILE).exists());
     game.unlock().unwrap();
     drop(game);
-    let _ = std::fs::remove_dir_all(&other);
 }
 
 #[test]

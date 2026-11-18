@@ -7,7 +7,7 @@ use crate::error::{log_service_failure, AuthError};
 const SERVICE: &str = "Microsoft";
 
 #[derive(Deserialize)]
-pub struct Tokens {
+pub(crate) struct Tokens {
     pub access_token: String,
     pub refresh_token: String,
 }
@@ -18,7 +18,12 @@ struct TokenError {
     error_description: Option<String>,
 }
 
-pub fn authorize_url(client_id: &str, redirect_uri: &str, challenge: &str, state: &str) -> String {
+pub(crate) fn authorize_url(
+    client_id: &str,
+    redirect_uri: &str,
+    challenge: &str,
+    state: &str,
+) -> String {
     let query = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("client_id", client_id)
         .append_pair("response_type", "code")
@@ -38,7 +43,7 @@ pub(crate) fn token_url() -> String {
     format!("{MSA_AUTHORITY}/token")
 }
 
-pub async fn exchange_code(
+pub(crate) async fn exchange_code(
     http: &Client,
     token_url: &str,
     client_id: &str,
@@ -63,7 +68,7 @@ pub async fn exchange_code(
     }
 }
 
-pub async fn refresh(
+pub(crate) async fn refresh(
     http: &Client,
     token_url: &str,
     client_id: &str,

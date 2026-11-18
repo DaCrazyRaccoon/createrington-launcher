@@ -396,8 +396,10 @@ fn read_capped(source: impl Read, max: u64) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
-    use crate::testing::{archive_of, scratch_dir};
+    use crate::testing::archive_of;
 
     const NEOFORGE: &[u8] = br#"
 modLoader = "javafml"
@@ -444,7 +446,7 @@ versionRange = "[21.1,)"
 
     #[test]
     fn neoforge_mod_is_read_with_its_version_from_the_manifest_and_its_logo() {
-        let dir = scratch_dir("inspect-neoforge");
+        let dir = Scratch::new("inspect-neoforge");
         let jar = written(
             &dir,
             "create.jar",
@@ -476,12 +478,11 @@ versionRange = "[21.1,)"
             .unwrap();
         assert_eq!(bytes, PNG);
         assert_eq!(media_type, "image/png");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn what_a_mod_cannot_run_without_is_read_for_every_mod_of_the_file() {
-        let dir = scratch_dir("inspect-requires");
+        let dir = Scratch::new("inspect-requires");
         let toml = br#"
 modLoader = "javafml"
 loaderVersion = "[4,)"
@@ -538,12 +539,11 @@ mandatory = false
         assert!(create.provides_for(&info));
         assert!(!info.provides_for(&create));
         assert!(!create.provides_for(&of_fabric));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn logo_the_mod_names_but_does_not_carry_is_not_offered() {
-        let dir = scratch_dir("inspect-no-logo");
+        let dir = Scratch::new("inspect-no-logo");
         let jar = written(
             &dir,
             "create.jar",
@@ -562,12 +562,11 @@ mandatory = false
             logo(&jar, EntryKind::File, "create_logo.png").unwrap(),
             None
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn fabric_mod_is_read_with_its_largest_icon_and_every_author() {
-        let dir = scratch_dir("inspect-fabric");
+        let dir = Scratch::new("inspect-fabric");
         let jar = written(
             &dir,
             "iris-extension.jar",
@@ -593,12 +592,11 @@ mandatory = false
             logo(&jar, EntryKind::File, "assets/large.png").unwrap(),
             None
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn packs_are_read_from_their_mcmeta_as_a_zip_and_as_a_folder() {
-        let dir = scratch_dir("inspect-packs");
+        let dir = Scratch::new("inspect-packs");
         let zip = written(
             &dir,
             "viewmodels.zip",
@@ -630,12 +628,11 @@ mandatory = false
             "image/png"
         );
         assert_eq!(logo(&folder, EntryKind::Folder, PACK_ICON).unwrap(), None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn file_that_says_nothing_gives_an_empty_answer_and_one_that_cannot_be_read_none() {
-        let dir = scratch_dir("inspect-nothing");
+        let dir = Scratch::new("inspect-nothing");
         let shader = written(
             &dir,
             "shader.zip",
@@ -665,7 +662,6 @@ mandatory = false
             None
         );
         assert!(logo(&broken, EntryKind::File, "x.png").is_err());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

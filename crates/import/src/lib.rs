@@ -242,23 +242,15 @@ pub(crate) fn loader_named(loader: &str, version: Option<&str>) -> Option<String
 
 /// Seconds since 1970 of a time a launcher wrote as RFC 3339. `None` for one it cannot read, and for the zero time of .NET a launcher writes for never.
 pub(crate) fn seconds_of(time: &str) -> Option<u64> {
-    let at = chrono::DateTime::parse_from_rfc3339(time).ok()?;
-    u64::try_from(at.timestamp())
+    let at = time.parse::<jiff::Timestamp>().ok()?;
+    u64::try_from(at.as_second())
         .ok()
         .filter(|seconds| *seconds > 0)
 }
 
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::path::{Path, PathBuf};
-
-    pub(crate) fn scratch_dir(test: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("launcher-import-{test}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
+    use std::path::Path;
 
     pub(crate) fn write(path: &Path, contents: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -272,6 +264,8 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
 
     #[test]
@@ -322,7 +316,7 @@ mod tests {
 
     #[tokio::test]
     async fn our_pack_is_known_by_its_project_or_else_by_the_name_its_zip_gives_it() {
-        let home = testing::scratch_dir("ours");
+        let home = Scratch::new("ours");
         let instances = home.join("curseforge").join("minecraft").join("Instances");
         let file = curseforge::INSTANCE_FILE;
         let linked = r#", "projectID": 1660984, "fileID": 9343667"#;
@@ -337,8 +331,8 @@ mod tests {
             testing::write(&instances.join(folder).join(file), &contents);
         }
         let roots = Roots {
-            home: home.clone(),
-            data: home.clone(),
+            home: home.to_path_buf(),
+            data: home.to_path_buf(),
         };
 
         let scanned = scan(&roots, Launcher::Curseforge, &[offer()])
@@ -363,17 +357,15 @@ mod tests {
             .found
             .iter()
             .all(|found| found.createrington.is_none()));
-        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
     fn only_folders_with_a_level_dat_are_worlds() {
-        let dir = testing::scratch_dir("worlds");
+        let dir = Scratch::new("worlds");
         testing::world(&dir, "world");
         testing::world(&dir, "Another");
         std::fs::create_dir_all(dir.join("saves").join("empty")).unwrap();
         assert_eq!(worlds_in(&dir), vec!["Another", "world"]);
         assert!(worlds_in(&dir.join("missing")).is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

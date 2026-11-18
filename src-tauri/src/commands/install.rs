@@ -9,7 +9,7 @@ use super::{instance_if_none_running, instance_if_not_running, tidy_shared};
 use crate::notify::{self, Purpose};
 
 #[tauri::command]
-pub async fn install_start(
+pub(crate) async fn install_start(
     instance: InstanceId,
     notify: bool,
     app: AppHandle,
@@ -33,7 +33,7 @@ pub async fn install_start(
 }
 
 #[tauri::command]
-pub async fn install_release(
+pub(crate) async fn install_release(
     instance: InstanceId,
     version: String,
     app: AppHandle,
@@ -55,7 +55,7 @@ pub async fn install_release(
 }
 
 #[tauri::command]
-pub async fn install_newest(
+pub(crate) async fn install_newest(
     instance: InstanceId,
     app: AppHandle,
     auth: State<'_, Auth>,
@@ -76,7 +76,7 @@ pub async fn install_newest(
 }
 
 #[tauri::command]
-pub async fn install_repair(
+pub(crate) async fn install_repair(
     instance: InstanceId,
     app: AppHandle,
     auth: State<'_, Auth>,
@@ -99,11 +99,14 @@ pub async fn install_repair(
 }
 
 #[tauri::command]
-pub fn install_cancel(instance: InstanceId, installers: State<'_, Installers>) -> bool {
+pub(crate) fn install_cancel(instance: InstanceId, installers: State<'_, Installers>) -> bool {
     installers.cancel(&instance)
 }
 
 #[tauri::command]
-pub fn install_status(instance: InstanceId, installers: State<'_, Installers>) -> InstallStatus {
+pub(crate) fn install_status(
+    instance: InstanceId,
+    installers: State<'_, Installers>,
+) -> InstallStatus {
     installers.status(&instance)
 }

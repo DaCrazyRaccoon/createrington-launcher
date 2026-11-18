@@ -23,7 +23,7 @@ use crate::{
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
-pub struct ContentRow {
+pub(crate) struct ContentRow {
     #[serde(flatten)]
     item: ContentItem,
     logo_url: Option<String>,
@@ -32,7 +32,7 @@ pub struct ContentRow {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
-pub struct ContentRows {
+pub(crate) struct ContentRows {
     items: Vec<ContentRow>,
     stale: bool,
 }
@@ -40,7 +40,7 @@ pub struct ContentRows {
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
-pub struct ContentUpdateRow {
+pub(crate) struct ContentUpdateRow {
     source: ProjectSource,
     #[serde(flatten)]
     update: ContentUpdate,
@@ -49,13 +49,13 @@ pub struct ContentUpdateRow {
 #[derive(Debug, Clone, Default, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
-pub struct ContentUpdateRows {
+pub(crate) struct ContentUpdateRows {
     updates: Vec<ContentUpdateRow>,
     stale: bool,
 }
 
 #[tauri::command]
-pub async fn instance_contents(
+pub(crate) async fn instance_contents(
     instance: InstanceId,
     refresh: bool,
     auth: State<'_, Auth>,
@@ -90,7 +90,7 @@ pub async fn instance_contents(
 }
 
 #[tauri::command]
-pub async fn content_switch(
+pub(crate) async fn content_switch(
     instance: InstanceId,
     path: String,
     enabled: bool,
@@ -107,7 +107,7 @@ pub async fn content_switch(
 }
 
 #[tauri::command]
-pub async fn content_updates(
+pub(crate) async fn content_updates(
     instance: InstanceId,
     refresh: bool,
     app: AppHandle,
@@ -140,7 +140,7 @@ pub async fn content_updates(
 }
 
 #[tauri::command]
-pub async fn content_search(
+pub(crate) async fn content_search(
     instance: InstanceId,
     source: ProjectSource,
     kind: ContentKind,
@@ -159,7 +159,7 @@ pub async fn content_search(
 }
 
 #[tauri::command]
-pub async fn content_count(
+pub(crate) async fn content_count(
     instance: InstanceId,
     source: ProjectSource,
     kind: ContentKind,
@@ -177,7 +177,7 @@ pub async fn content_count(
 }
 
 #[tauri::command]
-pub async fn content_categories(
+pub(crate) async fn content_categories(
     source: ProjectSource,
     kind: ContentKind,
     app: AppHandle,
@@ -192,7 +192,7 @@ pub async fn content_categories(
 }
 
 #[tauri::command]
-pub async fn content_plan_newest(
+pub(crate) async fn content_plan_newest(
     instance: InstanceId,
     source: ProjectSource,
     project_id: String,
@@ -212,7 +212,7 @@ pub async fn content_plan_newest(
 }
 
 #[tauri::command]
-pub async fn content_plan(
+pub(crate) async fn content_plan(
     instance: InstanceId,
     source: ProjectSource,
     file_id: String,
@@ -228,7 +228,7 @@ pub async fn content_plan(
 }
 
 #[tauri::command]
-pub async fn content_folder_open(
+pub(crate) async fn content_folder_open(
     instance: InstanceId,
     folder: PackFolder,
     app: AppHandle,
@@ -243,7 +243,7 @@ pub async fn content_folder_open(
 }
 
 #[tauri::command]
-pub async fn content_details(
+pub(crate) async fn content_details(
     instance: InstanceId,
     source: ProjectSource,
     project_id: String,
@@ -259,7 +259,7 @@ pub async fn content_details(
 }
 
 #[tauri::command]
-pub async fn content_versions(
+pub(crate) async fn content_versions(
     instance: InstanceId,
     source: ProjectSource,
     project_id: String,
@@ -276,7 +276,7 @@ pub async fn content_versions(
 }
 
 #[tauri::command]
-pub async fn content_changelog(
+pub(crate) async fn content_changelog(
     source: ProjectSource,
     project_id: String,
     file_id: String,
@@ -292,7 +292,7 @@ pub async fn content_changelog(
 }
 
 #[tauri::command]
-pub async fn content_install(
+pub(crate) async fn content_install(
     instance: InstanceId,
     source: ProjectSource,
     file_id: String,
@@ -310,7 +310,7 @@ pub async fn content_install(
 }
 
 #[tauri::command]
-pub async fn content_import_plan(
+pub(crate) async fn content_import_plan(
     instance: InstanceId,
     paths: Vec<String>,
     auth: State<'_, Auth>,
@@ -329,7 +329,7 @@ pub async fn content_import_plan(
 }
 
 #[tauri::command]
-pub async fn content_import(
+pub(crate) async fn content_import(
     instance: InstanceId,
     paths: Vec<String>,
     app: AppHandle,
@@ -353,7 +353,7 @@ pub async fn content_import(
 }
 
 #[tauri::command]
-pub async fn content_update(
+pub(crate) async fn content_update(
     instance: InstanceId,
     source: ProjectSource,
     file_id: String,
@@ -367,7 +367,7 @@ pub async fn content_update(
 }
 
 #[tauri::command]
-pub async fn content_remove_plan(
+pub(crate) async fn content_remove_plan(
     instance: InstanceId,
     path: String,
     instances: State<'_, Instances>,
@@ -382,7 +382,7 @@ pub async fn content_remove_plan(
 }
 
 #[tauri::command]
-pub async fn content_remove(
+pub(crate) async fn content_remove(
     instance: InstanceId,
     paths: Vec<String>,
     instances: State<'_, Instances>,

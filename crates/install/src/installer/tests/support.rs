@@ -1,3 +1,5 @@
+use launcher_testing::Scratch;
+
 use super::*;
 
 pub(crate) const JAVA_BYTES: u64 = 5;
@@ -11,16 +13,42 @@ pub(crate) fn test_sites() -> PackSites {
     }
 }
 
-pub(crate) async fn installers(test: &str) -> (Installers, Site, PathBuf, u64) {
+/// A test's installers, the site they download from and the data folder they keep everything in, which goes when `root` goes: bind it, as `_root` when the test has no use for it.
+pub(crate) struct InstallersSetup {
+    pub(crate) installers: Installers,
+    pub(crate) site: Site,
+    pub(crate) root: Scratch,
+    /// The bytes of the loader's files the site publishes.
+    pub(crate) loader_bytes: u64,
+}
+
+/// `InstallersSetup` with the installer of one instance.
+pub(crate) struct InstallerSetup {
+    pub(crate) installer: Installer,
+    pub(crate) site: Site,
+    pub(crate) root: Scratch,
+    /// The bytes of the loader's files the site publishes.
+    pub(crate) loader_bytes: u64,
+}
+
+impl InstallersSetup {
+    fn for_instance(self, instance: &Instance) -> InstallerSetup {
+        InstallerSetup {
+            installer: self.installers.new_for(instance),
+            site: self.site,
+            root: self.root,
+            loader_bytes: self.loader_bytes,
+        }
+    }
+}
+
+pub(crate) async fn installers(test: &str) -> InstallersSetup {
     installers_remembering(test, Duration::ZERO).await
 }
 
 /// `installers`, remembering the newest release of a pack for `fresh_for` as the launcher does.
-pub(crate) async fn installers_remembering(
-    test: &str,
-    fresh_for: Duration,
-) -> (Installers, Site, PathBuf, u64) {
-    let root = scratch_dir(test);
+pub(crate) async fn installers_remembering(test: &str, fresh_for: Duration) -> InstallersSetup {
+    let root = Scratch::new(test);
     let site = Site::open().await;
     let mojang = publish_runtime(&site, &[("bin/javaw.exe", b"javaw")]);
     publish_versions(&site, &[version(&site, "1.21.1", ASSETS)]);
@@ -50,7 +78,12 @@ pub(crate) async fn installers_remembering(
         sites,
         changes: Notify::new(),
     });
-    (installers, site, root, maven.size + maven.installer)
+    InstallersSetup {
+        installers,
+        site,
+        root,
+        loader_bytes: maven.size + maven.installer,
+    }
 }
 
 /// What the installers of a later run of the launcher share: the same root and `instances`, `cache` as given, nothing remembered in memory, and Mojang and the loaders at their real addresses.
@@ -70,10 +103,10 @@ pub(crate) fn fresh_shared(root: &Path, instances: Instances, cache: ProjectCach
     }
 }
 
-pub(crate) async fn installer(test: &str) -> (Installer, Site, PathBuf, u64) {
-    let (installers, site, root, loader_bytes) = installers(test).await;
-    let instance = first_instance(&root).await;
-    (installers.new_for(&instance), site, root, loader_bytes)
+pub(crate) async fn installer(test: &str) -> InstallerSetup {
+    let setup = installers(test).await;
+    let instance = first_instance(&setup.root).await;
+    setup.for_instance(&instance)
 }
 
 /// The installer of an instance without a pack, made for Minecraft `minecraft` with `loader` as a pack manifest names it.
@@ -81,24 +114,29 @@ pub(crate) async fn custom_installer(
     test: &str,
     minecraft: &str,
     loader: Option<&str>,
-) -> (Installer, Site, PathBuf, u64) {
-    let (installers, site, root, loader_bytes) = installers(test).await;
-    let instance = Instances::new(&root, Channel::Dev)
+) -> InstallerSetup {
+    let setup = installers(test).await;
+    let instance = Instances::new(&setup.root, Channel::Dev)
         .create_custom("Custom", minecraft, loader)
         .await
         .unwrap();
-    (installers.new_for(&instance), site, root, loader_bytes)
+    setup.for_instance(&instance)
 }
 
-pub(crate) async fn until(condition: impl Fn() -> bool) {
-    let waiting = async {
-        while !condition() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(30), waiting)
+/// The installer of a further instance without a pack in the data folder of `installers`, made as `custom_installer` makes its one.
+pub(crate) async fn custom_in(
+    installers: &Installers,
+    name: &str,
+    minecraft: &str,
+    loader: Option<&str>,
+) -> Arc<Installer> {
+    let instance = installers
+        .shared
+        .instances
+        .create_custom(name, minecraft, loader)
         .await
-        .expect("the condition must come true");
+        .unwrap();
+    installers.of(&instance)
 }
 
 pub(crate) async fn until_during<F: Future<Output: Debug>>(
@@ -107,7 +145,7 @@ pub(crate) async fn until_during<F: Future<Output: Debug>>(
 ) {
     tokio::select! {
         biased;
-        () = until(condition) => {}
+        () = until("the condition", condition) => {}
         result = run => panic!("the run must still go on: {result:?}"),
     }
 }
@@ -210,21 +248,18 @@ pub(crate) fn another_run(installers: &Installers, root: &Path) -> Installers {
 }
 
 /// The installer of an instance of a Modrinth modpack, with a pack file of `mrpack::tests::FILES` for Minecraft 1.21.1 with NeoForge as release `version`.
-pub(crate) async fn pack_file_installer(
-    test: &str,
-    version: &str,
-) -> (Installer, Site, PathBuf, u64) {
-    let (installers, site, root, loader_bytes) = installers(test).await;
+pub(crate) async fn pack_file_installer(test: &str, version: &str) -> InstallerSetup {
+    let setup = installers(test).await;
     let origin = Origin::Modrinth {
         project_id: Some("1KVo5zza".into()),
         version_id: Some("packVers".into()),
     };
-    let instance = Instances::new(&root, Channel::Dev)
+    let instance = Instances::new(&setup.root, Channel::Dev)
         .create_pack("Fabulously Optimized", origin, None)
         .await
         .unwrap();
-    mrpack::tests::write_pack_file(&site, instance.folder(), version);
-    (installers.new_for(&instance), site, root, loader_bytes)
+    mrpack::tests::write_pack_file(&setup.site, instance.folder(), version);
+    setup.for_instance(&instance)
 }
 
 pub(crate) fn pack_file_state(

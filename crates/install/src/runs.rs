@@ -124,7 +124,7 @@ mod tests {
     use crate::{
         history::{DownloadAction, DownloadItem, DownloadKind},
         installer::{
-            tests::{installers, until},
+            tests::{installers, until, InstallersSetup},
             Step, Stop,
         },
         instance::tests::first_instance,
@@ -241,7 +241,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_run_is_followed_from_its_start_to_its_end() {
-        let (installers, _site, root, _) = installers("runs-followed").await;
+        let InstallersSetup {
+            installers,
+            site: _site,
+            root,
+            ..
+        } = installers("runs-followed").await;
         let installers = Arc::new(installers);
         let instance = first_instance(&root).await;
         let installer = installers.of(&instance);
@@ -276,23 +281,41 @@ mod tests {
         assert!(changes.lock().unwrap().is_empty());
 
         let (running, progress) = installer.begin(Stop::Possible).unwrap();
-        until(|| last_status().is_some_and(|now| now.running)).await;
+        until("a running install", || {
+            last_status().is_some_and(|now| now.running)
+        })
+        .await;
         assert_eq!(statuses().len(), 1);
         assert_eq!(statuses()[0].step, None);
         installer.update_step(Some(Step::Content));
-        until(|| last_status().is_some_and(|now| now.step == Some(Step::Content))).await;
+        until("the content step", || {
+            last_status().is_some_and(|now| now.step == Some(Step::Content))
+        })
+        .await;
         installer.declare(vec![item()]).await;
-        until(|| last_downloads().is_some_and(|now| now.runs.len() == 1)).await;
+        until("one run", || {
+            last_downloads().is_some_and(|now| now.runs.len() == 1)
+        })
+        .await;
         let declared = downloads()[0].clone();
         assert_eq!(declared.runs[0].instance, instance.id);
         assert_eq!(declared.runs[0].item, item());
         progress.expect(10);
         progress.advance(4);
-        until(|| last_status().is_some_and(|now| now.progress.done == 4)).await;
+        until("four bytes done", || {
+            last_status().is_some_and(|now| now.progress.done == 4)
+        })
+        .await;
         assert_eq!(last_status().unwrap().progress.total, 10);
         let _ = installer.finish(running, Ok(())).await;
-        until(|| last_status().is_some_and(|now| !now.running)).await;
-        until(|| last_downloads().is_some_and(|now| now.runs.is_empty())).await;
+        until("the install to end", || {
+            last_status().is_some_and(|now| !now.running)
+        })
+        .await;
+        until("no run left", || {
+            last_downloads().is_some_and(|now| now.runs.is_empty())
+        })
+        .await;
         tokio::time::sleep(PROGRESS_READ_EVERY * 2).await;
         following.abort();
 
@@ -306,6 +329,5 @@ mod tests {
         assert!(listed.windows(2).all(|pair| pair[0] != pair[1]));
         assert!(listed.last().unwrap().runs.is_empty());
         assert!(listed.last().unwrap().revision > declared.revision);
-        let _ = std::fs::remove_dir_all(&root);
     }
 }
