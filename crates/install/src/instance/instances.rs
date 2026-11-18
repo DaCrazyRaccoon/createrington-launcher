@@ -1,6 +1,6 @@
 use std::{collections::HashSet, io, path::PathBuf, sync::Arc};
 
-use launcher_core::config::Channel;
+use launcher_core::{config::Channel, time::seconds_now};
 use tokio::fs;
 
 use crate::{
@@ -12,8 +12,8 @@ use crate::{
 };
 
 use super::{
-    folder_name, found_metadata, is_empty_folder, is_same_name, main_pack_slug, now, numbered,
-    Instance, InstanceId, InstanceProject, Named, Origin, Stored, CREATERINGTON, INSTANCE_FILE,
+    folder_name, found_metadata, is_empty_folder, is_same_name, main_pack_slug, numbered, Instance,
+    InstanceId, InstanceProject, Named, Origin, Stored, CREATERINGTON, INSTANCE_FILE,
 };
 
 /// The instances of one channel. Their folders are the only list of them: a folder with an instance file is an instance, and a folder that is deleted is gone. A clone is the same list.
@@ -359,7 +359,7 @@ impl Instances {
             id: InstanceId::new(),
             name: name.into(),
             origin,
-            created_at: now(),
+            created_at: seconds_now(),
             project,
             folder,
             newer: false,

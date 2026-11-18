@@ -11,6 +11,7 @@ use std::{
 };
 
 use launcher_api::{AppSession, Build};
+use launcher_core::http::client_builder;
 use reqwest::{
     header::{
         HeaderValue, ACCEPT_RANGES, CONTENT_ENCODING, CONTENT_RANGE, ETAG, IF_RANGE, LAST_MODIFIED,
@@ -34,8 +35,8 @@ use crate::{
 
 use super::{
     is_in_place, move_into_place, name_of, part_path, AppHost, Batch, Download, DownloadError,
-    Guard, Hosts, ParallelDownloads, CONNECT_TIMEOUT, FAILED_FILES_LIMIT, LEAST_PACE,
-    MISMATCH_RETRIES, PACE_WINDOW, READ_TIMEOUT, REDIRECT_LIMIT,
+    Guard, Hosts, ParallelDownloads, FAILED_FILES_LIMIT, LEAST_PACE, MISMATCH_RETRIES, PACE_WINDOW,
+    READ_TIMEOUT, REDIRECT_LIMIT,
 };
 
 #[derive(Clone)]
@@ -165,12 +166,7 @@ pub struct Downloader {
 impl Downloader {
     /// `app` is where this build's storage files come from. An address of it that cannot be read leaves the storage files to the sandbox alone.
     pub fn new(app: AppHost) -> Result<Self, reqwest::Error> {
-        let builder = || {
-            Client::builder()
-                .connect_timeout(CONNECT_TIMEOUT)
-                .read_timeout(READ_TIMEOUT)
-                .user_agent(concat!("CreateringtonLauncher/", env!("CARGO_PKG_VERSION")))
-        };
+        let builder = || client_builder().read_timeout(READ_TIMEOUT);
         let address = Url::parse(&app.base_url)
             .inspect_err(|error| {
                 log::warn!(

@@ -26,7 +26,7 @@ pub(crate) async fn first_instance(root: &Path) -> Instance {
         channel: Channel::Dev,
         origin: StoredOrigin::Createrington,
         slug: Some(MAIN_PACK_SLUG.into()),
-        created_at: now(),
+        created_at: launcher_core::time::seconds_now(),
         project: None,
         unnamed_folder: false,
     };

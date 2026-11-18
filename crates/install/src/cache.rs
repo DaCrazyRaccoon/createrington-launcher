@@ -1,13 +1,14 @@
 use std::{
     path::Path,
     sync::{Arc, Mutex, PoisonError},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 use launcher_api::{
     ContentDependency, ContentFile, ContentKind, PackFiles, Project, ProjectSource,
 };
 use launcher_content::{InstalledContent, NewestFile};
+use launcher_core::time::seconds_now;
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::sqlite::{open_or_recreate, SqliteError};
@@ -614,11 +615,7 @@ fn listed_ids(joined: &str) -> Vec<String> {
 }
 
 fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| {
-            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
-        })
+    i64::try_from(seconds_now()).unwrap_or(i64::MAX)
 }
 
 #[cfg(test)]
