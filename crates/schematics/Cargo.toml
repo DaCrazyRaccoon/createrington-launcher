@@ -14,6 +14,7 @@ bindings = ["dep:ts-rs", "launcher-install/bindings"]
 base64.workspace = true
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 image = { workspace = true, features = ["png"] }
+launcher-core = { path = "../core" }
 launcher-install = { path = "../install" }
 launcher-nbt = { path = "../nbt" }
 log.workspace = true
@@ -27,5 +28,4 @@ zip = { workspace = true, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 launcher-testing = { path = "../testing", features = ["instances"] }
-launcher-core = { path = "../core" }
 tokio = { workspace = true, features = ["fs", "macros", "rt", "rt-multi-thread"] }
