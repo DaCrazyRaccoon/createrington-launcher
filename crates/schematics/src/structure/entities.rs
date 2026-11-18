@@ -1,9 +1,10 @@
+use launcher_nbt::LONG;
+
 use super::{
-    Block, Data, NbtError, Reader, State, Template, COMPOUND, DOUBLE, FLOAT, INT, INT_ARRAY, LIST,
-    MAX_SIDE, STRING,
+    Block, Data, NbtError, Reader, State, StructureError, Template, COMPOUND, DOUBLE, FLOAT, INT,
+    INT_ARRAY, LIST, MAX_SIDE, STRING,
 };
 
-const LONG: u8 = 4;
 const MAX_KEPT_AHEAD: usize = 4096;
 const REACH: f64 = MAX_SIDE as f64;
 
@@ -222,7 +223,7 @@ impl Reader<'_> {
         &mut self,
         with_data: bool,
         depth: usize,
-    ) -> Result<Vec<Found>, NbtError> {
+    ) -> Result<Vec<Found>, StructureError> {
         let (item, count) = self.list_header()?;
         let mut found = Vec::with_capacity(count.min(MAX_KEPT_AHEAD));
         for _ in 0..count {
@@ -248,7 +249,7 @@ impl Reader<'_> {
         found: &mut Found,
         with_data: bool,
         depth: usize,
-    ) -> Result<(), NbtError> {
+    ) -> Result<(), StructureError> {
         while let Some((kind, name)) = self.entry()? {
             match (kind, name.as_str()) {
                 (STRING, "id") => found.entity.id = crate::assets::full_id(&self.string()?),
@@ -284,7 +285,11 @@ impl Reader<'_> {
         Ok(())
     }
 
-    fn carried(&mut self, with_data: bool, depth: usize) -> Result<Option<Carried>, NbtError> {
+    fn carried(
+        &mut self,
+        with_data: bool,
+        depth: usize,
+    ) -> Result<Option<Carried>, StructureError> {
         let mut palette = None;
         let mut blocks = None;
         while let Some((kind, name)) = self.entry()? {
@@ -299,7 +304,11 @@ impl Reader<'_> {
             .map(|(palette, blocks)| Carried { palette, blocks }))
     }
 
-    fn carried_blocks(&mut self, with_data: bool, depth: usize) -> Result<Vec<Block>, NbtError> {
+    fn carried_blocks(
+        &mut self,
+        with_data: bool,
+        depth: usize,
+    ) -> Result<Vec<Block>, StructureError> {
         let (item, count) = self.list_header()?;
         let mut blocks = Vec::with_capacity(count.min(MAX_KEPT_AHEAD));
         for _ in 0..count {
@@ -313,12 +322,7 @@ impl Reader<'_> {
             let mut entity = false;
             while let Some((kind, name)) = self.entry()? {
                 match (kind, name.as_str()) {
-                    (LONG, "Pos") => {
-                        let bytes = self.take(8)?;
-                        let mut eight = [0u8; 8];
-                        eight.copy_from_slice(bytes);
-                        pos = Some(i64::from_be_bytes(eight));
-                    }
+                    (LONG, "Pos") => pos = Some(self.i64()?),
                     (INT, "State") => state = Some(self.i32()?),
                     (COMPOUND, "Data") if with_data => {
                         entity = true;
@@ -339,7 +343,7 @@ impl Reader<'_> {
         Ok(blocks)
     }
 
-    fn place(&mut self, depth: usize) -> Result<Option<[f64; 3]>, NbtError> {
+    fn place(&mut self, depth: usize) -> Result<Option<[f64; 3]>, StructureError> {
         let (item, count) = self.list_header()?;
         if item != DOUBLE || count != 3 {
             for _ in 0..count {
@@ -350,7 +354,7 @@ impl Reader<'_> {
         Ok(Some([self.f64()?, self.f64()?, self.f64()?]))
     }
 
-    fn uuid(&mut self) -> Result<Option<[i32; 4]>, NbtError> {
+    fn uuid(&mut self) -> Result<Option<[i32; 4]>, StructureError> {
         let count = self.length()?;
         if count != 4 {
             let size = count.checked_mul(4).ok_or(NbtError::BadLength)?;

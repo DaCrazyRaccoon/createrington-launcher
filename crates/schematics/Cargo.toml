@@ -15,6 +15,7 @@ base64.workspace = true
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 image = { workspace = true, features = ["png"] }
 launcher-install = { path = "../install" }
+launcher-nbt = { path = "../nbt" }
 log.workspace = true
 serde.workspace = true
 serde_json.workspace = true

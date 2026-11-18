@@ -21,7 +21,7 @@ use crate::{
 };
 
 pub use error::{SavesError, SavesFailure, SavesFailureKind};
-pub use level::NbtError;
+pub use launcher_nbt::NbtError;
 
 /// The folder of an instance the game keeps its worlds in.
 pub const SAVES_DIR: &str = "saves";

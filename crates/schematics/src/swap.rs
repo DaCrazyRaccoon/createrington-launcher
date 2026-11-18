@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
 
+use launcher_nbt::NbtError;
 use serde_json::Value;
 
 use crate::{
     nbt::{self, Tag},
-    structure::{self, NbtError, Structure},
+    structure::{self, Structure},
 };
 
 /// The block IDs a schematic's swaps replace, each with the block it becomes.

@@ -1,9 +1,10 @@
 use std::io;
 
 use launcher_install::{InstallError, InstallFailureKind};
+use launcher_nbt::NbtError;
 use serde::Serialize;
 
-use crate::structure::{NbtError, MAX_BLOCKS};
+use crate::structure::{StructureError, MAX_BLOCKS};
 
 /// Why the schematics could not be listed or shown, or a change to one of them was not made. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
@@ -15,7 +16,7 @@ pub enum SchematicsError {
     #[error("The schematic could not be read.")]
     Read(#[source] io::Error),
     #[error("The file is not a schematic the launcher can read.")]
-    Damaged(#[source] NbtError),
+    Damaged(#[source] StructureError),
     #[error("The schematic has more than {MAX_BLOCKS} blocks, too many to show.")]
     TooLarge,
     #[error("Install the modpack to see its blocks.")]
@@ -40,12 +41,18 @@ pub enum SchematicsError {
     Install(#[from] InstallError),
 }
 
-impl From<NbtError> for SchematicsError {
-    fn from(error: NbtError) -> Self {
+impl From<StructureError> for SchematicsError {
+    fn from(error: StructureError) -> Self {
         match error {
-            NbtError::TooLarge => Self::TooLarge,
+            StructureError::TooLarge => Self::TooLarge,
             other => Self::Damaged(other),
         }
+    }
+}
+
+impl From<NbtError> for SchematicsError {
+    fn from(error: NbtError) -> Self {
+        Self::Damaged(error.into())
     }
 }
 
@@ -121,7 +128,7 @@ mod tests {
 
     #[test]
     fn failure_carries_the_kind_and_the_text_the_player_reads() {
-        let failure = SchematicsFailure::from(SchematicsError::from(NbtError::TooLarge));
+        let failure = SchematicsFailure::from(SchematicsError::from(StructureError::TooLarge));
         assert_eq!(failure.kind, SchematicsFailureKind::TooLarge);
         let value = serde_json::to_value(failure).unwrap();
         assert_eq!(value["kind"], "too-large");
