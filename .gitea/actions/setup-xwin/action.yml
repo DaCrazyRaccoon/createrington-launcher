@@ -1,0 +1,36 @@
+name: Setup cargo-xwin
+description: Add the Windows target and install the pinned cargo-xwin, to cross-compile for Windows. Needs the Setup Rust action first.
+
+inputs:
+  target:
+    description: The Windows target to add.
+    required: true
+  version:
+    description: The cargo-xwin release to install. Pinned here, once for every job.
+    default: "0.23.1"
+
+runs:
+  using: composite
+  steps:
+    - name: Add the Windows target
+      shell: bash
+      env:
+        WINDOWS_TARGET: ${{ inputs.target }}
+      run: rustup target add "$WINDOWS_TARGET"
+
+    - name: Cache cargo-xwin
+      if: env.CI_PERSISTENT_RUST != '1'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: |
+          ~/.cargo/bin/cargo-xwin
+          ~/.cache/cargo-xwin
+        key: ${{ runner.os }}-${{ runner.arch }}-cargo-xwin-${{ inputs.version }}
+
+    - name: Install cargo-xwin
+      shell: bash
+      env:
+        CARGO_XWIN_VERSION: ${{ inputs.version }}
+      run: |
+        cargo-xwin --version 2> /dev/null | grep -qF "cargo-xwin $CARGO_XWIN_VERSION" \
+          || cargo install --locked "cargo-xwin@$CARGO_XWIN_VERSION"

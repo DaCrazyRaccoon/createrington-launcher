@@ -182,17 +182,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install Tauri system packages
-        run: |
-          PACKAGES="build-essential pkg-config libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev
-            libayatana-appindicator3-dev librsvg2-dev libxdo-dev libdbus-1-dev"
-          if dpkg -s $PACKAGES > /dev/null 2>&1; then
-            echo "Already installed"
-            exit 0
-          fi
-          SUDO=""
-          if [ "$(id -u)" != "0" ]; then SUDO="sudo"; fi
-          $SUDO apt-get update
-          $SUDO apt-get install -y --no-install-recommends $PACKAGES
+        uses: ./.gitea/actions/apt-packages
+        with:
+          packages: >-
+            build-essential pkg-config libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev
+            libayatana-appindicator3-dev librsvg2-dev libxdo-dev libdbus-1-dev
 
       - name: Setup
         uses: ./.gitea/actions/setup
@@ -223,21 +217,13 @@ jobs:
     runs-on: hetzner
     env:
       WINDOWS_TARGET: x86_64-pc-windows-msvc
-      CARGO_XWIN_VERSION: "0.23.1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install cross-compile packages
-        run: |
-          PACKAGES="build-essential pkg-config clang llvm lld"
-          if dpkg -s $PACKAGES > /dev/null 2>&1; then
-            echo "Already installed"
-            exit 0
-          fi
-          SUDO=""
-          if [ "$(id -u)" != "0" ]; then SUDO="sudo"; fi
-          $SUDO apt-get update
-          $SUDO apt-get install -y --no-install-recommends $PACKAGES
+        uses: ./.gitea/actions/apt-packages
+        with:
+          packages: build-essential pkg-config clang llvm lld
 
       - name: Setup
         uses: ./.gitea/actions/setup
@@ -246,9 +232,6 @@ jobs:
         uses: ./.gitea/actions/setup-rust
         with:
           cache-target: "false"
-
-      - name: Add the Windows target
-        run: rustup target add "$WINDOWS_TARGET"
 
       - name: Cache target directory
         if: env.CI_PERSISTENT_RUST != '1'
@@ -259,19 +242,10 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-cargo-target-windows-check-${{ hashFiles('rust-toolchain.toml') }}-
 
-      - name: Cache cargo-xwin
-        if: env.CI_PERSISTENT_RUST != '1'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Setup cargo-xwin
+        uses: ./.gitea/actions/setup-xwin
         with:
-          path: |
-            ~/.cargo/bin/cargo-xwin
-            ~/.cache/cargo-xwin
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-xwin-${{ env.CARGO_XWIN_VERSION }}
-
-      - name: Install cargo-xwin
-        run: |
-          cargo-xwin --version 2> /dev/null | grep -qF "cargo-xwin $CARGO_XWIN_VERSION" \
-            || cargo install --locked "cargo-xwin@$CARGO_XWIN_VERSION"
+          target: ${{ env.WINDOWS_TARGET }}
 
       - name: Build UI
         run: pnpm build:web
