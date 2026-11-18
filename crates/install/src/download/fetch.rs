@@ -180,6 +180,7 @@ impl Downloader {
             .ok();
         let guard = Guard {
             app: address,
+            #[cfg(test)]
             test_server: false,
         };
         Ok(Self {
