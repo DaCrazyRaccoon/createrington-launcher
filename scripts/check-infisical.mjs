@@ -5,7 +5,8 @@
 //
 // A new @infisical/cli version needs its hashes here: download each
 // cli_<version>_<os>_<arch> archive from the GitHub release, check it against
-// the release's checksums.txt, and add the SHA-256 of the binary inside.
+// the release's checksums.txt (checksums-darwin.txt for macOS), and add the
+// SHA-256 of the binary inside.
 
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
