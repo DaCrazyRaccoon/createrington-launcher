@@ -21,7 +21,8 @@
     "perf": "node scripts/perf.mjs",
     "branch:done": "node scripts/finish-branch.mjs",
     "post-release": "node scripts/post-release.mjs",
-    "prepare": "husky"
+    "prepare": "husky",
+    "postinstall": "node scripts/check-infisical.mjs"
   },
   "dependencies": {
     "@createrington/ui": "^0.14.2",
