@@ -80,7 +80,6 @@ pub struct Kept {
 }
 
 impl Kept {
-    /// A folder of PNGs.
     pub fn pngs(folder: PathBuf) -> Self {
         Self {
             folder,
@@ -89,7 +88,6 @@ impl Kept {
         }
     }
 
-    /// A folder of JPEGs.
     pub fn jpegs(folder: PathBuf) -> Self {
         Self {
             folder,
@@ -113,7 +111,6 @@ impl Kept {
             .join(format!("{}.{}", key.hex(), self.extension))
     }
 
-    /// Whether the file of `key` is kept.
     pub fn has(&self, key: Key) -> bool {
         self.path(key).is_file()
     }
