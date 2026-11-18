@@ -3,12 +3,12 @@ use std::{
     path::Path,
 };
 
+use launcher_core::time::seconds_now;
 use launcher_install::{InstallError, Instance, LaunchProfile};
 use launcher_testing::Scratch;
 
 use super::{
     command_line::{arguments, java_args, substitute},
-    stored_settings::seconds_now,
     *,
 };
 use crate::{
@@ -17,7 +17,7 @@ use crate::{
     game_window::{GameWindow, WindowSize},
     hooks::Hook,
     jvm_settings::{JavaSetting, JvmContext},
-    settings::{self, LastView},
+    settings::LastView,
     testing::{game_in, hook_script, instance_in, other_instance_in, wrapper_script},
 };
 
@@ -829,7 +829,7 @@ async fn memory_that_cannot_be_moved_is_kept_by_a_setting_stored_meanwhile() {
     let older = br#"{"memoryMb":3072}"#;
     std::fs::write(&instance_file, older).unwrap();
     let launcher_file = dir.join("settings.json");
-    let blocking = settings::part_of(&launcher_file);
+    let blocking = launcher_core::files::part_of(&launcher_file);
     std::fs::create_dir_all(&blocking).unwrap();
 
     let refused = game.set_custom_memory(&instance, Some(2048)).await;
