@@ -26,6 +26,8 @@ const BINARIES = {
       "fdbd00cb75832b496fa55b01c3b71ae2dadbca50d8421f099ee77c3b0bc2cbf8",
     "linux-x64":
       "d25a8eea9590ae8004cacbbc66fe5d69a5dedaf9d0d84bbb983e3fe153f7ecba",
+    "win32-arm64":
+      "51d3fa8dbdaf5f1d687d9c450615942ffdb6d24b3fe2e4ba98e5ac44bc1efc24",
     "win32-x64":
       "f14f5f78e23e3764bfdb7f287cbe7dcdb297a1f8a21d9863851bde56eed17fd2",
   },
