@@ -2778,6 +2778,7 @@ name = "launcher-shortcuts"
 version = "0.5.4"
 dependencies = [
  "image",
+ "launcher-core",
  "launcher-install",
  "launcher-testing",
  "log",

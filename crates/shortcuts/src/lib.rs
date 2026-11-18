@@ -7,11 +7,12 @@ mod windows;
 
 use std::path::{Path, PathBuf};
 
+use launcher_core::files::{blocking, is_refused_in_names};
+
 pub use error::{ShortcutError, ShortcutFailure, ShortcutFailureKind};
 pub use icon::{IconError, Icons};
 
 const FALLBACK_NAME: &str = "Createrington";
-const FORBIDDEN_IN_NAMES: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
 
 /// The extension of a shortcut file on this system, `None` where the launcher makes none.
 pub const EXTENSION: Option<&str> = if cfg!(windows) {
@@ -48,7 +49,7 @@ pub fn file_name(name: &str) -> Option<String> {
     let extension = EXTENSION?;
     let cleaned: String = name
         .chars()
-        .filter(|character| !character.is_control() && !FORBIDDEN_IN_NAMES.contains(character))
+        .filter(|character| !is_refused_in_names(*character))
         .collect();
     let cleaned = cleaned.trim().trim_end_matches(['.', ' ']);
     let stem = if cleaned.is_empty() {
@@ -79,9 +80,10 @@ pub fn place(path: &Path) -> Result<PathBuf, ShortcutError> {
 /// Writes the shortcut at the `place` of `path`, replacing a file there. Answers where it was written.
 pub async fn write(shortcut: Shortcut, path: PathBuf) -> Result<PathBuf, ShortcutError> {
     let path = place(&path)?;
-    tokio::task::spawn_blocking(move || write_now(&shortcut, &path).map(|()| path))
-        .await
-        .map_err(|error| ShortcutError::Write(std::io::Error::other(error)))?
+    blocking(ShortcutError::Write, move || {
+        write_now(&shortcut, &path).map(|()| path)
+    })
+    .await
 }
 
 #[cfg(windows)]
