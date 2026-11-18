@@ -13,8 +13,8 @@ bindings = ["dep:ts-rs", "launcher-install/bindings"]
 [dependencies]
 arboard = { version = "3", default-features = false, features = ["image-data"] }
 base64.workspace = true
-chrono = { workspace = true, features = ["clock"] }
 image = { workspace = true, features = ["jpeg", "png"] }
+jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 launcher-install = { path = "../install" }
 log.workspace = true
 serde.workspace = true

@@ -38,9 +38,10 @@ struct TokenResponse {
 impl TokenResponse {
     fn lifetime(&self) -> Duration {
         let parse = |time: &Option<String>| {
-            chrono::DateTime::parse_from_rfc3339(time.as_deref()?)
+            time.as_deref()?
+                .parse::<jiff::Timestamp>()
                 .ok()
-                .map(|time| time.timestamp())
+                .map(jiff::Timestamp::as_second)
         };
         match (parse(&self.issue_instant), parse(&self.not_after)) {
             (Some(issued), Some(ends)) if ends > issued => {

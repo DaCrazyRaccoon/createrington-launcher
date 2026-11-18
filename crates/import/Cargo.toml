@@ -16,7 +16,7 @@ bindings = [
 ]
 
 [dependencies]
-chrono = { workspace = true, features = ["alloc"] }
+jiff.workspace = true
 launcher-api = { path = "../api" }
 launcher-content = { path = "../content" }
 launcher-install = { path = "../install" }

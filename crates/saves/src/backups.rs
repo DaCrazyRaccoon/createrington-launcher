@@ -34,7 +34,9 @@ fn without_count(stem: &str) -> &str {
 }
 
 pub(crate) fn stamp_now() -> String {
-    chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string()
+    jiff::ZonedDateTime::now()
+        .strftime("%Y-%m-%d_%H-%M-%S")
+        .to_string()
 }
 
 pub(crate) fn zip_into(
