@@ -2672,6 +2672,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "launcher-nbt"
+version = "0.5.4"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "launcher-presence"
 version = "0.5.4"
 dependencies = [
