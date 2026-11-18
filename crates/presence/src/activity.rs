@@ -1,5 +1,6 @@
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
+use launcher_core::time::seconds_at;
 use serde::{Deserialize, Serialize};
 
 const LAUNCHER_IMAGE: &str = "launcher";
@@ -186,9 +187,7 @@ impl Payload {
     pub(crate) fn since(self, started: SystemTime) -> Self {
         Self {
             timestamps: Some(Timestamps {
-                start: started
-                    .duration_since(UNIX_EPOCH)
-                    .map_or(0, |since| since.as_secs()),
+                start: seconds_at(started),
             }),
             ..self
         }
@@ -206,7 +205,7 @@ fn line(text: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::time::{Duration, UNIX_EPOCH};
 
     use serde_json::{json, Value};
 

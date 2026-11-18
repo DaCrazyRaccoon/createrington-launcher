@@ -2687,6 +2687,7 @@ dependencies = [
 name = "launcher-presence"
 version = "0.5.4"
 dependencies = [
+ "launcher-core",
  "launcher-testing",
  "log",
  "serde",
