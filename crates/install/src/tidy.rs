@@ -452,7 +452,7 @@ mod tests {
     use crate::{
         forge::tests::VERSION,
         hash::Sha1,
-        installer::tests::{installers, InstallersSetup},
+        installer::tests::{installers, pack, InstallersSetup},
         installers::Installers,
         instance::{tests::another_instance, Instances},
         java::tests::COMPONENT,
@@ -498,13 +498,10 @@ mod tests {
             .await
             .unwrap();
         let old = instances.create_custom("Old", OLD, None).await.unwrap();
-        for (instance, minecraft) in [(&current, "1.21.1"), (&old, OLD)] {
-            installers
-                .of(instance)
-                .modpack()
-                .install_game(minecraft, None, None)
-                .await
-                .unwrap();
+        let source = pack(&site);
+        for instance in [&current, &old] {
+            let installer = installers.of(instance);
+            installer.modpack().install(&source).await.unwrap();
         }
         Setup {
             installers,
@@ -583,7 +580,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn removing_every_instance_takes_java_and_every_client_with_it() {
+    async fn removing_every_instance_takes_java_the_loader_and_every_client_with_it() {
         let setup = two_versions("tidy-everything").await;
         setup.installers.remove(&setup.old).await.unwrap();
         setup.installers.remove(&setup.current).await.unwrap();
@@ -599,9 +596,10 @@ mod tests {
                 format!("java/{COMPONENT}"),
                 format!("minecraft/{OLD}"),
                 "minecraft/1.21.1".to_owned(),
+                format!("neoforge/{VERSION}"),
             ]
         );
-        for folder in ["java", "minecraft", "libraries", "assets"] {
+        for folder in ["java", "minecraft", "neoforge", "libraries", "assets"] {
             assert!(is_empty(&setup.shared.join(folder)), "{folder}");
         }
         assert!(is_empty(&setup.root.join("instances")));

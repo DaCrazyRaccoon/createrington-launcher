@@ -64,4 +64,5 @@ log.workspace = true
 percent-encoding = "2"
 tauri-plugin-log = "2"
 thiserror.workspace = true
+trash.workspace = true
 ts-rs = { workspace = true, optional = true }

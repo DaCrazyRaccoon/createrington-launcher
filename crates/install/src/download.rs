@@ -41,6 +41,7 @@ const MODRINTH_PACK_HOSTS: [&str; 6] = [
     "raw.githubusercontent.com",
     "gitlab.com",
 ];
+#[cfg(test)]
 const TEST_HOST: &str = "127.0.0.1";
 
 /// How many files a batch downloads at once: each one holds a connection from its first byte to its last. A count outside the range is moved to its nearest end.
@@ -140,12 +141,14 @@ impl Hosts {
 #[derive(Debug, Clone, Default)]
 struct Guard {
     app: Option<Url>,
+    #[cfg(test)]
     test_server: bool,
 }
 
 impl Guard {
+    #[cfg(test)]
     fn takes_test_server(&self, url: &Url) -> bool {
-        cfg!(test) && self.test_server && url.host_str() == Some(TEST_HOST)
+        self.test_server && url.host_str() == Some(TEST_HOST)
     }
 
     fn is_app(&self, url: &Url) -> bool {
@@ -158,6 +161,7 @@ impl Guard {
         if hosts == Hosts::Any {
             return true;
         }
+        #[cfg(test)]
         if self.takes_test_server(url) {
             return hosts != Hosts::Unknown;
         }
@@ -173,6 +177,7 @@ impl Guard {
     }
 
     fn follows(&self, first: &Url, next: &Url) -> bool {
+        #[cfg(test)]
         if self.takes_test_server(first) {
             return self.takes_test_server(next);
         }

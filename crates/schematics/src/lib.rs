@@ -112,6 +112,7 @@ struct Known {
 /// The schematics of every instance, an index of each instance's jars for how blocks look, and the pictures kept for them.
 #[derive(Debug)]
 pub struct Schematics {
+    discard: fn(&Path) -> io::Result<()>,
     shared: PathBuf,
     indexes: Mutex<HashMap<InstanceId, Arc<Index>>>,
     known: Arc<Mutex<HashMap<PathBuf, Known>>>,
@@ -121,10 +122,15 @@ pub struct Schematics {
 }
 
 impl Schematics {
-    /// `shared` is the folder the game's own files are installed in, client jars among them; `cache` is the launcher's cache folder, where the thumbnails the window drew and the atlases and mesh data the viewer reads are kept.
-    pub fn new(shared: impl Into<PathBuf>, cache: impl Into<PathBuf>) -> Self {
+    /// `shared` is the folder the game's own files are installed in, client jars among them; `cache` is the launcher's cache folder, where the thumbnails the window drew and the atlases and mesh data the viewer reads are kept; `discard` takes a schematic the player deletes: the launcher passes the recycle bin.
+    pub fn new(
+        shared: impl Into<PathBuf>,
+        cache: impl Into<PathBuf>,
+        discard: fn(&Path) -> io::Result<()>,
+    ) -> Self {
         let cache = cache.into();
         Self {
+            discard,
             shared: shared.into(),
             indexes: Mutex::new(HashMap::new()),
             known: Arc::new(Mutex::new(HashMap::new())),
@@ -316,7 +322,8 @@ impl Schematics {
     /// Moves the schematic to the recycle bin.
     pub async fn delete(&self, instance: &Instance, file: &str) -> Result<(), SchematicsError> {
         let path = self.file(instance, file).await?;
-        blocking(move || discard(&path)).await
+        let discard = self.discard;
+        blocking(move || discard(&path).map_err(SchematicsError::Delete)).await
     }
 
     async fn index(
@@ -595,16 +602,6 @@ fn is_schematic_name(name: &str) -> bool {
             Path::new(name).components().collect::<Vec<_>>().as_slice(),
             [Component::Normal(_)]
         )
-}
-
-#[cfg(not(test))]
-fn discard(path: &Path) -> Result<(), SchematicsError> {
-    trash::delete(path).map_err(SchematicsError::Delete)
-}
-
-#[cfg(test)]
-fn discard(path: &Path) -> Result<(), SchematicsError> {
-    fs::remove_file(path).map_err(SchematicsError::Read)
 }
 
 fn modified_at(metadata: &fs::Metadata) -> u64 {

@@ -1,4 +1,4 @@
-use std::{future::Future, pin::Pin};
+use std::{future::Future, io, path::Path, pin::Pin};
 
 use launcher_api::AppSession;
 use launcher_auth::{Auth, KeyringStore, TokenStore};
@@ -37,4 +37,8 @@ impl KeyStore for Keyring {
             .clear()
             .map_err(|error| KeyStoreError(Box::new(error)))
     }
+}
+
+pub(crate) fn recycle(path: &Path) -> io::Result<()> {
+    trash::delete(path).map_err(io::Error::other)
 }

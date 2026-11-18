@@ -1,6 +1,6 @@
 use launcher_core::config::Channel;
 use launcher_install::Instances;
-use launcher_testing::{instance_in, Scratch};
+use launcher_testing::{instance_in, remove, remove_nothing, Scratch};
 
 use super::*;
 use crate::{
@@ -66,7 +66,7 @@ fn add_create(instance: &Instance) {
 async fn lists_the_schematics_with_their_size_and_reads_a_file_again_once_it_changed() {
     let dir = Scratch::new("list");
     let instance = instance_in(&dir).await;
-    let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"), remove);
     assert_eq!(schematics.list(&instance).await.unwrap(), Vec::new());
     let folder = Schematics::folder(&instance);
     fs::create_dir_all(folder.join("uploaded")).unwrap();
@@ -227,7 +227,7 @@ async fn the_view_carries_the_blocks_and_how_they_look_from_the_jars() {
     let dir = Scratch::new("view");
     let instance = instance_in(&dir).await;
     add_create(&instance);
-    let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"), remove);
     let folder = Schematics::folder(&instance);
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("ship.nbt"), structure_nbt()).unwrap();
@@ -289,7 +289,7 @@ async fn the_view_carries_the_sub_levels_and_counts_them_apart() {
     let dir = Scratch::new("moving");
     let instance = instance_in(&dir).await;
     add_create(&instance);
-    let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"), remove);
     let folder = Schematics::folder(&instance);
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("ship.nbt"), moving_structure_nbt()).unwrap();
@@ -363,7 +363,7 @@ async fn swapped_blocks_are_drawn_and_saved_over_the_file_or_as_a_new_one() {
     let dir = Scratch::new("swap");
     let instance = instance_in(&dir).await;
     add_create(&instance);
-    let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"), remove);
     let folder = Schematics::folder(&instance);
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("ship.nbt"), structure_nbt()).unwrap();
@@ -510,7 +510,7 @@ fn a_block_whose_parts_are_drawn_in_code_never_draws_its_item_model() {
 async fn the_section_shows_with_create_or_with_a_schematic_in_the_folder() {
     let dir = Scratch::new("shown");
     let instance = instance_in(&dir).await;
-    let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"), remove);
     assert!(!schematics.is_shown(&instance, Some("1.21.1")).await);
     assert!(!schematics.is_shown(&instance, None).await);
     let folder = Schematics::folder(&instance);
@@ -527,7 +527,7 @@ async fn the_section_shows_with_create_or_with_a_schematic_in_the_folder() {
 async fn an_import_copies_schematics_under_free_names_and_refuses_other_files() {
     let dir = Scratch::new("import");
     let instance = instance_in(&dir).await;
-    let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"), remove);
     let downloads = dir.join("downloads");
     fs::create_dir_all(&downloads).unwrap();
     fs::write(downloads.join("ship.nbt"), structure_nbt()).unwrap();
@@ -583,7 +583,7 @@ fn a_copy_that_fails_leaves_no_file_under_the_name_it_took() {
 async fn names_from_the_window_never_leave_the_folder_and_a_delete_removes_the_file() {
     let dir = Scratch::new("names");
     let instance = instance_in(&dir).await;
-    let schematics = Schematics::new(shared(&dir), dir.join("cache"));
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"), remove);
     let folder = Schematics::folder(&instance);
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("ship.nbt"), structure_nbt()).unwrap();
@@ -603,6 +603,16 @@ async fn names_from_the_window_never_leave_the_folder_and_a_delete_removes_the_f
             "{bad}"
         );
     }
+    let refusing = Schematics::new(shared(&dir), dir.join("cache"), remove_nothing);
+    assert_eq!(
+        refusing
+            .delete(&instance, "ship.nbt")
+            .await
+            .unwrap_err()
+            .kind(),
+        SchematicsFailureKind::Delete
+    );
+    assert!(folder.join("ship.nbt").is_file());
     schematics.delete(&instance, "ship.nbt").await.unwrap();
     assert!(!folder.join("ship.nbt").exists());
     assert!(instance.folder().join("outside.nbt").exists());
@@ -627,7 +637,11 @@ async fn live_view_of_every_schematic_of_a_real_instance() {
         .into_iter()
         .find(|instance| instance.folder() == instance_folder)
         .unwrap();
-    let schematics = Schematics::new(shared, std::env::temp_dir().join("launcher-live-cache"));
+    let schematics = Schematics::new(
+        shared,
+        std::env::temp_dir().join("launcher-live-cache"),
+        remove,
+    );
     let started = std::time::Instant::now();
     assert!(schematics.is_shown(&instance, Some(&version)).await);
     println!("index and shown in {:?}", started.elapsed());

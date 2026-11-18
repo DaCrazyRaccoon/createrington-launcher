@@ -15,7 +15,7 @@ pub enum ScreenshotsError {
     #[error("The screenshot is not a picture the launcher can show.")]
     Decode(#[source] image::ImageError),
     #[error("The screenshot could not be deleted.")]
-    Delete(#[source] trash::Error),
+    Delete(#[source] io::Error),
     #[error("The screenshot could not be copied.")]
     Clipboard(#[source] arboard::Error),
     #[error("The picture is not one the launcher can save.")]

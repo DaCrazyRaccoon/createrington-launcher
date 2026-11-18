@@ -128,26 +128,6 @@ impl<'a> Modpack<'a> {
         result
     }
 
-    #[cfg(test)]
-    pub(crate) async fn install_game(
-        self,
-        minecraft_version: &str,
-        loader: Option<&crate::loader::Loader>,
-        expected_java: Option<u32>,
-    ) -> Result<(), InstallError> {
-        let (running, progress) = self.installer.begin(Stop::Possible)?;
-        let game = GameVersion {
-            minecraft: minecraft_version.to_owned(),
-            loader: loader.cloned(),
-        };
-        let runtime = self.installer.runtime();
-        let result = self
-            .installer
-            .unless_cancelled(runtime.install(&game, &progress, false, expected_java))
-            .await;
-        self.installer.finish(running, result).await.map(|_| ())
-    }
-
     async fn run(
         self,
         source: &(impl PackSource + AppContent),

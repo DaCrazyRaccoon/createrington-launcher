@@ -123,6 +123,22 @@ pub(crate) async fn custom_installer(
     setup.for_instance(&instance)
 }
 
+/// The installer of a further instance without a pack in the data folder of `installers`, made as `custom_installer` makes its one.
+pub(crate) async fn custom_in(
+    installers: &Installers,
+    name: &str,
+    minecraft: &str,
+    loader: Option<&str>,
+) -> Arc<Installer> {
+    let instance = installers
+        .shared
+        .instances
+        .create_custom(name, minecraft, loader)
+        .await
+        .unwrap();
+    installers.of(&instance)
+}
+
 pub(crate) async fn until_during<F: Future<Output: Debug>>(
     run: Pin<&mut F>,
     condition: impl Fn() -> bool,
