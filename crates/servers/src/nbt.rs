@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 
-const MAX_LENGTH: usize = 16 * 1024 * 1024;
-const MAX_DEPTH: usize = 512;
+use launcher_nbt::{
+    NbtError, Reader, BYTE, BYTE_ARRAY, COMPOUND, DOUBLE, FLOAT, INT, INT_ARRAY, LIST, LONG,
+    LONG_ARRAY, MAX_DEPTH, SHORT, STRING,
+};
 
 /// One value of the game's named binary tag format, enough to read the files the game writes about itself.
 #[derive(Debug, Clone, PartialEq)]
@@ -50,141 +52,75 @@ impl Tag {
     }
 }
 
+/// Why a file is not a server list the launcher reads.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum NbtError {
-    #[error("the file ends before its data does")]
-    Truncated,
+pub enum FormatError {
+    #[error(transparent)]
+    Nbt(#[from] NbtError),
     #[error("the file is compressed")]
     Compressed,
-    #[error("tag type {0} is not known")]
-    UnknownTag(u8),
-    #[error("a length in the file is out of bounds")]
-    BadLength,
-    #[error("the file does not start with a compound")]
-    NoRoot,
-    #[error("the file nests deeper than {MAX_DEPTH} levels")]
-    TooDeep,
 }
 
 /// Reads an uncompressed file: its root compound with the name it carries.
-pub(crate) fn read(bytes: &[u8]) -> Result<(String, Tag), NbtError> {
+pub(crate) fn read(bytes: &[u8]) -> Result<(String, Tag), FormatError> {
     if bytes.starts_with(&[0x1f, 0x8b]) {
-        return Err(NbtError::Compressed);
+        return Err(FormatError::Compressed);
     }
-    let mut reader = Reader { bytes, at: 0 };
-    let kind = reader.u8()?;
-    if kind != 10 {
-        return Err(NbtError::NoRoot);
-    }
+    let mut reader = Reader::at_root(bytes)?;
     let name = reader.string()?;
-    let root = reader.payload(kind, 0)?;
+    let root = payload(&mut reader, COMPOUND, 0)?;
     Ok((name, root))
 }
 
-struct Reader<'a> {
-    bytes: &'a [u8],
-    at: usize,
-}
-
-impl Reader<'_> {
-    fn take(&mut self, count: usize) -> Result<&[u8], NbtError> {
-        let end = self.at.checked_add(count).ok_or(NbtError::BadLength)?;
-        let taken = self.bytes.get(self.at..end).ok_or(NbtError::Truncated)?;
-        self.at = end;
-        Ok(taken)
+fn payload(reader: &mut Reader, kind: u8, depth: usize) -> Result<Tag, NbtError> {
+    if depth >= MAX_DEPTH && (kind == LIST || kind == COMPOUND) {
+        return Err(NbtError::TooDeep);
     }
-
-    fn u8(&mut self) -> Result<u8, NbtError> {
-        Ok(self.take(1)?[0])
-    }
-
-    fn i16(&mut self) -> Result<i16, NbtError> {
-        let bytes = self.take(2)?;
-        Ok(i16::from_be_bytes([bytes[0], bytes[1]]))
-    }
-
-    fn i32(&mut self) -> Result<i32, NbtError> {
-        let bytes = self.take(4)?;
-        Ok(i32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-    }
-
-    fn i64(&mut self) -> Result<i64, NbtError> {
-        let bytes = self.take(8)?;
-        let mut array = [0u8; 8];
-        array.copy_from_slice(bytes);
-        Ok(i64::from_be_bytes(array))
-    }
-
-    fn length(&mut self) -> Result<usize, NbtError> {
-        let length = usize::try_from(self.i32()?).map_err(|_| NbtError::BadLength)?;
-        if length > MAX_LENGTH {
-            return Err(NbtError::BadLength);
+    Ok(match kind {
+        BYTE => Tag::Byte(reader.u8()? as i8),
+        SHORT => Tag::Short(reader.i16()?),
+        INT => Tag::Int(reader.i32()?),
+        LONG => Tag::Long(reader.i64()?),
+        FLOAT => Tag::Float(reader.f32()?),
+        DOUBLE => Tag::Double(reader.f64()?),
+        BYTE_ARRAY => {
+            let length = reader.length()?;
+            Tag::ByteArray(reader.take(length)?.to_vec())
         }
-        Ok(length)
-    }
-
-    fn string(&mut self) -> Result<String, NbtError> {
-        let length = usize::from(self.i16()? as u16);
-        let bytes = self.take(length)?;
-        Ok(String::from_utf8_lossy(bytes).into_owned())
-    }
-
-    fn payload(&mut self, kind: u8, depth: usize) -> Result<Tag, NbtError> {
-        if depth >= MAX_DEPTH && (kind == 9 || kind == 10) {
-            return Err(NbtError::TooDeep);
+        STRING => Tag::String(reader.string()?),
+        LIST => {
+            let (item_kind, length) = reader.list_header()?;
+            let mut items = Vec::new();
+            for _ in 0..length {
+                items.push(payload(reader, item_kind, depth + 1)?);
+            }
+            Tag::List(items)
         }
-        Ok(match kind {
-            1 => Tag::Byte(self.u8()? as i8),
-            2 => Tag::Short(self.i16()?),
-            3 => Tag::Int(self.i32()?),
-            4 => Tag::Long(self.i64()?),
-            5 => Tag::Float(f32::from_bits(self.i32()? as u32)),
-            6 => Tag::Double(f64::from_bits(self.i64()? as u64)),
-            7 => {
-                let length = self.length()?;
-                Tag::ByteArray(self.take(length)?.to_vec())
+        COMPOUND => {
+            let mut entries = BTreeMap::new();
+            while let Some((item_kind, name)) = reader.entry()? {
+                entries.insert(name, payload(reader, item_kind, depth + 1)?);
             }
-            8 => Tag::String(self.string()?),
-            9 => {
-                let item_kind = self.u8()?;
-                let length = self.length()?;
-                let mut items = Vec::new();
-                for _ in 0..length {
-                    items.push(self.payload(item_kind, depth + 1)?);
-                }
-                Tag::List(items)
+            Tag::Compound(entries)
+        }
+        INT_ARRAY => {
+            let length = reader.length()?;
+            let mut items = Vec::with_capacity(length.min(1024));
+            for _ in 0..length {
+                items.push(reader.i32()?);
             }
-            10 => {
-                let mut entries = BTreeMap::new();
-                loop {
-                    let item_kind = self.u8()?;
-                    if item_kind == 0 {
-                        break;
-                    }
-                    let name = self.string()?;
-                    entries.insert(name, self.payload(item_kind, depth + 1)?);
-                }
-                Tag::Compound(entries)
+            Tag::IntArray(items)
+        }
+        LONG_ARRAY => {
+            let length = reader.length()?;
+            let mut items = Vec::with_capacity(length.min(1024));
+            for _ in 0..length {
+                items.push(reader.i64()?);
             }
-            11 => {
-                let length = self.length()?;
-                let mut items = Vec::with_capacity(length.min(1024));
-                for _ in 0..length {
-                    items.push(self.i32()?);
-                }
-                Tag::IntArray(items)
-            }
-            12 => {
-                let length = self.length()?;
-                let mut items = Vec::with_capacity(length.min(1024));
-                for _ in 0..length {
-                    items.push(self.i64()?);
-                }
-                Tag::LongArray(items)
-            }
-            other => return Err(NbtError::UnknownTag(other)),
-        })
-    }
+            Tag::LongArray(items)
+        }
+        other => return Err(NbtError::UnknownTag(other)),
+    })
 }
 
 #[cfg(test)]
@@ -192,8 +128,9 @@ pub(crate) mod tests {
     use super::*;
 
     pub(crate) fn string(text: &str) -> Vec<u8> {
-        let mut bytes = (text.len() as u16).to_be_bytes().to_vec();
-        bytes.extend_from_slice(text.as_bytes());
+        let encoded = launcher_nbt::modified_utf8(text);
+        let mut bytes = (encoded.len() as u16).to_be_bytes().to_vec();
+        bytes.extend(encoded);
         bytes
     }
 
@@ -256,20 +193,23 @@ pub(crate) mod tests {
         file.extend(string("root"));
         file.extend(entry(8, "text", &string("abc")));
         file.push(0);
-        assert_eq!(read(&file[..file.len() - 3]), Err(NbtError::Truncated));
-        assert_eq!(read(&[0x1f, 0x8b, 0x08]), Err(NbtError::Compressed));
-        assert_eq!(read(&[8, 0, 0]), Err(NbtError::NoRoot));
-        assert_eq!(read(&[]), Err(NbtError::Truncated));
+        assert_eq!(
+            read(&file[..file.len() - 3]),
+            Err(NbtError::Truncated.into())
+        );
+        assert_eq!(read(&[0x1f, 0x8b, 0x08]), Err(FormatError::Compressed));
+        assert_eq!(read(&[8, 0, 0]), Err(NbtError::NoRoot.into()));
+        assert_eq!(read(&[]), Err(NbtError::Truncated.into()));
 
         let mut unknown = vec![10];
         unknown.extend(string(""));
         unknown.extend(entry(13, "x", &[]));
-        assert_eq!(read(&unknown), Err(NbtError::UnknownTag(13)));
+        assert_eq!(read(&unknown), Err(NbtError::UnknownTag(13).into()));
 
         let mut huge = vec![10];
         huge.extend(string(""));
         huge.extend(entry(7, "bytes", &[0x7f, 0xff, 0xff, 0xff]));
-        assert_eq!(read(&huge), Err(NbtError::BadLength));
+        assert_eq!(read(&huge), Err(NbtError::BadLength.into()));
     }
 
     #[test]
@@ -283,7 +223,7 @@ pub(crate) mod tests {
         }
         deep.extend([1, 0, 0, 0, 0]);
         deep.push(0);
-        assert_eq!(read(&deep), Err(NbtError::TooDeep));
+        assert_eq!(read(&deep), Err(NbtError::TooDeep.into()));
 
         let mut fine = vec![10];
         fine.extend(string(""));
