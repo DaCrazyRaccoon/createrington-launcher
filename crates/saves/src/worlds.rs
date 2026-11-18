@@ -6,9 +6,11 @@ use std::{
     time::SystemTime,
 };
 
+use launcher_core::files::{is_plain_name, modified_at, size_of};
+
 use crate::{
-    files, level, modified_at, GameMode, KnownSize, SavesError, World, WorldsBefore, ICON,
-    MAX_STATS_BYTES, STATS_DIR, TICKS_PER_SECOND,
+    files, level, GameMode, KnownSize, SavesError, World, WorldsBefore, ICON, MAX_STATS_BYTES,
+    STATS_DIR, TICKS_PER_SECOND,
 };
 
 pub(crate) fn saved_at(world: &Path) -> Option<SystemTime> {
@@ -56,8 +58,7 @@ pub(crate) fn world_folders(saves: &Path) -> Result<Vec<(String, PathBuf)>, Save
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
             let path = entry.path();
-            (files::is_plain_name(&name) && path.join(files::LEVEL_DAT).is_file())
-                .then_some((name, path))
+            (is_plain_name(&name) && path.join(files::LEVEL_DAT).is_file()).then_some((name, path))
         })
         .collect())
 }
@@ -138,7 +139,7 @@ pub(crate) fn sizes(
                 .ok();
             let bytes = match (saved, known.get(&path)) {
                 (Some(saved), Some(size)) if size.saved == saved => size.bytes,
-                _ => files::size_of(&path),
+                _ => size_of(&path),
             };
             if let Some(saved) = saved {
                 seen.insert(path, KnownSize { saved, bytes });

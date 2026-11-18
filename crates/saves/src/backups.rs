@@ -5,7 +5,9 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use crate::{files, modified_at, Backup, KnownBackup, SavesError, AUTO_SUFFIX, ZIP};
+use launcher_core::files::{is_plain_name, modified_at};
+
+use crate::{files, Backup, KnownBackup, SavesError, AUTO_SUFFIX, ZIP};
 
 pub(crate) fn is_zip(file: &str) -> bool {
     file.to_ascii_lowercase().ends_with(ZIP)
@@ -101,8 +103,7 @@ pub(crate) fn backups_in(
         .flatten()
         .filter_map(|entry| {
             let file = entry.file_name().into_string().ok()?;
-            if !is_zip(&file) || !files::is_plain_name(&file) || !entry.file_type().ok()?.is_file()
-            {
+            if !is_zip(&file) || !is_plain_name(&file) || !entry.file_type().ok()?.is_file() {
                 return None;
             }
             let path = entry.path();
