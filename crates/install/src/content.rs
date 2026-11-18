@@ -5,6 +5,7 @@ use std::{
 };
 
 use launcher_api::{ContentDependency, PackFileSource, PackFolder, ProjectSource};
+use launcher_core::files::size_of;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -569,31 +570,9 @@ pub(crate) async fn list(
 fn looked_at(on_disk: &Path) -> io::Result<(EntryKind, u64)> {
     let found = std::fs::symlink_metadata(on_disk)?;
     match found.is_dir() {
-        true => Ok((EntryKind::Folder, size_of_folder(on_disk.to_owned())?)),
+        true => Ok((EntryKind::Folder, size_of(on_disk))),
         false => Ok((EntryKind::File, found.len())),
     }
-}
-
-fn size_of_folder(folder: PathBuf) -> io::Result<u64> {
-    let mut folders = vec![folder];
-    let mut size = 0;
-    while let Some(folder) = folders.pop() {
-        let entries = match std::fs::read_dir(folder) {
-            Ok(entries) => entries,
-            Err(error) if is_gone(&error) => continue,
-            Err(error) => return Err(error),
-        };
-        for entry in entries {
-            let entry = entry?;
-            match std::fs::symlink_metadata(entry.path()) {
-                Ok(found) if found.is_dir() => folders.push(entry.path()),
-                Ok(found) => size += found.len(),
-                Err(error) if is_gone(&error) => {}
-                Err(error) => return Err(error),
-            }
-        }
-    }
-    Ok(size)
 }
 
 #[cfg(test)]

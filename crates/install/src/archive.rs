@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use launcher_core::files::blocking;
 use sha1::Digest;
 use zip::{result::ZipError, ZipArchive};
 
@@ -33,7 +34,7 @@ pub(crate) struct Measured {
 /// The name of every file of a zip or jar file. Folders are left out, and a name that cannot be decoded fails the listing, since no entry could be taken out by it.
 pub(crate) async fn entries(archive: &Path) -> Result<Vec<String>, InstallError> {
     let archive = archive.to_owned();
-    blocking(move || {
+    blocking(InstallError::Disk, move || {
         let mut archive = open(&archive)?;
         let mut entries = Vec::new();
         for index in 0..archive.len() {
@@ -51,7 +52,7 @@ pub(crate) async fn entries(archive: &Path) -> Result<Vec<String>, InstallError>
 pub(crate) async fn read(archive: &Path, entries: &[&str]) -> Result<Vec<Vec<u8>>, InstallError> {
     let archive = archive.to_owned();
     let entries: Vec<String> = entries.iter().map(|entry| (*entry).to_owned()).collect();
-    blocking(move || {
+    blocking(InstallError::Disk, move || {
         let mut archive = open(&archive)?;
         entries
             .iter()
@@ -71,7 +72,7 @@ pub(crate) async fn measure(
     let archive = archive.to_owned();
     let entries: Vec<String> = entries.iter().map(|entry| (*entry).to_owned()).collect();
     let (_waiting, abandoned) = abandon::waiting();
-    blocking(move || {
+    blocking(InstallError::Disk, move || {
         let mut archive = open(&archive)?;
         let mut left = budget;
         let mut measured = Vec::with_capacity(entries.len());
@@ -103,7 +104,7 @@ pub(crate) async fn extract(
 ) -> Result<(), InstallError> {
     let archive = archive.to_owned();
     let (_waiting, abandoned) = abandon::waiting();
-    blocking(move || {
+    blocking(InstallError::Disk, move || {
         let mut archive = open(&archive)?;
         for file in &files {
             if abandoned.is_set() {
@@ -220,14 +221,6 @@ pub(crate) async fn main_class(jar: &Path) -> Result<String, InstallError> {
         .ok_or(InstallError::Archive(ZipError::InvalidArchive(
             "the jar file names no main class".into(),
         )))
-}
-
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, InstallError> + Send + 'static,
-) -> Result<T, InstallError> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|error| InstallError::Disk(io::Error::other(error)))?
 }
 
 fn open(archive: &Path) -> Result<ZipArchive<File>, InstallError> {

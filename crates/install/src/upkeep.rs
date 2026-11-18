@@ -3,6 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use launcher_core::files::size_of;
 use serde::Serialize;
 
 use crate::{download::PART_SUFFIX, error::InstallError, installers::Shared, java, layout::Layout};
@@ -39,11 +40,11 @@ pub(crate) async fn usage(layout: &Layout) -> CacheUsage {
 
 fn measure(layout: &Layout) -> CacheUsage {
     let projects = sqlite_size(&layout.projects());
-    let webview = folder_size(&layout.webview());
+    let webview = size_of(&layout.webview());
     let leftovers = leftovers(layout).iter().map(|(_, size)| size).sum();
     let previews = kept_folders(layout)
         .iter()
-        .map(|folder| folder_size(folder))
+        .map(|folder| size_of(folder))
         .sum();
     CacheUsage {
         projects,
@@ -122,20 +123,6 @@ fn sqlite_size(path: &Path) -> u64 {
         name = path.as_os_str().to_owned();
     }
     size
-}
-
-fn folder_size(folder: &Path) -> u64 {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .map(|entry| match entry.file_type() {
-            Ok(kind) if kind.is_dir() => folder_size(&entry.path()),
-            Ok(kind) if kind.is_file() => file_size(&entry.path()),
-            _ => 0,
-        })
-        .sum()
 }
 
 fn kept_folders(layout: &Layout) -> Vec<PathBuf> {

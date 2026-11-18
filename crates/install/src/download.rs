@@ -7,6 +7,7 @@ use std::{
 };
 
 use launcher_api::{AppSession, Build, ContentFile, PackFileSource};
+use launcher_core::files::is_plain_name;
 use reqwest::Url;
 use serde::Serialize;
 use tokio::{fs, task::JoinError};
@@ -238,15 +239,6 @@ pub enum ContentDownloadError {
     Name,
 }
 
-fn is_plain_file_name(name: &str) -> bool {
-    !name.is_empty()
-        && name != "."
-        && name != ".."
-        && !name
-            .chars()
-            .any(|character| matches!(character, '/' | '\\' | ':') || character.is_control())
-}
-
 impl Download {
     /// The download of a content file into `folder`, under the name its site gives it and checked against the SHA-1 its site publishes, whichever site that is. A file without an address is manual, and so is one of a source this launcher has no hosts for.
     pub fn of_content(file: &ContentFile, folder: &Path) -> Result<Self, ContentDownloadError> {
@@ -257,7 +249,7 @@ impl Download {
             .clone()
             .filter(|_| hosts != Hosts::Unknown)
             .ok_or(ContentDownloadError::Manual)?;
-        if !is_plain_file_name(&file.file_name) {
+        if !is_plain_name(&file.file_name) {
             return Err(ContentDownloadError::Name);
         }
         Ok(Self {
