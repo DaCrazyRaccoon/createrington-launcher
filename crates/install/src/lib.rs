@@ -108,13 +108,10 @@ pub(crate) mod testing {
         io::Write,
         path::{Path, PathBuf},
         pin::Pin,
-        sync::Arc,
     };
 
     use launcher_api::{AppSession, Build};
     pub(crate) use launcher_testing::Site;
-
-    use crate::download::AppHost;
 
     /// Nobody is signed in at the app.
     pub(crate) struct NoSession;
@@ -133,15 +130,6 @@ pub(crate) mod testing {
         Build {
             version: "0.2.0".into(),
             platform: "windows-x86_64".into(),
-        }
-    }
-
-    /// The app of this build, with nobody signed in at it.
-    pub(crate) fn no_app() -> AppHost {
-        AppHost {
-            base_url: launcher_core::config::api_base_url().to_owned(),
-            build: build(),
-            session: Arc::new(NoSession),
         }
     }
 
