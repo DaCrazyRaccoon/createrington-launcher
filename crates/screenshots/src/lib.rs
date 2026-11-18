@@ -11,8 +11,8 @@ use std::{
 };
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
-use chrono::{DateTime, Datelike, Local, TimeZone, Timelike};
 use image::ImageReader;
+use jiff::{tz::TimeZone, Timestamp};
 use launcher_install::{Instance, Layout};
 use serde::Serialize;
 
@@ -341,17 +341,17 @@ async fn blocking<T: Send + 'static>(
 
 impl Taken {
     fn from_unix(seconds: u64) -> Self {
-        Self::from_unix_in(seconds, &Local)
+        Self::from_unix_in(seconds, TimeZone::system())
     }
 
-    fn from_unix_in(seconds: u64, zone: &impl TimeZone) -> Self {
+    fn from_unix_in(seconds: u64, zone: TimeZone) -> Self {
         let moment = i64::try_from(seconds)
             .ok()
-            .and_then(|seconds| DateTime::from_timestamp(seconds, 0))
-            .unwrap_or(DateTime::UNIX_EPOCH)
-            .with_timezone(zone);
+            .and_then(|seconds| Timestamp::from_second(seconds).ok())
+            .unwrap_or(Timestamp::UNIX_EPOCH)
+            .to_zoned_datetime(zone);
         Self {
-            year: moment.year().clamp(0, i32::from(u16::MAX)) as u16,
+            year: moment.year().max(0) as u16,
             month: moment.month() as u8,
             day: moment.day() as u8,
             hour: moment.hour() as u8,
@@ -384,9 +384,8 @@ mod tests {
 
     #[test]
     fn a_moment_becomes_the_date_on_the_clock_of_its_zone() {
-        let utc = chrono::Utc;
         assert_eq!(
-            Taken::from_unix_in(0, &utc),
+            Taken::from_unix_in(0, TimeZone::UTC),
             Taken {
                 year: 1970,
                 month: 1,
@@ -397,7 +396,7 @@ mod tests {
             }
         );
         assert_eq!(
-            Taken::from_unix_in(951_782_400, &utc),
+            Taken::from_unix_in(951_782_400, TimeZone::UTC),
             Taken {
                 year: 2000,
                 month: 2,
@@ -415,22 +414,22 @@ mod tests {
             minute: 30,
             second: 5,
         };
-        assert_eq!(Taken::from_unix_in(1_792_020_605, &utc), late);
-        let ahead = chrono::FixedOffset::east_opt(2 * 3600).unwrap();
+        assert_eq!(Taken::from_unix_in(1_792_020_605, TimeZone::UTC), late);
+        let ahead = TimeZone::fixed(jiff::tz::Offset::constant(2));
         assert_eq!(
-            Taken::from_unix_in(1_792_020_605, &ahead),
+            Taken::from_unix_in(1_792_020_605, ahead),
             Taken {
                 day: 15,
                 hour: 1,
                 ..late
             }
         );
-        let behind = chrono::FixedOffset::west_opt(5 * 3600).unwrap();
+        let behind = TimeZone::fixed(jiff::tz::Offset::constant(-5));
         assert_eq!(
-            Taken::from_unix_in(1_792_020_605, &behind),
+            Taken::from_unix_in(1_792_020_605, behind),
             Taken { hour: 18, ..late }
         );
-        assert_eq!(Taken::from_unix_in(u64::MAX, &utc).year, 1970);
+        assert_eq!(Taken::from_unix_in(u64::MAX, TimeZone::UTC).year, 1970);
     }
 
     #[tokio::test]
@@ -504,13 +503,12 @@ mod tests {
         let instance = instance_in(&dir).await;
         let folder = Screenshots::folder(&instance);
         let written: u32 = 1_791_990_000;
-        let local = chrono::Local
-            .timestamp_opt(i64::from(written), 0)
-            .single()
-            .unwrap();
+        let local = Timestamp::from_second(i64::from(written))
+            .unwrap()
+            .to_zoned_datetime(TimeZone::system());
         let named = |minutes: i64| {
-            (local + chrono::TimeDelta::minutes(minutes))
-                .format("%Y-%m-%d_%H.%M.%S.png")
+            (&local + jiff::SignedDuration::from_mins(minutes))
+                .strftime("%Y-%m-%d_%H.%M.%S.png")
                 .to_string()
         };
         let (earlier, later) = (named(-1), named(1));

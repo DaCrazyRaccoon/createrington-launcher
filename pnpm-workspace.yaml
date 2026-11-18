@@ -3,6 +3,12 @@ allowBuilds:
   esbuild: true
 overrides:
   source-map-js@<1.2.2: ^1.2.2
+auditConfig:
+  ignoreGhsas:
+    # picomatch ReDoS: no release fixes it yet (4.0.7 is the newest), and it
+    # reaches only dev tools (vite, vitest, knip, lint-staged), never the
+    # bundle. Drop this line once picomatch 4.0.8 is out and the lockfile has it.
+    - GHSA-fc5q-39xc-vjpf
 minimumReleaseAgeExclude:
   - "@createrington/ui@0.10.0 || 0.10.1 || 0.11.0 || 0.11.1 || 0.11.2 || 0.12.0 || 0.13.0 || 0.14.0 || 0.14.1 || 0.14.2"
   - "@radix-ui/react-collection@1.1.16"

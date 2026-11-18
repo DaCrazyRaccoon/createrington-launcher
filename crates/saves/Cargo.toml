@@ -11,8 +11,8 @@ workspace = true
 bindings = ["dep:ts-rs", "launcher-install/bindings"]
 
 [dependencies]
-chrono = { workspace = true, features = ["clock"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 launcher-install = { path = "../install" }
 log.workspace = true
 serde.workspace = true

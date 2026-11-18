@@ -242,8 +242,8 @@ pub(crate) fn loader_named(loader: &str, version: Option<&str>) -> Option<String
 
 /// Seconds since 1970 of a time a launcher wrote as RFC 3339. `None` for one it cannot read, and for the zero time of .NET a launcher writes for never.
 pub(crate) fn seconds_of(time: &str) -> Option<u64> {
-    let at = chrono::DateTime::parse_from_rfc3339(time).ok()?;
-    u64::try_from(at.timestamp())
+    let at = time.parse::<jiff::Timestamp>().ok()?;
+    u64::try_from(at.as_second())
         .ok()
         .filter(|seconds| *seconds > 0)
 }

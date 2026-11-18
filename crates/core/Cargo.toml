@@ -11,7 +11,7 @@ workspace = true
 bindings = ["dep:ts-rs"]
 
 [dependencies]
-chrono = { workspace = true, features = ["alloc"] }
+jiff.workspace = true
 log.workspace = true
 os_info = { version = "3", default-features = false }
 serde.workspace = true
