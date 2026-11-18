@@ -1,9 +1,11 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     io::{self, Read},
+    ops::{Deref, DerefMut},
 };
 
 use flate2::read::GzDecoder;
+use launcher_nbt::{NbtError, BYTE, COMPOUND, DOUBLE, FLOAT, INT, INT_ARRAY, LIST, STRING};
 
 use crate::{
     girders::Girder,
@@ -16,22 +18,10 @@ pub(crate) use entities::Entity;
 use entities::Found;
 
 const MAX_UNPACKED: u64 = 256 * 1024 * 1024;
-const MAX_LENGTH: usize = 64 * 1024 * 1024;
-const MAX_DEPTH: usize = 512;
 /// The most blocks the viewer is given. Larger builds are listed but not shown.
 pub(crate) const MAX_BLOCKS: usize = 1_000_000;
 const MAX_SIDE: i32 = 4096;
 const MAX_REACH: f64 = 30_000_000.0;
-
-const END: u8 = 0;
-const INT: u8 = 3;
-const BYTE: u8 = 1;
-const FLOAT: u8 = 5;
-const DOUBLE: u8 = 6;
-const STRING: u8 = 8;
-const LIST: u8 = 9;
-const COMPOUND: u8 = 10;
-const INT_ARRAY: u8 = 11;
 
 const BELT: &str = "create:belt";
 const FROGPORT: &str = "create:package_frogport";
@@ -52,18 +42,11 @@ pub(crate) fn is_empty_block(name: &str) -> bool {
     EMPTY_BLOCKS.contains(&name)
 }
 
+/// Why a file is not a structure the launcher reads.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum NbtError {
-    #[error("the file ends before its data does")]
-    Truncated,
-    #[error("tag type {0} is not known")]
-    UnknownTag(u8),
-    #[error("a length in the file is out of bounds")]
-    BadLength,
-    #[error("the file does not start with a compound")]
-    NoRoot,
-    #[error("the file nests deeper than {MAX_DEPTH} levels")]
-    TooDeep,
+pub enum StructureError {
+    #[error(transparent)]
+    Nbt(#[from] NbtError),
     #[error("the file has no size, palette or blocks")]
     NotAStructure,
     #[error("a block lies outside the structure or names no palette entry")]
@@ -254,25 +237,22 @@ pub(crate) fn unpack(packed: &[u8]) -> io::Result<Vec<u8>> {
 }
 
 /// Reads the size of the main structure and the number of blocks that are not air, those of the sub-levels and the contraptions among them, skipping the rest, for the list.
-pub(crate) fn measure(bytes: &[u8]) -> Result<([i32; 3], u64), NbtError> {
+pub(crate) fn measure(bytes: &[u8]) -> Result<([i32; 3], u64), StructureError> {
     let (structure, counted) = read_with(bytes, false)?;
     Ok((structure.size, counted as u64))
 }
 
 /// Reads the whole structure for the viewer, with its sub-levels, its entities and the blocks its contraptions carry. A sub-level the file gives no size, palette, blocks or usable place is left out, and so is a contraption of a kind whose place and turn are not known, one that lies far outside the box it is listed in, and one a sub-level lists too.
-pub(crate) fn read(bytes: &[u8]) -> Result<Structure, NbtError> {
+pub(crate) fn read(bytes: &[u8]) -> Result<Structure, StructureError> {
     let (structure, counted) = read_with(bytes, true)?;
     if counted > MAX_BLOCKS {
-        return Err(NbtError::TooLarge);
+        return Err(StructureError::TooLarge);
     }
     Ok(structure)
 }
 
-fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtError> {
-    let mut reader = Reader { bytes, at: 0 };
-    if reader.u8()? != COMPOUND {
-        return Err(NbtError::NoRoot);
-    }
+fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), StructureError> {
+    let mut reader = Reader(launcher_nbt::Reader::at_root(bytes)?);
     reader.skip_string()?;
     let mut root = reader.template(keep_blocks, false)?;
     let moving = std::mem::take(&mut root.sub_levels);
@@ -283,7 +263,7 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), NbtE
         counted: 0,
         keep_blocks,
     };
-    let (size, blocks) = placing.place(root)?.ok_or(NbtError::NotAStructure)?;
+    let (size, blocks) = placing.place(root)?.ok_or(StructureError::NotAStructure)?;
     let mut sub_levels = Vec::new();
     let mut inside = Vec::new();
     for mut template in moving {
@@ -393,14 +373,14 @@ struct Placing {
 }
 
 impl Placing {
-    fn place(&mut self, template: Template) -> Result<Option<Placed>, NbtError> {
+    fn place(&mut self, template: Template) -> Result<Option<Placed>, StructureError> {
         let (Some(size), Some(states), Some(raw_blocks)) =
             (template.size, template.palette, template.blocks)
         else {
             return Ok(None);
         };
         if size.iter().any(|side| !(0..=MAX_SIDE).contains(side)) {
-            return Err(NbtError::BadBlock);
+            return Err(StructureError::BadBlock);
         }
         let empty: Vec<bool> = states
             .iter()
@@ -427,9 +407,9 @@ impl Placing {
             let [x, y, z, state] = block.at;
             let inside =
                 (0..size[0]).contains(&x) && (0..size[1]).contains(&y) && (0..size[2]).contains(&z);
-            let own = usize::try_from(state).map_err(|_| NbtError::BadBlock)?;
+            let own = usize::try_from(state).map_err(|_| StructureError::BadBlock)?;
             if !inside || own >= empty.len() {
-                return Err(NbtError::BadBlock);
+                return Err(StructureError::BadBlock);
             }
             if empty[own] {
                 continue;
@@ -478,45 +458,24 @@ impl Placing {
     }
 }
 
-struct Reader<'a> {
-    bytes: &'a [u8],
-    at: usize,
+struct Reader<'a>(launcher_nbt::Reader<'a>);
+
+impl<'a> Deref for Reader<'a> {
+    type Target = launcher_nbt::Reader<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for Reader<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
 }
 
 impl Reader<'_> {
-    fn take(&mut self, count: usize) -> Result<&[u8], NbtError> {
-        let end = self.at.checked_add(count).ok_or(NbtError::BadLength)?;
-        let taken = self.bytes.get(self.at..end).ok_or(NbtError::Truncated)?;
-        self.at = end;
-        Ok(taken)
-    }
-
-    fn u8(&mut self) -> Result<u8, NbtError> {
-        Ok(self.take(1)?[0])
-    }
-
-    fn u16(&mut self) -> Result<u16, NbtError> {
-        let bytes = self.take(2)?;
-        Ok(u16::from_be_bytes([bytes[0], bytes[1]]))
-    }
-
-    fn i32(&mut self) -> Result<i32, NbtError> {
-        let bytes = self.take(4)?;
-        Ok(i32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-    }
-
-    fn f32(&mut self) -> Result<f32, NbtError> {
-        Ok(f32::from_bits(self.i32()? as u32))
-    }
-
-    fn f64(&mut self) -> Result<f64, NbtError> {
-        let bytes = self.take(8)?;
-        let mut eight = [0u8; 8];
-        eight.copy_from_slice(bytes);
-        Ok(f64::from_be_bytes(eight))
-    }
-
-    fn template(&mut self, keep_blocks: bool, nested: bool) -> Result<Template, NbtError> {
+    fn template(&mut self, keep_blocks: bool, nested: bool) -> Result<Template, StructureError> {
         let depth = if nested { 3 } else { 1 };
         let mut template = Template::default();
         while let Some((kind, name)) = self.entry()? {
@@ -526,7 +485,7 @@ impl Reader<'_> {
                 (LIST, "palettes") => {
                     let (item, count) = self.list_header()?;
                     if item != LIST && count > 0 {
-                        return Err(NbtError::NotAStructure);
+                        return Err(StructureError::NotAStructure);
                     }
                     for index in 0..count {
                         match index {
@@ -562,7 +521,7 @@ impl Reader<'_> {
         &mut self,
         keys: [&str; N],
         depth: usize,
-    ) -> Result<Option<[f64; N]>, NbtError> {
+    ) -> Result<Option<[f64; N]>, StructureError> {
         let mut found = [None; N];
         while let Some((kind, name)) = self.entry()? {
             match keys.iter().position(|key| *key == name) {
@@ -580,53 +539,21 @@ impl Reader<'_> {
         Ok(Some(values))
     }
 
-    fn length(&mut self) -> Result<usize, NbtError> {
-        let length = usize::try_from(self.i32()?).map_err(|_| NbtError::BadLength)?;
-        if length > MAX_LENGTH {
-            return Err(NbtError::BadLength);
-        }
-        Ok(length)
-    }
-
-    fn string(&mut self) -> Result<String, NbtError> {
-        let length = usize::from(self.u16()?);
-        Ok(String::from_utf8_lossy(self.take(length)?).into_owned())
-    }
-
-    fn skip_string(&mut self) -> Result<(), NbtError> {
-        let length = usize::from(self.u16()?);
-        self.take(length).map(drop)
-    }
-
-    fn entry(&mut self) -> Result<Option<(u8, String)>, NbtError> {
-        let kind = self.u8()?;
-        if kind == END {
-            return Ok(None);
-        }
-        Ok(Some((kind, self.string()?)))
-    }
-
-    fn list_header(&mut self) -> Result<(u8, usize), NbtError> {
-        let item = self.u8()?;
-        let count = self.length()?;
-        Ok((item, count))
-    }
-
-    fn position(&mut self) -> Result<[i32; 3], NbtError> {
+    fn position(&mut self) -> Result<[i32; 3], StructureError> {
         let (item, count) = self.list_header()?;
         if item != INT || count != 3 {
-            return Err(NbtError::NotAStructure);
+            return Err(StructureError::NotAStructure);
         }
         Ok([self.i32()?, self.i32()?, self.i32()?])
     }
 
-    fn palette(&mut self) -> Result<Vec<State>, NbtError> {
+    fn palette(&mut self) -> Result<Vec<State>, StructureError> {
         let (item, count) = self.list_header()?;
         if count == 0 {
             return Ok(Vec::new());
         }
         if item != COMPOUND {
-            return Err(NbtError::NotAStructure);
+            return Err(StructureError::NotAStructure);
         }
         let mut palette = Vec::with_capacity(count.min(4096));
         for _ in 0..count {
@@ -640,7 +567,7 @@ impl Reader<'_> {
         Ok(palette)
     }
 
-    fn material(&mut self, depth: usize) -> Result<Material, NbtError> {
+    fn material(&mut self, depth: usize) -> Result<Material, StructureError> {
         let mut material = Material::default();
         while let Some((kind, name)) = self.entry()? {
             match (kind, name.as_str()) {
@@ -662,7 +589,7 @@ impl Reader<'_> {
         Ok(material)
     }
 
-    fn stack(&mut self, depth: usize) -> Result<Option<(String, u32)>, NbtError> {
+    fn stack(&mut self, depth: usize) -> Result<Option<(String, u32)>, StructureError> {
         let mut id = None;
         let mut count = 1;
         while let Some((kind, name)) = self.entry()? {
@@ -680,7 +607,7 @@ impl Reader<'_> {
             .map(|id| (id, count)))
     }
 
-    fn data(&mut self) -> Result<Data, NbtError> {
+    fn data(&mut self) -> Result<Data, StructureError> {
         let mut materials = BTreeMap::new();
         let mut bogey = None;
         let mut id = None;
@@ -819,7 +746,7 @@ impl Reader<'_> {
         })
     }
 
-    fn beams(&mut self, depth: usize) -> Result<Vec<Beam>, NbtError> {
+    fn beams(&mut self, depth: usize) -> Result<Vec<Beam>, StructureError> {
         let (item, count) = self.list_header()?;
         let mut beams = Vec::new();
         for _ in 0..count {
@@ -853,7 +780,7 @@ impl Reader<'_> {
         Ok(beams)
     }
 
-    fn directions(&mut self, depth: usize) -> Result<u8, NbtError> {
+    fn directions(&mut self, depth: usize) -> Result<u8, StructureError> {
         let (item, count) = self.list_header()?;
         let mut bits = 0u8;
         for _ in 0..count {
@@ -868,7 +795,7 @@ impl Reader<'_> {
         Ok(bits)
     }
 
-    fn target(&mut self) -> Result<Option<Target>, NbtError> {
+    fn target(&mut self) -> Result<Option<Target>, StructureError> {
         let mut target = Target::default();
         let mut relative = None;
         while let Some((kind, name)) = self.entry()? {
@@ -882,7 +809,7 @@ impl Reader<'_> {
         Ok(relative.map(|relative| Target { relative, ..target }))
     }
 
-    fn three_ints(&mut self, kind: u8, depth: usize) -> Result<Option<[i32; 3]>, NbtError> {
+    fn three_ints(&mut self, kind: u8, depth: usize) -> Result<Option<[i32; 3]>, StructureError> {
         let count = if kind == INT_ARRAY {
             self.length()?
         } else {
@@ -902,7 +829,7 @@ impl Reader<'_> {
         Ok(<[i32; 3]>::try_from(values).ok())
     }
 
-    fn bogey(&mut self) -> Result<Bogey, NbtError> {
+    fn bogey(&mut self) -> Result<Bogey, StructureError> {
         let mut bogey = Bogey::default();
         while let Some((kind, name)) = self.entry()? {
             match (kind, name.as_str()) {
@@ -916,13 +843,13 @@ impl Reader<'_> {
         Ok(bogey)
     }
 
-    fn blocks(&mut self, with_data: bool) -> Result<Vec<Block>, NbtError> {
+    fn blocks(&mut self, with_data: bool) -> Result<Vec<Block>, StructureError> {
         let (item, count) = self.list_header()?;
         if count == 0 {
             return Ok(Vec::new());
         }
         if item != COMPOUND {
-            return Err(NbtError::NotAStructure);
+            return Err(StructureError::NotAStructure);
         }
         let mut blocks = Vec::with_capacity(count.min(MAX_BLOCKS));
         for _ in 0..count {
@@ -942,7 +869,7 @@ impl Reader<'_> {
                 }
             }
             let (Some([x, y, z]), Some(state)) = (pos, state) else {
-                return Err(NbtError::BadBlock);
+                return Err(StructureError::BadBlock);
             };
             blocks.push(Block {
                 at: [x, y, z, state],
@@ -951,59 +878,6 @@ impl Reader<'_> {
             });
         }
         Ok(blocks)
-    }
-
-    fn skip(&mut self, kind: u8, depth: usize) -> Result<(), NbtError> {
-        if depth >= MAX_DEPTH && (kind == LIST || kind == COMPOUND) {
-            return Err(NbtError::TooDeep);
-        }
-        match kind {
-            1..=6 => self.take(fixed_size(kind)).map(drop),
-            7 => {
-                let length = self.length()?;
-                self.take(length).map(drop)
-            }
-            STRING => self.skip_string(),
-            LIST => {
-                let (item, count) = self.list_header()?;
-                if (1..=6).contains(&item) {
-                    let size = count
-                        .checked_mul(fixed_size(item))
-                        .ok_or(NbtError::BadLength)?;
-                    return self.take(size).map(drop);
-                }
-                if item == END {
-                    return Ok(());
-                }
-                for _ in 0..count {
-                    self.skip(item, depth + 1)?;
-                }
-                Ok(())
-            }
-            COMPOUND => {
-                while let Some((kind, _)) = self.entry()? {
-                    self.skip(kind, depth + 1)?;
-                }
-                Ok(())
-            }
-            11 | 12 => {
-                let count = self.length()?;
-                let size = count
-                    .checked_mul(if kind == 11 { 4 } else { 8 })
-                    .ok_or(NbtError::BadLength)?;
-                self.take(size).map(drop)
-            }
-            other => Err(NbtError::UnknownTag(other)),
-        }
-    }
-}
-
-fn fixed_size(kind: u8) -> usize {
-    match kind {
-        1 => 1,
-        2 => 2,
-        3 | 5 => 4,
-        _ => 8,
     }
 }
 

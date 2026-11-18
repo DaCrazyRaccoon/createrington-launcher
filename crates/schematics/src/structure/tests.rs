@@ -1,6 +1,7 @@
 use std::io::Write;
 
 use flate2::{write::GzEncoder, Compression};
+use launcher_nbt::END;
 
 use super::*;
 
@@ -283,7 +284,11 @@ fn a_block_outside_its_sub_level_is_refused() {
         let mut root = frame();
         root.extend(entry(LIST, "sub_levels", &list_of_compounds(&[part])));
         root.push(END);
-        assert_eq!(read(&root), Err(NbtError::BadBlock), "{pos:?} {index}");
+        assert_eq!(
+            read(&root),
+            Err(StructureError::BadBlock),
+            "{pos:?} {index}"
+        );
     }
 }
 
@@ -730,8 +735,11 @@ fn broken_files_are_refused_and_never_read_past_their_end() {
     for end in 0..whole.len() - 1 {
         assert!(read(&whole[..end]).is_err(), "cut at {end}");
     }
-    assert_eq!(read(&[8, 0, 0]), Err(NbtError::NoRoot));
-    assert_eq!(read(&[COMPOUND, 0, 0, END]), Err(NbtError::NotAStructure));
+    assert_eq!(read(&[8, 0, 0]), Err(NbtError::NoRoot.into()));
+    assert_eq!(
+        read(&[COMPOUND, 0, 0, END]),
+        Err(StructureError::NotAStructure)
+    );
     assert!(unpack(&[0x1f, 0x8b, 0, 0]).is_err());
 }
 
@@ -751,7 +759,11 @@ fn a_block_outside_the_structure_or_the_palette_is_refused() {
             &list_of_compounds(&[block(pos, index, false)]),
         ));
         root.push(END);
-        assert_eq!(read(&root), Err(NbtError::BadBlock), "{pos:?} {index}");
+        assert_eq!(
+            read(&root),
+            Err(StructureError::BadBlock),
+            "{pos:?} {index}"
+        );
     }
 }
 
@@ -1104,7 +1116,7 @@ fn a_file_that_nests_without_end_is_refused_before_the_stack_runs_out() {
     for _ in 0..2000 {
         bytes.extend([LIST, 0, 0, 0, 1]);
     }
-    assert_eq!(read(&bytes), Err(NbtError::TooDeep));
+    assert_eq!(read(&bytes), Err(NbtError::TooDeep.into()));
 }
 
 fn connections(beams: &[([i32; 3], Option<i32>, Option<i32>)]) -> Vec<u8> {

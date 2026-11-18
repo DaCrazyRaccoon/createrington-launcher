@@ -33,7 +33,8 @@ use launcher_install::{Instance, InstanceId};
 use serde::Serialize;
 
 pub use error::{SchematicsError, SchematicsFailure, SchematicsFailureKind};
-pub use structure::NbtError;
+pub use launcher_nbt::NbtError;
+pub use structure::StructureError;
 pub use swap::Swaps;
 pub use view::{ItemCount, Material, MeshGroup, PaletteBlock, Part, SchematicView, SubLevel};
 
@@ -516,7 +517,7 @@ fn import(folder: &Path, paths: &[PathBuf]) -> Result<Vec<String>, SchematicsErr
             .and_then(|name| name.to_str())
             .filter(|name| has_extension(name))
             .map(|name| name[..name.len() - EXTENSION.len() - 1].to_owned())
-            .ok_or(SchematicsError::Damaged(NbtError::NotAStructure))?;
+            .ok_or(SchematicsError::Damaged(StructureError::NotAStructure))?;
         structure::measure(&read_structure_bytes(path)?)?;
         sources.push((path, stem));
     }

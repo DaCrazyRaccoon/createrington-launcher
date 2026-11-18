@@ -2718,6 +2718,7 @@ dependencies = [
  "image",
  "launcher-core",
  "launcher-install",
+ "launcher-nbt",
  "launcher-testing",
  "log",
  "serde",

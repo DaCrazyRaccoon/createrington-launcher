@@ -1,14 +1,7 @@
-use crate::structure::NbtError;
-
-const END: u8 = 0;
-const BYTE_ARRAY: u8 = 7;
-const STRING: u8 = 8;
-const LIST: u8 = 9;
-const COMPOUND: u8 = 10;
-const INT_ARRAY: u8 = 11;
-const LONG_ARRAY: u8 = 12;
-const MAX_DEPTH: usize = 512;
-const MAX_LENGTH: usize = 64 * 1024 * 1024;
+use launcher_nbt::{
+    number_size, NbtError, Reader, BYTE, BYTE_ARRAY, COMPOUND, DOUBLE, END, INT_ARRAY, LIST,
+    LONG_ARRAY, MAX_DEPTH, MAX_LENGTH, STRING,
+};
 
 /// One tag. Numbers and arrays keep their bytes as the file holds them, strings their modified UTF-8.
 #[derive(Debug, Clone, PartialEq)]
@@ -67,12 +60,9 @@ impl Tag {
 
 /// Reads a file's root compound and its name.
 pub(crate) fn read(bytes: &[u8]) -> Result<(Vec<u8>, Tag), NbtError> {
-    let mut reader = Reader { bytes, at: 0 };
-    if reader.u8()? != COMPOUND {
-        return Err(NbtError::NoRoot);
-    }
-    let name = reader.string()?;
-    let root = reader.payload(COMPOUND, 0)?;
+    let mut reader = Reader::at_root(bytes)?;
+    let name = reader.string_bytes()?.to_vec();
+    let root = payload(&mut reader, COMPOUND, 0)?;
     Ok((name, root))
 }
 
@@ -84,95 +74,56 @@ pub(crate) fn write(name: &[u8], root: &Tag) -> Vec<u8> {
     out
 }
 
-struct Reader<'a> {
-    bytes: &'a [u8],
-    at: usize,
+fn count(reader: &mut Reader) -> Result<(i32, usize), NbtError> {
+    let length = reader.i32()?;
+    let count = usize::try_from(length.max(0)).map_err(|_| NbtError::BadLength)?;
+    Ok((length, count))
 }
 
-impl Reader<'_> {
-    fn take(&mut self, count: usize) -> Result<&[u8], NbtError> {
-        let end = self.at.checked_add(count).ok_or(NbtError::BadLength)?;
-        let slice = self.bytes.get(self.at..end).ok_or(NbtError::Truncated)?;
-        self.at = end;
-        Ok(slice)
+fn payload(reader: &mut Reader, kind: u8, depth: usize) -> Result<Tag, NbtError> {
+    if depth >= MAX_DEPTH {
+        return Err(NbtError::TooDeep);
     }
-
-    fn u8(&mut self) -> Result<u8, NbtError> {
-        Ok(self.take(1)?[0])
-    }
-
-    fn length(&mut self) -> Result<i32, NbtError> {
-        let bytes = self.take(4)?;
-        Ok(i32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-    }
-
-    fn count(&mut self) -> Result<usize, NbtError> {
-        let length = self.length()?;
-        let count = usize::try_from(length.max(0)).map_err(|_| NbtError::BadLength)?;
-        if count > MAX_LENGTH {
-            return Err(NbtError::BadLength);
+    Ok(match kind {
+        BYTE..=DOUBLE => Tag::Number(kind, reader.take(number_size(kind))?.to_vec()),
+        BYTE_ARRAY | INT_ARRAY | LONG_ARRAY => {
+            let (length, count) = count(reader)?;
+            let size = count
+                .checked_mul(array_item_size(kind))
+                .filter(|size| *size <= MAX_LENGTH)
+                .ok_or(NbtError::BadLength)?;
+            Tag::Array(kind, length, reader.take(size)?.to_vec())
         }
-        Ok(count)
-    }
-
-    fn string(&mut self) -> Result<Vec<u8>, NbtError> {
-        let bytes = self.take(2)?;
-        let length = usize::from(u16::from_be_bytes([bytes[0], bytes[1]]));
-        Ok(self.take(length)?.to_vec())
-    }
-
-    fn payload(&mut self, kind: u8, depth: usize) -> Result<Tag, NbtError> {
-        if depth >= MAX_DEPTH {
-            return Err(NbtError::TooDeep);
+        STRING => Tag::String(reader.string_bytes()?.to_vec()),
+        LIST => {
+            let item = reader.u8()?;
+            let (_, count) = count(reader)?;
+            if count > MAX_LENGTH {
+                return Err(NbtError::BadLength);
+            }
+            if count > 0 && !(BYTE..=LONG_ARRAY).contains(&item) {
+                return Err(NbtError::UnknownTag(item));
+            }
+            let mut items = Vec::with_capacity(count.min(4096));
+            for _ in 0..count {
+                items.push(payload(reader, item, depth + 1)?);
+            }
+            Tag::List(item, items)
         }
-        Ok(match kind {
-            1..=6 => Tag::Number(kind, self.take(number_size(kind))?.to_vec()),
-            BYTE_ARRAY | INT_ARRAY | LONG_ARRAY => {
-                let length = self.length()?;
-                let count = usize::try_from(length.max(0)).map_err(|_| NbtError::BadLength)?;
-                let size = count
-                    .checked_mul(array_item_size(kind))
-                    .filter(|size| *size <= MAX_LENGTH)
-                    .ok_or(NbtError::BadLength)?;
-                Tag::Array(kind, length, self.take(size)?.to_vec())
-            }
-            STRING => Tag::String(self.string()?),
-            LIST => {
-                let item = self.u8()?;
-                let count = self.count()?;
-                if count > 0 && !(1..=LONG_ARRAY).contains(&item) {
-                    return Err(NbtError::UnknownTag(item));
+        COMPOUND => {
+            let mut entries = Vec::new();
+            loop {
+                let entry = reader.u8()?;
+                if entry == END {
+                    break;
                 }
-                let mut items = Vec::with_capacity(count.min(4096));
-                for _ in 0..count {
-                    items.push(self.payload(item, depth + 1)?);
-                }
-                Tag::List(item, items)
+                let name = reader.string_bytes()?.to_vec();
+                entries.push((name, payload(reader, entry, depth + 1)?));
             }
-            COMPOUND => {
-                let mut entries = Vec::new();
-                loop {
-                    let entry = self.u8()?;
-                    if entry == END {
-                        break;
-                    }
-                    let name = self.string()?;
-                    entries.push((name, self.payload(entry, depth + 1)?));
-                }
-                Tag::Compound(entries)
-            }
-            other => return Err(NbtError::UnknownTag(other)),
-        })
-    }
-}
-
-fn number_size(kind: u8) -> usize {
-    match kind {
-        1 => 1,
-        2 => 2,
-        3 | 5 => 4,
-        _ => 8,
-    }
+            Tag::Compound(entries)
+        }
+        other => return Err(NbtError::UnknownTag(other)),
+    })
 }
 
 fn array_item_size(kind: u8) -> usize {
