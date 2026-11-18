@@ -5,6 +5,7 @@ use std::{
     time::Duration,
 };
 
+use launcher_core::time::seconds_now;
 use rusqlite::{params, Connection};
 
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS stars (
@@ -89,11 +90,7 @@ impl Store {
 }
 
 pub(crate) fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| {
-            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
-        })
+    i64::try_from(seconds_now()).unwrap_or(i64::MAX)
 }
 
 #[cfg(test)]
