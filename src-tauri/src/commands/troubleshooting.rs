@@ -1,9 +1,6 @@
-use std::{
-    path::PathBuf,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::path::PathBuf;
 
-use launcher_core::diagnostics;
+use launcher_core::{diagnostics, time::seconds_now};
 use launcher_game::{Game, GameFailure, LauncherValues, LogShare};
 use launcher_install::{CacheUsage, InstallFailure, Installers, Instances};
 use launcher_presence::Presence;
@@ -65,9 +62,7 @@ pub(crate) async fn diagnostics(
 }
 
 async fn pick_report_file(app: &AppHandle) -> Option<PathBuf> {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs());
+    let now = seconds_now();
     let mut dialog = app
         .dialog()
         .file()
