@@ -1,3 +1,16 @@
+## v0.5.4 (2026-11-18)
+
+- [security] Update rustix to 1.1.6 for RUSTSEC-2026-0486, and typescript-eslint to pick up the fixed minimatch
+- [security] Check the downloaded Infisical binary against the hashes of its release, including the macOS archives and Windows on Arm, and pin the workflow actions and cargo-xwin to fixed versions
+- [refactor] Replace chrono, now unmaintained (RUSTSEC-2026-0543), with jiff for the times read by saves, screenshots, sign-in, diagnostics and imports, and drop the unused chrono workspace dependency
+- [refactor] Build pack paths and query strings directly instead of parsing a placeholder address, still encoding a slug as one path segment
+- [refactor] Hand saves, schematics and screenshots the function that discards a deleted file, so the shell passes the recycle bin and tests run the same code path
+- [refactor] Narrow items only their own crate uses to `pub(crate)` and keep the shared dependency versions in the workspace manifest
+- [chore] Add a test support crate with a scratch folder, a fake site and `until`, move every crate's tests onto it, and take the test-only branches out of the install code that ships
+- [chore] Turn on workspace lints for `unwrap`, `expect`, `panic`, undocumented `unsafe` and unreachable `pub`, with a reason on each long argument list and each `unsafe` block
+- [chore] Add CI checks for file sizes, commit subjects (also in the commit-msg hook), version files that disagree and crate manifests that name Tauri, and hold the UI import, fetch, native title and class name rules by lint
+- [chore] Update trash to 5.4.0
+
 ## v0.5.3 (2026-11-15)
 
 ### accounts

@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.5.4",
+    "date": "2026-11-18",
+    "summary": "Behind-the-scenes improvements to keep the launcher secure and reliable.",
+    "changes": [
+      {
+        "type": "improved",
+        "title": "Behind-the-scenes improvements",
+        "description": "This version contains behind-the-scenes improvements only, including security updates to the parts the launcher is built from."
+      }
+    ]
+  },
+  {
     "version": "0.5.3",
     "date": "2026-11-15",
     "summary": "A round of fixes for sign-in, wrapper commands, imports, screenshots, saves and schematics.",
