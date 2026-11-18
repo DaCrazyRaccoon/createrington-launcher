@@ -47,7 +47,7 @@ runs:
 
     - name: Cache cargo registry
       if: env.CI_PERSISTENT_RUST != '1'
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: |
           ~/.cargo/registry/index
@@ -59,7 +59,7 @@ runs:
 
     - name: Cache target directory
       if: env.CI_PERSISTENT_RUST != '1' && inputs.cache-target == 'true'
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: target
         key: ${{ runner.os }}-cargo-target${{ inputs.cache-name }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}

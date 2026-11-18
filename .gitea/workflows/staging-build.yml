@@ -25,6 +25,7 @@ env:
   CARGO_INCREMENTAL: "0"
   PACKAGE_NAME: createrington-launcher
   WINDOWS_TARGET: x86_64-pc-windows-msvc
+  CARGO_XWIN_VERSION: "0.23.1"
   MAVEN_BASE_URL: https://maven.createrington.com
   MAVEN_PREFIX: launcher/staging
   MAVEN_KEEP: "5"
@@ -40,7 +41,7 @@ jobs:
       INFISICAL_PROJECT_ID: 6c5e1f33-9b1f-4ac2-a3d4-fe6990950dad
       PUBLISH: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'true') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event_name == 'pull_request' && 'staging' || github.ref }}
 
@@ -95,15 +96,17 @@ jobs:
 
       - name: Cache cargo-xwin
         if: env.CI_PERSISTENT_RUST != '1'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/bin/cargo-xwin
             ~/.cache/cargo-xwin
-          key: ${{ runner.os }}-cargo-xwin-v1
+          key: ${{ runner.os }}-cargo-xwin-${{ env.CARGO_XWIN_VERSION }}
 
       - name: Install cargo-xwin
-        run: command -v cargo-xwin > /dev/null || cargo install --locked cargo-xwin
+        run: |
+          cargo-xwin --version 2> /dev/null | grep -qF "cargo-xwin $CARGO_XWIN_VERSION" \
+            || cargo install --locked "cargo-xwin@$CARGO_XWIN_VERSION"
 
       - name: Check that the version can be announced
         if: env.PUBLISH == 'true'
@@ -173,7 +176,7 @@ jobs:
         run: bash scripts/ci-sign.sh "release/$FILE" "$VERSION" staging
 
       - name: Upload the installer as a run artifact
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5 # v3.2.1
         with:
           name: windows-installer
           path: release/*
@@ -238,7 +241,7 @@ jobs:
       PUBLISH: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'true') }}
       APPIMAGE_EXTRACT_AND_RUN: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event_name == 'pull_request' && 'staging' || github.ref }}
 
@@ -370,7 +373,7 @@ jobs:
           bash scripts/ci-sign.sh "release/$DEB" "$VERSION" staging
 
       - name: Upload the packages as a run artifact
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5 # v3.2.1
         with:
           name: linux-packages
           path: release/*
