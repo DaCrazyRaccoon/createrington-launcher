@@ -7,16 +7,18 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
-    time::UNIX_EPOCH,
 };
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use image::ImageReader;
 use jiff::{tz::TimeZone, Timestamp};
+use launcher_core::files::{
+    blocking, file_stem_from, is_plain_name, modified_at, write_numbered, Key, Numbering,
+};
 use launcher_install::{Instance, Layout};
 use serde::Serialize;
 
-use crate::thumbs::{Key, Thumbnails};
+use crate::thumbs::Thumbnails;
 
 pub use error::{ScreenshotsError, ScreenshotsFailure, ScreenshotsFailureKind};
 pub use name::Taken;
@@ -28,7 +30,7 @@ const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const PICTURE_EXTENSION: &str = "png";
 const WEBM_SIGNATURE: &[u8] = b"\x1a\x45\xdf\xa3";
 const VIDEO_EXTENSION: &str = "webm";
-const MOST_SAME_NAMES: u32 = 1000;
+const UNNAMED: &str = "screenshot";
 
 /// One screenshot of an instance, as the page lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -122,7 +124,11 @@ impl Screenshots {
             let bytes = metadata.len();
             rows.push(Screenshot {
                 taken: Taken::from_name(&name),
-                thumbnail_made: kept.has(Key::of(&folder.join(&name), bytes, modified_at)),
+                thumbnail_made: kept.contains(&Key::of_file(
+                    &folder.join(&name),
+                    bytes,
+                    modified_at,
+                )),
                 name,
                 modified_at,
                 bytes,
@@ -144,7 +150,7 @@ impl Screenshots {
         name: &str,
     ) -> Result<Picture, ScreenshotsError> {
         let (path, metadata) = file(instance, name).await?;
-        let key = Key::of(&path, metadata.len(), modified_at(&metadata));
+        let key = Key::of_file(&path, metadata.len(), modified_at(&metadata));
         Ok(Picture {
             bytes: self.thumbnails.of(&path, key).await?,
             media_type: "image/jpeg",
@@ -175,7 +181,10 @@ impl Screenshots {
     pub async fn delete(&self, instance: &Instance, name: &str) -> Result<(), ScreenshotsError> {
         let (path, _) = file(instance, name).await?;
         let discard = self.discard;
-        blocking(move || discard(&path).map_err(ScreenshotsError::Delete)).await
+        blocking(ScreenshotsError::Read, move || {
+            discard(&path).map_err(ScreenshotsError::Delete)
+        })
+        .await
     }
 
     /// Writes a PNG the window drew into the screenshots folder as `<stem>.png`, or `<stem>_1.png` and on when that name is taken, and answers the name. A character the file system refuses in `stem` becomes `_`. `png` is the picture's bytes in base64.
@@ -186,8 +195,8 @@ impl Screenshots {
         png: String,
     ) -> Result<String, ScreenshotsError> {
         let folder = Self::folder_made(instance).await?;
-        let stem = plain_stem(stem);
-        blocking(move || {
+        let stem = file_stem_from(stem, UNNAMED);
+        blocking(ScreenshotsError::Read, move || {
             let bytes = BASE64.decode(png).map_err(|_| ScreenshotsError::Picture)?;
             if !bytes.starts_with(PNG_SIGNATURE) {
                 return Err(ScreenshotsError::Picture);
@@ -201,7 +210,7 @@ impl Screenshots {
     pub async fn copy(&self, instance: &Instance, name: &str) -> Result<(), ScreenshotsError> {
         let (path, _) = file(instance, name).await?;
         let clipboard = Arc::clone(&self.clipboard);
-        blocking(move || {
+        blocking(ScreenshotsError::Read, move || {
             let picture = ImageReader::open(&path)
                 .map_err(ScreenshotsError::Read)?
                 .with_guessed_format()
@@ -246,55 +255,10 @@ async fn file(
     }
 }
 
-fn modified_at(metadata: &std::fs::Metadata) -> u64 {
-    metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map(|since| since.as_secs())
-        .unwrap_or(0)
-}
-
-fn plain_stem(stem: &str) -> String {
-    let cleaned: String = stem
-        .chars()
-        .map(|c| match c {
-            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
-            c if c.is_control() => '_',
-            c => c,
-        })
-        .collect();
-    let trimmed = cleaned.trim().trim_start_matches('.').trim_end_matches('.');
-    match trimmed.is_empty() {
-        true => "screenshot".to_owned(),
-        false => trimmed.to_owned(),
-    }
-}
-
 fn write_new(folder: &Path, stem: &str, extension: &str, bytes: &[u8]) -> io::Result<String> {
-    for attempt in 0..MOST_SAME_NAMES {
-        let name = if attempt == 0 {
-            format!("{stem}.{extension}")
-        } else {
-            format!("{stem}_{attempt}.{extension}")
-        };
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(folder.join(&name))
-        {
-            Ok(mut file) => {
-                file.write_all(bytes)?;
-                return Ok(name);
-            }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error),
-        }
-    }
-    Err(io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        "every name for the file is taken",
-    ))
+    write_numbered(folder, stem, extension, Numbering::Underscore, |file| {
+        file.write_all(bytes)
+    })
 }
 
 /// Writes a WebM video the window recorded into `folder` as `<stem>.webm`, or `<stem>_1.webm` and on when that name is taken, and answers the name.
@@ -303,8 +267,8 @@ pub async fn save_video(
     stem: &str,
     bytes: Vec<u8>,
 ) -> Result<String, ScreenshotsError> {
-    let stem = plain_stem(stem);
-    blocking(move || {
+    let stem = file_stem_from(stem, UNNAMED);
+    blocking(ScreenshotsError::Read, move || {
         if !bytes.starts_with(WEBM_SIGNATURE) {
             return Err(ScreenshotsError::Video);
         }
@@ -316,14 +280,10 @@ pub async fn save_video(
 
 /// A video `save_video` wrote into `folder`, for a file manager to show.
 pub async fn video_file(folder: &Path, name: &str) -> Result<PathBuf, ScreenshotsError> {
-    let plain = matches!(
-        Path::new(name).components().collect::<Vec<_>>().as_slice(),
-        [std::path::Component::Normal(_)]
-    );
     let video = Path::new(name)
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case(VIDEO_EXTENSION));
-    if !plain || !video {
+    if !is_plain_name(name) || !video {
         return Err(ScreenshotsError::Unknown);
     }
     let path = folder.join(name);
@@ -333,14 +293,6 @@ pub async fn video_file(folder: &Path, name: &str) -> Result<PathBuf, Screenshot
         Err(error) if error.kind() == io::ErrorKind::NotFound => Err(ScreenshotsError::Unknown),
         Err(error) => Err(ScreenshotsError::Read(error)),
     }
-}
-
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, ScreenshotsError> + Send + 'static,
-) -> Result<T, ScreenshotsError> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|error| ScreenshotsError::Read(io::Error::other(error)))?
 }
 
 impl Taken {
@@ -367,7 +319,7 @@ impl Taken {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::{path::Path, time::UNIX_EPOCH};
 
     use image::{ImageBuffer, Rgba};
     use launcher_testing::{remove, remove_nothing, Scratch};
@@ -458,7 +410,14 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(not_webm.kind(), ScreenshotsFailureKind::Video);
-        for name in ["../ship_ build.webm", "ship_ build.png", "missing.webm"] {
+        std::fs::write(folder.join(".hidden.webm"), b"not from save_video").unwrap();
+        for name in [
+            "../ship_ build.webm",
+            "ship_ build.png",
+            "missing.webm",
+            ".hidden.webm",
+            "ship_ build.webm:stream.webm",
+        ] {
             assert_eq!(
                 video_file(&folder, name).await.unwrap_err().kind(),
                 ScreenshotsFailureKind::UnknownScreenshot,

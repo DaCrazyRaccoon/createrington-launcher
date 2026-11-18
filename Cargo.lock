@@ -2740,6 +2740,7 @@ dependencies = [
  "base64 0.22.1",
  "image",
  "jiff 1.0.1",
+ "launcher-core",
  "launcher-install",
  "launcher-testing",
  "log",
