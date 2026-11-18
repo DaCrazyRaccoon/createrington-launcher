@@ -2603,6 +2603,7 @@ dependencies = [
  "launcher-testing",
  "log",
  "os_info",
+ "reqwest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
