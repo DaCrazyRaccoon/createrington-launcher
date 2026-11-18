@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 
+import { PLATFORMS, appUrl } from "./app.mjs";
+
 const NOTES_FILES = {
   staging: "release-notes/testers.json",
   production: "release-notes/players.json",
 };
 const NOTES_MAX_LENGTH = 10_000;
-const PLATFORMS = ["windows-x86_64", "linux-x86_64"];
 const TIMEOUT_MS = 30_000;
 const USAGE = [
   "usage: node scripts/announce-release.mjs check <channel> <version>",
@@ -76,12 +77,11 @@ function readNotes(channel, version) {
 }
 
 async function send(method, path, body) {
-  const base = process.env.LAUNCHER_PUBLISH_URL;
+  const url = appUrl(`/api/launcher/releases${path}`);
   const token = process.env.LAUNCHER_PUBLISH_TOKEN;
-  if (!base) fail("LAUNCHER_PUBLISH_URL is not set");
+  if (!url) fail("LAUNCHER_PUBLISH_URL is not set");
   if (!token) fail("LAUNCHER_PUBLISH_TOKEN is not set");
 
-  const url = `${base.replace(/\/+$/, "")}/api/launcher/releases${path}`;
   try {
     const response = await fetch(url, {
       method,
