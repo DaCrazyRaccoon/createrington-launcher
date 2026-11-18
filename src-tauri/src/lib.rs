@@ -23,7 +23,7 @@ use launcher_shortcuts::Icons;
 use tauri::{Manager, WebviewWindowBuilder};
 
 use crate::{
-    adapters::{Keyring, ManagedSession},
+    adapters::{recycle, Keyring, ManagedSession},
     commands::{
         launcher::PendingCrash,
         settings::PendingSetAside,
@@ -138,9 +138,9 @@ pub fn run() {
             app.manage(installers);
             events::start(app.handle());
             app.manage(Servers::new(&layout)?);
-            app.manage(Screenshots::new(&layout));
-            app.manage(Saves::new());
-            app.manage(Schematics::new(layout.shared(), layout.cache()));
+            app.manage(Screenshots::new(&layout, recycle));
+            app.manage(Saves::new(recycle));
+            app.manage(Schematics::new(layout.shared(), layout.cache(), recycle));
             app.manage(Icons::new(layout.data().join(SHORTCUT_ICONS))?);
             app.manage(modrinth);
             app.manage(Changelogs::new());

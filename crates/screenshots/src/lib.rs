@@ -62,13 +62,16 @@ pub struct Picture {
 
 /// The screenshots of every instance and the thumbnails the launcher keeps of them.
 pub struct Screenshots {
+    discard: fn(&Path) -> io::Result<()>,
     thumbnails: Thumbnails,
     clipboard: Arc<Mutex<Option<arboard::Clipboard>>>,
 }
 
 impl Screenshots {
-    pub fn new(layout: &Layout) -> Self {
+    /// `discard` takes a screenshot the player deletes: the launcher passes the recycle bin.
+    pub fn new(layout: &Layout, discard: fn(&Path) -> io::Result<()>) -> Self {
         Self {
+            discard,
             thumbnails: Thumbnails::new(layout.cache().join(THUMBNAILS_DIR)),
             clipboard: Arc::new(Mutex::new(None)),
         }
@@ -171,7 +174,8 @@ impl Screenshots {
     /// Moves the screenshot to the recycle bin.
     pub async fn delete(&self, instance: &Instance, name: &str) -> Result<(), ScreenshotsError> {
         let (path, _) = file(instance, name).await?;
-        blocking(move || trash::delete(&path).map_err(ScreenshotsError::Delete)).await
+        let discard = self.discard;
+        blocking(move || discard(&path).map_err(ScreenshotsError::Delete)).await
     }
 
     /// Writes a PNG the window drew into the screenshots folder as `<stem>.png`, or `<stem>_1.png` and on when that name is taken, and answers the name. A character the file system refuses in `stem` becomes `_`. `png` is the picture's bytes in base64.
@@ -366,7 +370,7 @@ mod tests {
     use std::path::Path;
 
     use image::{ImageBuffer, Rgba};
-    use launcher_testing::Scratch;
+    use launcher_testing::{remove, remove_nothing, Scratch};
 
     use super::*;
 
@@ -478,7 +482,7 @@ mod tests {
             std::fs::write(folder.join(name), b"x").unwrap();
         }
         std::fs::create_dir_all(folder.join("subfolder.png")).unwrap();
-        let screenshots = Screenshots::new(&Layout::new(&dir));
+        let screenshots = Screenshots::new(&Layout::new(&dir), remove);
 
         let rows = screenshots.list(&instance).await.unwrap();
         let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
@@ -521,7 +525,7 @@ mod tests {
             .unwrap()
             .set_modified(UNIX_EPOCH + std::time::Duration::from_secs(u64::from(written)))
             .unwrap();
-        let screenshots = Screenshots::new(&Layout::new(&dir));
+        let screenshots = Screenshots::new(&Layout::new(&dir), remove);
 
         let rows = screenshots.list(&instance).await.unwrap();
         let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
@@ -533,7 +537,7 @@ mod tests {
         let dir = Scratch::new("missing");
         let instance = instance_in(&dir).await;
         std::fs::remove_dir_all(Screenshots::folder(&instance)).unwrap();
-        let screenshots = Screenshots::new(&Layout::new(&dir));
+        let screenshots = Screenshots::new(&Layout::new(&dir), remove);
 
         assert_eq!(screenshots.list(&instance).await.unwrap(), Vec::new());
         assert!(Screenshots::folder_made(&instance).await.unwrap().is_dir());
@@ -546,7 +550,7 @@ mod tests {
         let folder = Screenshots::folder(&instance);
         picture(&folder.join("2026-10-07_18.32.11.png"));
         picture(&folder.join("2026-10-09_09.00.00.png"));
-        let screenshots = Screenshots::new(&Layout::new(&dir));
+        let screenshots = Screenshots::new(&Layout::new(&dir), remove);
         let made = |rows: Vec<Screenshot>| -> Vec<(String, bool)> {
             rows.into_iter()
                 .map(|row| (row.name, row.thumbnail_made))
@@ -574,13 +578,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_deleted_screenshot_goes_to_the_discarder_and_one_it_refuses_stays() {
+        let dir = Scratch::new("delete");
+        let instance = instance_in(&dir).await;
+        let folder = Screenshots::folder(&instance);
+        let name = "2026-10-07_18.32.11.png";
+        picture(&folder.join(name));
+        std::fs::write(dir.join("outside.png"), b"x").unwrap();
+
+        let refusing = Screenshots::new(&Layout::new(&dir), remove_nothing);
+        let refused = refusing.delete(&instance, name).await.unwrap_err();
+        assert_eq!(refused.kind(), ScreenshotsFailureKind::Delete);
+        assert!(folder.join(name).is_file());
+
+        let screenshots = Screenshots::new(&Layout::new(&dir), remove);
+        for bad in ["../outside.png", "missing.png", ""] {
+            let unknown = screenshots.delete(&instance, bad).await.unwrap_err();
+            assert_eq!(
+                unknown.kind(),
+                ScreenshotsFailureKind::UnknownScreenshot,
+                "{bad}"
+            );
+        }
+        screenshots.delete(&instance, name).await.unwrap();
+        assert!(!folder.join(name).exists());
+        assert!(dir.join("outside.png").is_file());
+        assert_eq!(screenshots.list(&instance).await.unwrap(), Vec::new());
+    }
+
+    #[tokio::test]
     async fn serves_the_thumbnail_and_the_original_of_a_named_file_only() {
         let dir = Scratch::new("serve");
         let instance = instance_in(&dir).await;
         let folder = Screenshots::folder(&instance);
         picture(&folder.join("2026-10-07_18.32.11.png"));
         std::fs::write(dir.join("outside.png"), b"x").unwrap();
-        let screenshots = Screenshots::new(&Layout::new(&dir));
+        let screenshots = Screenshots::new(&Layout::new(&dir), remove);
 
         let thumbnail = screenshots
             .thumbnail(&instance, "2026-10-07_18.32.11.png")
@@ -653,7 +686,7 @@ mod tests {
         let dir = Scratch::new("save");
         let instance = instance_in(&dir).await;
         let layout = Layout::new(&dir);
-        let screenshots = Screenshots::new(&layout);
+        let screenshots = Screenshots::new(&layout, remove);
         let first = screenshots
             .save(&instance, "heli 2026-10-31_00.07.09", png_base64())
             .await
@@ -673,7 +706,7 @@ mod tests {
         let dir = Scratch::new("save-refused");
         let instance = instance_in(&dir).await;
         let layout = Layout::new(&dir);
-        let screenshots = Screenshots::new(&layout);
+        let screenshots = Screenshots::new(&layout, remove);
         let not_png = screenshots
             .save(&instance, "x", BASE64.encode(b"hello"))
             .await
@@ -697,7 +730,7 @@ mod tests {
         let dir = Scratch::new("save-cleaned");
         let instance = instance_in(&dir).await;
         let layout = Layout::new(&dir);
-        let screenshots = Screenshots::new(&layout);
+        let screenshots = Screenshots::new(&layout, remove);
         for (stem, saved) in [
             ("../x", "_x.png"),
             ("a/b", "a_b.png"),
