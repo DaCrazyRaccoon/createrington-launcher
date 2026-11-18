@@ -25,6 +25,7 @@ env:
   CARGO_INCREMENTAL: "0"
   PACKAGE_NAME: createrington-launcher
   WINDOWS_TARGET: x86_64-pc-windows-msvc
+  CARGO_XWIN_VERSION: "0.23.1"
   MAVEN_BASE_URL: https://maven.createrington.com
   MAVEN_PREFIX: launcher/staging
   MAVEN_KEEP: "5"
@@ -100,10 +101,12 @@ jobs:
           path: |
             ~/.cargo/bin/cargo-xwin
             ~/.cache/cargo-xwin
-          key: ${{ runner.os }}-cargo-xwin-v1
+          key: ${{ runner.os }}-cargo-xwin-${{ env.CARGO_XWIN_VERSION }}
 
       - name: Install cargo-xwin
-        run: command -v cargo-xwin > /dev/null || cargo install --locked cargo-xwin
+        run: |
+          cargo-xwin --version 2> /dev/null | grep -qF "cargo-xwin $CARGO_XWIN_VERSION" \
+            || cargo install --locked "cargo-xwin@$CARGO_XWIN_VERSION"
 
       - name: Check that the version can be announced
         if: env.PUBLISH == 'true'
