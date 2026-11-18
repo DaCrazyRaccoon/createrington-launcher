@@ -438,6 +438,9 @@ async fn swapped_blocks_are_drawn_and_saved_over_the_file_or_as_a_new_one() {
         ("", SchematicsFailureKind::Name),
         ("NUL", SchematicsFailureKind::Name),
         ("com1.backup", SchematicsFailureKind::Name),
+        ("COM0", SchematicsFailureKind::Name),
+        ("lpt0", SchematicsFailureKind::Name),
+        ("com¹", SchematicsFailureKind::Name),
     ] {
         let refused = schematics
             .save(
@@ -554,8 +557,6 @@ async fn an_import_copies_schematics_under_free_names_and_refuses_other_files() 
         assert!(refused.is_err(), "{bad}");
     }
     assert_eq!(schematics.list(&instance).await.unwrap().len(), 2);
-    assert_eq!(plain(" ..a:b?c. "), "a_b_c");
-    assert_eq!(plain("..."), "schematic");
 }
 
 #[test]

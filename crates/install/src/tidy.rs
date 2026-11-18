@@ -5,11 +5,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use launcher_core::files::size_of;
 use serde::Serialize;
 use tokio::fs;
 
 use crate::{
-    disk::size_of,
     error::InstallError,
     installers::Shared,
     instance::{Instance, Origin},

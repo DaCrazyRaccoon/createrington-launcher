@@ -8,7 +8,6 @@ mod error;
 mod flaps;
 mod frogports;
 mod girders;
-mod kept;
 mod mimic;
 mod nbt;
 mod obj;
@@ -22,13 +21,16 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fs,
     io::{self, Read, Write},
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
-    time::{SystemTime, UNIX_EPOCH},
+    time::SystemTime,
 };
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use flate2::{write::GzEncoder, Compression};
+use launcher_core::files::{
+    blocking, file_stem_from, is_plain_name, modified_at, write_numbered, Kept, Key, Numbering,
+};
 use launcher_install::{Instance, InstanceId};
 use serde::Serialize;
 
@@ -39,7 +41,6 @@ pub use swap::Swaps;
 pub use view::{ItemCount, Material, MeshGroup, PaletteBlock, Part, SchematicView, SubLevel};
 
 use assets::Index;
-use kept::{Kept, Key};
 use view::view;
 
 /// The folder of an instance Create saves its schematics to and reads them from.
@@ -48,14 +49,10 @@ const EXTENSION: &str = "nbt";
 const THUMBNAILS_DIR: &str = "schematic-thumbnails";
 const ATLASES_DIR: &str = "schematic-atlases";
 const MESHES_DIR: &str = "schematic-meshes";
-const MOST_SAME_NAMES: u32 = 1000;
+const UNNAMED: &str = "schematic";
 const MODS_DIR: &str = "mods";
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const CREATE: &str = "create";
-const DEVICE_NAMES: [&str; 22] = [
-    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
-];
 
 /// One schematic of an instance, as the page lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -135,8 +132,8 @@ impl Schematics {
             shared: shared.into(),
             indexes: Mutex::new(HashMap::new()),
             known: Arc::new(Mutex::new(HashMap::new())),
-            thumbnails: Kept::pictures(cache.join(THUMBNAILS_DIR)),
-            atlases: Kept::pictures(cache.join(ATLASES_DIR)),
+            thumbnails: Kept::pngs(cache.join(THUMBNAILS_DIR)),
+            atlases: Kept::pngs(cache.join(ATLASES_DIR)),
             meshes: Kept::data(cache.join(MESHES_DIR)),
         }
     }
@@ -152,9 +149,9 @@ impl Schematics {
     ) -> Result<(), SchematicsError> {
         let path = self.file(instance, file).await?;
         let thumbnails = self.thumbnails.clone();
-        blocking(move || {
+        blocking(SchematicsError::Read, move || {
             let picture = STANDARD.decode(png).map_err(|_| SchematicsError::Picture)?;
-            thumbnails.keep(Key::of_file(&path, bytes, modified_at), &picture)
+            Ok(thumbnails.keep(Key::of_file(&path, bytes, modified_at), &picture)?)
         })
         .await
     }
@@ -167,7 +164,10 @@ impl Schematics {
     ) -> Result<Option<Vec<u8>>, SchematicsError> {
         let path = self.file(instance, file).await?;
         let thumbnails = self.thumbnails.clone();
-        blocking(move || Ok(thumbnails.read(thumbnail_key(&path)?))).await
+        blocking(SchematicsError::Read, move || {
+            Ok(thumbnails.read(thumbnail_key(&path)?))
+        })
+        .await
     }
 
     /// The atlas a view named by key, or `None` when it is gone from the cache.
@@ -176,7 +176,7 @@ impl Schematics {
             return Ok(None);
         };
         let atlases = self.atlases.clone();
-        blocking(move || Ok(atlases.read(key))).await
+        blocking(SchematicsError::Read, move || Ok(atlases.read(key))).await
     }
 
     /// The mesh data a view named by key, or `None` when it is gone from the cache.
@@ -185,7 +185,7 @@ impl Schematics {
             return Ok(None);
         };
         let meshes = self.meshes.clone();
-        blocking(move || Ok(meshes.read(key))).await
+        blocking(SchematicsError::Read, move || Ok(meshes.read(key))).await
     }
 
     /// The schematics folder of an instance, whether it exists or not.
@@ -207,7 +207,10 @@ impl Schematics {
         let folder = Self::folder(instance);
         let known = Arc::clone(&self.known);
         let thumbnails = self.thumbnails.clone();
-        blocking(move || list(&folder, &known, &thumbnails)).await
+        blocking(SchematicsError::Read, move || {
+            list(&folder, &known, &thumbnails)
+        })
+        .await
     }
 
     /// Whether the instance has schematics to show: Create's blocks are among its mods, or its folder holds a schematic. `minecraft_version` is the version installed, `None` when nothing is.
@@ -251,7 +254,10 @@ impl Schematics {
         let index = self.index(instance, minecraft_version).await?;
         let atlases = self.atlases.clone();
         let meshes = self.meshes.clone();
-        blocking(move || view(&path, &index, &atlases, &meshes, &swaps)).await
+        blocking(SchematicsError::Read, move || {
+            view(&path, &index, &atlases, &meshes, &swaps)
+        })
+        .await
     }
 
     /// Every block the instance's jars describe, by ID, for the swap picker.
@@ -261,7 +267,7 @@ impl Schematics {
         minecraft_version: &str,
     ) -> Result<Vec<SchematicBlock>, SchematicsError> {
         let index = self.index(instance, minecraft_version).await?;
-        blocking(move || {
+        blocking(SchematicsError::Read, move || {
             Ok(assets::catalog(&index)
                 .into_iter()
                 .map(|block| SchematicBlock {
@@ -283,7 +289,7 @@ impl Schematics {
     ) -> Result<BTreeMap<String, String>, SchematicsError> {
         let index = self.index(instance, minecraft_version).await?;
         let wanted: BTreeSet<String> = blocks.into_iter().take(MOST_ICONS).collect();
-        blocking(move || {
+        blocking(SchematicsError::Read, move || {
             Ok(assets::icons(&index, &wanted)
                 .into_iter()
                 .map(|(block, png)| {
@@ -307,7 +313,10 @@ impl Schematics {
     ) -> Result<String, SchematicsError> {
         let path = self.file(instance, file).await?;
         let folder = Self::folder(instance);
-        blocking(move || save(&path, &folder, &swaps, save_as)).await
+        blocking(SchematicsError::Read, move || {
+            save(&path, &folder, &swaps, save_as)
+        })
+        .await
     }
 
     /// Copies `.nbt` files into the schematics folder, each under a name nothing has yet, and answers those names. A file that is not a schematic is refused before anything is copied.
@@ -317,14 +326,17 @@ impl Schematics {
         paths: Vec<PathBuf>,
     ) -> Result<Vec<String>, SchematicsError> {
         let folder = Self::folder(instance);
-        blocking(move || import(&folder, &paths)).await
+        blocking(SchematicsError::Read, move || import(&folder, &paths)).await
     }
 
     /// Moves the schematic to the recycle bin.
     pub async fn delete(&self, instance: &Instance, file: &str) -> Result<(), SchematicsError> {
         let path = self.file(instance, file).await?;
         let discard = self.discard;
-        blocking(move || discard(&path).map_err(SchematicsError::Delete)).await
+        blocking(SchematicsError::Read, move || {
+            discard(&path).map_err(SchematicsError::Delete)
+        })
+        .await
     }
 
     async fn index(
@@ -342,7 +354,7 @@ impl Schematics {
         }
         let mods = instance.folder().join(MODS_DIR);
         let cached = self.held().get(&instance.id).cloned();
-        let index = blocking(move || {
+        let index = blocking(SchematicsError::Read, move || {
             let stamps = assets::stamps(&client, &mods);
             Ok(match cached {
                 Some(index) if index.is_of(&stamps) => index,
@@ -479,7 +491,7 @@ fn save(
         SaveAs::New(stem) => {
             let stem = stem.trim();
             let name = format!("{stem}.{EXTENSION}");
-            if plain(stem) != stem || is_device_name(stem) || !is_schematic_name(&name) {
+            if file_stem_from(stem, UNNAMED) != stem || !is_schematic_name(&name) {
                 return Err(SchematicsError::Name);
             }
             let target = folder.join(&name);
@@ -524,7 +536,7 @@ fn import(folder: &Path, paths: &[PathBuf]) -> Result<Vec<String>, SchematicsErr
     fs::create_dir_all(folder).map_err(SchematicsError::Import)?;
     let mut names = Vec::with_capacity(sources.len());
     for (path, stem) in sources {
-        let name = copy_new(folder, &plain(&stem), path)?;
+        let name = copy_new(folder, &file_stem_from(&stem, UNNAMED), path)?;
         log::info!("added the schematic {name}");
         names.push(name);
     }
@@ -532,58 +544,10 @@ fn import(folder: &Path, paths: &[PathBuf]) -> Result<Vec<String>, SchematicsErr
 }
 
 fn copy_new(folder: &Path, stem: &str, source: &Path) -> Result<String, SchematicsError> {
-    for attempt in 0..MOST_SAME_NAMES {
-        let name = match attempt {
-            0 => format!("{stem}.{EXTENSION}"),
-            count => format!("{stem} ({count}).{EXTENSION}"),
-        };
-        let target = folder.join(&name);
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&target)
-        {
-            Ok(mut file) => {
-                let copied =
-                    fs::File::open(source).and_then(|mut from| std::io::copy(&mut from, &mut file));
-                if let Err(error) = copied {
-                    drop(file);
-                    let _ = fs::remove_file(&target);
-                    return Err(SchematicsError::Import(error));
-                }
-                return Ok(name);
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(SchematicsError::Import(error)),
-        }
-    }
-    Err(SchematicsError::Import(std::io::Error::new(
-        std::io::ErrorKind::AlreadyExists,
-        "every name for the schematic is taken",
-    )))
-}
-
-fn plain(stem: &str) -> String {
-    let cleaned: String = stem
-        .chars()
-        .map(|c| match c {
-            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
-            c if c.is_control() => '_',
-            c => c,
-        })
-        .collect();
-    let trimmed = cleaned.trim().trim_start_matches('.').trim_end_matches('.');
-    match trimmed.is_empty() {
-        true => "schematic".to_owned(),
-        false => trimmed.to_owned(),
-    }
-}
-
-fn is_device_name(stem: &str) -> bool {
-    let base = stem.split('.').next().unwrap_or(stem).trim_end();
-    DEVICE_NAMES
-        .iter()
-        .any(|device| base.eq_ignore_ascii_case(device))
+    write_numbered(folder, stem, EXTENSION, Numbering::Brackets, |file| {
+        fs::File::open(source).and_then(|mut from| io::copy(&mut from, file).map(drop))
+    })
+    .map_err(SchematicsError::Import)
 }
 
 fn has_extension(name: &str) -> bool {
@@ -594,37 +558,12 @@ fn has_extension(name: &str) -> bool {
 }
 
 fn is_schematic_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 255
-        && !name.starts_with('.')
-        && has_extension(name)
-        && !name.chars().any(|c| matches!(c, '/' | '\\' | ':' | '\0'))
-        && matches!(
-            Path::new(name).components().collect::<Vec<_>>().as_slice(),
-            [Component::Normal(_)]
-        )
-}
-
-fn modified_at(metadata: &fs::Metadata) -> u64 {
-    metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map(|since| since.as_secs())
-        .unwrap_or(0)
+    is_plain_name(name) && has_extension(name)
 }
 
 fn thumbnail_key(path: &Path) -> Result<Key, SchematicsError> {
     let metadata = fs::metadata(path).map_err(|_| SchematicsError::UnknownSchematic)?;
     Ok(Key::of_file(path, metadata.len(), modified_at(&metadata)))
-}
-
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, SchematicsError> + Send + 'static,
-) -> Result<T, SchematicsError> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|error| SchematicsError::Read(io::Error::other(error)))?
 }
 
 #[cfg(test)]

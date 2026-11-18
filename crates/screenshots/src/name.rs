@@ -1,5 +1,4 @@
-use std::path::{Component, Path};
-
+use launcher_core::files::is_plain_name;
 use serde::Serialize;
 
 const PICTURE_EXTENSIONS: [&str; 3] = ["png", "jpg", "jpeg"];
@@ -54,15 +53,9 @@ impl Taken {
     }
 }
 
-/// Whether a file name is one the page shows and one that names a file right inside the folder: a picture by its extension, and one plain path component on every platform (no separator, no drive, no stream).
+/// Whether a file name is one the page shows and one that names a file right inside the folder: a picture by its extension, and one plain name.
 pub(crate) fn is_picture_name(name: &str) -> bool {
-    if name.starts_with('.') || name.contains(['/', '\\', ':', '\0']) {
-        return false;
-    }
-    let mut components = Path::new(name).components();
-    let plain = matches!(components.next(), Some(Component::Normal(part)) if part == name)
-        && components.next().is_none();
-    if !plain {
+    if !is_plain_name(name) {
         return false;
     }
     let Some((_, extension)) = name.rsplit_once('.') else {

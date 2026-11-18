@@ -2,6 +2,7 @@ pub mod busy;
 pub mod config;
 pub mod crash;
 pub mod diagnostics;
+pub mod files;
 pub mod format;
 pub mod instance;
 pub mod launch;

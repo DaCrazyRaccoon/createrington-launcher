@@ -1,5 +1,6 @@
 use std::io;
 
+use launcher_core::files::KeepError;
 use launcher_install::{InstallError, InstallFailureKind};
 use launcher_nbt::NbtError;
 use serde::Serialize;
@@ -46,6 +47,15 @@ impl From<StructureError> for SchematicsError {
         match error {
             StructureError::TooLarge => Self::TooLarge,
             other => Self::Damaged(other),
+        }
+    }
+}
+
+impl From<KeepError> for SchematicsError {
+    fn from(error: KeepError) -> Self {
+        match error {
+            KeepError::Kind => Self::Picture,
+            KeepError::Write(error) => Self::Keep(error),
         }
     }
 }

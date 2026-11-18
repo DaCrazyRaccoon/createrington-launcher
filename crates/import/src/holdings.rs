@@ -1,5 +1,6 @@
 use std::{io, path::Path};
 
+use launcher_core::files::size_of;
 use serde::{Deserialize, Serialize};
 
 use crate::{curseforge, worlds_in, Found, Launcher};
@@ -320,36 +321,6 @@ pub fn sizes(found: &Found, holdings: &[Holding]) -> Vec<KindSize> {
                 .sum(),
         })
         .collect()
-}
-
-fn size_of(path: &Path) -> u64 {
-    let Ok(metadata) = std::fs::symlink_metadata(path) else {
-        return 0;
-    };
-    if metadata.is_file() {
-        return metadata.len();
-    }
-    if !metadata.is_dir() {
-        return 0;
-    }
-    let mut total = 0;
-    let mut folders = vec![path.to_owned()];
-    while let Some(folder) = folders.pop() {
-        let Ok(entries) = std::fs::read_dir(&folder) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            if kind.is_dir() {
-                folders.push(entry.path());
-            } else if kind.is_file() {
-                total += entry.metadata().map_or(0, |metadata| metadata.len());
-            }
-        }
-    }
-    total
 }
 
 #[cfg(test)]

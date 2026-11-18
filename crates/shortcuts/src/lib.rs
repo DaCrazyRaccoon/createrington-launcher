@@ -7,11 +7,12 @@ mod windows;
 
 use std::path::{Path, PathBuf};
 
+use launcher_core::files::{blocking, is_device_name, is_refused_in_names};
+
 pub use error::{ShortcutError, ShortcutFailure, ShortcutFailureKind};
 pub use icon::{IconError, Icons};
 
 const FALLBACK_NAME: &str = "Createrington";
-const FORBIDDEN_IN_NAMES: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
 
 /// The extension of a shortcut file on this system, `None` where the launcher makes none.
 pub const EXTENSION: Option<&str> = if cfg!(windows) {
@@ -43,18 +44,17 @@ pub fn program() -> Result<PathBuf, ShortcutError> {
     std::env::current_exe().map_err(ShortcutError::Program)
 }
 
-/// The file name a shortcut called `name` is offered under: what no system refuses in a name, with the shortcut extension.
+/// The file name a shortcut called `name` is offered under: what no system refuses in a name, a `_` in front of the name of a device, with the shortcut extension.
 pub fn file_name(name: &str) -> Option<String> {
     let extension = EXTENSION?;
     let cleaned: String = name
         .chars()
-        .filter(|character| !character.is_control() && !FORBIDDEN_IN_NAMES.contains(character))
+        .filter(|character| !is_refused_in_names(*character))
         .collect();
-    let cleaned = cleaned.trim().trim_end_matches(['.', ' ']);
-    let stem = if cleaned.is_empty() {
-        FALLBACK_NAME
-    } else {
-        cleaned
+    let stem = match cleaned.trim().trim_end_matches(['.', ' ']) {
+        "" => FALLBACK_NAME.to_owned(),
+        device if is_device_name(device) => format!("_{device}"),
+        stem => stem.to_owned(),
     };
     Some(format!("{stem}.{extension}"))
 }
@@ -79,9 +79,10 @@ pub fn place(path: &Path) -> Result<PathBuf, ShortcutError> {
 /// Writes the shortcut at the `place` of `path`, replacing a file there. Answers where it was written.
 pub async fn write(shortcut: Shortcut, path: PathBuf) -> Result<PathBuf, ShortcutError> {
     let path = place(&path)?;
-    tokio::task::spawn_blocking(move || write_now(&shortcut, &path).map(|()| path))
-        .await
-        .map_err(|error| ShortcutError::Write(std::io::Error::other(error)))?
+    blocking(ShortcutError::Write, move || {
+        write_now(&shortcut, &path).map(|()| path)
+    })
+    .await
 }
 
 #[cfg(windows)]
@@ -117,6 +118,21 @@ mod tests {
             file_name(" ?* ").unwrap(),
             format!("Createrington.{extension}")
         );
+    }
+
+    #[test]
+    fn a_shortcut_is_never_named_as_a_device_is() {
+        let extension = EXTENSION.unwrap();
+        for (name, stem) in [
+            ("CON", "_CON"),
+            ("nul", "_nul"),
+            ("COM1", "_COM1"),
+            ("lpt¹", "_lpt¹"),
+            ("aux?.", "_aux"),
+            ("Console", "Console"),
+        ] {
+            assert_eq!(file_name(name).unwrap(), format!("{stem}.{extension}"));
+        }
     }
 
     #[test]

@@ -12,6 +12,7 @@ bindings = ["dep:ts-rs", "launcher-api/bindings"]
 
 [dependencies]
 launcher-api = { path = "../api" }
+launcher-core = { path = "../core" }
 log.workspace = true
 reqwest.workspace = true
 serde.workspace = true

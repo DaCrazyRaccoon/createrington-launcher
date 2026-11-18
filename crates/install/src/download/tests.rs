@@ -888,6 +888,7 @@ fn content_file_without_a_source_a_hash_or_a_plain_name_has_no_download() {
         ContentDownloadError::Hash(InvalidSha1)
     );
     let with_control = format!("a{}b.jar", char::from(7));
+    let too_long = format!("{}.jar", "a".repeat(252));
     for name in [
         "../x.jar",
         "a/b.jar",
@@ -896,7 +897,9 @@ fn content_file_without_a_source_a_hash_or_a_plain_name_has_no_download() {
         "..",
         "C:\\x.jar",
         "mod.jar:stream",
+        ".hidden.jar",
         with_control.as_str(),
+        too_long.as_str(),
     ] {
         let misnamed = content_file(url.clone(), name, &right, PackFileSource::Curseforge);
         assert_eq!(

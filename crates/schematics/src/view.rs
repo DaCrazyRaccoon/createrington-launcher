@@ -3,14 +3,13 @@ use std::{
     path::Path,
 };
 
+use launcher_core::files::{Kept, Key};
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
     assets::{self, Index, Items},
-    atlas, belts, bogeys, checklist, flaps, frogports, girders,
-    kept::{Kept, Key},
-    mimic, obj,
+    atlas, belts, bogeys, checklist, flaps, frogports, girders, mimic, obj,
     pose::Pose,
     read_structure_bytes, structure, struts, swap, SchematicsError, Swaps,
 };

@@ -15,6 +15,7 @@ arboard = { version = "3", default-features = false, features = ["image-data"] }
 base64.workspace = true
 image = { workspace = true, features = ["jpeg", "png"] }
 jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
+launcher-core = { path = "../core" }
 launcher-install = { path = "../install" }
 log.workspace = true
 serde.workspace = true
