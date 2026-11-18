@@ -29,7 +29,8 @@ use std::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use flate2::{write::GzEncoder, Compression};
 use launcher_core::files::{
-    blocking, file_stem_from, is_plain_name, modified_at, write_numbered, Kept, Key, Numbering,
+    blocking, file_stem_from, is_plain_name, modified_at, write_numbered, write_whole_to_disk,
+    Kept, Key, Numbering,
 };
 use launcher_install::{Instance, InstanceId};
 use serde::Serialize;
@@ -478,14 +479,7 @@ fn save(
                 .and_then(|name| name.to_str())
                 .ok_or(SchematicsError::UnknownSchematic)?
                 .to_owned();
-            let saving = folder.join(format!(".{name}.saving"));
-            let replaced = fs::File::create(&saving)
-                .and_then(|mut file| file.write_all(&packed).and_then(|()| file.sync_all()))
-                .and_then(|()| fs::rename(&saving, path));
-            if let Err(error) = replaced {
-                let _ = fs::remove_file(&saving);
-                return Err(SchematicsError::Save(error));
-            }
+            write_whole_to_disk(path, &packed).map_err(SchematicsError::Save)?;
             name
         }
         SaveAs::New(stem) => {
