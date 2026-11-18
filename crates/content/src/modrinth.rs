@@ -8,6 +8,7 @@ use launcher_api::{
     ContentCategory, ContentFile, ContentFiles, ContentKind, ContentLoader, ContentPage,
     ContentQuery, ContentSearch, ContentTarget, Pagination, Project, ProjectSource, ReleaseLevel,
 };
+use launcher_core::http::client_builder;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
@@ -27,12 +28,6 @@ mod versions;
 /// Modrinth's public API.
 pub const MODRINTH_API: &str = "https://api.modrinth.com/v2";
 const SITE: &str = "https://modrinth.com";
-const USER_AGENT: &str = concat!(
-    "matejhozlar/createrington-launcher/",
-    env!("CARGO_PKG_VERSION"),
-    " (createrington.com)"
-);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const SEARCH_MAX_LIMIT: u32 = 100;
 const LONGEST_ID: usize = 64;
@@ -224,11 +219,7 @@ impl Modrinth {
 
     /// Asks a Modrinth API at `base_url`, for a stand-in in tests.
     pub fn at(base_url: &str) -> Result<Self, reqwest::Error> {
-        let http = Client::builder()
-            .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(REQUEST_TIMEOUT)
-            .user_agent(USER_AGENT)
-            .build()?;
+        let http = client_builder().timeout(REQUEST_TIMEOUT).build()?;
         Ok(Self {
             http,
             base_url: base_url.trim_end_matches('/').to_owned(),

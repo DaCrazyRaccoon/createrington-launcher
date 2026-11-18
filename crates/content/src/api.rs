@@ -5,6 +5,7 @@ use launcher_api::{
     ContentSearch, ContentTarget, Project, ProjectHit, ProjectSource, ReleaseLevel,
     CONTENT_CATEGORIES_MAX, CONTENT_FINGERPRINTS_MAX,
 };
+use launcher_core::http::client_builder;
 use reqwest::{
     header::{HeaderMap, HeaderValue, ACCEPT},
     Client,
@@ -37,12 +38,6 @@ mod requests;
 pub const CURSEFORGE_API: &str = "https://api.curseforge.com/v1";
 const MINECRAFT: u32 = 432;
 const KEY_HEADER: &str = "x-api-key";
-const USER_AGENT: &str = concat!(
-    "matejhozlar/createrington-launcher/",
-    env!("CARGO_PKG_VERSION"),
-    " (createrington.com)"
-);
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const MOST_RESULTS: u64 = 10_000;
 const BATCH: usize = 100;
@@ -93,10 +88,8 @@ impl CurseforgeApi {
         let mut headers = HeaderMap::new();
         headers.insert(KEY_HEADER, key);
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
-        let http = Client::builder()
-            .connect_timeout(CONNECT_TIMEOUT)
+        let http = client_builder()
             .timeout(REQUEST_TIMEOUT)
-            .user_agent(USER_AGENT)
             .default_headers(headers)
             .redirect(reqwest::redirect::Policy::none())
             .build()
