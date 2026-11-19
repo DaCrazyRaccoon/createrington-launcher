@@ -160,7 +160,7 @@ pub enum InstallError {
     #[error("{} cannot be reached right now. Try again in a moment.", site_name(.0.site()))]
     ContentSite(#[source] ContentError),
     #[error("The download history is not available right now.")]
-    History(#[from] DbError),
+    History(#[source] DbError),
     /// The game of the launcher named, as the player calls it, has a world open that the import brings.
     #[error("The game of the {0} has a world open. Close it, then import again.")]
     WorldOpen(String),
