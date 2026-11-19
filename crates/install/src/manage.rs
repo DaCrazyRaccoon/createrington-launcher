@@ -246,20 +246,15 @@ impl<'a> ContentManager<'a> {
             }
         }
         let keys: Vec<_> = by_project.keys().cloned().collect();
-        let by_slug = match self.installer.shared.cache.lookup(keys).await {
-            Ok(cached) => cached
-                .into_iter()
-                .filter_map(|cached| {
-                    let project = &cached.project;
-                    let path = by_project.get(&(project.source.clone(), project.id.clone()))?;
-                    Some((project.slug.clone(), path.clone()))
-                })
-                .collect(),
-            Err(error) => {
-                log::warn!("the project cache did not answer: {error}");
-                HashMap::new()
-            }
-        };
+        let cached = self.installer.shared.cache.lookup(keys).await;
+        let by_slug = cached
+            .into_iter()
+            .filter_map(|cached| {
+                let project = &cached.project;
+                let path = by_project.get(&(project.source.clone(), project.id.clone()))?;
+                Some((project.slug.clone(), path.clone()))
+            })
+            .collect();
         Present {
             by_project,
             by_slug,
@@ -592,15 +587,8 @@ impl<'a> ContentManager<'a> {
         project_id: &str,
     ) -> Result<ProjectDetails, InstallError> {
         let details = source.project_details(project_id).await?;
-        let remembered = self
-            .installer
-            .shared
-            .cache
-            .remember(vec![details.project.clone()])
-            .await;
-        if let Err(error) = remembered {
-            log::warn!("the project cache did not keep the project: {error}");
-        }
+        let cache = &self.installer.shared.cache;
+        cache.remember(vec![details.project.clone()]).await;
         Ok(details)
     }
 
@@ -618,10 +606,6 @@ impl<'a> ContentManager<'a> {
             .cache
             .lookup(vec![(site.clone(), project_id.to_owned())])
             .await
-            .unwrap_or_else(|error| {
-                log::warn!("the project cache did not answer: {error}");
-                Vec::new()
-            })
             .into_iter()
             .next()
             .map(|cached| cached.project);
@@ -730,11 +714,7 @@ impl<'a> ContentManager<'a> {
                 &target_key,
                 installed.iter().map(|(_, file)| file.clone()).collect(),
             )
-            .await
-            .unwrap_or_else(|error| {
-                log::warn!("the project cache did not answer: {error}");
-                Vec::new()
-            });
+            .await;
         let mut answers: HashMap<(String, String), Option<NewestFile>> = HashMap::new();
         let now = seconds_now();
         let mut stale = false;

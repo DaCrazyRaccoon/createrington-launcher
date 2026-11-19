@@ -244,16 +244,12 @@ async fn take_custom_files(
         .map(AddedFile::project_key)
         .filter(|(source, _)| *source == ProjectSource::Modrinth)
         .collect();
-    let slugs: HashMap<String, String> = match cache.lookup(modrinth_keys).await {
-        Ok(cached) => cached
-            .into_iter()
-            .map(|cached| (cached.project.slug, cached.project.id))
-            .collect(),
-        Err(error) => {
-            log::warn!("the project cache did not answer: {error}");
-            HashMap::new()
-        }
-    };
+    let slugs: HashMap<String, String> = cache
+        .lookup(modrinth_keys)
+        .await
+        .into_iter()
+        .map(|cached| (cached.project.slug, cached.project.id))
+        .collect();
     for wanted in wanted {
         let file = wanted.file;
         let same_project = |custom: &AddedFile| match &custom.source {

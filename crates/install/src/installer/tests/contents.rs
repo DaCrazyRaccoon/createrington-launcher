@@ -99,12 +99,7 @@ async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
     )
     .await
     .unwrap();
-    installers
-        .shared
-        .cache
-        .remember(vec![sodium.clone()])
-        .await
-        .unwrap();
+    installers.shared.cache.remember(vec![sodium.clone()]).await;
     let before = asked(&source);
 
     let contents = installers

@@ -14,6 +14,7 @@ use std::{
     time::Duration,
 };
 
+use launcher_core::time::seconds_now;
 use launcher_install::{Instance, InstanceId, Layout};
 use serde::Serialize;
 
@@ -171,7 +172,7 @@ impl Servers {
         let address = ServerAddress::parse(key)?;
         let key = address.key();
         let (host, port) = self.resolver.target(&address).await;
-        let checked_at = store::now().try_into().unwrap_or_default();
+        let checked_at = seconds_now();
         let answer = ping::ping(
             (&address.host, address.port_or_default()),
             (&host, port),

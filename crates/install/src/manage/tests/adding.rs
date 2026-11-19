@@ -360,15 +360,13 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
         .shared
         .cache
         .lookup_dependencies(ProjectSource::Modrinth, "sodium-v1")
-        .await
-        .unwrap();
+        .await;
     assert_eq!(edges.len(), 6);
     let cached = installer
         .shared
         .cache
         .lookup(vec![(ProjectSource::Modrinth, "lithium".into())])
-        .await
-        .unwrap();
+        .await;
     assert_eq!(cached.len(), 1);
 
     let again = installer

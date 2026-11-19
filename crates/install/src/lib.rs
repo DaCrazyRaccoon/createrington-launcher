@@ -55,9 +55,7 @@ mod world_lock;
 pub use adding::{
     ContentAdding, ContentInstalled, ContentPlan, DependencyState, PlannedDependency,
 };
-pub use cache::{
-    CacheError, CachedFile, CachedInspection, CachedProject, CachedUpdate, ProjectCache,
-};
+pub use cache::{CachedFile, CachedInspection, CachedProject, CachedUpdate, ProjectCache};
 pub use carry::{Carry, Carrying};
 pub use catalog::{PackCatalog, PackFilePreview, PackHit, PackHits};
 pub use content::{
@@ -73,7 +71,6 @@ pub use hash::curseforge_fingerprint;
 pub use hash::{InvalidSha1, Sha1};
 pub use history::{
     DownloadAction, DownloadEntry, DownloadHistory, DownloadItem, DownloadKind, DownloadStatus,
-    HistoryError,
 };
 pub use inspect::{FileInfo, MAX_LOGO_BYTES};
 pub use installer::{InstallStatus, Installer, RunningDownload, Step, Waiting};

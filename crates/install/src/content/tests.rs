@@ -124,7 +124,7 @@ async fn a_file_is_read_once_and_then_believed_from_the_cache_until_it_changes()
     assert_eq!(version_of(&read, "mods/broken.jar"), None);
 
     let key = instance.to_string_lossy().into_owned();
-    let on_disk = cache.lookup_inspections(&key).await.unwrap();
+    let on_disk = cache.lookup_inspections(&key).await;
     assert_eq!(on_disk.len(), 1, "what the file said is kept");
     assert_eq!(
         on_disk[0].path, "mods/create.jar",
@@ -160,7 +160,7 @@ async fn a_file_is_read_once_and_then_believed_from_the_cache_until_it_changes()
         Some("6.0.6"),
         "a file of another size is read again and replaces the row"
     );
-    let kept = cache.lookup_inspections(&key).await.unwrap();
+    let kept = cache.lookup_inspections(&key).await;
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].info.version.as_deref(), Some("6.0.6"));
 
@@ -178,7 +178,6 @@ async fn a_file_is_read_once_and_then_believed_from_the_cache_until_it_changes()
         cache
             .lookup_inspections(&key)
             .await
-            .unwrap()
             .iter()
             .map(|row| row.path.clone())
             .collect::<Vec<_>>(),

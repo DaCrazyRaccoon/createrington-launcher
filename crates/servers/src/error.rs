@@ -1,4 +1,4 @@
-use launcher_install::{InstallError, InstallFailureKind};
+use launcher_install::{sqlite::DbError, InstallError, InstallFailureKind};
 use serde::Serialize;
 
 use crate::{address::InvalidAddress, list::ListError};
@@ -7,7 +7,7 @@ use crate::{address::InvalidAddress, list::ListError};
 #[derive(Debug, thiserror::Error)]
 pub enum ServersError {
     #[error("The launcher could not read what it keeps about servers.")]
-    Store(#[from] rusqlite::Error),
+    Store(#[from] DbError),
     #[error("The launcher could not prepare to ask about players.")]
     Client(#[source] reqwest::Error),
     #[error("The server list of the instance could not be read.")]

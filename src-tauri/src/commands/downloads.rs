@@ -17,7 +17,7 @@ pub(crate) async fn downloads_history(
         .entries()
         .await
         .inspect_err(|error| log::warn!("could not read the download history: {error}"))
-        .map_err(InstallError::from)?;
+        .map_err(InstallError::History)?;
     Ok(entries)
 }
 
@@ -31,7 +31,7 @@ pub(crate) async fn downloads_forget(
         .forget(ids)
         .await
         .inspect_err(|error| log::warn!("could not take downloads off the history: {error}"))
-        .map_err(InstallError::from)?;
+        .map_err(InstallError::History)?;
     Ok(())
 }
 
