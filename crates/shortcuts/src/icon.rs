@@ -66,7 +66,6 @@ impl Icons {
             }
         }
         let icon = tokio::task::spawn_blocking(move || icon_bytes(&bytes)).await??;
-        tokio::fs::create_dir_all(&self.dir).await?;
         let path = self.dir.join(format!("{key}.{ICON_EXTENSION}"));
         write_replacing(&path, icon).await?;
         Ok(path)
@@ -82,7 +81,6 @@ impl Icons {
 
     /// Writes the launcher's own PNG icon into the folder, for a shortcut whose modpack has no picture where the desktop needs an icon file. Answers its path.
     pub async fn bundled(&self, png: &[u8]) -> Result<PathBuf, IconError> {
-        tokio::fs::create_dir_all(&self.dir).await?;
         let path = self.dir.join(BUNDLED_ICON);
         write_replacing(&path, png).await?;
         Ok(path)
