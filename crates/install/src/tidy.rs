@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use launcher_core::files::size_of;
+use launcher_core::files::{missing_is_fine, size_of};
 use serde::Serialize;
 use tokio::fs;
 
@@ -401,10 +401,7 @@ fn size_below(path: &Path, counted: &HashSet<PathBuf>) -> u64 {
 }
 
 fn marker_gone(marker: &Path) -> io::Result<()> {
-    match std::fs::remove_file(marker) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
+    missing_is_fine(std::fs::remove_file(marker))
 }
 
 fn removed_file(file: &Path) -> u64 {

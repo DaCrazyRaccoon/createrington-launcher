@@ -2603,6 +2603,7 @@ dependencies = [
  "launcher-testing",
  "log",
  "os_info",
+ "reqwest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2686,6 +2687,7 @@ dependencies = [
 name = "launcher-presence"
 version = "0.5.4"
 dependencies = [
+ "launcher-core",
  "launcher-testing",
  "log",
  "serde",

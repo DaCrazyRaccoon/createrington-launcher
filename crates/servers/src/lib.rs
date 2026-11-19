@@ -33,7 +33,6 @@ const STORE_FILE: &str = "servers.sqlite";
 const CACHE_FILE: &str = "servers.sqlite";
 const PING_TIMEOUT: Duration = Duration::from_secs(5);
 const SKIN_TIMEOUT: Duration = Duration::from_secs(5);
-const USER_AGENT: &str = concat!("createrington-launcher/", env!("CARGO_PKG_VERSION"));
 const PNG_DATA_URL: &str = "data:image/png;base64,";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -114,8 +113,7 @@ pub struct Servers {
 
 impl Servers {
     pub fn new(layout: &Layout) -> Result<Self, ServersError> {
-        let client = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
+        let client = launcher_core::http::client_builder()
             .timeout(SKIN_TIMEOUT)
             .build()
             .map_err(ServersError::Client)?;

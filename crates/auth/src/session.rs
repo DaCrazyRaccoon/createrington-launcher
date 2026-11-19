@@ -10,6 +10,7 @@ use std::{
 };
 
 use launcher_api::{ApiClient, Build};
+use launcher_core::http::client_builder;
 use reqwest::Client;
 use serde::Serialize;
 use tokio::sync::{watch, Mutex, RwLock};
@@ -205,10 +206,7 @@ impl Auth {
         account_store: impl AccountStore,
         membership_store: impl MembershipStore,
     ) -> Result<Self, AuthError> {
-        let http = Client::builder()
-            .timeout(REQUEST_TIMEOUT)
-            .user_agent(concat!("CreateringtonLauncher/", env!("CARGO_PKG_VERSION")))
-            .build()?;
+        let http = client_builder().timeout(REQUEST_TIMEOUT).build()?;
         let list = account_store.load().unwrap_or_else(|error| {
             log::error!("the list of accounts could not be read: {error}");
             Accounts::default()

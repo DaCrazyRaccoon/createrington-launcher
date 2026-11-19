@@ -19,7 +19,7 @@ bindings = [
 [dependencies]
 launcher-api = { path = "../api" }
 launcher-auth = { path = "../auth" }
-launcher-core = { path = "../core" }
+launcher-core = { path = "../core", features = ["http"] }
 launcher-install = { path = "../install" }
 log.workspace = true
 reqwest.workspace = true

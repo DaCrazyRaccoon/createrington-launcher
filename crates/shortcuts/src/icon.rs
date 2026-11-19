@@ -9,12 +9,11 @@ use image::{
     imageops::{self, FilterType},
     DynamicImage, ExtendedColorType, ImageFormat, RgbaImage,
 };
+use launcher_core::{
+    files::{blocking, write_whole},
+    http::client_builder,
+};
 
-const USER_AGENT: &str = concat!(
-    "matejhozlar/createrington-launcher/",
-    env!("CARGO_PKG_VERSION"),
-    " (createrington.com)"
-);
 const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 const ICO_SIZES: [u32; 5] = [256, 64, 48, 32, 16];
@@ -43,10 +42,7 @@ pub struct Icons {
 
 impl Icons {
     pub fn new(dir: impl Into<PathBuf>) -> Result<Self, reqwest::Error> {
-        let http = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .timeout(TIMEOUT)
-            .build()?;
+        let http = client_builder().timeout(TIMEOUT).build()?;
         Ok(Self {
             http,
             dir: dir.into(),
@@ -70,9 +66,8 @@ impl Icons {
             }
         }
         let icon = tokio::task::spawn_blocking(move || icon_bytes(&bytes)).await??;
-        tokio::fs::create_dir_all(&self.dir).await?;
         let path = self.dir.join(format!("{key}.{ICON_EXTENSION}"));
-        write_replacing(&path, &icon).await?;
+        write_replacing(&path, icon).await?;
         Ok(path)
     }
 
@@ -86,7 +81,6 @@ impl Icons {
 
     /// Writes the launcher's own PNG icon into the folder, for a shortcut whose modpack has no picture where the desktop needs an icon file. Answers its path.
     pub async fn bundled(&self, png: &[u8]) -> Result<PathBuf, IconError> {
-        tokio::fs::create_dir_all(&self.dir).await?;
         let path = self.dir.join(BUNDLED_ICON);
         write_replacing(&path, png).await?;
         Ok(path)
@@ -105,10 +99,9 @@ fn icon_bytes(picture: &[u8]) -> Result<Vec<u8>, image::ImageError> {
     }
 }
 
-async fn write_replacing(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let part = path.with_extension("part");
-    tokio::fs::write(&part, bytes).await?;
-    tokio::fs::rename(&part, path).await
+async fn write_replacing(path: &Path, bytes: impl Into<Vec<u8>>) -> std::io::Result<()> {
+    let (path, bytes) = (path.to_owned(), bytes.into());
+    blocking(std::convert::identity, move || write_whole(&path, &bytes)).await
 }
 
 fn squared(picture: DynamicImage) -> RgbaImage {

@@ -4,9 +4,13 @@ pub mod crash;
 pub mod diagnostics;
 pub mod files;
 pub mod format;
+#[cfg(feature = "http")]
+pub mod http;
 pub mod instance;
 pub mod launch;
 pub mod link;
 pub mod notes;
 pub mod startup;
+pub mod state;
+pub mod time;
 pub mod update;

@@ -1,12 +1,10 @@
-use std::{
-    collections::HashMap,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{collections::HashMap, time::SystemTime};
 
 use launcher_api::{
     ContentAge, ContentEnvironment, ContentKind, ContentQuery, ContentSearch, Project, ProjectHit,
     CONTENT_CATEGORIES_MAX,
 };
+use launcher_core::time::seconds_at;
 use serde::Deserialize;
 
 use super::{json_list, pagination, project_of, Modrinth};
@@ -59,10 +57,7 @@ fn environment_facets(environment: ContentEnvironment) -> [Vec<String>; 2] {
 }
 
 pub(super) fn updated_facet(age: ContentAge, now: SystemTime) -> String {
-    let now = now
-        .duration_since(UNIX_EPOCH)
-        .map(|since| since.as_secs())
-        .unwrap_or_default();
+    let now = seconds_at(now);
     format!("modified_timestamp>={}", now.saturating_sub(age.seconds()))
 }
 

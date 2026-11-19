@@ -5,9 +5,10 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+use super::{write_through, Flush, PART_SUFFIX};
+
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const JPEG_SIGNATURE: &[u8] = b"\xff\xd8\xff";
-const TEMP_SUFFIX: &str = ".part";
 const KEY_DIGITS: usize = 16;
 static PARTS: AtomicU64 = AtomicU64::new(0);
 
@@ -150,20 +151,13 @@ impl Kept {
         if !bytes.starts_with(self.signature) {
             return Err(KeepError::Kind);
         }
-        fs::create_dir_all(&self.folder).map_err(KeepError::Write)?;
         let kept = self.path(key);
         let mut part = kept.as_os_str().to_owned();
         part.push(format!(
-            ".{}{TEMP_SUFFIX}",
+            ".{}{PART_SUFFIX}",
             PARTS.fetch_add(1, Ordering::Relaxed)
         ));
-        let part = PathBuf::from(part);
-        fs::write(&part, bytes)
-            .and_then(|()| fs::rename(&part, &kept))
-            .map_err(|error| {
-                let _ = fs::remove_file(&part);
-                KeepError::Write(error)
-            })
+        write_through(Path::new(&part), &kept, bytes, Flush::Later).map_err(KeepError::Write)
     }
 
     /// Keeps `bytes` under `key` unless that key is kept already.
@@ -260,6 +254,31 @@ mod tests {
         fs::write(dir.join(format!("{}.jpg.7.part", one.hex())), b"half").unwrap();
 
         assert_eq!(jpegs.keys(), HashSet::from([one, other]));
+    }
+
+    #[test]
+    fn two_keepers_of_one_key_never_share_a_part() {
+        let dir = Scratch::new("kept-twice");
+        let kept = Kept::data(dir.to_path_buf());
+        let key = Key::of_bytes(b"one key");
+        let keepers: Vec<_> = (0..8u8)
+            .map(|keeper| {
+                let kept = kept.clone();
+                std::thread::spawn(move || {
+                    for _ in 0..20 {
+                        let _ = kept.keep(key, &[keeper; 4096]);
+                    }
+                })
+            })
+            .collect();
+        for keeper in keepers {
+            keeper.join().unwrap();
+        }
+
+        let bytes = kept.read(key).unwrap();
+        assert_eq!(bytes.len(), 4096);
+        assert!(bytes.iter().all(|byte| *byte == bytes[0]));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
     }
 
     #[test]

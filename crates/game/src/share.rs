@@ -77,8 +77,7 @@ impl LogShare {
     }
 
     pub(crate) fn at(upload_url: &str, user_names: Vec<String>) -> Result<Self, reqwest::Error> {
-        let client = reqwest::Client::builder()
-            .user_agent(concat!("CreateringtonLauncher/", env!("CARGO_PKG_VERSION")))
+        let client = launcher_core::http::client_builder()
             .timeout(UPLOAD_TIMEOUT)
             .build()?;
         Ok(Self {
@@ -579,7 +578,7 @@ mod tests {
 
     async fn serve(status: u16, body: &str) -> (LogShare, Site) {
         let site = Site::in_turn([(status, "", body)]).await;
-        let share = LogShare::at(&site.url("/1/log"), vec!["matej".into()]).unwrap();
+        let share = LogShare::at(&site.url("/1/log"), vec!["steve".into()]).unwrap();
         (share, site)
     }
 
@@ -588,7 +587,7 @@ mod tests {
         let dir = Scratch::new("share-ok");
         let log = dir.join("game.log");
         let lines = format!(
-            "Starting Minecraft for matej\nargs [--gameDir, C:\\Users\\matej\\AppData, --accessToken, {TOKEN}]\nStopping!\n"
+            "Starting Minecraft for steve\nargs [--gameDir, C:\\Users\\steve\\AppData, --accessToken, {TOKEN}]\nStopping!\n"
         );
         std::fs::write(&log, lines).unwrap();
         let (share, site) = serve(
@@ -610,7 +609,7 @@ mod tests {
         );
         let sent = format!("{}{}", request.head, request.body_text());
         assert!(!sent.contains(TOKEN));
-        assert!(!sent.contains("matej"));
+        assert!(!sent.contains("steve"));
     }
 
     #[tokio::test]

@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use launcher_core::files::size_of;
+use launcher_core::files::{missing_is_fine, size_of};
 use serde::Serialize;
 
 use crate::{download::PART_SUFFIX, error::InstallError, installers::Shared, java, layout::Layout};
@@ -75,10 +75,7 @@ fn clear_files(layout: &Layout) -> io::Result<()> {
         fs::remove_file(&path)?;
     }
     for folder in kept_folders(layout) {
-        match fs::remove_dir_all(&folder) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-            _ => {}
-        }
+        missing_is_fine(fs::remove_dir_all(&folder))?;
     }
     fs::write(marker(layout), b"")
 }
@@ -89,10 +86,7 @@ pub fn clear_marked_webview(layout: &Layout) -> io::Result<bool> {
     if !marker.exists() {
         return Ok(false);
     }
-    match fs::remove_dir_all(layout.webview()) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-        _ => {}
-    }
+    missing_is_fine(fs::remove_dir_all(layout.webview()))?;
     fs::remove_file(&marker)?;
     Ok(true)
 }
@@ -100,10 +94,7 @@ pub fn clear_marked_webview(layout: &Layout) -> io::Result<bool> {
 /// Removes every Java runtime, so the next install or game start downloads it anew. The caller holds the shared folder with nothing running.
 pub(crate) async fn remove_java(shared: &Shared) -> Result<(), InstallError> {
     let java = shared.layout.shared().join(java::JAVA_DIR);
-    match tokio::fs::remove_dir_all(&java).await {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(InstallError::Disk(error)),
-        _ => Ok(()),
-    }
+    missing_is_fine(tokio::fs::remove_dir_all(&java).await).map_err(InstallError::Disk)
 }
 
 fn marker(layout: &Layout) -> PathBuf {

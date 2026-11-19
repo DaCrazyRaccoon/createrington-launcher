@@ -151,11 +151,7 @@ const CONTENTS_REFRESH_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// How long the cache's word on a project is taken without asking the app again. A logo's address changes when its author uploads a new one.
 pub(crate) const PROJECTS_FRESH_FOR_SECS: u64 = 24 * 60 * 60;
 
-pub(crate) fn seconds_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
-}
+pub(crate) use launcher_core::time::seconds_now;
 
 struct Naming {
     folder_waits: AtomicBool,

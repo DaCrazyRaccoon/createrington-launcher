@@ -3,7 +3,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use launcher_core::{
+    files::{blocking, missing_is_fine},
+    state::{self, Unread},
+};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::fs;
 
@@ -11,18 +15,7 @@ use crate::{
     abandon, download::write_in_place, error::InstallError, hash::Sha1, progress::Progress,
 };
 
-const FORMAT_KEY: &str = "format";
-
-/// A record the launcher writes for itself. Its format number is written into the file, and a file without one counts as format 1.
-pub trait Versioned: Serialize + DeserializeOwned {
-    /// The format this launcher writes, and the newest one it reads.
-    const FORMAT: u32;
-
-    /// Reads a record that was written in an older format. The file itself changes the next time the record is written.
-    fn from_older(_format: u32, json: Value) -> serde_json::Result<Self> {
-        serde_json::from_value(json)
-    }
-}
+pub use launcher_core::state::Versioned;
 
 /// A record in a format that only a newer launcher knows. This launcher does not read it, rewrite it or remove it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,13 +41,6 @@ impl<T> Shared<T> {
     }
 }
 
-#[derive(Serialize)]
-struct Stamped<'a, T> {
-    format: u32,
-    #[serde(flatten)]
-    record: &'a T,
-}
-
 /// One file an install step put on disk, as its record keeps it for later checks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstalledFile {
@@ -66,11 +52,7 @@ pub struct InstalledFile {
 
 /// Records that a part is completely installed, in the format of this launcher. Written last, after every file of the part passed its check.
 pub async fn write<T: Versioned>(path: &Path, record: &T) -> io::Result<()> {
-    let stamped = Stamped {
-        format: T::FORMAT,
-        record,
-    };
-    write_in_place(path, &serde_json::to_vec(&stamped)?).await
+    write_in_place(path, &state::to_compact(record)?).await
 }
 
 /// The record of a completed install. `None` when the marker is missing or unreadable: the part is not installed. A record in a newer format is not read at all.
@@ -114,7 +96,7 @@ pub async fn reread_shared<T: Versioned>(path: &Path) -> Result<Shared<T>, Insta
             newer: true,
         });
     }
-    let record = parse(format, json)
+    let record = state::parse(format, json)
         .map_err(|error| InstallError::Disk(Unread::NotARecord(error).into_io(path)))?;
     Ok(Shared {
         record,
@@ -139,66 +121,28 @@ fn newer<T: Versioned>(path: &Path, format: u32) -> Newer {
     Newer { format }
 }
 
-enum Unread {
-    Io(io::Error),
-    NotARecord(serde_json::Error),
-    NoFormat,
-}
-
-impl Unread {
-    fn warn(&self, path: &Path) {
-        match self {
-            Self::Io(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Self::Io(error) => log::warn!("could not read {}: {error}", path.display()),
-            Self::NotARecord(error) => {
-                log::warn!("{} is not a valid record: {error}", path.display())
-            }
-            Self::NoFormat => log::warn!("{} has no readable format number", path.display()),
-        }
-    }
-
-    fn into_io(self, path: &Path) -> io::Error {
-        let invalid = |what: String| io::Error::new(io::ErrorKind::InvalidData, what);
-        match self {
-            Self::Io(error) => error,
-            Self::NotARecord(error) => {
-                invalid(format!("{} is not a valid record: {error}", path.display()))
-            }
-            Self::NoFormat => invalid(format!("{} has no readable format number", path.display())),
-        }
-    }
-}
-
 async fn stored(path: &Path) -> Option<(u32, Value)> {
     read_stored(path)
         .await
-        .inspect_err(|unread| unread.warn(path))
+        .inspect_err(|unread| warn(path, unread))
         .ok()
 }
 
 async fn read_stored(path: &Path) -> Result<(u32, Value), Unread> {
-    let bytes = fs::read(path).await.map_err(Unread::Io)?;
-    let json: Value = serde_json::from_slice(&bytes).map_err(Unread::NotARecord)?;
-    let format = match json.get(FORMAT_KEY) {
-        None => Some(launcher_core::format::FIRST),
-        Some(format) => format
-            .as_u64()
-            .and_then(|format| u32::try_from(format).ok()),
-    };
-    Ok((format.ok_or(Unread::NoFormat)?, json))
+    let file = path.to_owned();
+    blocking(Unread::Io, move || state::read_stored(&file)).await
 }
 
 fn known<T: Versioned>(path: &Path, format: u32, json: Value) -> Option<T> {
-    parse(format, json)
+    state::parse(format, json)
         .map_err(Unread::NotARecord)
-        .inspect_err(|unread| unread.warn(path))
+        .inspect_err(|unread| warn(path, unread))
         .ok()
 }
 
-fn parse<T: Versioned>(format: u32, json: Value) -> serde_json::Result<T> {
-    match format < T::FORMAT {
-        true => T::from_older(format, json),
-        false => serde_json::from_value(json),
+fn warn(path: &Path, unread: &Unread) {
+    if !unread.is_missing() {
+        log::warn!("{} gave no record: {unread}", path.display());
     }
 }
 
@@ -285,10 +229,7 @@ impl Recorded {
 
 /// Takes the marker away before an installed part is changed. A missing marker is fine.
 pub async fn remove(path: &Path) -> io::Result<()> {
-    match fs::remove_file(path).await {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
+    missing_is_fine(fs::remove_file(path).await)
 }
 
 #[cfg(test)]
@@ -298,7 +239,6 @@ mod tests {
     use launcher_testing::Scratch;
 
     use super::*;
-    use crate::download::part_path;
 
     const CHECKED_FILES: usize = 256;
     const CHECKED_FILE_BYTES: usize = 256 * 1024;
@@ -361,7 +301,7 @@ mod tests {
         assert_eq!(read::<Record>(&path).await, Ok(None));
         write(&path, &record()).await.unwrap();
         assert_eq!(read::<Record>(&path).await, Ok(Some(record())));
-        assert!(!part_path(&path).exists());
+        assert!(!launcher_core::files::part_of(&path).exists());
     }
 
     #[tokio::test]

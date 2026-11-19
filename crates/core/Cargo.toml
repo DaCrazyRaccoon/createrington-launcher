@@ -9,11 +9,13 @@ workspace = true
 
 [features]
 bindings = ["dep:ts-rs"]
+http = ["dep:reqwest"]
 
 [dependencies]
 jiff.workspace = true
 log.workspace = true
 os_info = { version = "3", default-features = false }
+reqwest = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

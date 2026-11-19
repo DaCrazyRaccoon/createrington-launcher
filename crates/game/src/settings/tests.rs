@@ -48,7 +48,7 @@ async fn saved_settings_are_loaded_again() {
     save(&path, &chosen).await.unwrap();
 
     assert_eq!(load::<InstanceSettings>(&path).await, chosen);
-    assert!(!part_of(&path).exists());
+    assert!(!launcher_core::files::part_of(&path).exists());
 }
 
 #[tokio::test]
@@ -310,7 +310,7 @@ async fn file_that_could_not_replace_the_settings_is_not_left_behind() {
     let saved = save(&path, &LauncherSettings::default()).await;
 
     assert!(saved.is_err());
-    assert!(!part_of(&path).exists());
+    assert!(!launcher_core::files::part_of(&path).exists());
 }
 
 #[tokio::test]

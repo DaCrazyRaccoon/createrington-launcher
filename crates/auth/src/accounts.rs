@@ -1,14 +1,10 @@
-use std::{fs, io, path::PathBuf};
+use std::{collections::HashMap, path::PathBuf};
 
+use launcher_core::state::{self, Versioned};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
-use crate::{
-    error::StoreError,
-    membership::{plain_uuid, write_whole},
-    minecraft::Profile,
-};
-
-const FORMAT: u32 = 1;
+use crate::{error::StoreError, membership::plain_uuid, minecraft::Profile};
 
 /// One Minecraft account signed in on this machine, as the window lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,13 +31,39 @@ impl From<&Profile> for Account {
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Accounts {
-    #[serde(default = "launcher_core::format::first")]
-    #[cfg_attr(feature = "bindings", ts(skip))]
-    format: u32,
     #[serde(default)]
     pub active: Option<String>,
     #[serde(default)]
     pub accounts: Vec<Account>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Stored {
+    #[serde(default = "launcher_core::format::first", skip_serializing)]
+    format: u32,
+    #[serde(default)]
+    active: Option<String>,
+    #[serde(default)]
+    accounts: Vec<StoredAccount>,
+    #[serde(flatten)]
+    unknown: Map<String, Value>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct StoredAccount {
+    #[serde(flatten)]
+    account: Account,
+    #[serde(flatten)]
+    unknown: Map<String, Value>,
+}
+
+impl Versioned for Stored {
+    const FORMAT: u32 = 1;
+
+    fn written_in(&self) -> u32 {
+        self.format
+    }
 }
 
 impl Accounts {
@@ -118,7 +140,7 @@ pub trait AccountStore: Send + Sync + 'static {
     fn save(&self, accounts: &Accounts) -> Result<(), StoreError>;
 }
 
-/// A JSON file in the launcher's data folder. It holds names and UUIDs only: the tokens stay in the vault.
+/// A JSON file in the launcher's data folder. It holds names and UUIDs only: the tokens stay in the vault. What a newer launcher wrote into it, about the list or about one account, stays in the file and never reaches the list this launcher works with.
 pub struct AccountsFile {
     path: PathBuf,
 }
@@ -131,39 +153,50 @@ impl AccountsFile {
 
 impl AccountStore for AccountsFile {
     fn load(&self) -> Result<Accounts, StoreError> {
-        let json = match fs::read(&self.path) {
-            Ok(json) => json,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Accounts::default()),
-            Err(error) => return Err(StoreError::File(Box::new(error))),
+        let stored: Stored =
+            state::read_to_change(&self.path).map_err(|error| StoreError::File(Box::new(error)))?;
+        let mut accounts = Accounts {
+            active: stored.active,
+            accounts: stored
+                .accounts
+                .into_iter()
+                .map(|stored| stored.account)
+                .collect(),
         };
-        match serde_json::from_slice::<Accounts>(&json) {
-            Ok(mut accounts) => {
-                if accounts.active_account().is_none() {
-                    accounts.active = None;
-                }
-                Ok(accounts)
-            }
-            Err(error) => {
-                log::warn!(
-                    "{} is not valid, starting over: {error}",
-                    self.path.display()
-                );
-                Ok(Accounts::default())
-            }
+        if accounts.active_account().is_none() {
+            accounts.active = None;
         }
+        Ok(accounts)
     }
 
     fn save(&self, accounts: &Accounts) -> Result<(), StoreError> {
-        let accounts = Accounts {
-            format: accounts.format.max(FORMAT),
-            ..accounts.clone()
+        let before: Stored = state::read(&self.path).ok().flatten().unwrap_or_default();
+        let mut kept: HashMap<String, Map<String, Value>> = before
+            .accounts
+            .into_iter()
+            .map(|stored| (stored.account.uuid, stored.unknown))
+            .collect();
+        let stored = Stored {
+            format: before.format,
+            active: accounts.active.clone(),
+            accounts: accounts
+                .accounts
+                .iter()
+                .map(|account| StoredAccount {
+                    unknown: kept.remove(&account.uuid).unwrap_or_default(),
+                    account: account.clone(),
+                })
+                .collect(),
+            unknown: before.unknown,
         };
-        write_whole(&self.path, &accounts).map_err(|error| StoreError::File(Box::new(error)))
+        state::write(&self.path, &stored).map_err(|error| StoreError::File(Box::new(error)))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use launcher_testing::Scratch;
 
     use super::*;
@@ -281,6 +314,67 @@ mod tests {
 
         fs::write(&path, b"{\"accounts\":").unwrap();
         assert_eq!(AccountsFile::at(&path).load().unwrap(), Accounts::default());
+    }
+
+    #[test]
+    fn a_list_that_holds_nothing_valid_is_kept_aside_before_a_new_one_is_written() {
+        let scratch = Scratch::new("aside");
+        let path = scratch.join("data").join("accounts.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, b"{\"accounts\":").unwrap();
+        let file = AccountsFile::at(&path);
+
+        assert_eq!(file.load().unwrap(), Accounts::default());
+        file.save(&listing(&["a"], "a")).unwrap();
+
+        let kept = scratch.join("data").join("accounts.json.broken");
+        assert_eq!(fs::read(kept).unwrap(), b"{\"accounts\":");
+        assert_eq!(file.load().unwrap().accounts, [account("a")]);
+    }
+
+    #[test]
+    fn what_a_newer_launcher_wrote_about_the_list_and_an_account_is_written_back() {
+        let scratch = Scratch::new("newer");
+        let path = scratch.join("data").join("accounts.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            br#"{"format":3,"active":"a","lastSwitch":1790000000,"accounts":[
+                {"uuid":"a","name":"A","skinUrl":null,"cape":"migrator"},
+                {"uuid":"b","name":"B","skinUrl":null}]}"#,
+        )
+        .unwrap();
+        let file = AccountsFile::at(&path);
+
+        let mut accounts = file.load().unwrap();
+        assert_eq!(
+            serde_json::to_value(&accounts).unwrap(),
+            serde_json::json!({
+                "active": "a",
+                "accounts": [
+                    {"uuid": "a", "name": "A", "skinUrl": null},
+                    {"uuid": "b", "name": "B", "skinUrl": null},
+                ],
+            }),
+            "the window gets what its types name and nothing else"
+        );
+        accounts.keep(Account {
+            name: "Renamed".into(),
+            ..account("a")
+        });
+        accounts.remove("b", None);
+        file.save(&accounts).unwrap();
+
+        let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({
+                "format": 3,
+                "active": "a",
+                "lastSwitch": 1790000000,
+                "accounts": [{"uuid": "a", "name": "Renamed", "skinUrl": null, "cape": "migrator"}],
+            })
+        );
     }
 
     #[test]

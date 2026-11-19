@@ -8,7 +8,9 @@ use super::{
     account_entry, TokenStore, Vault, APP_ACCOUNT, MICROSOFT_ACCOUNT, MINECRAFT_ACCOUNT,
     XBOX_ACCOUNT, XSTS_ACCOUNT,
 };
-use crate::{error::StoreError, membership::write_bytes_whole};
+use launcher_core::files::write_whole;
+
+use crate::error::StoreError;
 
 pub(crate) trait Protection: Send + Sync + 'static {
     fn protect(&self, plain: &[u8]) -> io::Result<Vec<u8>>;
@@ -102,7 +104,7 @@ struct ProtectedFile<P> {
 impl<P: Protection> ProtectedFile<P> {
     fn write(&self, token: &str) -> Result<(), StoreError> {
         let protected = self.protection.protect(token.as_bytes()).map_err(failed)?;
-        write_bytes_whole(&self.path, &protected).map_err(failed)
+        write_whole(&self.path, &protected).map_err(failed)
     }
 
     fn take_earlier(&self) -> Option<String> {

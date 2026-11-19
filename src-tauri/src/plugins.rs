@@ -3,7 +3,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         OnceLock,
     },
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 use launcher_auth::Membership;
@@ -11,6 +11,7 @@ use launcher_core::{
     crash::CrashNote,
     instance::{self, Claim},
     launch::LaunchRequest,
+    time::seconds_now,
 };
 use tauri::{plugin::TauriPlugin, AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
@@ -141,10 +142,7 @@ pub(crate) fn log_panics() {
     std::panic::set_hook(Box::new(move |panic| {
         log::error!("launcher crashed: {panic}");
         if let Some(note) = CRASH_NOTE.get() {
-            let at = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |since| since.as_secs());
-            if let Err(error) = note.record(&panic.to_string(), at) {
+            if let Err(error) = note.record(&panic.to_string(), seconds_now()) {
                 log::error!("could not note the crash for the next start: {error}");
             }
         }

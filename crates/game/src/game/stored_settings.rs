@@ -1,10 +1,7 @@
-use std::{
-    io,
-    path::PathBuf,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{io, path::PathBuf};
 
 use launcher_api::ReleaseLevel;
+use launcher_core::time::seconds_now;
 use launcher_install::Instance;
 
 use super::{Game, Playtime, StartSettings, WindowSettings};
@@ -287,12 +284,6 @@ impl Game {
         }
         save_own(instance, own).await
     }
-}
-
-pub(super) fn seconds_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
 }
 
 pub(crate) fn settings_of(instance: &Instance) -> PathBuf {

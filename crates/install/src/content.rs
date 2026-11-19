@@ -13,6 +13,7 @@ use crate::{
     hash::Sha1,
     inspect,
     layout::safe_relative,
+    manage::is_gone,
     marker::{self, Versioned},
     pack::{key, toggled, PackRecord, DISABLED_SUFFIX},
 };
@@ -395,10 +396,6 @@ fn is_content(folder: PackFolder, kind: EntryKind, name: &str) -> bool {
         (_, EntryKind::File) => lower.ends_with(".zip"),
         (_, EntryKind::Folder) => true,
     }
-}
-
-fn is_gone(error: &io::Error) -> bool {
-    error.kind() == io::ErrorKind::NotFound
 }
 
 fn recorded_one(claims: &[Claim], known: &Known) -> usize {

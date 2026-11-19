@@ -1,5 +1,6 @@
 use std::{
     collections::{hash_map::Entry, HashMap},
+    convert::identity,
     fmt, io,
     path::{Path, PathBuf},
     sync::Arc,
@@ -7,7 +8,7 @@ use std::{
 };
 
 use launcher_api::{AppSession, Build, ContentFile, PackFileSource};
-use launcher_core::files::is_plain_name;
+use launcher_core::files::{self, blocking, is_plain_name};
 use reqwest::Url;
 use serde::Serialize;
 use tokio::{fs, task::JoinError};
@@ -23,13 +24,10 @@ pub use fetch::Downloader;
 
 const FAILED_FILES_LIMIT: usize = 8;
 const MISMATCH_RETRIES: u32 = 1;
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 const LEAST_PACE: u64 = 1024;
 const PACE_WINDOW: Duration = Duration::from_secs(60);
 pub(crate) const PART_SUFFIX: &str = ".part";
-const MOVE_ATTEMPTS: u32 = 5;
-const MOVE_WAIT: Duration = Duration::from_millis(200);
 const REDIRECT_LIMIT: usize = 5;
 const CURSEFORGE_HOSTS: [&str; 2] = ["edge.forgecdn.net", "mediafilez.forgecdn.net"];
 const MODRINTH_HOSTS: [&str; 1] = ["cdn.modrinth.com"];
@@ -373,30 +371,14 @@ pub(crate) fn part_path(path: &Path) -> PathBuf {
 }
 
 pub(crate) async fn move_into_place(part: &Path, path: &Path) -> io::Result<()> {
-    let mut attempt = 1;
-    loop {
-        match fs::rename(part, path).await {
-            Err(error) if attempt < MOVE_ATTEMPTS => {
-                log::warn!(
-                    "could not move {} into place, trying again: {error}",
-                    path.display()
-                );
-                attempt += 1;
-                tokio::time::sleep(MOVE_WAIT).await;
-            }
-            result => return result,
-        }
-    }
+    let (part, path) = (part.to_owned(), path.to_owned());
+    blocking(identity, move || files::move_into_place(&part, &path)).await
 }
 
 /// Writes a whole file so that it is either complete at `path` or not there at all.
 pub(crate) async fn write_in_place(path: &Path, contents: &[u8]) -> io::Result<()> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder).await?;
-    }
-    let part = part_path(path);
-    fs::write(&part, contents).await?;
-    move_into_place(&part, path).await
+    let (path, contents) = (path.to_owned(), contents.to_vec());
+    blocking(identity, move || files::write_whole(&path, &contents)).await
 }
 
 pub(crate) fn path_key(path: &Path) -> PathBuf {

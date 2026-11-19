@@ -3,7 +3,6 @@ use std::{
     fs::Metadata,
     io,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use launcher_api::{Project, ProjectSource};
@@ -507,15 +506,6 @@ async fn is_empty_folder(folder: &Path) -> bool {
         Ok(mut entries) => matches!(entries.next_entry().await, Ok(None)),
         Err(_) => false,
     }
-}
-
-fn now() -> u64 {
-    seconds(SystemTime::now())
-}
-
-fn seconds(time: SystemTime) -> u64 {
-    time.duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
 }
 
 fn folder_name(name: &str) -> String {

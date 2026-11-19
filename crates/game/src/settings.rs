@@ -1,11 +1,16 @@
 use std::{
+    convert::identity,
     io,
     path::{Path, PathBuf},
 };
 
 use launcher_api::ReleaseLevel;
+use launcher_core::{
+    files::{blocking, missing_is_fine, write_whole},
+    state::{self, Unread, Versioned},
+};
 use launcher_install::{InstanceId, ParallelDownloads};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::fs;
 
@@ -20,14 +25,12 @@ use crate::{
 
 const FORMAT: u32 = 1;
 
-pub(crate) trait Stored: DeserializeOwned + Default {
-    fn in_this_format(self) -> Self;
-}
+pub(crate) trait Stored: Versioned + Default + Send + 'static {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct LauncherSettings {
-    #[serde(default = "launcher_core::format::first")]
+    #[serde(default = "launcher_core::format::first", skip_serializing)]
     pub format: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory_mb: Option<u64>,
@@ -337,19 +340,20 @@ impl LauncherSettings {
     }
 }
 
-impl Stored for LauncherSettings {
-    fn in_this_format(self) -> Self {
-        Self {
-            format: self.format.max(FORMAT),
-            ..self
-        }
+impl Versioned for LauncherSettings {
+    const FORMAT: u32 = FORMAT;
+
+    fn written_in(&self) -> u32 {
+        self.format
     }
 }
+
+impl Stored for LauncherSettings {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct InstanceSettings {
-    #[serde(default = "launcher_core::format::first")]
+    #[serde(default = "launcher_core::format::first", skip_serializing)]
     pub format: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub custom_memory_mb: Option<u64>,
@@ -515,14 +519,15 @@ impl InstanceSettings {
     }
 }
 
-impl Stored for InstanceSettings {
-    fn in_this_format(self) -> Self {
-        Self {
-            format: self.format.max(FORMAT),
-            ..self
-        }
+impl Versioned for InstanceSettings {
+    const FORMAT: u32 = FORMAT;
+
+    fn written_in(&self) -> u32 {
+        self.format
     }
 }
+
+impl Stored for InstanceSettings {}
 
 const TYPED_BY_THE_PLAYER: [&str; 5] = [
     "extraJvmFlags",
@@ -545,15 +550,6 @@ pub(crate) fn redacted(text: &str) -> Option<String> {
     serde_json::to_string_pretty(&stored).ok()
 }
 
-pub(crate) fn part_of(path: &Path) -> PathBuf {
-    path.with_extension(format!("json.{}.part", std::process::id()))
-}
-
-enum Unreadable {
-    Io(io::Error),
-    Invalid,
-}
-
 /// The settings in this file, or the defaults when there is none. A file that is there but cannot be read or is not valid counts as the defaults, for a reader that only shows them.
 pub(crate) async fn load<T: Stored>(path: &Path) -> T {
     read(path).await.unwrap_or_default()
@@ -566,92 +562,55 @@ pub(crate) async fn load_readable<T: Stored>(path: &Path) -> Option<T> {
 
 /// The settings a change the player asked for starts from: the stored ones, the defaults when there is no file or it holds nothing valid, and the error when the file is there but could not be read, so the change never replaces settings it did not see. A file that holds nothing valid is set aside first, so the change does not replace what the player wrote in it.
 pub(crate) async fn load_to_change<T: Stored>(path: &Path) -> io::Result<T> {
-    match read(path).await {
-        Ok(settings) => Ok(settings),
-        Err(Unreadable::Invalid) => {
-            set_aside(path).await?;
-            Ok(T::default())
-        }
-        Err(Unreadable::Io(error)) => Err(error),
-    }
+    let file = path.to_owned();
+    blocking(identity, move || state::read_to_change(&file)).await
 }
 
 /// The settings a write the player did not ask for starts from: the stored ones, the defaults when there is no file, and the error when the file is there but could not be read or holds nothing valid. Such a file stays where it is.
 pub(crate) async fn load_untouched<T: Stored>(path: &Path) -> io::Result<T> {
-    match read(path).await {
-        Ok(settings) => Ok(settings),
-        Err(Unreadable::Invalid) => Err(io::ErrorKind::InvalidData.into()),
-        Err(Unreadable::Io(error)) => Err(error),
-    }
+    read(path).await.map_err(|unread| unread.into_io(path))
 }
 
 /// The settings at the launcher's start, the defaults when there are none, and where the file was set aside when it held nothing valid.
 pub(crate) async fn load_at_start<T: Stored>(path: &Path) -> (T, Option<PathBuf>) {
     match read(path).await {
         Ok(settings) => (settings, None),
-        Err(Unreadable::Invalid) => match set_aside(path).await {
+        Err(unread) if unread.is_invalid() => match set_aside(path).await {
             Ok(kept) => (T::default(), Some(kept)),
             Err(error) => {
                 log::warn!("could not set {} aside: {error}", path.display());
                 (T::default(), None)
             }
         },
-        Err(Unreadable::Io(_)) => (T::default(), None),
+        Err(_) => (T::default(), None),
     }
-}
-
-fn broken_of(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".broken");
-    path.with_file_name(name)
 }
 
 async fn set_aside(path: &Path) -> io::Result<PathBuf> {
-    let kept = broken_of(path);
-    fs::rename(path, &kept).await?;
-    log::warn!(
-        "{} holds no valid settings, it is kept as {} and the defaults apply",
-        path.display(),
-        kept.display()
-    );
-    Ok(kept)
+    let file = path.to_owned();
+    blocking(identity, move || state::set_aside(&file)).await
 }
 
-async fn read<T: Stored>(path: &Path) -> Result<T, Unreadable> {
-    let json = match fs::read(path).await {
-        Ok(json) => json,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
-        Err(error) => {
-            log::warn!("could not read {}: {error}", path.display());
-            return Err(Unreadable::Io(error));
+async fn read<T: Stored>(path: &Path) -> Result<T, Unread> {
+    let file = path.to_owned();
+    let read = blocking(Unread::Io, move || state::read::<T>(&file)).await;
+    match read {
+        Ok(settings) => Ok(settings.unwrap_or_default()),
+        Err(unread) => {
+            log::warn!("{} gave no settings: {unread}", path.display());
+            Err(unread)
         }
-    };
-    serde_json::from_slice(&json)
-        .map(T::in_this_format)
-        .map_err(|error| {
-            log::warn!("{} is not valid: {error}", path.display());
-            Unreadable::Invalid
-        })
+    }
 }
 
-pub(crate) async fn save<T: Serialize>(path: &Path, settings: &T) -> io::Result<()> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder).await?;
-    }
-    let part = part_of(path);
-    fs::write(&part, serde_json::to_vec_pretty(settings)?).await?;
-    if let Err(error) = fs::rename(&part, path).await {
-        let _ = fs::remove_file(&part).await;
-        return Err(error);
-    }
-    Ok(())
+pub(crate) async fn save<T: Versioned>(path: &Path, settings: &T) -> io::Result<()> {
+    let bytes = state::to_pretty(settings)?;
+    let file = path.to_owned();
+    blocking(identity, move || write_whole(&file, &bytes)).await
 }
 
 pub(crate) async fn remove(path: &Path) -> io::Result<()> {
-    match fs::remove_file(path).await {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
+    missing_is_fine(fs::remove_file(path).await)
 }
 
 #[cfg(test)]
