@@ -1,4 +1,4 @@
-use std::{mem, path::PathBuf};
+use std::{collections::HashMap, path::PathBuf};
 
 use launcher_core::state::{self, Versioned};
 use serde::{Deserialize, Serialize};
@@ -14,10 +14,6 @@ pub struct Account {
     pub uuid: String,
     pub name: String,
     pub skin_url: Option<String>,
-    /// What a newer launcher keeps about the account, so that this one writes it back.
-    #[serde(flatten)]
-    #[cfg_attr(feature = "bindings", ts(skip))]
-    pub unknown: Map<String, Value>,
 }
 
 impl From<&Profile> for Account {
@@ -26,7 +22,6 @@ impl From<&Profile> for Account {
             uuid: plain_uuid(&profile.uuid),
             name: profile.name.clone(),
             skin_url: profile.skin_url.clone(),
-            unknown: Map::new(),
         }
     }
 }
@@ -36,19 +31,34 @@ impl From<&Profile> for Account {
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Accounts {
-    #[serde(default = "launcher_core::format::first", skip_serializing)]
-    #[cfg_attr(feature = "bindings", ts(skip))]
-    format: u32,
     #[serde(default)]
     pub active: Option<String>,
     #[serde(default)]
     pub accounts: Vec<Account>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Stored {
+    #[serde(default = "launcher_core::format::first", skip_serializing)]
+    format: u32,
+    #[serde(default)]
+    active: Option<String>,
+    #[serde(default)]
+    accounts: Vec<StoredAccount>,
     #[serde(flatten)]
-    #[cfg_attr(feature = "bindings", ts(skip))]
     unknown: Map<String, Value>,
 }
 
-impl Versioned for Accounts {
+#[derive(Serialize, Deserialize)]
+struct StoredAccount {
+    #[serde(flatten)]
+    account: Account,
+    #[serde(flatten)]
+    unknown: Map<String, Value>,
+}
+
+impl Versioned for Stored {
     const FORMAT: u32 = 1;
 
     fn written_in(&self) -> u32 {
@@ -89,10 +99,7 @@ impl Accounts {
             .iter_mut()
             .find(|listed| listed.uuid == account.uuid)
         {
-            Some(listed) => {
-                let unknown = mem::take(&mut listed.unknown);
-                *listed = Account { unknown, ..account };
-            }
+            Some(listed) => *listed = account,
             None => self.accounts.push(account),
         }
     }
@@ -133,7 +140,7 @@ pub trait AccountStore: Send + Sync + 'static {
     fn save(&self, accounts: &Accounts) -> Result<(), StoreError>;
 }
 
-/// A JSON file in the launcher's data folder. It holds names and UUIDs only: the tokens stay in the vault.
+/// A JSON file in the launcher's data folder. It holds names and UUIDs only: the tokens stay in the vault. What a newer launcher wrote into it, about the list or about one account, stays in the file and never reaches the list this launcher works with.
 pub struct AccountsFile {
     path: PathBuf,
 }
@@ -146,8 +153,16 @@ impl AccountsFile {
 
 impl AccountStore for AccountsFile {
     fn load(&self) -> Result<Accounts, StoreError> {
-        let mut accounts: Accounts =
+        let stored: Stored =
             state::read_to_change(&self.path).map_err(|error| StoreError::File(Box::new(error)))?;
+        let mut accounts = Accounts {
+            active: stored.active,
+            accounts: stored
+                .accounts
+                .into_iter()
+                .map(|stored| stored.account)
+                .collect(),
+        };
         if accounts.active_account().is_none() {
             accounts.active = None;
         }
@@ -155,7 +170,26 @@ impl AccountStore for AccountsFile {
     }
 
     fn save(&self, accounts: &Accounts) -> Result<(), StoreError> {
-        state::write(&self.path, accounts).map_err(|error| StoreError::File(Box::new(error)))
+        let before: Stored = state::read(&self.path).ok().flatten().unwrap_or_default();
+        let mut kept: HashMap<String, Map<String, Value>> = before
+            .accounts
+            .into_iter()
+            .map(|stored| (stored.account.uuid, stored.unknown))
+            .collect();
+        let stored = Stored {
+            format: before.format,
+            active: accounts.active.clone(),
+            accounts: accounts
+                .accounts
+                .iter()
+                .map(|account| StoredAccount {
+                    unknown: kept.remove(&account.uuid).unwrap_or_default(),
+                    account: account.clone(),
+                })
+                .collect(),
+            unknown: before.unknown,
+        };
+        state::write(&self.path, &stored).map_err(|error| StoreError::File(Box::new(error)))
     }
 }
 
@@ -172,7 +206,6 @@ mod tests {
             uuid: uuid.into(),
             name: uuid.to_uppercase(),
             skin_url: None,
-            unknown: Map::new(),
         }
     }
 
@@ -314,6 +347,17 @@ mod tests {
         let file = AccountsFile::at(&path);
 
         let mut accounts = file.load().unwrap();
+        assert_eq!(
+            serde_json::to_value(&accounts).unwrap(),
+            serde_json::json!({
+                "active": "a",
+                "accounts": [
+                    {"uuid": "a", "name": "A", "skinUrl": null},
+                    {"uuid": "b", "name": "B", "skinUrl": null},
+                ],
+            }),
+            "the window gets what its types name and nothing else"
+        );
         accounts.keep(Account {
             name: "Renamed".into(),
             ..account("a")
