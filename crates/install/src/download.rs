@@ -370,7 +370,6 @@ pub(crate) fn part_path(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// Moves a finished file into its place, trying again when the move is refused.
 pub(crate) async fn move_into_place(part: &Path, path: &Path) -> io::Result<()> {
     let (part, path) = (part.to_owned(), path.to_owned());
     blocking(identity, move || files::move_into_place(&part, &path)).await
