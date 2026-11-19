@@ -328,14 +328,9 @@ impl<'a> ContentImport<'a> {
             .filter(|key| !projects.contains_key(key))
             .collect();
         if !missing.is_empty() {
-            match cache.lookup(missing).await {
-                Ok(cached) => {
-                    for cached in cached {
-                        let key = (cached.project.source.clone(), cached.project.id.clone());
-                        projects.insert(key, cached.project);
-                    }
-                }
-                Err(error) => log::warn!("the project cache did not answer: {error}"),
+            for cached in cache.lookup(missing).await {
+                let key = (cached.project.source.clone(), cached.project.id.clone());
+                projects.insert(key, cached.project);
             }
         }
         let inspected =

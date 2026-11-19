@@ -143,8 +143,7 @@ async fn record_from_before_gets_its_projects_and_sources_from_the_app_without_a
         .unwrap();
     let cached = cache
         .lookup(vec![(ProjectSource::Curseforge, "1011".into())])
-        .await
-        .unwrap();
+        .await;
     assert_eq!(cached[0].project.name, "Project create.jar");
 
     let after = record(&instance).await.unwrap().unwrap();

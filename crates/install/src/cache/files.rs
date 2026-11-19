@@ -6,7 +6,7 @@ use rusqlite::{params, OptionalExtension};
 use crate::{
     content::Identified,
     inspect::{FileInfo, INSPECTOR_VERSION},
-    sqlite::{now, DbError},
+    sqlite::now,
 };
 
 use super::{joined_ids, listed_ids, source_named, ProjectCache};
@@ -88,40 +88,36 @@ pub(crate) struct IdentityAnswer {
 }
 
 impl ProjectCache {
-    /// What every file of the instance at `instance` said about itself when this inspector last read it. What an older inspector read is left out.
-    pub async fn lookup_inspections(
-        &self,
-        instance: &str,
-    ) -> Result<Vec<CachedInspection>, DbError> {
+    /// What every file of the instance at `instance` said about itself when this inspector last read it. What an older inspector read is left out. A cache that fails is logged and answers with nothing.
+    pub async fn lookup_inspections(&self, instance: &str) -> Vec<CachedInspection> {
         let instance = instance.to_owned();
-        self.db
-            .blocking(move |connection| {
-                let mut lookup = connection.prepare(LOOKUP_INSPECTIONS)?;
-                let rows = lookup.query_map(params![instance, INSPECTOR_VERSION], |row| {
-                    let size: i64 = row.get(1)?;
-                    let modified: i64 = row.get(2)?;
-                    let other_mod_ids: String = row.get(10)?;
-                    let requires: String = row.get(11)?;
-                    Ok(CachedInspection {
-                        path: row.get(0)?,
-                        size: u64::try_from(size).unwrap_or_default(),
-                        modified: u64::try_from(modified).unwrap_or_default(),
-                        info: FileInfo {
-                            name: row.get(3)?,
-                            mod_id: row.get(4)?,
-                            version: row.get(5)?,
-                            author: row.get(6)?,
-                            summary: row.get(7)?,
-                            logo: row.get(8)?,
-                            homepage: row.get(9)?,
-                            other_mod_ids: listed_ids(&other_mod_ids),
-                            requires: listed_ids(&requires),
-                        },
-                    })
-                })?;
-                rows.collect()
-            })
-            .await
+        self.read(move |connection| {
+            let mut lookup = connection.prepare(LOOKUP_INSPECTIONS)?;
+            let rows = lookup.query_map(params![instance, INSPECTOR_VERSION], |row| {
+                let size: i64 = row.get(1)?;
+                let modified: i64 = row.get(2)?;
+                let other_mod_ids: String = row.get(10)?;
+                let requires: String = row.get(11)?;
+                Ok(CachedInspection {
+                    path: row.get(0)?,
+                    size: u64::try_from(size).unwrap_or_default(),
+                    modified: u64::try_from(modified).unwrap_or_default(),
+                    info: FileInfo {
+                        name: row.get(3)?,
+                        mod_id: row.get(4)?,
+                        version: row.get(5)?,
+                        author: row.get(6)?,
+                        summary: row.get(7)?,
+                        logo: row.get(8)?,
+                        homepage: row.get(9)?,
+                        other_mod_ids: listed_ids(&other_mod_ids),
+                        requires: listed_ids(&requires),
+                    },
+                })
+            })?;
+            rows.collect()
+        })
+        .await
     }
 
     /// Keeps what these files of the instance at `instance` said about themselves, notes that every file among `listed` is still there, and forgets every other file of the instance. A cache that fails is logged.
@@ -181,27 +177,26 @@ impl ProjectCache {
         }
     }
 
-    /// The hashes of every file of the instance at `instance` as they were last read.
-    pub(crate) async fn lookup_hashes(&self, instance: &str) -> Result<Vec<CachedHashes>, DbError> {
+    /// The hashes of every file of the instance at `instance` as they were last read. A cache that fails is logged and answers with nothing.
+    pub(crate) async fn lookup_hashes(&self, instance: &str) -> Vec<CachedHashes> {
         let instance = instance.to_owned();
-        self.db
-            .blocking(move |connection| {
-                let mut lookup = connection.prepare(LOOKUP_HASHES)?;
-                let rows = lookup.query_map(params![instance], |row| {
-                    let size: i64 = row.get(1)?;
-                    let modified: i64 = row.get(2)?;
-                    let fingerprint: i64 = row.get(4)?;
-                    Ok(CachedHashes {
-                        path: row.get(0)?,
-                        size: u64::try_from(size).unwrap_or_default(),
-                        modified: u64::try_from(modified).unwrap_or_default(),
-                        sha1: row.get(3)?,
-                        fingerprint: u32::try_from(fingerprint).unwrap_or_default(),
-                    })
-                })?;
-                rows.collect()
-            })
-            .await
+        self.read(move |connection| {
+            let mut lookup = connection.prepare(LOOKUP_HASHES)?;
+            let rows = lookup.query_map(params![instance], |row| {
+                let size: i64 = row.get(1)?;
+                let modified: i64 = row.get(2)?;
+                let fingerprint: i64 = row.get(4)?;
+                Ok(CachedHashes {
+                    path: row.get(0)?,
+                    size: u64::try_from(size).unwrap_or_default(),
+                    modified: u64::try_from(modified).unwrap_or_default(),
+                    sha1: row.get(3)?,
+                    fingerprint: u32::try_from(fingerprint).unwrap_or_default(),
+                })
+            })?;
+            rows.collect()
+        })
+        .await
     }
 
     /// Keeps the hashes of these files of the instance at `instance`, notes that every file among `listed` still needs them, and forgets every other file of the instance. A cache that fails is logged.
@@ -252,53 +247,47 @@ impl ProjectCache {
         }
     }
 
-    /// What the sites last said these hashes are. A hash never asked about is left out.
-    pub(crate) async fn lookup_identities(
-        &self,
-        sha1s: Vec<String>,
-    ) -> Result<Vec<CachedIdentity>, DbError> {
+    /// What the sites last said these hashes are. A hash never asked about is left out. A cache that fails is logged and answers with nothing.
+    pub(crate) async fn lookup_identities(&self, sha1s: Vec<String>) -> Vec<CachedIdentity> {
         if sha1s.is_empty() {
-            return Ok(Vec::new());
+            return Vec::new();
         }
-        self.db
-            .blocking(move |connection| {
-                let mut lookup = connection.prepare(LOOKUP_IDENTITY)?;
-                let mut found = Vec::new();
-                for sha1 in sha1s {
-                    let row = lookup
-                        .query_row(params![sha1], |row| {
-                            let source: Option<String> = row.get(0)?;
-                            let project_id: Option<String> = row.get(1)?;
-                            let file_id: Option<String> = row.get(2)?;
-                            let unknown_on: String = row.get(3)?;
-                            let seen_at: i64 = row.get(4)?;
-                            let identified = match (source, project_id, file_id) {
-                                (Some(source), Some(project_id), Some(file_id)) => {
-                                    Some(Identified {
-                                        source: source_named(source),
-                                        project_id,
-                                        file_id,
-                                    })
-                                }
-                                _ => None,
-                            };
-                            Ok(CachedIdentity {
-                                sha1: sha1.clone(),
-                                identified,
-                                unknown_on: unknown_on
-                                    .split(',')
-                                    .filter(|name| !name.is_empty())
-                                    .map(|name| source_named(name.to_owned()))
-                                    .collect(),
-                                seen_at: u64::try_from(seen_at).unwrap_or_default(),
-                            })
+        self.read(move |connection| {
+            let mut lookup = connection.prepare(LOOKUP_IDENTITY)?;
+            let mut found = Vec::new();
+            for sha1 in sha1s {
+                let row = lookup
+                    .query_row(params![sha1], |row| {
+                        let source: Option<String> = row.get(0)?;
+                        let project_id: Option<String> = row.get(1)?;
+                        let file_id: Option<String> = row.get(2)?;
+                        let unknown_on: String = row.get(3)?;
+                        let seen_at: i64 = row.get(4)?;
+                        let identified = match (source, project_id, file_id) {
+                            (Some(source), Some(project_id), Some(file_id)) => Some(Identified {
+                                source: source_named(source),
+                                project_id,
+                                file_id,
+                            }),
+                            _ => None,
+                        };
+                        Ok(CachedIdentity {
+                            sha1: sha1.clone(),
+                            identified,
+                            unknown_on: unknown_on
+                                .split(',')
+                                .filter(|name| !name.is_empty())
+                                .map(|name| source_named(name.to_owned()))
+                                .collect(),
+                            seen_at: u64::try_from(seen_at).unwrap_or_default(),
                         })
-                        .optional()?;
-                    found.extend(row);
-                }
-                Ok(found)
-            })
-            .await
+                    })
+                    .optional()?;
+                found.extend(row);
+            }
+            Ok(found)
+        })
+        .await
     }
 
     /// Keeps what the sites said each hash is: the match, or the sites that do not know it, dated from `since` when that was first said. A cache that fails is logged.

@@ -77,7 +77,7 @@ async fn what_a_file_said_is_kept_per_instance_and_path_and_forgotten_with_the_f
         )
         .await;
 
-    let mut found = cache.lookup_inspections("one").await.unwrap();
+    let mut found = cache.lookup_inspections("one").await;
     found.sort_by(|a, b| a.path.cmp(&b.path));
     assert_eq!(
         found,
@@ -86,7 +86,7 @@ async fn what_a_file_said_is_kept_per_instance_and_path_and_forgotten_with_the_f
             read("mods/sodium.jar", 5, "0.6")
         ]
     );
-    let other = cache.lookup_inspections("two").await.unwrap();
+    let other = cache.lookup_inspections("two").await;
     assert_eq!(
         other,
         [read("mods/create.jar", 11, "6.0.7")],
@@ -100,7 +100,7 @@ async fn what_a_file_said_is_kept_per_instance_and_path_and_forgotten_with_the_f
             listed(&["mods/create.jar"]),
         )
         .await;
-    let after = cache.lookup_inspections("one").await.unwrap();
+    let after = cache.lookup_inspections("one").await;
     assert_eq!(
         after,
         [read("mods/create.jar", 12, "6.0.8")],
@@ -110,7 +110,7 @@ async fn what_a_file_said_is_kept_per_instance_and_path_and_forgotten_with_the_f
         .remember_inspections("one", Vec::new(), listed(&["mods/sodium.jar"]))
         .await;
     assert_eq!(
-        cache.lookup_inspections("one").await.unwrap(),
+        cache.lookup_inspections("one").await,
         [],
         "a listing that read nothing still forgets what is gone"
     );
@@ -126,7 +126,7 @@ async fn what_a_file_said_is_kept_per_instance_and_path_and_forgotten_with_the_f
         .await
         .unwrap();
     assert_eq!(
-        cache.lookup_inspections("two").await.unwrap(),
+        cache.lookup_inspections("two").await,
         [],
         "what an older inspector read is not believed"
     );
@@ -144,7 +144,7 @@ async fn what_a_file_said_is_kept_per_instance_and_path_and_forgotten_with_the_f
     drop(cache);
     let later = ProjectCache::open(&path).unwrap();
     assert_eq!(
-        later.lookup_inspections("two").await.unwrap(),
+        later.lookup_inspections("two").await,
         [],
         "a reading nobody listed for a month is swept on open"
     );
@@ -179,11 +179,11 @@ async fn hashes_are_kept_per_instance_and_path_and_identities_per_hash() {
         )
         .await;
 
-    let mut found = cache.lookup_hashes("one").await.unwrap();
+    let mut found = cache.lookup_hashes("one").await;
     found.sort_by(|a, b| a.path.cmp(&b.path));
     assert_eq!(found, [hashed("mods/a.jar", 1), hashed("mods/b.jar", 2)]);
     assert_eq!(
-        cache.lookup_hashes("two").await.unwrap(),
+        cache.lookup_hashes("two").await,
         [hashed("mods/a.jar", 3)],
         "instances are kept apart and a fingerprint survives the trip whole"
     );
@@ -191,7 +191,7 @@ async fn hashes_are_kept_per_instance_and_path_and_identities_per_hash() {
         .remember_hashes("one", Vec::new(), listed(&["mods/b.jar"]))
         .await;
     assert_eq!(
-        cache.lookup_hashes("one").await.unwrap(),
+        cache.lookup_hashes("one").await,
         [hashed("mods/b.jar", 2)],
         "a file no longer listed is forgotten"
     );
@@ -215,7 +215,7 @@ async fn hashes_are_kept_per_instance_and_path_and_identities_per_hash() {
             answer("dddd", None, &[]),
         ])
         .await;
-    let first = cache.lookup_identities(vec!["bbbb".into()]).await.unwrap()[0].seen_at;
+    let first = cache.lookup_identities(vec!["bbbb".into()]).await[0].seen_at;
     cache
         .remember_identities(vec![IdentityAnswer {
             sha1: "bbbb".into(),
@@ -231,8 +231,7 @@ async fn hashes_are_kept_per_instance_and_path_and_identities_per_hash() {
             "cccc".into(),
             "dddd".into(),
         ])
-        .await
-        .unwrap();
+        .await;
     assert_eq!(found.len(), 3, "a hash never asked about is left out");
     assert_eq!(found[0].sha1, "aaaa");
     assert_eq!(found[0].identified, Some(sodium));
@@ -250,11 +249,7 @@ async fn hashes_are_kept_per_instance_and_path_and_identities_per_hash() {
         "a site joining the unknown ones keeps the date the first one said so"
     );
     assert!(found[2].unknown_on.is_empty());
-    assert!(cache
-        .lookup_identities(Vec::new())
-        .await
-        .unwrap()
-        .is_empty());
+    assert!(cache.lookup_identities(Vec::new()).await.is_empty());
 
     cache
         .remember_hashes(
@@ -282,7 +277,6 @@ async fn hashes_are_kept_per_instance_and_path_and_identities_per_hash() {
     let kept: Vec<String> = later
         .lookup_identities(vec!["aaaa".into(), "bbbb".into(), "dddd".into()])
         .await
-        .unwrap()
         .into_iter()
         .map(|found| found.sha1)
         .collect();
@@ -305,14 +299,13 @@ async fn projects_are_kept_and_found_by_source_and_id() {
             (ProjectSource::Curseforge, "1".into()),
             key(&create()),
         ])
-        .await
-        .unwrap();
+        .await;
 
     let mut projects: Vec<_> = found.iter().map(|cached| cached.project.clone()).collect();
     projects.sort_by(|one, other| one.name.cmp(&other.name));
     assert_eq!(projects, [create(), sodium()]);
     assert!(found.iter().all(|cached| cached.seen_at > 1_700_000_000));
-    assert!(cache.lookup(Vec::new()).await.unwrap().is_empty());
+    assert!(cache.lookup(Vec::new()).await.is_empty());
 }
 
 #[tokio::test]
@@ -327,7 +320,7 @@ async fn what_the_app_says_later_replaces_what_it_said_before() {
 
     cache.remember(vec![renamed.clone()]).await.unwrap();
 
-    let found = cache.lookup(vec![key(&create())]).await.unwrap();
+    let found = cache.lookup(vec![key(&create())]).await;
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].project, renamed);
     let other = Project {
@@ -335,7 +328,7 @@ async fn what_the_app_says_later_replaces_what_it_said_before() {
         ..create()
     };
     cache.remember(vec![other.clone()]).await.unwrap();
-    let found = cache.lookup(vec![key(&other)]).await.unwrap();
+    let found = cache.lookup(vec![key(&other)]).await;
     assert_eq!(found[0].project.source, other.source);
 }
 
@@ -348,20 +341,16 @@ async fn cache_survives_the_launcher_and_a_damaged_one_is_made_again() {
         cache.remember(vec![create()]).await.unwrap();
     }
     let reopened = ProjectCache::open(&path).unwrap();
-    let found = reopened.lookup(vec![key(&create())]).await.unwrap();
+    let found = reopened.lookup(vec![key(&create())]).await;
     assert_eq!(found[0].project, create());
     drop(reopened);
 
     std::fs::write(&path, b"not a database at all, just text").unwrap();
     let remade = ProjectCache::open(&path).unwrap();
-    assert!(remade
-        .lookup(vec![key(&create())])
-        .await
-        .unwrap()
-        .is_empty());
+    assert!(remade.lookup(vec![key(&create())]).await.is_empty());
     remade.remember(vec![sodium()]).await.unwrap();
     assert_eq!(
-        remade.lookup(vec![key(&sodium())]).await.unwrap()[0].project,
+        remade.lookup(vec![key(&sodium())]).await[0].project,
         sodium()
     );
     drop(remade);
@@ -389,14 +378,10 @@ async fn cache_of_another_version_is_emptied_and_kept_working() {
 
     let reopened = ProjectCache::open(&path).unwrap();
 
-    assert!(reopened
-        .lookup(vec![key(&create())])
-        .await
-        .unwrap()
-        .is_empty());
+    assert!(reopened.lookup(vec![key(&create())]).await.is_empty());
     reopened.remember(vec![create()]).await.unwrap();
     assert_eq!(
-        reopened.lookup(vec![key(&create())]).await.unwrap()[0].project,
+        reopened.lookup(vec![key(&create())]).await[0].project,
         create()
     );
     let connection = Connection::open(&path).unwrap();
@@ -432,7 +417,7 @@ async fn what_the_app_said_about_each_pack_file_is_kept_with_or_without_a_projec
 
     cache.remember_files(&answer).await;
 
-    let mut files = cache.lookup_files(vec![11, 12, 13, 14, 15]).await.unwrap();
+    let mut files = cache.lookup_files(vec![11, 12, 13, 14, 15]).await;
     files.sort_by_key(|file| file.file_id);
     let summary: Vec<_> = files
         .iter()
@@ -449,11 +434,11 @@ async fn what_the_app_said_about_each_pack_file_is_kept_with_or_without_a_projec
     );
     assert!(files.iter().all(|file| file.seen_at > 1_700_000_000));
     assert_eq!(
-        cache.lookup(vec![key(&sodium())]).await.unwrap()[0].project,
+        cache.lookup(vec![key(&sodium())]).await[0].project,
         sodium()
     );
     cache.backdate(100).await;
-    let aged = cache.lookup_files(vec![11]).await.unwrap();
+    let aged = cache.lookup_files(vec![11]).await;
     assert!(aged[0].seen_at <= files[0].seen_at - 100);
 }
 
@@ -501,8 +486,7 @@ async fn dependencies_of_a_file_replace_what_the_site_said_before() {
 
     let first = cache
         .lookup_dependencies(ProjectSource::Modrinth, "v1")
-        .await
-        .unwrap();
+        .await;
     assert_eq!(first.len(), 2);
     assert!(first
         .iter()
@@ -513,7 +497,6 @@ async fn dependencies_of_a_file_replace_what_the_site_said_before() {
     assert!(cache
         .lookup_dependencies(ProjectSource::Modrinth, "v2")
         .await
-        .unwrap()
         .is_empty());
 
     cache
@@ -521,13 +504,11 @@ async fn dependencies_of_a_file_replace_what_the_site_said_before() {
         .await;
     let again = cache
         .lookup_dependencies(ProjectSource::Modrinth, "v1")
-        .await
-        .unwrap();
+        .await;
     assert_eq!(again.len(), 1);
     assert!(cache
         .lookup_dependencies(ProjectSource::Curseforge, "v1")
         .await
-        .unwrap()
         .is_empty());
 }
 
@@ -570,8 +551,7 @@ async fn newest_files_are_kept_per_installed_file_with_nothing_newer_as_an_answe
                 installed("1", "20"),
             ],
         )
-        .await
-        .unwrap();
+        .await;
     found.sort_by(|one, other| one.project_id.cmp(&other.project_id));
 
     assert_eq!(found.len(), 2);
@@ -582,7 +562,6 @@ async fn newest_files_are_kept_per_installed_file_with_nothing_newer_as_an_answe
     assert!(cache
         .lookup_updates(ProjectSource::Modrinth, target, vec![installed("1", "10")])
         .await
-        .unwrap()
         .is_empty());
     assert!(cache
         .lookup_updates(
@@ -591,6 +570,37 @@ async fn newest_files_are_kept_per_installed_file_with_nothing_newer_as_an_answe
             vec![installed("1", "10")]
         )
         .await
-        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn cache_that_fails_answers_with_nothing() {
+    let cache = ProjectCache::in_memory().unwrap();
+    cache
+        .db
+        .blocking(|connection| connection.execute_batch(RESET))
+        .await
+        .unwrap();
+
+    assert!(cache.lookup(vec![key(&create())]).await.is_empty());
+    assert!(cache.lookup_files(vec![11]).await.is_empty());
+    let dependencies = cache.lookup_dependencies(ProjectSource::Modrinth, "v1");
+    assert!(dependencies.await.is_empty());
+    let updates = cache.lookup_updates(
+        ProjectSource::Modrinth,
+        "1.21.1:neoforge",
+        vec![InstalledContent {
+            project_id: "1".into(),
+            file_id: "10".into(),
+            sha1: String::new(),
+            kind: ContentKind::Mod,
+        }],
+    );
+    assert!(updates.await.is_empty());
+    assert!(cache.lookup_inspections("one").await.is_empty());
+    assert!(cache.lookup_hashes("one").await.is_empty());
+    assert!(cache
+        .lookup_identities(vec!["aaaa".into()])
+        .await
         .is_empty());
 }

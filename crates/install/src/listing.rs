@@ -55,33 +55,18 @@ impl<'a> ContentsListing<'a> {
             .iter()
             .filter_map(ContentEntry::pack_file_id)
             .collect();
-        let files = match cache.lookup_files(pack_ids.clone()).await {
-            Ok(files) => files,
-            Err(error) => {
-                log::warn!("the project cache did not answer: {error}");
-                Vec::new()
-            }
-        };
+        let files = cache.lookup_files(pack_ids.clone()).await;
         let pack_keys: Vec<_> = files
             .iter()
             .filter_map(|file| file.project.clone())
             .collect();
         let mut projects: HashMap<(ProjectSource, String), Project> = HashMap::new();
         let mut project_seen_at: HashMap<(ProjectSource, String), u64> = HashMap::new();
-        let cache_answered = match cache.lookup(pack_keys).await {
-            Ok(cached) => {
-                for cached in cached {
-                    let key = (cached.project.source.clone(), cached.project.id.clone());
-                    project_seen_at.insert(key.clone(), cached.seen_at);
-                    projects.insert(key, cached.project);
-                }
-                true
-            }
-            Err(error) => {
-                log::warn!("the project cache did not answer: {error}");
-                false
-            }
-        };
+        for cached in cache.lookup(pack_keys).await {
+            let key = (cached.project.source.clone(), cached.project.id.clone());
+            project_seen_at.insert(key.clone(), cached.seen_at);
+            projects.insert(key, cached.project);
+        }
         let now = seconds_now();
         let known: HashMap<u64, &CachedFile> =
             files.iter().map(|file| (file.file_id, file)).collect();
@@ -92,10 +77,8 @@ impl<'a> ContentsListing<'a> {
                 None => wanted.push(*id),
                 Some(file) => {
                     let seen_at = match &file.project {
-                        Some(key) if cache_answered => {
-                            project_seen_at.get(key).copied().unwrap_or_default()
-                        }
-                        _ => file.seen_at,
+                        Some(key) => project_seen_at.get(key).copied().unwrap_or_default(),
+                        None => file.seen_at,
                     };
                     if now.saturating_sub(seen_at) >= PROJECTS_FRESH_FOR_SECS {
                         aged.push(*id);
@@ -175,14 +158,9 @@ impl<'a> ContentsListing<'a> {
             .filter_map(ContentEntry::project_key)
             .filter(|key| !projects.contains_key(key))
             .collect();
-        match cache.lookup(keys).await {
-            Ok(cached) => {
-                for cached in cached {
-                    let key = (cached.project.source.clone(), cached.project.id.clone());
-                    projects.insert(key, cached.project);
-                }
-            }
-            Err(error) => log::warn!("the project cache did not answer: {error}"),
+        for cached in cache.lookup(keys).await {
+            let key = (cached.project.source.clone(), cached.project.id.clone());
+            projects.insert(key, cached.project);
         }
         let mut by_file_id: HashMap<u64, Project> = files
             .iter()

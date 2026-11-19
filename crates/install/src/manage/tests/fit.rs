@@ -241,7 +241,6 @@ async fn the_versions_of_a_project_fit_the_modpack_and_name_the_file_the_instanc
         .shared
         .cache
         .lookup(vec![(ProjectSource::Curseforge, "1011".into())])
-        .await
-        .unwrap();
+        .await;
     assert_eq!(cached[0].project.name, "Project create");
 }

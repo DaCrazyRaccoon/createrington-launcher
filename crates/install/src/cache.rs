@@ -265,77 +265,72 @@ impl ProjectCache {
         }
     }
 
-    /// What the app last said about these pack files. A file it was never asked about is left out.
-    pub async fn lookup_files(&self, file_ids: Vec<u64>) -> Result<Vec<CachedFile>, DbError> {
+    /// What the app last said about these pack files. A file it was never asked about is left out. A cache that fails is logged and answers with nothing.
+    pub async fn lookup_files(&self, file_ids: Vec<u64>) -> Vec<CachedFile> {
         if file_ids.is_empty() {
-            return Ok(Vec::new());
+            return Vec::new();
         }
-        self.db
-            .blocking(move |connection| {
-                let mut lookup = connection.prepare(LOOKUP_FILE)?;
-                let mut found = Vec::new();
-                for file_id in file_ids {
-                    let row = lookup
-                        .query_row(params![i64::try_from(file_id).unwrap_or(i64::MAX)], |row| {
-                            let source: Option<String> = row.get(0)?;
-                            let id: Option<String> = row.get(1)?;
-                            let seen_at: i64 = row.get(2)?;
-                            Ok(CachedFile {
-                                file_id,
-                                project: source
-                                    .zip(id)
-                                    .map(|(source, id)| (source_named(source), id)),
-                                seen_at: u64::try_from(seen_at).unwrap_or_default(),
-                            })
+        self.read(move |connection| {
+            let mut lookup = connection.prepare(LOOKUP_FILE)?;
+            let mut found = Vec::new();
+            for file_id in file_ids {
+                let row = lookup
+                    .query_row(params![i64::try_from(file_id).unwrap_or(i64::MAX)], |row| {
+                        let source: Option<String> = row.get(0)?;
+                        let id: Option<String> = row.get(1)?;
+                        let seen_at: i64 = row.get(2)?;
+                        Ok(CachedFile {
+                            file_id,
+                            project: source
+                                .zip(id)
+                                .map(|(source, id)| (source_named(source), id)),
+                            seen_at: u64::try_from(seen_at).unwrap_or_default(),
                         })
-                        .optional()?;
-                    found.extend(row);
-                }
-                Ok(found)
-            })
-            .await
+                    })
+                    .optional()?;
+                found.extend(row);
+            }
+            Ok(found)
+        })
+        .await
     }
 
-    /// What the cache holds about these projects. A project it does not hold is left out.
-    pub async fn lookup(
-        &self,
-        keys: Vec<(ProjectSource, String)>,
-    ) -> Result<Vec<CachedProject>, DbError> {
+    /// What the cache holds about these projects. A project it does not hold is left out. A cache that fails is logged and answers with nothing.
+    pub async fn lookup(&self, keys: Vec<(ProjectSource, String)>) -> Vec<CachedProject> {
         if keys.is_empty() {
-            return Ok(Vec::new());
+            return Vec::new();
         }
-        self.db
-            .blocking(move |connection| {
-                let mut lookup = connection.prepare(LOOKUP)?;
-                let mut found = Vec::new();
-                for (source, id) in &keys {
-                    let cached = lookup
-                        .query_row(params![source.name(), id], |row| {
-                            let source: String = row.get(0)?;
-                            let kind: String = row.get(3)?;
-                            let seen_at: i64 = row.get(9)?;
-                            Ok(CachedProject {
-                                project: Project {
-                                    source: source_named(source),
-                                    id: row.get(1)?,
-                                    slug: row.get(2)?,
-                                    kind: ContentKind::named(&kind),
-                                    name: row.get(4)?,
-                                    summary: row.get(5)?,
-                                    author: row.get(6)?,
-                                    icon_url: row.get(7)?,
-                                    url: row.get(8)?,
-                                    latest_files: Vec::new(),
-                                },
-                                seen_at: u64::try_from(seen_at).unwrap_or_default(),
-                            })
+        self.read(move |connection| {
+            let mut lookup = connection.prepare(LOOKUP)?;
+            let mut found = Vec::new();
+            for (source, id) in &keys {
+                let cached = lookup
+                    .query_row(params![source.name(), id], |row| {
+                        let source: String = row.get(0)?;
+                        let kind: String = row.get(3)?;
+                        let seen_at: i64 = row.get(9)?;
+                        Ok(CachedProject {
+                            project: Project {
+                                source: source_named(source),
+                                id: row.get(1)?,
+                                slug: row.get(2)?,
+                                kind: ContentKind::named(&kind),
+                                name: row.get(4)?,
+                                summary: row.get(5)?,
+                                author: row.get(6)?,
+                                icon_url: row.get(7)?,
+                                url: row.get(8)?,
+                                latest_files: Vec::new(),
+                            },
+                            seen_at: u64::try_from(seen_at).unwrap_or_default(),
                         })
-                        .optional()?;
-                    found.extend(cached);
-                }
-                Ok(found)
-            })
-            .await
+                    })
+                    .optional()?;
+                found.extend(cached);
+            }
+            Ok(found)
+        })
+        .await
     }
 
     /// Keeps what a site said each of these files needs or works with, in place of what it said before. A cache that fails is logged.
@@ -383,27 +378,26 @@ impl ProjectCache {
         }
     }
 
-    /// What a site last said one file needs or works with. Empty for a file never asked about, or without dependencies.
+    /// What a site last said one file needs or works with. Empty for a file never asked about, or without dependencies. A cache that fails is logged and answers with nothing.
     pub async fn lookup_dependencies(
         &self,
         source: ProjectSource,
         file_id: &str,
-    ) -> Result<Vec<ContentDependency>, DbError> {
+    ) -> Vec<ContentDependency> {
         let file_id = file_id.to_owned();
-        self.db
-            .blocking(move |connection| {
-                let mut lookup = connection.prepare(LOOKUP_DEPENDENCIES)?;
-                let rows = lookup.query_map(params![source.name(), file_id], |row| {
-                    let dep_source: String = row.get(0)?;
-                    Ok(ContentDependency {
-                        source: source_named(dep_source),
-                        project_id: row.get(1)?,
-                        required: row.get(2)?,
-                    })
-                })?;
-                rows.collect()
-            })
-            .await
+        self.read(move |connection| {
+            let mut lookup = connection.prepare(LOOKUP_DEPENDENCIES)?;
+            let rows = lookup.query_map(params![source.name(), file_id], |row| {
+                let dep_source: String = row.get(0)?;
+                Ok(ContentDependency {
+                    source: source_named(dep_source),
+                    project_id: row.get(1)?,
+                    required: row.get(2)?,
+                })
+            })?;
+            rows.collect()
+        })
+        .await
     }
 
     /// Keeps what a site said about the newest file of each installed file for one target (Minecraft version and loader), nothing newer included. A cache that fails is logged.
@@ -445,54 +439,63 @@ impl ProjectCache {
         }
     }
 
-    /// What a site last said about the newest file of these installed files for one target. One never asked about is left out.
+    /// What a site last said about the newest file of these installed files for one target. One never asked about is left out. A cache that fails is logged and answers with nothing.
     pub async fn lookup_updates(
         &self,
         source: ProjectSource,
         target: &str,
         installed: Vec<InstalledContent>,
-    ) -> Result<Vec<CachedUpdate>, DbError> {
+    ) -> Vec<CachedUpdate> {
         if installed.is_empty() {
-            return Ok(Vec::new());
+            return Vec::new();
         }
         let target = target.to_owned();
-        self.db
-            .blocking(move |connection| {
-                let mut lookup = connection.prepare(LOOKUP_UPDATE)?;
-                let mut found = Vec::new();
-                for file in installed {
-                    let row = lookup
-                        .query_row(
-                            params![source.name(), target, file.project_id, file.file_id],
-                            |row| {
-                                let newest_id: Option<String> = row.get(0)?;
-                                let newest_name: Option<String> = row.get(1)?;
-                                let newest_version: Option<String> = row.get(2)?;
-                                let seen_at: i64 = row.get(3)?;
-                                let newest =
-                                    newest_id.zip(newest_name).map(|(file_id, file_name)| {
-                                        NewestFile {
-                                            project_id: file.project_id.clone(),
-                                            installed_id: file.file_id.clone(),
-                                            file_id,
-                                            file_name,
-                                            version: newest_version,
-                                        }
+        self.read(move |connection| {
+            let mut lookup = connection.prepare(LOOKUP_UPDATE)?;
+            let mut found = Vec::new();
+            for file in installed {
+                let row = lookup
+                    .query_row(
+                        params![source.name(), target, file.project_id, file.file_id],
+                        |row| {
+                            let newest_id: Option<String> = row.get(0)?;
+                            let newest_name: Option<String> = row.get(1)?;
+                            let newest_version: Option<String> = row.get(2)?;
+                            let seen_at: i64 = row.get(3)?;
+                            let newest =
+                                newest_id
+                                    .zip(newest_name)
+                                    .map(|(file_id, file_name)| NewestFile {
+                                        project_id: file.project_id.clone(),
+                                        installed_id: file.file_id.clone(),
+                                        file_id,
+                                        file_name,
+                                        version: newest_version,
                                     });
-                                Ok(CachedUpdate {
-                                    project_id: file.project_id.clone(),
-                                    installed_id: file.file_id.clone(),
-                                    newest,
-                                    seen_at: u64::try_from(seen_at).unwrap_or_default(),
-                                })
-                            },
-                        )
-                        .optional()?;
-                    found.extend(row);
-                }
-                Ok(found)
-            })
-            .await
+                            Ok(CachedUpdate {
+                                project_id: file.project_id.clone(),
+                                installed_id: file.file_id.clone(),
+                                newest,
+                                seen_at: u64::try_from(seen_at).unwrap_or_default(),
+                            })
+                        },
+                    )
+                    .optional()?;
+                found.extend(row);
+            }
+            Ok(found)
+        })
+        .await
+    }
+
+    async fn read<T: Default + Send + 'static>(
+        &self,
+        work: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
+    ) -> T {
+        self.db.blocking(work).await.unwrap_or_else(|error| {
+            log::warn!("the project cache did not answer: {error}");
+            T::default()
+        })
     }
 
     #[cfg(test)]

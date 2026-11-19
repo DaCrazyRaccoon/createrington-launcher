@@ -167,17 +167,12 @@ pub(crate) async fn match_hashes(
     if sha1s.is_empty() {
         return matches;
     }
-    let known: HashMap<String, CachedIdentity> = match cache.lookup_identities(sha1s.to_vec()).await
-    {
-        Ok(found) => found
-            .into_iter()
-            .map(|found| (found.sha1.clone(), found))
-            .collect(),
-        Err(error) => {
-            log::warn!("the project cache did not answer: {error}");
-            HashMap::new()
-        }
-    };
+    let known: HashMap<String, CachedIdentity> = cache
+        .lookup_identities(sha1s.to_vec())
+        .await
+        .into_iter()
+        .map(|found| (found.sha1.clone(), found))
+        .collect();
     let now = crate::installer::seconds_now();
     let found = &mut matches.found;
     let mut to_ask: Vec<Asking> = Vec::new();
@@ -188,13 +183,11 @@ pub(crate) async fn match_hashes(
                 ..
             }) => {
                 let dependencies = match read.contains_key(sha1) {
-                    true => cache
-                        .lookup_dependencies(identified.source.clone(), &identified.file_id)
-                        .await
-                        .unwrap_or_else(|error| {
-                            log::warn!("the project cache did not answer: {error}");
-                            Vec::new()
-                        }),
+                    true => {
+                        cache
+                            .lookup_dependencies(identified.source.clone(), &identified.file_id)
+                            .await
+                    }
                     false => Vec::new(),
                 };
                 found.insert(sha1.clone(), (identified.clone(), dependencies));
@@ -396,16 +389,12 @@ async fn hash_entries(
     cache: &ProjectCache,
 ) -> HashMap<usize, CachedHashes> {
     let key = instance.to_string_lossy().into_owned();
-    let known: HashMap<String, CachedHashes> = match cache.lookup_hashes(&key).await {
-        Ok(found) => found
-            .into_iter()
-            .map(|found| (found.path.clone(), found))
-            .collect(),
-        Err(error) => {
-            log::warn!("the project cache did not answer: {error}");
-            HashMap::new()
-        }
-    };
+    let known: HashMap<String, CachedHashes> = cache
+        .lookup_hashes(&key)
+        .await
+        .into_iter()
+        .map(|found| (found.path.clone(), found))
+        .collect();
     let root = instance.to_owned();
     let to_hash: Vec<(usize, ContentEntry)> = candidates
         .iter()
@@ -486,16 +475,12 @@ pub(crate) async fn inspect_entries(
         .await
         .unwrap_or_default()
     };
-    let known: HashMap<String, CachedInspection> = match cache.lookup_inspections(&key).await {
-        Ok(found) => found
-            .into_iter()
-            .map(|found| (found.path.clone(), found))
-            .collect(),
-        Err(error) => {
-            log::warn!("the project cache did not answer: {error}");
-            HashMap::new()
-        }
-    };
+    let known: HashMap<String, CachedInspection> = cache
+        .lookup_inspections(&key)
+        .await
+        .into_iter()
+        .map(|found| (found.path.clone(), found))
+        .collect();
     let mut infos: Vec<Option<FileInfo>> = vec![None; entries.len()];
     let mut unread = Vec::new();
     for (index, entry) in entries.iter().enumerate() {
