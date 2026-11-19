@@ -7,8 +7,8 @@ use launcher_content::ContentError;
 
 use crate::{
     download::{file_names, ContentDownloadError, DownloadError},
-    history::HistoryError,
     marker::Newer,
+    sqlite::DbError,
 };
 
 /// Why an install did not finish. The text is what the player reads.
@@ -160,7 +160,7 @@ pub enum InstallError {
     #[error("{} cannot be reached right now. Try again in a moment.", site_name(.0.site()))]
     ContentSite(#[source] ContentError),
     #[error("The download history is not available right now.")]
-    History(#[from] HistoryError),
+    History(#[from] DbError),
     /// The game of the launcher named, as the player calls it, has a world open that the import brings.
     #[error("The game of the {0} has a world open. Close it, then import again.")]
     WorldOpen(String),

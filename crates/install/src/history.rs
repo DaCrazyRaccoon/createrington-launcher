@@ -1,8 +1,4 @@
-use std::{
-    path::Path,
-    sync::{Arc, Mutex, PoisonError},
-    time::Duration,
-};
+use std::path::Path;
 
 use launcher_api::{ContentFile, ContentKind, Project};
 use rusqlite::{params, Connection};
@@ -11,11 +7,10 @@ use tokio::sync::watch;
 
 use crate::{
     error::{InstallError, InstallFailureKind},
-    installer::seconds_now,
-    sqlite::{open_or_recreate, SqliteError},
+    sqlite::{self, now, Db, DbError},
 };
 
-const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+const WHAT: &str = "download history";
 const KEPT_ENTRIES: i64 = 1000;
 const MIGRATIONS: [&str; 1] = ["CREATE TABLE downloads (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -51,26 +46,6 @@ const LIST: &str = "SELECT id, kind, action, name, file, icon_url, status, failu
     (SELECT MAX(id) FROM downloads WHERE run = listed.run) DESC, position ASC";
 const FORGET: &str = "DELETE FROM downloads WHERE id = ?1 AND status != ?2";
 const LEAVE_OUT: &str = "DELETE FROM downloads WHERE run = ?1 AND position = ?2";
-
-/// Why the download history could not answer. No install depends on it, so a run logs and carries on.
-#[derive(Debug, thiserror::Error)]
-pub enum HistoryError {
-    #[error("the download history failed")]
-    Sqlite(#[from] rusqlite::Error),
-    #[error("the download history stopped answering")]
-    Stopped,
-    #[error("the download history was written by a newer launcher")]
-    Newer,
-}
-
-impl SqliteError for HistoryError {
-    fn sqlite(&self) -> Option<&rusqlite::Error> {
-        match self {
-            Self::Sqlite(error) => Some(error),
-            Self::Stopped | Self::Newer => None,
-        }
-    }
-}
 
 /// What a download is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -269,55 +244,26 @@ impl Ending {
 /// What the launcher downloaded, kept across starts for the Downloads page. One list for every instance of a channel.
 #[derive(Clone)]
 pub struct DownloadHistory {
-    connection: Arc<Mutex<Connection>>,
+    db: Db,
     revision: watch::Sender<u64>,
 }
 
 impl DownloadHistory {
     /// Opens the history at `path`, making it when it is missing, and marks every run that never ended as interrupted. Only a file that is no database, or a damaged one, is set aside (`.damaged` after its name) and made again. A file that cannot be opened for any other reason, or that a newer launcher wrote, is left as it is: this run of the launcher then keeps its history in memory.
-    pub fn open(path: &Path) -> Result<Self, HistoryError> {
-        Self::open_within(path, BUSY_TIMEOUT)
-    }
-
-    fn open_within(path: &Path, wait: Duration) -> Result<Self, HistoryError> {
-        open_or_recreate(
-            path,
-            "download history",
-            |path| Self::open_file(path, wait),
-            Self::in_memory,
-        )
+    pub fn open(path: &Path) -> Result<Self, DbError> {
+        Ok(Self::over(Db::open(path, WHAT, prepare)?))
     }
 
     /// A history that forgets everything when the launcher closes.
-    pub fn in_memory() -> Result<Self, HistoryError> {
-        Self::prepared(Connection::open_in_memory()?, BUSY_TIMEOUT)
+    pub fn in_memory() -> Result<Self, DbError> {
+        Ok(Self::over(Db::in_memory(prepare)?))
     }
 
-    fn open_file(path: &Path, wait: Duration) -> Result<Self, HistoryError> {
-        Self::prepared(Connection::open(path)?, wait)
-    }
-
-    fn prepared(mut connection: Connection, wait: Duration) -> Result<Self, HistoryError> {
-        connection.busy_timeout(wait)?;
-        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        let done = usize::try_from(version).unwrap_or(usize::MAX);
-        if done > MIGRATIONS.len() {
-            return Err(HistoryError::Newer);
-        }
-        for (index, step) in MIGRATIONS.iter().enumerate().skip(done) {
-            let transaction = connection.transaction()?;
-            transaction.execute_batch(step)?;
-            transaction.execute_batch(&format!("PRAGMA user_version = {}", index + 1))?;
-            transaction.commit()?;
-        }
-        let interrupted = connection.execute(INTERRUPT, params![INTERRUPTED, RUNNING])?;
-        if interrupted > 0 {
-            log::info!("{interrupted} downloads did not end before the launcher closed");
-        }
-        Ok(Self {
-            connection: Arc::new(Mutex::new(connection)),
+    fn over(db: Db) -> Self {
+        Self {
+            db,
             revision: watch::Sender::new(0),
-        })
+        }
     }
 
     /// A number that changes whenever the list of ended downloads does, so a reader knows when to read it again.
@@ -336,25 +282,23 @@ impl DownloadHistory {
         let items = items.to_vec();
         let at = now();
         let kept = self
-            .blocking(move |connection| {
-                let transaction = connection.transaction()?;
-                {
-                    let mut start = transaction.prepare(START)?;
-                    for (position, item) in items.iter().enumerate() {
-                        start.execute(params![
-                            run,
-                            i64::try_from(position).unwrap_or(i64::MAX),
-                            item.kind.name(),
-                            item.action.name(),
-                            item.name,
-                            item.file,
-                            item.icon_url,
-                            RUNNING,
-                            at,
-                        ])?;
-                    }
+            .db
+            .transaction(move |transaction| {
+                let mut start = transaction.prepare(START)?;
+                for (position, item) in items.iter().enumerate() {
+                    start.execute(params![
+                        run,
+                        i64::try_from(position).unwrap_or(i64::MAX),
+                        item.kind.name(),
+                        item.action.name(),
+                        item.name,
+                        item.file,
+                        item.icon_url,
+                        RUNNING,
+                        at,
+                    ])?;
                 }
-                transaction.commit()
+                Ok(())
             })
             .await;
         if let Err(error) = kept {
@@ -379,33 +323,31 @@ impl DownloadHistory {
         let run = run.to_owned();
         let at = now();
         let kept = self
-            .blocking(move |connection| {
-                let transaction = connection.transaction()?;
-                {
-                    let mut finish = transaction.prepare(FINISH)?;
-                    let mut leave_out = transaction.prepare(LEAVE_OUT)?;
-                    for (position, (item, ending)) in items.iter().enumerate() {
-                        let position = i64::try_from(position).unwrap_or(i64::MAX);
-                        let Some(ending) = ending else {
-                            leave_out.execute(params![run, position])?;
-                            continue;
-                        };
-                        finish.execute(params![
-                            run,
-                            position,
-                            item.kind.name(),
-                            item.action.name(),
-                            item.name,
-                            item.file,
-                            item.icon_url,
-                            ending.status().name(),
-                            ending.failure(),
-                            at,
-                        ])?;
-                    }
+            .db
+            .transaction(move |transaction| {
+                let mut finish = transaction.prepare(FINISH)?;
+                let mut leave_out = transaction.prepare(LEAVE_OUT)?;
+                for (position, (item, ending)) in items.iter().enumerate() {
+                    let position = i64::try_from(position).unwrap_or(i64::MAX);
+                    let Some(ending) = ending else {
+                        leave_out.execute(params![run, position])?;
+                        continue;
+                    };
+                    finish.execute(params![
+                        run,
+                        position,
+                        item.kind.name(),
+                        item.action.name(),
+                        item.name,
+                        item.file,
+                        item.icon_url,
+                        ending.status().name(),
+                        ending.failure(),
+                        at,
+                    ])?;
                 }
                 transaction.execute(TRIM, params![RUNNING, KEPT_ENTRIES])?;
-                transaction.commit()
+                Ok(())
             })
             .await;
         match kept {
@@ -415,59 +357,58 @@ impl DownloadHistory {
     }
 
     /// Every download that ended, the newest first.
-    pub async fn entries(&self) -> Result<Vec<DownloadEntry>, HistoryError> {
-        self.blocking(|connection| {
-            let mut list = connection.prepare(LIST)?;
-            let rows = list.query_map(params![RUNNING], |row| {
-                let kind: String = row.get(1)?;
-                let action: String = row.get(2)?;
-                let status: String = row.get(6)?;
-                let failure: Option<String> = row.get(7)?;
-                let finished_at: Option<i64> = row.get(8)?;
-                let item = DownloadKind::parse(&kind)
-                    .zip(DownloadAction::parse(&action))
-                    .zip(DownloadStatus::parse(&status));
-                let Some(((kind, action), status)) = item else {
-                    return Ok(None);
-                };
-                Ok(Some(DownloadEntry {
-                    id: row.get(0)?,
-                    item: DownloadItem {
-                        kind,
-                        action,
-                        name: row.get(3)?,
-                        file: row.get(4)?,
-                        icon_url: row.get(5)?,
-                    },
-                    status,
-                    failure: failure.as_deref().and_then(failure_named),
-                    finished_at: finished_at
-                        .and_then(|at| u64::try_from(at).ok())
-                        .unwrap_or(0),
-                }))
-            })?;
-            let mut entries = Vec::new();
-            for row in rows {
-                entries.extend(row?);
-            }
-            Ok(entries)
-        })
-        .await
+    pub async fn entries(&self) -> Result<Vec<DownloadEntry>, DbError> {
+        self.db
+            .blocking(|connection| {
+                let mut list = connection.prepare(LIST)?;
+                let rows = list.query_map(params![RUNNING], |row| {
+                    let kind: String = row.get(1)?;
+                    let action: String = row.get(2)?;
+                    let status: String = row.get(6)?;
+                    let failure: Option<String> = row.get(7)?;
+                    let finished_at: Option<i64> = row.get(8)?;
+                    let item = DownloadKind::parse(&kind)
+                        .zip(DownloadAction::parse(&action))
+                        .zip(DownloadStatus::parse(&status));
+                    let Some(((kind, action), status)) = item else {
+                        return Ok(None);
+                    };
+                    Ok(Some(DownloadEntry {
+                        id: row.get(0)?,
+                        item: DownloadItem {
+                            kind,
+                            action,
+                            name: row.get(3)?,
+                            file: row.get(4)?,
+                            icon_url: row.get(5)?,
+                        },
+                        status,
+                        failure: failure.as_deref().and_then(failure_named),
+                        finished_at: finished_at
+                            .and_then(|at| u64::try_from(at).ok())
+                            .unwrap_or(0),
+                    }))
+                })?;
+                let mut entries = Vec::new();
+                for row in rows {
+                    entries.extend(row?);
+                }
+                Ok(entries)
+            })
+            .await
     }
 
     /// Takes these downloads off the list. Nothing on the disk changes, and a run that is still on stays.
-    pub async fn forget(&self, ids: Vec<i64>) -> Result<(), HistoryError> {
-        self.blocking(move |connection| {
-            let transaction = connection.transaction()?;
-            {
+    pub async fn forget(&self, ids: Vec<i64>) -> Result<(), DbError> {
+        self.db
+            .transaction(move |transaction| {
                 let mut forget = transaction.prepare(FORGET)?;
                 for id in ids {
                     forget.execute(params![id, RUNNING])?;
                 }
-            }
-            transaction.commit()
-        })
-        .await?;
+                Ok(())
+            })
+            .await?;
         self.changed();
         Ok(())
     }
@@ -475,24 +416,15 @@ impl DownloadHistory {
     fn changed(&self) {
         self.revision.send_modify(|revision| *revision += 1);
     }
-
-    async fn blocking<T: Send + 'static>(
-        &self,
-        work: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
-    ) -> Result<T, HistoryError> {
-        let connection = Arc::clone(&self.connection);
-        let done = tokio::task::spawn_blocking(move || {
-            let mut connection = connection.lock().unwrap_or_else(PoisonError::into_inner);
-            work(&mut connection)
-        })
-        .await
-        .map_err(|_| HistoryError::Stopped)?;
-        Ok(done?)
-    }
 }
 
-fn now() -> i64 {
-    i64::try_from(seconds_now()).unwrap_or(i64::MAX)
+fn prepare(connection: &mut Connection) -> Result<(), DbError> {
+    sqlite::migrate(connection, &MIGRATIONS)?;
+    let interrupted = connection.execute(INTERRUPT, params![INTERRUPTED, RUNNING])?;
+    if interrupted > 0 {
+        log::info!("{interrupted} downloads did not end before the launcher closed");
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -642,14 +574,15 @@ mod tests {
             .map(|entry| entry.id)
             .collect();
         let running: i64 = history
-            .connection
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT id FROM downloads WHERE status = ?1",
-                params![RUNNING],
-                |row| row.get(0),
-            )
+            .db
+            .blocking(|connection| {
+                connection.query_row(
+                    "SELECT id FROM downloads WHERE status = ?1",
+                    params![RUNNING],
+                    |row| row.get(0),
+                )
+            })
+            .await
             .unwrap();
         forgotten.push(running);
         let revision = history.revision();
@@ -672,11 +605,11 @@ mod tests {
     async fn only_the_newest_downloads_are_kept() {
         let history = DownloadHistory::in_memory().unwrap();
         let kept = usize::try_from(KEPT_ENTRIES).unwrap();
-        {
-            let connection = history.connection.lock().unwrap();
-            for index in 0..kept + 5 {
-                connection
-                    .execute(
+        history
+            .db
+            .blocking(move |connection| {
+                for index in 0..kept + 5 {
+                    connection.execute(
                         FINISH,
                         params![
                             format!("run-{index}"),
@@ -690,10 +623,12 @@ mod tests {
                             None::<String>,
                             i64::try_from(index).unwrap(),
                         ],
-                    )
-                    .unwrap();
-            }
-        }
+                    )?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
 
         let items = [item("newest", DownloadAction::Install)];
         history.finished("newest", &items, Ending::Completed).await;
@@ -712,11 +647,14 @@ mod tests {
             let history = DownloadHistory::open(&path).unwrap();
             let items = [item("jade", DownloadAction::Install)];
             history.finished("one", &items, Ending::Completed).await;
-            let connection = history.connection.lock().unwrap();
-            connection
-                .execute_batch(
-                    "ALTER TABLE downloads ADD COLUMN extra TEXT; PRAGMA user_version = 99",
-                )
+            history
+                .db
+                .blocking(|connection| {
+                    connection.execute_batch(
+                        "ALTER TABLE downloads ADD COLUMN extra TEXT; PRAGMA user_version = 99",
+                    )
+                })
+                .await
                 .unwrap();
         }
 
@@ -754,33 +692,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn history_that_cannot_be_opened_right_now_is_left_as_it_is() {
-        let dir = Scratch::new("history-busy");
-        let path = dir.join("downloads.sqlite");
-        {
-            let history = DownloadHistory::open(&path).unwrap();
-            let items = [item("jade", DownloadAction::Install)];
-            history.finished("one", &items, Ending::Completed).await;
-        }
-        let holder = Connection::open(&path).unwrap();
-        holder.execute_batch("BEGIN EXCLUSIVE").unwrap();
-
-        let opened = DownloadHistory::open_within(&path, Duration::from_millis(50)).unwrap();
-
-        assert!(opened.entries().await.unwrap().is_empty());
-        let items = [item("sodium", DownloadAction::Install)];
-        opened.finished("two", &items, Ending::Completed).await;
-        assert_eq!(names(&opened.entries().await.unwrap()), ["sodium"]);
-        drop(opened);
-        holder.execute_batch("ROLLBACK").unwrap();
-        drop(holder);
-        assert!(!dir.join("downloads.sqlite.damaged").exists());
-        let reopened = DownloadHistory::open(&path).unwrap();
-        assert_eq!(names(&reopened.entries().await.unwrap()), ["jade"]);
-        drop(reopened);
-    }
-
-    #[tokio::test]
     async fn file_a_run_left_out_leaves_no_entry_and_each_other_one_keeps_its_own_ending() {
         let history = DownloadHistory::in_memory().unwrap();
         let items = [
@@ -811,10 +722,11 @@ mod tests {
             ]
         );
         let left: i64 = history
-            .connection
-            .lock()
-            .unwrap()
-            .query_row("SELECT COUNT(*) FROM downloads", [], |row| row.get(0))
+            .db
+            .blocking(|connection| {
+                connection.query_row("SELECT COUNT(*) FROM downloads", [], |row| row.get(0))
+            })
+            .await
             .unwrap();
         assert_eq!(left, 2);
     }

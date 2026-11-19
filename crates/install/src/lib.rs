@@ -71,7 +71,6 @@ pub use hash::curseforge_fingerprint;
 pub use hash::{InvalidSha1, Sha1};
 pub use history::{
     DownloadAction, DownloadEntry, DownloadHistory, DownloadItem, DownloadKind, DownloadStatus,
-    HistoryError,
 };
 pub use inspect::{FileInfo, MAX_LOGO_BYTES};
 pub use installer::{InstallStatus, Installer, RunningDownload, Step, Waiting};

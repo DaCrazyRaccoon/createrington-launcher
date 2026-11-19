@@ -14,7 +14,7 @@ use crate::{
     catalog::{pack_fit_of, PackCatalog},
     download::{AppHost, Downloader, ParallelDownloads},
     error::{with_causes, InstallError},
-    history::{DownloadHistory, HistoryError},
+    history::DownloadHistory,
     installer::{InstallStatus, Installer, RunningDownload},
     instance::{Instance, InstanceId, Instances},
     java::{self, JavaRuntime},
@@ -47,9 +47,7 @@ pub enum SetupError {
     #[error("the HTTP client could not be made")]
     Client(#[from] reqwest::Error),
     #[error(transparent)]
-    Cache(#[from] DbError),
-    #[error(transparent)]
-    History(#[from] HistoryError),
+    Store(#[from] DbError),
 }
 
 /// What the installers of every instance share: the launcher's folders and instances, the sources every install downloads from, the caches, and what the sources last said.
