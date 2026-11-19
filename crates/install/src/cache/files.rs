@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use launcher_api::ProjectSource;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, OptionalExtension, Transaction};
 
 use crate::{
     content::Identified,
@@ -16,9 +16,6 @@ const REMEMBER_HASHES: &str = "INSERT OR REPLACE INTO hashes
     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
 const LOOKUP_HASHES: &str =
     "SELECT path, size, modified, sha1, fingerprint FROM hashes WHERE instance = ?1";
-const LIST_HASHED: &str = "SELECT path FROM hashes WHERE instance = ?1";
-const TOUCH_HASHES: &str = "UPDATE hashes SET seen_at = ?3 WHERE instance = ?1 AND path = ?2";
-const FORGET_HASHES: &str = "DELETE FROM hashes WHERE instance = ?1 AND path = ?2";
 pub(super) const SWEEP_HASHES: &str = "DELETE FROM hashes WHERE seen_at < ?1";
 const REMEMBER_IDENTITY: &str = "INSERT INTO identities
     (sha1, source, project_id, file_id, unknown_on, seen_at)
@@ -36,10 +33,6 @@ const REMEMBER_INSPECTION: &str = "INSERT OR REPLACE INTO inspections
 const LOOKUP_INSPECTIONS: &str =
     "SELECT path, size, modified, name, mod_id, version, author, summary, logo, homepage, other_mod_ids, requires
     FROM inspections WHERE instance = ?1 AND inspector = ?2";
-const LIST_INSPECTED: &str = "SELECT path FROM inspections WHERE instance = ?1";
-const TOUCH_INSPECTION: &str =
-    "UPDATE inspections SET seen_at = ?3 WHERE instance = ?1 AND path = ?2";
-const FORGET_INSPECTION: &str = "DELETE FROM inspections WHERE instance = ?1 AND path = ?2";
 pub(super) const SWEEP_INSPECTIONS: &str = "DELETE FROM inspections WHERE seen_at < ?1";
 
 /// What one file of an instance said about itself when it was last read, with the size and modification time it had then: the same file is not read again.
@@ -151,20 +144,7 @@ impl ProjectCache {
                     seen_at
                 ])?;
             }
-            let known: Vec<String> = transaction
-                .prepare(LIST_INSPECTED)?
-                .query_map(params![instance], |row| row.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            let mut touch = transaction.prepare(TOUCH_INSPECTION)?;
-            let mut forget = transaction.prepare(FORGET_INSPECTION)?;
-            for path in known {
-                if listed.contains(&path) {
-                    touch.execute(params![instance, path, seen_at])?;
-                } else {
-                    forget.execute(params![instance, path])?;
-                }
-            }
-            Ok(())
+            keep_only_listed(transaction, "inspections", &instance, &listed, seen_at)
         })
         .await;
     }
@@ -213,20 +193,7 @@ impl ProjectCache {
                     seen_at
                 ])?;
             }
-            let known: Vec<String> = transaction
-                .prepare(LIST_HASHED)?
-                .query_map(params![instance], |row| row.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            let mut touch = transaction.prepare(TOUCH_HASHES)?;
-            let mut forget = transaction.prepare(FORGET_HASHES)?;
-            for path in known {
-                if listed.contains(&path) {
-                    touch.execute(params![instance, path, seen_at])?;
-                } else {
-                    forget.execute(params![instance, path])?;
-                }
-            }
-            Ok(())
+            keep_only_listed(transaction, "hashes", &instance, &listed, seen_at)
         })
         .await;
     }
@@ -304,4 +271,31 @@ impl ProjectCache {
         })
         .await;
     }
+}
+
+fn keep_only_listed(
+    transaction: &Transaction<'_>,
+    table: &str,
+    instance: &str,
+    listed: &HashSet<String>,
+    seen_at: i64,
+) -> rusqlite::Result<()> {
+    let known: Vec<String> = transaction
+        .prepare(&format!("SELECT path FROM {table} WHERE instance = ?1"))?
+        .query_map(params![instance], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut touch = transaction.prepare(&format!(
+        "UPDATE {table} SET seen_at = ?3 WHERE instance = ?1 AND path = ?2"
+    ))?;
+    let mut forget = transaction.prepare(&format!(
+        "DELETE FROM {table} WHERE instance = ?1 AND path = ?2"
+    ))?;
+    for path in known {
+        if listed.contains(&path) {
+            touch.execute(params![instance, path, seen_at])?;
+        } else {
+            forget.execute(params![instance, path])?;
+        }
+    }
+    Ok(())
 }

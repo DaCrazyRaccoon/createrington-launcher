@@ -177,22 +177,7 @@ impl ProjectCache {
         }
         let seen_at = now();
         self.keep("the projects", move |transaction| {
-            let mut remember = transaction.prepare(REMEMBER)?;
-            for project in &projects {
-                remember.execute(params![
-                    project.source.name(),
-                    project.id,
-                    project.slug,
-                    project.kind.name(),
-                    project.name,
-                    project.summary,
-                    project.author,
-                    project.icon_url,
-                    project.url,
-                    seen_at,
-                ])?;
-            }
-            Ok(())
+            remember_projects(transaction, &projects, seen_at)
         })
         .await;
     }
@@ -218,21 +203,7 @@ impl ProjectCache {
         files.extend(answer.unresolved_file_ids.iter().map(|id| (*id, None)));
         let seen_at = now();
         self.keep("the app's answer", move |transaction| {
-            let mut remember = transaction.prepare(REMEMBER)?;
-            for project in &projects {
-                remember.execute(params![
-                    project.source.name(),
-                    project.id,
-                    project.slug,
-                    project.kind.name(),
-                    project.name,
-                    project.summary,
-                    project.author,
-                    project.icon_url,
-                    project.url,
-                    seen_at,
-                ])?;
-            }
+            remember_projects(transaction, &projects, seen_at)?;
             let mut remember_file = transaction.prepare(REMEMBER_FILE)?;
             for (file_id, project) in &files {
                 let (source, id) = match project {
@@ -523,6 +494,29 @@ fn prepare(connection: &mut Connection) -> Result<(), DbError> {
     connection.execute(SWEEP_INSPECTIONS, params![kept_since])?;
     connection.execute(SWEEP_HASHES, params![kept_since])?;
     connection.execute(SWEEP_IDENTITIES, params![kept_since])?;
+    Ok(())
+}
+
+fn remember_projects(
+    transaction: &Transaction<'_>,
+    projects: &[Project],
+    seen_at: i64,
+) -> rusqlite::Result<()> {
+    let mut remember = transaction.prepare(REMEMBER)?;
+    for project in projects {
+        remember.execute(params![
+            project.source.name(),
+            project.id,
+            project.slug,
+            project.kind.name(),
+            project.name,
+            project.summary,
+            project.author,
+            project.icon_url,
+            project.url,
+            seen_at,
+        ])?;
+    }
     Ok(())
 }
 
