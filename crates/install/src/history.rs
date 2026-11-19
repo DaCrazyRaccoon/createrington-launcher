@@ -2,7 +2,7 @@ use std::path::Path;
 
 use launcher_api::{ContentFile, ContentKind, Project};
 use rusqlite::{params, Connection};
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tokio::sync::watch;
 
 use crate::{
@@ -28,7 +28,6 @@ const MIGRATIONS: [&str; 1] = ["CREATE TABLE downloads (
     UNIQUE (run, position)
 );"];
 const RUNNING: &str = "running";
-const INTERRUPTED: &str = "interrupted";
 const INTERRUPT: &str =
     "UPDATE downloads SET status = ?1, finished_at = started_at WHERE status = ?2";
 const START: &str = "INSERT OR IGNORE INTO downloads
@@ -69,28 +68,6 @@ impl DownloadKind {
             ContentKind::Other(_) => Self::Other,
         }
     }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Modpack => "modpack",
-            Self::Mod => "mod",
-            Self::Resourcepack => "resourcepack",
-            Self::Shader => "shader",
-            Self::Other => "other",
-        }
-    }
-
-    fn parse(name: &str) -> Option<Self> {
-        [
-            Self::Modpack,
-            Self::Mod,
-            Self::Resourcepack,
-            Self::Shader,
-            Self::Other,
-        ]
-        .into_iter()
-        .find(|kind| kind.name() == name)
-    }
 }
 
 /// What a run does with what it downloads.
@@ -103,24 +80,8 @@ pub enum DownloadAction {
     Repair,
 }
 
-impl DownloadAction {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Install => "install",
-            Self::Update => "update",
-            Self::Repair => "repair",
-        }
-    }
-
-    fn parse(name: &str) -> Option<Self> {
-        [Self::Install, Self::Update, Self::Repair]
-            .into_iter()
-            .find(|action| action.name() == name)
-    }
-}
-
 /// How a download ended. `Interrupted` is a run the launcher did not see the end of: it was closed, or it crashed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum DownloadStatus {
@@ -128,28 +89,6 @@ pub enum DownloadStatus {
     Cancelled,
     Failed,
     Interrupted,
-}
-
-impl DownloadStatus {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Completed => "completed",
-            Self::Cancelled => "cancelled",
-            Self::Failed => "failed",
-            Self::Interrupted => INTERRUPTED,
-        }
-    }
-
-    fn parse(name: &str) -> Option<Self> {
-        [
-            Self::Completed,
-            Self::Cancelled,
-            Self::Failed,
-            Self::Interrupted,
-        ]
-        .into_iter()
-        .find(|status| status.name() == name)
-    }
 }
 
 /// One thing a run downloads, as the player knows it: a modpack, or one mod, resource pack or shader.
@@ -205,14 +144,14 @@ pub(crate) enum Ending {
     Failed(InstallFailureKind),
 }
 
-fn failure_name(kind: InstallFailureKind) -> Option<String> {
-    match serde_json::to_value(kind) {
+fn name_of(value: impl Serialize) -> Option<String> {
+    match serde_json::to_value(value) {
         Ok(serde_json::Value::String(name)) => Some(name),
         _ => None,
     }
 }
 
-fn failure_named(name: &str) -> Option<InstallFailureKind> {
+fn named<T: DeserializeOwned>(name: &str) -> Option<T> {
     serde_json::from_value(serde_json::Value::String(name.to_owned())).ok()
 }
 
@@ -235,7 +174,7 @@ impl Ending {
 
     fn failure(self) -> Option<String> {
         match self {
-            Self::Failed(kind) => failure_name(kind),
+            Self::Failed(kind) => name_of(kind),
             Self::Completed | Self::Cancelled => None,
         }
     }
@@ -289,8 +228,8 @@ impl DownloadHistory {
                     start.execute(params![
                         run,
                         i64::try_from(position).unwrap_or(i64::MAX),
-                        item.kind.name(),
-                        item.action.name(),
+                        name_of(item.kind),
+                        name_of(item.action),
                         item.name,
                         item.file,
                         item.icon_url,
@@ -336,12 +275,12 @@ impl DownloadHistory {
                     finish.execute(params![
                         run,
                         position,
-                        item.kind.name(),
-                        item.action.name(),
+                        name_of(item.kind),
+                        name_of(item.action),
                         item.name,
                         item.file,
                         item.icon_url,
-                        ending.status().name(),
+                        name_of(ending.status()),
                         ending.failure(),
                         at,
                     ])?;
@@ -367,9 +306,7 @@ impl DownloadHistory {
                     let status: String = row.get(6)?;
                     let failure: Option<String> = row.get(7)?;
                     let finished_at: Option<i64> = row.get(8)?;
-                    let item = DownloadKind::parse(&kind)
-                        .zip(DownloadAction::parse(&action))
-                        .zip(DownloadStatus::parse(&status));
+                    let item = named(&kind).zip(named(&action)).zip(named(&status));
                     let Some(((kind, action), status)) = item else {
                         return Ok(None);
                     };
@@ -383,7 +320,7 @@ impl DownloadHistory {
                             icon_url: row.get(5)?,
                         },
                         status,
-                        failure: failure.as_deref().and_then(failure_named),
+                        failure: failure.as_deref().and_then(named),
                         finished_at: finished_at
                             .and_then(|at| u64::try_from(at).ok())
                             .unwrap_or(0),
@@ -420,7 +357,8 @@ impl DownloadHistory {
 
 fn prepare(connection: &mut Connection) -> Result<(), DbError> {
     sqlite::migrate(connection, &MIGRATIONS)?;
-    let interrupted = connection.execute(INTERRUPT, params![INTERRUPTED, RUNNING])?;
+    let interrupted = name_of(DownloadStatus::Interrupted);
+    let interrupted = connection.execute(INTERRUPT, params![interrupted, RUNNING])?;
     if interrupted > 0 {
         log::info!("{interrupted} downloads did not end before the launcher closed");
     }
@@ -499,16 +437,46 @@ mod tests {
         assert_eq!(of("jade").status, DownloadStatus::Failed);
         assert_eq!(of("jade").failure, Some(InstallFailureKind::Mismatch));
         assert_eq!(
-            failure_name(InstallFailureKind::Mismatch).as_deref(),
+            name_of(InstallFailureKind::Mismatch).as_deref(),
             Some("mismatch")
         );
-        assert_eq!(
-            failure_named("mismatch"),
-            Some(InstallFailureKind::Mismatch)
-        );
-        assert_eq!(failure_named("something-newer"), None);
+        assert_eq!(named("mismatch"), Some(InstallFailureKind::Mismatch));
+        assert_eq!(named::<InstallFailureKind>("something-newer"), None);
         assert_eq!(of("sodium").status, DownloadStatus::Cancelled);
         assert_eq!(of("sodium").failure, None);
+    }
+
+    #[test]
+    fn what_a_download_is_does_and_ended_as_is_kept_under_the_names_the_file_has_always_held() {
+        fn kept_as<T>(names: &[(T, &str)])
+        where
+            T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug + Copy,
+        {
+            for (value, name) in names {
+                assert_eq!(name_of(*value).as_deref(), Some(*name));
+                assert_eq!(named::<T>(name).as_ref(), Some(value));
+            }
+        }
+        kept_as(&[
+            (DownloadKind::Modpack, "modpack"),
+            (DownloadKind::Mod, "mod"),
+            (DownloadKind::Resourcepack, "resourcepack"),
+            (DownloadKind::Shader, "shader"),
+            (DownloadKind::Other, "other"),
+        ]);
+        kept_as(&[
+            (DownloadAction::Install, "install"),
+            (DownloadAction::Update, "update"),
+            (DownloadAction::Repair, "repair"),
+        ]);
+        kept_as(&[
+            (DownloadStatus::Completed, "completed"),
+            (DownloadStatus::Cancelled, "cancelled"),
+            (DownloadStatus::Failed, "failed"),
+            (DownloadStatus::Interrupted, "interrupted"),
+        ]);
+        assert_eq!(named::<DownloadStatus>(RUNNING), None);
+        assert_eq!(named::<DownloadKind>("something-newer"), None);
     }
 
     #[tokio::test]
