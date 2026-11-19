@@ -239,7 +239,6 @@ mod tests {
     use launcher_testing::Scratch;
 
     use super::*;
-    use crate::download::part_path;
 
     const CHECKED_FILES: usize = 256;
     const CHECKED_FILE_BYTES: usize = 256 * 1024;
@@ -302,7 +301,7 @@ mod tests {
         assert_eq!(read::<Record>(&path).await, Ok(None));
         write(&path, &record()).await.unwrap();
         assert_eq!(read::<Record>(&path).await, Ok(Some(record())));
-        assert!(!part_path(&path).exists());
+        assert!(!launcher_core::files::part_of(&path).exists());
     }
 
     #[tokio::test]
