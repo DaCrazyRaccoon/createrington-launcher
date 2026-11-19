@@ -566,8 +566,7 @@ async fn a_release_that_ships_a_project_the_player_added_takes_its_place_and_say
         .shared
         .cache
         .remember(modrinth.projects.clone())
-        .await
-        .unwrap();
+        .await;
     assert_eq!(
         names(&mods),
         [

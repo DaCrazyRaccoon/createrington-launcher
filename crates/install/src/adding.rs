@@ -535,9 +535,7 @@ impl<'a> ContentAdding<'a> {
                 .iter()
                 .filter_map(|dependency| dependency.project.clone()),
         );
-        if let Err(error) = installer.shared.cache.remember(projects).await {
-            log::warn!("the project cache did not keep the projects: {error}");
-        }
+        installer.shared.cache.remember(projects).await;
         fetched.extend(
             plan.dependencies
                 .iter()

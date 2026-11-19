@@ -587,15 +587,8 @@ impl<'a> ContentManager<'a> {
         project_id: &str,
     ) -> Result<ProjectDetails, InstallError> {
         let details = source.project_details(project_id).await?;
-        let remembered = self
-            .installer
-            .shared
-            .cache
-            .remember(vec![details.project.clone()])
-            .await;
-        if let Err(error) = remembered {
-            log::warn!("the project cache did not keep the project: {error}");
-        }
+        let cache = &self.installer.shared.cache;
+        cache.remember(vec![details.project.clone()]).await;
         Ok(details)
     }
 

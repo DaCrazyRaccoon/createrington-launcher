@@ -129,52 +129,44 @@ impl ProjectCache {
     ) {
         let instance = instance.to_owned();
         let seen_at = now();
-        let kept = self
-            .db
-            .blocking(move |connection| {
-                let transaction = connection.transaction()?;
-                {
-                    let mut remember = transaction.prepare(REMEMBER_INSPECTION)?;
-                    for inspection in &inspections {
-                        let info = &inspection.info;
-                        remember.execute(params![
-                            instance,
-                            inspection.path,
-                            INSPECTOR_VERSION,
-                            i64::try_from(inspection.size).unwrap_or(i64::MAX),
-                            i64::try_from(inspection.modified).unwrap_or(i64::MAX),
-                            info.name,
-                            info.mod_id,
-                            info.version,
-                            info.author,
-                            info.summary,
-                            info.logo,
-                            info.homepage,
-                            joined_ids(&info.other_mod_ids),
-                            joined_ids(&info.requires),
-                            seen_at
-                        ])?;
-                    }
-                    let known: Vec<String> = transaction
-                        .prepare(LIST_INSPECTED)?
-                        .query_map(params![instance], |row| row.get(0))?
-                        .collect::<rusqlite::Result<_>>()?;
-                    let mut touch = transaction.prepare(TOUCH_INSPECTION)?;
-                    let mut forget = transaction.prepare(FORGET_INSPECTION)?;
-                    for path in known {
-                        if listed.contains(&path) {
-                            touch.execute(params![instance, path, seen_at])?;
-                        } else {
-                            forget.execute(params![instance, path])?;
-                        }
-                    }
+        self.keep("what the files said", move |transaction| {
+            let mut remember = transaction.prepare(REMEMBER_INSPECTION)?;
+            for inspection in &inspections {
+                let info = &inspection.info;
+                remember.execute(params![
+                    instance,
+                    inspection.path,
+                    INSPECTOR_VERSION,
+                    i64::try_from(inspection.size).unwrap_or(i64::MAX),
+                    i64::try_from(inspection.modified).unwrap_or(i64::MAX),
+                    info.name,
+                    info.mod_id,
+                    info.version,
+                    info.author,
+                    info.summary,
+                    info.logo,
+                    info.homepage,
+                    joined_ids(&info.other_mod_ids),
+                    joined_ids(&info.requires),
+                    seen_at
+                ])?;
+            }
+            let known: Vec<String> = transaction
+                .prepare(LIST_INSPECTED)?
+                .query_map(params![instance], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            let mut touch = transaction.prepare(TOUCH_INSPECTION)?;
+            let mut forget = transaction.prepare(FORGET_INSPECTION)?;
+            for path in known {
+                if listed.contains(&path) {
+                    touch.execute(params![instance, path, seen_at])?;
+                } else {
+                    forget.execute(params![instance, path])?;
                 }
-                transaction.commit()
-            })
-            .await;
-        if let Err(error) = kept {
-            log::warn!("the project cache did not keep what the files said: {error}");
-        }
+            }
+            Ok(())
+        })
+        .await;
     }
 
     /// The hashes of every file of the instance at `instance` as they were last read. A cache that fails is logged and answers with nothing.
@@ -208,43 +200,35 @@ impl ProjectCache {
     ) {
         let instance = instance.to_owned();
         let seen_at = now();
-        let kept = self
-            .db
-            .blocking(move |connection| {
-                let transaction = connection.transaction()?;
-                {
-                    let mut remember = transaction.prepare(REMEMBER_HASHES)?;
-                    for hashed in &hashes {
-                        remember.execute(params![
-                            instance,
-                            hashed.path,
-                            i64::try_from(hashed.size).unwrap_or(i64::MAX),
-                            i64::try_from(hashed.modified).unwrap_or(i64::MAX),
-                            hashed.sha1,
-                            i64::from(hashed.fingerprint),
-                            seen_at
-                        ])?;
-                    }
-                    let known: Vec<String> = transaction
-                        .prepare(LIST_HASHED)?
-                        .query_map(params![instance], |row| row.get(0))?
-                        .collect::<rusqlite::Result<_>>()?;
-                    let mut touch = transaction.prepare(TOUCH_HASHES)?;
-                    let mut forget = transaction.prepare(FORGET_HASHES)?;
-                    for path in known {
-                        if listed.contains(&path) {
-                            touch.execute(params![instance, path, seen_at])?;
-                        } else {
-                            forget.execute(params![instance, path])?;
-                        }
-                    }
+        self.keep("the hashes of the files", move |transaction| {
+            let mut remember = transaction.prepare(REMEMBER_HASHES)?;
+            for hashed in &hashes {
+                remember.execute(params![
+                    instance,
+                    hashed.path,
+                    i64::try_from(hashed.size).unwrap_or(i64::MAX),
+                    i64::try_from(hashed.modified).unwrap_or(i64::MAX),
+                    hashed.sha1,
+                    i64::from(hashed.fingerprint),
+                    seen_at
+                ])?;
+            }
+            let known: Vec<String> = transaction
+                .prepare(LIST_HASHED)?
+                .query_map(params![instance], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            let mut touch = transaction.prepare(TOUCH_HASHES)?;
+            let mut forget = transaction.prepare(FORGET_HASHES)?;
+            for path in known {
+                if listed.contains(&path) {
+                    touch.execute(params![instance, path, seen_at])?;
+                } else {
+                    forget.execute(params![instance, path])?;
                 }
-                transaction.commit()
-            })
-            .await;
-        if let Err(error) = kept {
-            log::warn!("the project cache did not keep the hashes of the files: {error}");
-        }
+            }
+            Ok(())
+        })
+        .await;
     }
 
     /// What the sites last said these hashes are. A hash never asked about is left out. A cache that fails is logged and answers with nothing.
@@ -296,36 +280,28 @@ impl ProjectCache {
             return;
         }
         let seen_at = now();
-        let kept = self
-            .db
-            .blocking(move |connection| {
-                let transaction = connection.transaction()?;
-                {
-                    let mut remember = transaction.prepare(REMEMBER_IDENTITY)?;
-                    for answer in &identities {
-                        let identified = answer.identified.as_ref();
-                        let unknown_on: Vec<&str> =
-                            answer.unknown_on.iter().map(ProjectSource::name).collect();
-                        let since = answer
-                            .since
-                            .and_then(|since| i64::try_from(since).ok())
-                            .filter(|_| identified.is_none())
-                            .unwrap_or(seen_at);
-                        remember.execute(params![
-                            answer.sha1,
-                            identified.map(|found| found.source.name()),
-                            identified.map(|found| &found.project_id),
-                            identified.map(|found| &found.file_id),
-                            unknown_on.join(","),
-                            since
-                        ])?;
-                    }
-                }
-                transaction.commit()
-            })
-            .await;
-        if let Err(error) = kept {
-            log::warn!("the project cache did not keep what the files are: {error}");
-        }
+        self.keep("what the files are", move |transaction| {
+            let mut remember = transaction.prepare(REMEMBER_IDENTITY)?;
+            for answer in &identities {
+                let identified = answer.identified.as_ref();
+                let unknown_on: Vec<&str> =
+                    answer.unknown_on.iter().map(ProjectSource::name).collect();
+                let since = answer
+                    .since
+                    .and_then(|since| i64::try_from(since).ok())
+                    .filter(|_| identified.is_none())
+                    .unwrap_or(seen_at);
+                remember.execute(params![
+                    answer.sha1,
+                    identified.map(|found| found.source.name()),
+                    identified.map(|found| &found.project_id),
+                    identified.map(|found| &found.file_id),
+                    unknown_on.join(","),
+                    since
+                ])?;
+            }
+            Ok(())
+        })
+        .await;
     }
 }

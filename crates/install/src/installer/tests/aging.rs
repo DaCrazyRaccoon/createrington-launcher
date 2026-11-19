@@ -105,7 +105,7 @@ async fn a_placed_pack_file_does_not_age_while_its_project_is_fresh() {
         .iter()
         .filter_map(|file| file.project.clone())
         .collect();
-    installers.shared.cache.remember(projects).await.unwrap();
+    installers.shared.cache.remember(projects).await;
 
     let listed = installers
         .of(&instance)

@@ -4,7 +4,7 @@ use launcher_api::{
     ContentDependency, ContentFile, ContentKind, PackFiles, Project, ProjectSource,
 };
 use launcher_content::{InstalledContent, NewestFile};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 use crate::sqlite::{self, now, Db, DbError};
 
@@ -170,35 +170,31 @@ impl ProjectCache {
             .await
     }
 
-    /// Keeps what the app just said about these projects, in place of what it said before.
-    pub async fn remember(&self, projects: Vec<Project>) -> Result<(), DbError> {
+    /// Keeps what the app just said about these projects, in place of what it said before. A cache that fails is logged.
+    pub async fn remember(&self, projects: Vec<Project>) {
         if projects.is_empty() {
-            return Ok(());
+            return;
         }
         let seen_at = now();
-        self.db
-            .blocking(move |connection| {
-                let transaction = connection.transaction()?;
-                {
-                    let mut remember = transaction.prepare(REMEMBER)?;
-                    for project in &projects {
-                        remember.execute(params![
-                            project.source.name(),
-                            project.id,
-                            project.slug,
-                            project.kind.name(),
-                            project.name,
-                            project.summary,
-                            project.author,
-                            project.icon_url,
-                            project.url,
-                            seen_at,
-                        ])?;
-                    }
-                }
-                transaction.commit()
-            })
-            .await
+        self.keep("the projects", move |transaction| {
+            let mut remember = transaction.prepare(REMEMBER)?;
+            for project in &projects {
+                remember.execute(params![
+                    project.source.name(),
+                    project.id,
+                    project.slug,
+                    project.kind.name(),
+                    project.name,
+                    project.summary,
+                    project.author,
+                    project.icon_url,
+                    project.url,
+                    seen_at,
+                ])?;
+            }
+            Ok(())
+        })
+        .await;
     }
 
     /// Keeps an answer of the app about pack files: the projects it named, and for every file asked about which project it belongs to, or that the app knows none, so the file is not asked about again for a while. A cache that fails is logged, nothing else depends on it.
@@ -221,48 +217,38 @@ impl ProjectCache {
             .collect();
         files.extend(answer.unresolved_file_ids.iter().map(|id| (*id, None)));
         let seen_at = now();
-        let kept = self
-            .db
-            .blocking(move |connection| {
-                let transaction = connection.transaction()?;
-                {
-                    let mut remember = transaction.prepare(REMEMBER)?;
-                    for project in &projects {
-                        remember.execute(params![
-                            project.source.name(),
-                            project.id,
-                            project.slug,
-                            project.kind.name(),
-                            project.name,
-                            project.summary,
-                            project.author,
-                            project.icon_url,
-                            project.url,
-                            seen_at,
-                        ])?;
-                    }
-                    let mut remember_file = transaction.prepare(REMEMBER_FILE)?;
-                    for (file_id, project) in &files {
-                        let (source, id) = match project {
-                            Some((source, id)) => {
-                                (Some(source.name().to_owned()), Some(id.clone()))
-                            }
-                            None => (None, None),
-                        };
-                        remember_file.execute(params![
-                            i64::try_from(*file_id).unwrap_or(i64::MAX),
-                            source,
-                            id,
-                            seen_at
-                        ])?;
-                    }
-                }
-                transaction.commit()
-            })
-            .await;
-        if let Err(error) = kept {
-            log::warn!("the project cache did not keep the app's answer: {error}");
-        }
+        self.keep("the app's answer", move |transaction| {
+            let mut remember = transaction.prepare(REMEMBER)?;
+            for project in &projects {
+                remember.execute(params![
+                    project.source.name(),
+                    project.id,
+                    project.slug,
+                    project.kind.name(),
+                    project.name,
+                    project.summary,
+                    project.author,
+                    project.icon_url,
+                    project.url,
+                    seen_at,
+                ])?;
+            }
+            let mut remember_file = transaction.prepare(REMEMBER_FILE)?;
+            for (file_id, project) in &files {
+                let (source, id) = match project {
+                    Some((source, id)) => (Some(source.name().to_owned()), Some(id.clone())),
+                    None => (None, None),
+                };
+                remember_file.execute(params![
+                    i64::try_from(*file_id).unwrap_or(i64::MAX),
+                    source,
+                    id,
+                    seen_at
+                ])?;
+            }
+            Ok(())
+        })
+        .await;
     }
 
     /// What the app last said about these pack files. A file it was never asked about is left out. A cache that fails is logged and answers with nothing.
@@ -349,33 +335,25 @@ impl ProjectCache {
             })
             .collect();
         let seen_at = now();
-        let kept = self
-            .db
-            .blocking(move |connection| {
-                let transaction = connection.transaction()?;
-                {
-                    let mut forget = transaction.prepare(FORGET_DEPENDENCIES)?;
-                    let mut remember = transaction.prepare(REMEMBER_DEPENDENCY)?;
-                    for (source, file_id, dependencies) in &files {
-                        forget.execute(params![source, file_id])?;
-                        for dependency in dependencies {
-                            remember.execute(params![
-                                source,
-                                file_id,
-                                dependency.source.name(),
-                                dependency.project_id,
-                                dependency.required,
-                                seen_at
-                            ])?;
-                        }
-                    }
+        self.keep("the dependencies", move |transaction| {
+            let mut forget = transaction.prepare(FORGET_DEPENDENCIES)?;
+            let mut remember = transaction.prepare(REMEMBER_DEPENDENCY)?;
+            for (source, file_id, dependencies) in &files {
+                forget.execute(params![source, file_id])?;
+                for dependency in dependencies {
+                    remember.execute(params![
+                        source,
+                        file_id,
+                        dependency.source.name(),
+                        dependency.project_id,
+                        dependency.required,
+                        seen_at
+                    ])?;
                 }
-                transaction.commit()
-            })
-            .await;
-        if let Err(error) = kept {
-            log::warn!("the project cache did not keep the dependencies: {error}");
-        }
+            }
+            Ok(())
+        })
+        .await;
     }
 
     /// What a site last said one file needs or works with. Empty for a file never asked about, or without dependencies. A cache that fails is logged and answers with nothing.
@@ -412,31 +390,23 @@ impl ProjectCache {
         }
         let seen_at = now();
         let target = target.to_owned();
-        let kept = self
-            .db
-            .blocking(move |connection| {
-                let transaction = connection.transaction()?;
-                {
-                    let mut remember = transaction.prepare(REMEMBER_UPDATE)?;
-                    for (installed, newest) in &answers {
-                        remember.execute(params![
-                            source.name(),
-                            target,
-                            installed.project_id,
-                            installed.file_id,
-                            newest.as_ref().map(|newest| &newest.file_id),
-                            newest.as_ref().map(|newest| &newest.file_name),
-                            newest.as_ref().and_then(|newest| newest.version.as_ref()),
-                            seen_at
-                        ])?;
-                    }
-                }
-                transaction.commit()
-            })
-            .await;
-        if let Err(error) = kept {
-            log::warn!("the project cache did not keep the newest files: {error}");
-        }
+        self.keep("the newest files", move |transaction| {
+            let mut remember = transaction.prepare(REMEMBER_UPDATE)?;
+            for (installed, newest) in &answers {
+                remember.execute(params![
+                    source.name(),
+                    target,
+                    installed.project_id,
+                    installed.file_id,
+                    newest.as_ref().map(|newest| &newest.file_id),
+                    newest.as_ref().map(|newest| &newest.file_name),
+                    newest.as_ref().and_then(|newest| newest.version.as_ref()),
+                    seen_at
+                ])?;
+            }
+            Ok(())
+        })
+        .await;
     }
 
     /// What a site last said about the newest file of these installed files for one target. One never asked about is left out. A cache that fails is logged and answers with nothing.
@@ -486,6 +456,16 @@ impl ProjectCache {
             Ok(found)
         })
         .await
+    }
+
+    async fn keep(
+        &self,
+        what: &str,
+        work: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
+    ) {
+        if let Err(error) = self.db.transaction(work).await {
+            log::warn!("the project cache did not keep {what}: {error}");
+        }
     }
 
     async fn read<T: Default + Send + 'static>(

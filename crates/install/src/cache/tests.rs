@@ -291,7 +291,7 @@ async fn hashes_are_kept_per_instance_and_path_and_identities_per_hash() {
 #[tokio::test]
 async fn projects_are_kept_and_found_by_source_and_id() {
     let cache = ProjectCache::in_memory().unwrap();
-    cache.remember(vec![create(), sodium()]).await.unwrap();
+    cache.remember(vec![create(), sodium()]).await;
 
     let found = cache
         .lookup(vec![
@@ -311,14 +311,14 @@ async fn projects_are_kept_and_found_by_source_and_id() {
 #[tokio::test]
 async fn what_the_app_says_later_replaces_what_it_said_before() {
     let cache = ProjectCache::in_memory().unwrap();
-    cache.remember(vec![create()]).await.unwrap();
+    cache.remember(vec![create()]).await;
     let renamed = Project {
         name: "Create: Rails".into(),
         icon_url: None,
         ..create()
     };
 
-    cache.remember(vec![renamed.clone()]).await.unwrap();
+    cache.remember(vec![renamed.clone()]).await;
 
     let found = cache.lookup(vec![key(&create())]).await;
     assert_eq!(found.len(), 1);
@@ -327,7 +327,7 @@ async fn what_the_app_says_later_replaces_what_it_said_before() {
         source: ProjectSource::Other("gitea".into()),
         ..create()
     };
-    cache.remember(vec![other.clone()]).await.unwrap();
+    cache.remember(vec![other.clone()]).await;
     let found = cache.lookup(vec![key(&other)]).await;
     assert_eq!(found[0].project.source, other.source);
 }
@@ -338,7 +338,7 @@ async fn cache_survives_the_launcher_and_a_damaged_one_is_made_again() {
     let path = dir.join("projects.sqlite");
     {
         let cache = ProjectCache::open(&path).unwrap();
-        cache.remember(vec![create()]).await.unwrap();
+        cache.remember(vec![create()]).await;
     }
     let reopened = ProjectCache::open(&path).unwrap();
     let found = reopened.lookup(vec![key(&create())]).await;
@@ -348,7 +348,7 @@ async fn cache_survives_the_launcher_and_a_damaged_one_is_made_again() {
     std::fs::write(&path, b"not a database at all, just text").unwrap();
     let remade = ProjectCache::open(&path).unwrap();
     assert!(remade.lookup(vec![key(&create())]).await.is_empty());
-    remade.remember(vec![sodium()]).await.unwrap();
+    remade.remember(vec![sodium()]).await;
     assert_eq!(
         remade.lookup(vec![key(&sodium())]).await[0].project,
         sodium()
@@ -367,7 +367,7 @@ async fn cache_of_another_version_is_emptied_and_kept_working() {
     let path = dir.join("projects.sqlite");
     {
         let cache = ProjectCache::open(&path).unwrap();
-        cache.remember(vec![create()]).await.unwrap();
+        cache.remember(vec![create()]).await;
     }
     {
         let connection = Connection::open(&path).unwrap();
@@ -379,7 +379,7 @@ async fn cache_of_another_version_is_emptied_and_kept_working() {
     let reopened = ProjectCache::open(&path).unwrap();
 
     assert!(reopened.lookup(vec![key(&create())]).await.is_empty());
-    reopened.remember(vec![create()]).await.unwrap();
+    reopened.remember(vec![create()]).await;
     assert_eq!(
         reopened.lookup(vec![key(&create())]).await[0].project,
         create()
@@ -574,7 +574,7 @@ async fn newest_files_are_kept_per_installed_file_with_nothing_newer_as_an_answe
 }
 
 #[tokio::test]
-async fn cache_that_fails_answers_with_nothing() {
+async fn cache_that_fails_keeps_nothing_and_answers_with_nothing() {
     let cache = ProjectCache::in_memory().unwrap();
     cache
         .db
@@ -582,6 +582,7 @@ async fn cache_that_fails_answers_with_nothing() {
         .await
         .unwrap();
 
+    cache.remember(vec![create()]).await;
     assert!(cache.lookup(vec![key(&create())]).await.is_empty());
     assert!(cache.lookup_files(vec![11]).await.is_empty());
     let dependencies = cache.lookup_dependencies(ProjectSource::Modrinth, "v1");

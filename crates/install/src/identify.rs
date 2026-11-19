@@ -286,9 +286,7 @@ pub(crate) async fn match_hashes(
         }
         cache.remember_identities(remembered).await;
         cache.remember_dependencies(&files).await;
-        if let Err(error) = cache.remember(matches.projects.clone()).await {
-            log::warn!("the project cache did not keep the matched projects: {error}");
-        }
+        cache.remember(matches.projects.clone()).await;
     }
     matches
 }
