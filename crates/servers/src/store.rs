@@ -1,96 +1,65 @@
-use std::{
-    collections::HashSet,
-    path::Path,
-    sync::{Arc, Mutex, PoisonError},
-    time::Duration,
-};
+use std::{collections::HashSet, path::Path};
 
-use launcher_core::time::seconds_now;
+use launcher_install::sqlite::{now, Db, DbError};
 use rusqlite::{params, Connection};
 
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS stars (
     key TEXT PRIMARY KEY,
     starred_at INTEGER NOT NULL
 );";
-const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+const WHAT: &str = "list of starred servers";
 
 /// What the player decided about servers: which ones are starred. Kept in the data folder, because nothing else remembers it.
 #[derive(Clone)]
 pub(crate) struct Store {
-    connection: Arc<Mutex<Connection>>,
+    db: Db,
 }
 
 impl Store {
-    /// Opens the store at `path`, making it when it is missing. A file that cannot be opened is left alone, and the stars live in memory for this run.
-    pub(crate) fn open(path: &Path) -> Result<Self, rusqlite::Error> {
-        if let Some(folder) = path.parent() {
-            let _ = std::fs::create_dir_all(folder);
-        }
-        match Connection::open(path).and_then(Self::prepared) {
-            Ok(store) => Ok(store),
-            Err(error) => {
-                log::warn!(
-                    "the stars at {} could not be opened and are kept in memory for this run: {error}",
-                    path.display()
-                );
-                Self::in_memory()
-            }
-        }
-    }
-
-    pub(crate) fn in_memory() -> Result<Self, rusqlite::Error> {
-        Self::prepared(Connection::open_in_memory()?)
-    }
-
-    fn prepared(connection: Connection) -> Result<Self, rusqlite::Error> {
-        connection.busy_timeout(BUSY_TIMEOUT)?;
-        connection.execute_batch(SCHEMA)?;
+    /// Opens the store at `path`, making it when it is missing. A file that cannot be opened, a damaged one too, is left alone, and the stars live in memory for this run.
+    pub(crate) fn open(path: &Path) -> Result<Self, DbError> {
         Ok(Self {
-            connection: Arc::new(Mutex::new(connection)),
+            db: Db::open_kept(path, WHAT, prepare)?,
         })
     }
 
-    async fn blocking<T: Send + 'static>(
-        &self,
-        work: impl FnOnce(&Connection) -> Result<T, rusqlite::Error> + Send + 'static,
-    ) -> Result<T, rusqlite::Error> {
-        let connection = Arc::clone(&self.connection);
-        tokio::task::spawn_blocking(move || {
-            let connection = connection.lock().unwrap_or_else(PoisonError::into_inner);
-            work(&connection)
+    #[cfg(test)]
+    pub(crate) fn in_memory() -> Result<Self, DbError> {
+        Ok(Self {
+            db: Db::in_memory(prepare)?,
         })
-        .await
-        .map_err(|_| rusqlite::Error::InvalidQuery)?
     }
 
-    pub(crate) async fn stars(&self) -> Result<HashSet<String>, rusqlite::Error> {
-        self.blocking(|connection| {
-            let mut query = connection.prepare("SELECT key FROM stars")?;
-            let keys = query.query_map([], |row| row.get(0))?;
-            keys.collect()
-        })
-        .await
+    pub(crate) async fn stars(&self) -> Result<HashSet<String>, DbError> {
+        self.db
+            .blocking(|connection| {
+                let mut query = connection.prepare("SELECT key FROM stars")?;
+                let keys = query.query_map([], |row| row.get(0))?;
+                keys.collect()
+            })
+            .await
     }
 
-    pub(crate) async fn set_star(&self, key: &str, on: bool) -> Result<(), rusqlite::Error> {
+    pub(crate) async fn set_star(&self, key: &str, on: bool) -> Result<(), DbError> {
         let key = key.to_owned();
-        self.blocking(move |connection| {
-            if on {
-                connection.execute(
-                    "INSERT OR REPLACE INTO stars (key, starred_at) VALUES (?1, ?2)",
-                    params![key, now()],
-                )?;
-            } else {
-                connection.execute("DELETE FROM stars WHERE key = ?1", params![key])?;
-            }
-            Ok(())
-        })
-        .await
+        self.db
+            .blocking(move |connection| {
+                if on {
+                    connection.execute(
+                        "INSERT OR REPLACE INTO stars (key, starred_at) VALUES (?1, ?2)",
+                        params![key, now()],
+                    )?;
+                } else {
+                    connection.execute("DELETE FROM stars WHERE key = ?1", params![key])?;
+                }
+                Ok(())
+            })
+            .await
     }
 }
 
-pub(crate) fn now() -> i64 {
-    i64::try_from(seconds_now()).unwrap_or(i64::MAX)
+fn prepare(connection: &mut Connection) -> Result<(), DbError> {
+    Ok(connection.execute_batch(SCHEMA)?)
 }
 
 #[cfg(test)]
