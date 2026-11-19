@@ -55,9 +55,7 @@ mod world_lock;
 pub use adding::{
     ContentAdding, ContentInstalled, ContentPlan, DependencyState, PlannedDependency,
 };
-pub use cache::{
-    CacheError, CachedFile, CachedInspection, CachedProject, CachedUpdate, ProjectCache,
-};
+pub use cache::{CachedFile, CachedInspection, CachedProject, CachedUpdate, ProjectCache};
 pub use carry::{Carry, Carrying};
 pub use catalog::{PackCatalog, PackFilePreview, PackHit, PackHits};
 pub use content::{

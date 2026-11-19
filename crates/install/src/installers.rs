@@ -10,7 +10,7 @@ use launcher_content::{CurseforgeKey, Modrinth, PackFit};
 use tokio::sync::Notify;
 
 use crate::{
-    cache::{CacheError, ProjectCache},
+    cache::ProjectCache,
     catalog::{pack_fit_of, PackCatalog},
     download::{AppHost, Downloader, ParallelDownloads},
     error::{with_causes, InstallError},
@@ -24,6 +24,7 @@ use crate::{
     lock::SharedLock,
     mojang::{Mojang, Releases},
     runtime::Held,
+    sqlite::DbError,
     storage::{self, StorageUsage},
     tidy::{self, Tidied},
     upkeep::{self, CacheUsage},
@@ -46,7 +47,7 @@ pub enum SetupError {
     #[error("the HTTP client could not be made")]
     Client(#[from] reqwest::Error),
     #[error(transparent)]
-    Cache(#[from] CacheError),
+    Cache(#[from] DbError),
     #[error(transparent)]
     History(#[from] HistoryError),
 }

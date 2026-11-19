@@ -42,7 +42,9 @@ fn key(project: &Project) -> (ProjectSource, String) {
 
 #[tokio::test]
 async fn what_a_file_said_is_kept_per_instance_and_path_and_forgotten_with_the_file() {
-    let cache = ProjectCache::in_memory().unwrap();
+    let dir = Scratch::new("cache-inspections");
+    let path = dir.join("projects.sqlite");
+    let cache = ProjectCache::open(&path).unwrap();
     let read = |path: &str, size: u64, version: &str| CachedInspection {
         path: path.into(),
         size,
@@ -114,13 +116,14 @@ async fn what_a_file_said_is_kept_per_instance_and_path_and_forgotten_with_the_f
     );
 
     cache
-        .connection
-        .lock()
-        .unwrap()
-        .execute(
-            "UPDATE inspections SET inspector = ?1",
-            params![INSPECTOR_VERSION - 1],
-        )
+        .db
+        .blocking(|connection| {
+            connection.execute(
+                "UPDATE inspections SET inspector = ?1",
+                params![INSPECTOR_VERSION - 1],
+            )
+        })
+        .await
         .unwrap();
     assert_eq!(
         cache.lookup_inspections("two").await.unwrap(),
@@ -129,33 +132,30 @@ async fn what_a_file_said_is_kept_per_instance_and_path_and_forgotten_with_the_f
     );
     let old = now() - i64::try_from(INSPECTIONS_KEPT_FOR.as_secs()).unwrap() - 1;
     cache
-        .connection
-        .lock()
-        .unwrap()
-        .execute(
-            "UPDATE inspections SET inspector = ?1, seen_at = ?2",
-            params![INSPECTOR_VERSION, old],
-        )
+        .db
+        .blocking(move |connection| {
+            connection.execute(
+                "UPDATE inspections SET inspector = ?1, seen_at = ?2",
+                params![INSPECTOR_VERSION, old],
+            )
+        })
+        .await
         .unwrap();
-    let later = ProjectCache::prepared(
-        Arc::try_unwrap(cache.connection)
-            .ok()
-            .unwrap()
-            .into_inner()
-            .unwrap(),
-        BUSY_TIMEOUT,
-    )
-    .unwrap();
+    drop(cache);
+    let later = ProjectCache::open(&path).unwrap();
     assert_eq!(
         later.lookup_inspections("two").await.unwrap(),
         [],
         "a reading nobody listed for a month is swept on open"
     );
+    drop(later);
 }
 
 #[tokio::test]
 async fn hashes_are_kept_per_instance_and_path_and_identities_per_hash() {
-    let cache = ProjectCache::in_memory().unwrap();
+    let dir = Scratch::new("cache-hashes");
+    let path = dir.join("projects.sqlite");
+    let cache = ProjectCache::open(&path).unwrap();
     let hashed = |path: &str, size: u64| CachedHashes {
         path: path.into(),
         size,
@@ -271,20 +271,14 @@ async fn hashes_are_kept_per_instance_and_path_and_identities_per_hash() {
         .await;
     let old = now() - i64::try_from(INSPECTIONS_KEPT_FOR.as_secs()).unwrap() - 1;
     cache
-        .connection
-        .lock()
-        .unwrap()
-        .execute("UPDATE identities SET seen_at = ?1", params![old])
+        .db
+        .blocking(move |connection| {
+            connection.execute("UPDATE identities SET seen_at = ?1", params![old])
+        })
+        .await
         .unwrap();
-    let later = ProjectCache::prepared(
-        Arc::try_unwrap(cache.connection)
-            .ok()
-            .unwrap()
-            .into_inner()
-            .unwrap(),
-        BUSY_TIMEOUT,
-    )
-    .unwrap();
+    drop(cache);
+    let later = ProjectCache::open(&path).unwrap();
     let kept: Vec<String> = later
         .lookup_identities(vec!["aaaa".into(), "bbbb".into(), "dddd".into()])
         .await
@@ -297,6 +291,7 @@ async fn hashes_are_kept_per_instance_and_path_and_identities_per_hash() {
         ["aaaa"],
         "an old identity goes on open unless a file still has its hash"
     );
+    drop(later);
 }
 
 #[tokio::test]
@@ -375,39 +370,6 @@ async fn cache_survives_the_launcher_and_a_damaged_one_is_made_again() {
         std::fs::read(aside).unwrap(),
         b"not a database at all, just text"
     );
-}
-
-#[tokio::test]
-async fn cache_that_cannot_be_opened_right_now_is_left_as_it_is() {
-    let dir = Scratch::new("cache-busy");
-    let path = dir.join("projects.sqlite");
-    {
-        let cache = ProjectCache::open(&path).unwrap();
-        cache.remember(vec![create()]).await.unwrap();
-    }
-    let holder = Connection::open(&path).unwrap();
-    holder.execute_batch("BEGIN EXCLUSIVE").unwrap();
-
-    let opened = ProjectCache::open_within(&path, Duration::from_millis(50)).unwrap();
-
-    assert!(opened
-        .lookup(vec![key(&create())])
-        .await
-        .unwrap()
-        .is_empty());
-    opened.remember(vec![sodium()]).await.unwrap();
-    assert_eq!(
-        opened.lookup(vec![key(&sodium())]).await.unwrap()[0].project,
-        sodium()
-    );
-    drop(opened);
-    holder.execute_batch("ROLLBACK").unwrap();
-    drop(holder);
-    assert!(!dir.join("projects.sqlite.damaged").exists());
-    let reopened = ProjectCache::open(&path).unwrap();
-    let found = reopened.lookup(vec![key(&create())]).await.unwrap();
-    assert_eq!(found[0].project, create());
-    drop(reopened);
 }
 
 #[tokio::test]
