@@ -178,7 +178,7 @@ fn may_ask(failed_at: Option<Instant>) -> bool {
     failed_at.is_none_or(|at| at.elapsed() >= PROJECTS_RETRY_AFTER)
 }
 
-/// The installer of one instance: what every operation on the instance shares, the instance, its run, what the run says of itself, and the stop. The operations are `modpack`, `versions`, `manage`, `adding` and `listing`.
+/// The installer of one instance: what every operation on the instance shares, the instance, its run, what the run says of itself, and the stop. The operations are `modpack`, `versions`, `manage`, `adding`, `content_import`, `listing` and `carrying`.
 pub struct Installer {
     pub(crate) shared: Arc<Shared>,
     pub(crate) instance: Instance,

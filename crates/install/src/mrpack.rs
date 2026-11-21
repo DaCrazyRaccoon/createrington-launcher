@@ -169,7 +169,7 @@ fn index_of(index: Index) -> Result<PackIndex, InstallError> {
     })
 }
 
-/// The release as the pack file at `path` holds it, for `pack::plan_listed`: every listed file with the first of its addresses that `downloader` takes, and the overrides read from the file, the client's over the common ones and the server's left out. A file without an address on a host the format allows is refused before anything is downloaded.
+/// The release as the pack file at `path` holds it, for `plan::plan_listed`: every listed file with the first of its addresses that `downloader` takes, and the overrides read from the file, the client's over the common ones and the server's left out. A file without an address on a host the format allows is refused before anything is downloaded.
 pub(crate) async fn listing(
     path: &Path,
     index: PackIndex,
