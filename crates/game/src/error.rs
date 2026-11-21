@@ -159,7 +159,6 @@ impl From<GameError> for GameFailure {
 
 impl From<PlayerError> for GameFailure {
     fn from(error: PlayerError) -> Self {
-        log_causes(&error);
         let kind = match &error {
             PlayerError::SignedOut | PlayerError::Lost(_) => GameFailureKind::SignedOut,
             PlayerError::Renewal(error) => GameFailureKind::Auth(error.kind()),
