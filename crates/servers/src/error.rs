@@ -1,3 +1,4 @@
+use launcher_core::causes::log_causes;
 use launcher_install::{sqlite::DbError, InstallError, InstallFailureKind};
 use serde::Serialize;
 
@@ -53,6 +54,7 @@ pub struct ServersFailure {
 
 impl From<ServersError> for ServersFailure {
     fn from(error: ServersError) -> Self {
+        log_causes(&error);
         Self {
             kind: error.kind(),
             message: error.to_string(),
