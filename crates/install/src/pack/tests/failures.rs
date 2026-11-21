@@ -9,7 +9,14 @@ async fn file_outside_the_instance_is_refused_before_a_mod_is_downloaded() {
     std::fs::create_dir(&instance).unwrap();
     let site = Site::open().await;
 
-    for name in ["../evil.jar", "nested/evil.jar", "..", ""] {
+    for name in [
+        "../evil.jar",
+        "nested/evil.jar",
+        "..",
+        "",
+        r"nested\evil.jar",
+        "create.jar:evil.jar",
+    ] {
         let files = [
             Listed::new(11, "create.jar", b"create mod"),
             Listed::new(31, name, b"evil"),

@@ -301,10 +301,15 @@ fn a_worlds_files_go_under_its_staging_name_and_nothing_else_does() {
         placed(Path::new("config/world/a.toml")),
         (PathBuf::from("config/world/a.toml"), None)
     );
-    assert!(is_mod_jar(Path::new("mods/a.jar")));
-    assert!(is_mod_jar(Path::new("mods/a.JAR.disabled")));
-    assert!(!is_mod_jar(Path::new("mods/sub/a.jar")));
-    assert!(!is_mod_jar(Path::new("resourcepacks/a.jar")));
+    assert!(is_mod_jar("mods/a.jar"));
+    assert!(is_mod_jar("mods/a.JAR.disabled"));
+    assert!(!is_mod_jar("mods/sub/a.jar"));
+    assert!(!is_mod_jar("resourcepacks/a.jar"));
+    assert!(is_mod_jar(&slashed(&Path::new("mods").join("a.jar"))));
+    assert_eq!(
+        slashed(&Path::new("resourcepacks").join("pack").join("pack.png")),
+        "resourcepacks/pack/pack.png"
+    );
     assert!(is_entry("options.txt"));
     assert!(!is_entry("instance.json"));
     assert!(!is_entry("saves/world"));
@@ -314,4 +319,7 @@ fn a_worlds_files_go_under_its_staging_name_and_nothing_else_does() {
     assert!(!is_entry("mods/readme.txt"));
     assert!(!is_entry("config/create.toml"));
     assert!(!is_entry("mods/../pack.json"));
+    assert!(!is_entry("mods\\sodium.jar"));
+    assert!(!is_entry("mods/sodium.jar:stream"));
+    assert!(!is_entry("saves/"));
 }

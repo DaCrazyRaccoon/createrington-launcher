@@ -13,13 +13,13 @@ use crate::{
     archive,
     cache::ProjectCache,
     carry::CARRY_FILE,
-    content::{EntryKind, ADDED_FILE, CONTENT_STAGING_DIR, FOLDERS},
+    content::{folder_of, ContentPath, EntryKind, ADDED_FILE, CONTENT_STAGING_DIR},
     download::write_in_place,
     error::InstallError,
     hash::Sha1,
     inspect,
     instance::INSTANCE_FILE,
-    layout::{safe_relative, single_name},
+    layout::safe_relative,
     loader::{GameVersion, Loader},
     marker::{self, InstalledFile, Versioned},
     mrpack::PACK_FILE,
@@ -511,10 +511,7 @@ pub(crate) fn key(path: &str) -> String {
 
 /// Whether a path of the instance is a listed file of a pack: in one of the content folders.
 pub(crate) fn is_pack_file(path: &str) -> bool {
-    safe_relative(path).is_some()
-        && FOLDERS
-            .iter()
-            .any(|folder| path.split('/').next() == Some(folder.name()))
+    safe_relative(path).is_some() && folder_of(path).is_some()
 }
 
 /// Whether a path of the instance is one the launcher keeps for itself, which no pack writes.
@@ -544,9 +541,9 @@ pub(crate) fn content_path(
     file_name: &str,
     enabled: bool,
 ) -> Result<String, InstallError> {
-    single_name(file_name).ok_or(InstallError::UnsafePath)?;
+    let entry = ContentPath::named(folder, file_name).ok_or(InstallError::UnsafePath)?;
     let suffix = if enabled { "" } else { DISABLED_SUFFIX };
-    Ok(format!("{}/{file_name}{suffix}", folder.name()))
+    Ok(format!("{}/{}{suffix}", entry.folder.name(), entry.name))
 }
 
 /// The last part of a path with forward slashes.
