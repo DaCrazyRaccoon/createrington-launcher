@@ -5,6 +5,7 @@ use std::{
     process::Stdio,
 };
 
+use launcher_core::files::blocking_or_none;
 use launcher_install::Instance;
 use tokio::{
     fs::{self, File},
@@ -53,7 +54,7 @@ impl Game {
     /// What the log folder holds, with what `remove_old_logs` would free.
     pub async fn logs_usage(&self, instances: &[Instance]) -> LogsUsage {
         let old = self.old_logs(instances);
-        tokio::task::spawn_blocking(move || logs::usage(&old))
+        blocking_or_none("measuring the logs", move || logs::usage(&old))
             .await
             .unwrap_or_default()
     }
@@ -61,7 +62,7 @@ impl Game {
     /// Deletes the earlier logs: the launcher's rotated ones, the output of the games before the last and of modpacks that are gone, and the game's own archived logs in each modpack whose game is not running. Answers the bytes freed.
     pub async fn remove_old_logs(&self, instances: &[Instance]) -> u64 {
         let old = self.old_logs(instances);
-        tokio::task::spawn_blocking(move || logs::remove(&old))
+        blocking_or_none("removing the earlier logs", move || logs::remove(&old))
             .await
             .unwrap_or_default()
     }

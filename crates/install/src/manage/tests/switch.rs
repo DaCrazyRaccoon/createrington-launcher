@@ -128,7 +128,7 @@ async fn a_deleted_pack_file_stays_deleted_through_the_check_and_an_update_and_r
         .files
         .iter()
         .all(|file| file.file_id != Some(11) && file.file_id != Some(14)));
-    assert!(record.is_intact(&instance).await);
+    assert!(record.is_intact(&instance).await.unwrap());
     let listed = paths_and_origins(&installer).await;
     assert!(listed
         .iter()

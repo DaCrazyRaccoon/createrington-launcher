@@ -33,7 +33,7 @@ async fn lost_file_is_brought_back_and_what_the_player_changed_stays() {
     std::fs::write(instance.join("config/create.toml"), b"my settings").unwrap();
     std::fs::remove_file(instance.join("kubejs/startup.js")).unwrap();
     let kept = record(&instance).await.unwrap().unwrap();
-    assert!(!kept.is_intact(&instance).await);
+    assert!(!kept.is_intact(&instance).await.unwrap());
 
     install(&instance, &source, &Progress::new()).await.unwrap();
 
@@ -42,7 +42,7 @@ async fn lost_file_is_brought_back_and_what_the_player_changed_stays() {
     assert_eq!(read("config/create.toml"), b"my settings");
     assert_eq!(read("kubejs/startup.js"), b"script");
     let restored = record(&instance).await.unwrap().unwrap();
-    assert!(restored.is_intact(&instance).await);
+    assert!(restored.is_intact(&instance).await.unwrap());
     assert_eq!(restored, kept);
     assert_eq!(site.asked_for("/files/11"), 2);
     assert_eq!(site.asked_for("/files/13"), 1);
@@ -61,26 +61,24 @@ async fn file_the_player_renamed_is_renamed_back_without_a_download() {
     )
     .unwrap();
     std::fs::rename(mods.join("create.jar"), mods.join("create.jar.disabled")).unwrap();
-    assert!(
-        !record(&instance)
-            .await
-            .unwrap()
-            .unwrap()
-            .is_intact(&instance)
-            .await
-    );
+    assert!(!record(&instance)
+        .await
+        .unwrap()
+        .unwrap()
+        .is_intact(&instance)
+        .await
+        .unwrap());
 
     install(&instance, &source, &Progress::new()).await.unwrap();
 
     assert_eq!(names(&mods), ["create.jar", "optional.jar.disabled"]);
-    assert!(
-        record(&instance)
-            .await
-            .unwrap()
-            .unwrap()
-            .is_intact(&instance)
-            .await
-    );
+    assert!(record(&instance)
+        .await
+        .unwrap()
+        .unwrap()
+        .is_intact(&instance)
+        .await
+        .unwrap());
 
     let enabled = [
         Listed::new(11, "create.jar", b"create mod"),
@@ -110,7 +108,7 @@ async fn repair_checks_every_hash_and_puts_the_overrides_back() {
     write("config/create.toml", b"my settings");
     write("config/my-own.toml", b"mine");
     write("options.txt", b"my options");
-    assert!(installed.is_intact(&instance).await);
+    assert!(installed.is_intact(&instance).await.unwrap());
     install(&instance, &source, &Progress::new()).await.unwrap();
     assert_eq!(site.asked_for("/files/11"), 1);
     std::fs::remove_file(instance.join("resourcepacks/faithful.zip")).unwrap();

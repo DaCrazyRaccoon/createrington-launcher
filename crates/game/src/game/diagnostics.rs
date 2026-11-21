@@ -3,7 +3,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use launcher_core::diagnostics::{self, Collected, Diagnostics, GameLog, InstanceFacts};
+use launcher_core::{
+    diagnostics::{self, Collected, Diagnostics, GameLog, InstanceFacts},
+    files::blocking_or_none,
+};
 use launcher_install::{Installers, Instance, Instances, Loader, ReleaseGame};
 
 use super::{log_files::LAUNCHER_LOG, Game};
@@ -103,10 +106,11 @@ async fn settings_shown(path: &Path) -> Option<String> {
 }
 
 async fn tail(path: PathBuf) -> Option<String> {
-    tokio::task::spawn_blocking(move || diagnostics::tail(&path, LOG_LINES))
-        .await
-        .ok()?
-        .ok()
+    blocking_or_none("the read of a log's last lines", move || {
+        diagnostics::tail(&path, LOG_LINES)
+    })
+    .await?
+    .ok()
 }
 
 fn game_line(game: &ReleaseGame) -> String {

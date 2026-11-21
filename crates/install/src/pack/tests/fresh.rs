@@ -92,7 +92,7 @@ async fn release_goes_into_the_folders_the_app_names_with_its_overrides_and_a_re
     assert_eq!(record.minecraft_version, "1.21.1");
     assert_eq!(record.loader, LOADER);
     assert!(record.is_release(&source.pack()));
-    assert!(record.is_intact(&instance).await);
+    assert!(record.is_intact(&instance).await.unwrap());
     assert_eq!(file_ids(&record), [11, 12, 13, 14]);
     assert_eq!(record.files[1].file.path, "mods/optional.jar.disabled");
     assert!(!record.lacks_details());
@@ -164,7 +164,7 @@ async fn record_from_before_gets_its_projects_and_sources_from_the_app_without_a
         ]
     );
     assert_eq!(site.targets().len(), requests);
-    assert!(after.is_intact(&instance).await);
+    assert!(after.is_intact(&instance).await.unwrap());
 
     source.files.clear();
     complete_details(&instance, &after, &source, &cache)

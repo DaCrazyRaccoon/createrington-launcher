@@ -94,7 +94,7 @@ async fn interrupted_swap_leaves_no_record_and_the_next_install_finishes_it() {
     assert!(is_nothing_under_way(&instance));
     let record = record(&instance).await.unwrap().unwrap();
     assert_eq!(record.version, "1.3.4");
-    assert!(record.is_intact(&instance).await);
+    assert!(record.is_intact(&instance).await.unwrap());
 }
 
 #[tokio::test]

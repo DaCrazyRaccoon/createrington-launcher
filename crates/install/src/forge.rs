@@ -289,7 +289,7 @@ async fn installed(
     let Some(found) = marker::read_shared::<ForgeRecord>(&place.marker).await? else {
         return Ok(None);
     };
-    if !marker::are_files_in_place(shared, found.record.files).await {
+    if !marker::are_files_in_place(shared, found.record.files).await? {
         log::warn!("{} has lost files", build.name());
         marker::discard(&place.marker, found.newer).await?;
         return Ok(None);

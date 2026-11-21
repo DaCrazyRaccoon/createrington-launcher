@@ -1,5 +1,6 @@
 use std::io;
 
+use launcher_core::{causes::log_causes, files};
 use launcher_install::{InstallError, InstallFailureKind};
 use serde::Serialize;
 
@@ -26,6 +27,9 @@ pub enum ScreenshotsError {
     Video,
     #[error("The video could not be saved.")]
     VideoSave(#[source] io::Error),
+    /// Work off the async runtime never answered: it panicked, or the launcher is closing.
+    #[error("Working on the screenshots stopped unexpectedly. Try again.")]
+    Stopped(#[source] io::Error),
     #[error(transparent)]
     Install(#[from] InstallError),
 }
@@ -45,6 +49,7 @@ pub enum ScreenshotsFailureKind {
     Save,
     Video,
     VideoSave,
+    Stopped,
     #[serde(untagged)]
     Install(InstallFailureKind),
 }
@@ -62,9 +67,16 @@ impl ScreenshotsError {
             Self::Save(_) => ScreenshotsFailureKind::Save,
             Self::Video => ScreenshotsFailureKind::Video,
             Self::VideoSave(_) => ScreenshotsFailureKind::VideoSave,
+            Self::Stopped(_) => ScreenshotsFailureKind::Stopped,
             Self::Install(error) => ScreenshotsFailureKind::Install(error.kind()),
         }
     }
+}
+
+pub(crate) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, ScreenshotsError> + Send + 'static,
+) -> Result<T, ScreenshotsError> {
+    files::blocking(ScreenshotsError::Stopped, work).await
 }
 
 /// What the UI receives when a request about screenshots fails. Carries no path.
@@ -77,6 +89,7 @@ pub struct ScreenshotsFailure {
 
 impl From<ScreenshotsError> for ScreenshotsFailure {
     fn from(error: ScreenshotsError) -> Self {
+        log_causes(&error);
         Self {
             kind: error.kind(),
             message: error.to_string(),
@@ -92,6 +105,8 @@ impl From<InstallError> for ScreenshotsFailure {
 
 #[cfg(test)]
 mod tests {
+    use launcher_core::causes::with_causes;
+
     use super::*;
 
     #[test]
@@ -110,5 +125,21 @@ mod tests {
         );
         let value = serde_json::to_value(gone).unwrap();
         assert_eq!(value["kind"], "unknown-instance");
+    }
+
+    #[tokio::test]
+    async fn lost_work_is_stopped_and_keeps_why_for_the_log() {
+        let lost =
+            blocking(|| -> Result<(), ScreenshotsError> { panic!("the work fell over") }).await;
+        let error = lost.unwrap_err();
+        assert!(matches!(error, ScreenshotsError::Stopped(_)));
+        assert!(with_causes(&error).contains("panicked"));
+        let failure = ScreenshotsFailure::from(error);
+        assert_eq!(failure.kind, ScreenshotsFailureKind::Stopped);
+        assert_eq!(
+            failure.message,
+            "Working on the screenshots stopped unexpectedly. Try again."
+        );
+        assert_eq!(serde_json::to_value(failure).unwrap()["kind"], "stopped");
     }
 }

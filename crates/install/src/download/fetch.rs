@@ -11,7 +11,7 @@ use std::{
 };
 
 use launcher_api::{AppSession, Build};
-use launcher_core::http::client_builder;
+use launcher_core::{causes::with_causes, http::client_builder};
 use reqwest::{
     header::{
         HeaderValue, ACCEPT_RANGES, CONTENT_ENCODING, CONTENT_RANGE, ETAG, IF_RANGE, LAST_MODIFIED,
@@ -27,7 +27,6 @@ use tokio::{
 };
 
 use crate::{
-    error::with_causes,
     hash::Sha1,
     progress::Progress,
     retry::{self, Failed, Waits, RETRIES},

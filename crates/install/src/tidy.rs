@@ -10,7 +10,7 @@ use serde::Serialize;
 use tokio::fs;
 
 use crate::{
-    error::InstallError,
+    error::{blocking, InstallError},
     installers::Shared,
     instance::{Instance, Origin},
     java,
@@ -102,9 +102,7 @@ pub(crate) async fn tidy(installers: &Shared) -> Result<Tidied, InstallError> {
     let Some(Plan { doomed, kept }) = plan(installers, &shared, Run::Tidy).await? else {
         return Ok(Tidied::default());
     };
-    let tidied = tokio::task::spawn_blocking(move || remove(&shared, doomed, &kept))
-        .await
-        .map_err(|error| InstallError::Disk(io::Error::other(error)))?;
+    let tidied = blocking(move || Ok(remove(&shared, doomed, &kept))).await?;
     if !tidied.parts.is_empty() {
         log::info!(
             "removed {} from the shared folder, which no instance runs on anymore: {} MB freed",
@@ -121,9 +119,7 @@ pub(crate) async fn unused(installers: &Shared) -> Result<Tidied, InstallError> 
     let Some(Plan { doomed, kept }) = plan(installers, &shared, Run::Estimate).await? else {
         return Ok(Tidied::default());
     };
-    tokio::task::spawn_blocking(move || measure(&shared, doomed, &kept))
-        .await
-        .map_err(|error| InstallError::Disk(io::Error::other(error)))
+    blocking(move || Ok(measure(&shared, doomed, &kept))).await
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -6,10 +6,10 @@ use std::{
 };
 
 use image::{codecs::jpeg::JpegEncoder, ImageReader};
-use launcher_core::files::{blocking, Kept, Key};
+use launcher_core::files::{blocking_or_none, Kept, Key};
 use tokio::sync::oneshot;
 
-use crate::error::ScreenshotsError;
+use crate::error::{blocking, ScreenshotsError};
 
 const THUMBNAIL_WIDTH: u32 = 640;
 const THUMBNAIL_HEIGHT: u32 = 360;
@@ -97,7 +97,7 @@ impl Thumbnails {
     /// The thumbnails kept right now, so a whole list of screenshots is checked with one look at the folder.
     pub(crate) async fn kept(&self) -> HashSet<Key> {
         let kept = self.kept.clone();
-        tokio::task::spawn_blocking(move || kept.keys())
+        blocking_or_none("the look at the kept thumbnails", move || kept.keys())
             .await
             .unwrap_or_default()
     }
@@ -116,7 +116,7 @@ impl Thumbnails {
         }
         let kept = self.kept.clone();
         let source = source.to_path_buf();
-        blocking(ScreenshotsError::Read, move || {
+        blocking(move || {
             let bytes = make(&source)?;
             if let Err(error) = kept.keep(key, &bytes) {
                 log::warn!(
@@ -131,9 +131,8 @@ impl Thumbnails {
 
     async fn read(&self, key: Key) -> Option<Vec<u8>> {
         let kept = self.kept.clone();
-        tokio::task::spawn_blocking(move || kept.read(key))
+        blocking_or_none("the read of a kept thumbnail", move || kept.read(key))
             .await
-            .ok()
             .flatten()
     }
 }

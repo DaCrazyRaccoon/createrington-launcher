@@ -78,6 +78,26 @@ where
     }
 }
 
+/// Runs work that cannot fail off the async runtime. `None` when it never answered, and the log then names it by `what`, so the answer the caller puts in its place is not read as a real one.
+pub async fn blocking_or_none<T: Send + 'static>(
+    what: &str,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    match tokio::task::spawn_blocking(work).await {
+        Ok(done) => Some(done),
+        Err(error) => {
+            log_lost(what, &error);
+            None
+        }
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn log_lost(what: &str, error: &tokio::task::JoinError) {
+    log::error!("{what} never answered: {error}");
+}
+
 /// Moves a finished file into its place, trying again for a second when the move is refused: on Windows a scanner may hold either file for a moment. A file that is not there is not waited for. Blocks.
 pub fn move_into_place(part: &Path, path: &Path) -> io::Result<()> {
     let mut attempt = 1;
@@ -390,6 +410,13 @@ mod tests {
         )
         .await;
         assert!(lost.unwrap_err().starts_with("lost: "));
+    }
+
+    #[tokio::test]
+    async fn work_that_cannot_fail_answers_or_is_none_when_lost() {
+        assert_eq!(blocking_or_none("the sum", || 7).await, Some(7));
+        let lost = blocking_or_none("the sum", || -> u8 { panic!("the work fell over") }).await;
+        assert_eq!(lost, None);
     }
 
     #[test]

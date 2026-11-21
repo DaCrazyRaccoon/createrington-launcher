@@ -1,11 +1,12 @@
 use std::path::Path;
 
 use launcher_api::{ApiError, AppContent, ErrorCode, PackSource};
+use launcher_core::causes::with_causes;
 
 use crate::{
     catalog::fits_target,
     cfpack,
-    error::{with_causes, InstallError},
+    error::InstallError,
     history::{DownloadAction, DownloadItem, DownloadKind},
     installer::{Installer, Step, Stop, DETAILS_TIMEOUT},
     instance::Origin,
@@ -535,5 +536,5 @@ async fn is_complete(
     record: &PackRecord,
 ) -> Result<bool, InstallError> {
     let game = record.game()?;
-    Ok(record.is_intact(instance).await && is_ready(shared, &game).await?)
+    Ok(record.is_intact(instance).await? && is_ready(shared, &game).await?)
 }

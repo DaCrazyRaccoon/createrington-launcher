@@ -1,9 +1,10 @@
-use std::{error::Error, io, time::Duration};
+use std::{io, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
 use launcher_api::{ApiError, ContentFile, ErrorCode, PackFolder, ProjectSource};
 use launcher_content::ContentError;
+use launcher_core::{causes::log_causes, files};
 
 use crate::{
     download::{file_names, ContentDownloadError, DownloadError},
@@ -75,8 +76,9 @@ pub enum InstallError {
     /// `needed` is what the install still has to write with its margin, `free` what the drive has left, both in bytes.
     #[error("There is not enough free disk space: the install needs {} and only {} is free. Free up some space and try again.", at_least(.needed), at_most(.free))]
     DiskFull { needed: u64, free: u64 },
+    /// Work off the async runtime never answered: it panicked, or the launcher is closing.
     #[error("The install stopped unexpectedly. Try again.")]
-    Stopped,
+    Stopped(#[source] io::Error),
     #[error("Your sign-in has expired. Sign in again to play.")]
     SignedOut,
     #[error("This Minecraft account is not a Createrington member. Apply on the website to join.")]
@@ -320,7 +322,7 @@ impl InstallError {
             Self::NotInstalled => Kind::NotInstalled,
             Self::Disk(_) | Self::Unlisted(_) => Kind::Disk,
             Self::DiskFull { .. } => Kind::DiskFull,
-            Self::Stopped => Kind::Stopped,
+            Self::Stopped(_) => Kind::Stopped,
             Self::SignedOut => Kind::SignedOut,
             Self::NotAMember => Kind::NotAMember,
             Self::Banned => Kind::Banned,
@@ -444,7 +446,7 @@ impl From<DownloadError> for InstallError {
                 }
             }
             DownloadError::Io { source, .. } => Self::Disk(source),
-            DownloadError::Stopped(_) => Self::Stopped,
+            DownloadError::Stopped(lost) => Self::Stopped(io::Error::other(lost)),
             DownloadError::Cancelled => Self::Cancelled,
         }
     }
@@ -466,6 +468,7 @@ pub struct InstallFailure {
 
 impl From<InstallError> for InstallFailure {
     fn from(error: InstallError) -> Self {
+        log_causes(&error);
         let kind = error.kind();
         let message = error.to_string();
         let retry_after = match error {
@@ -485,15 +488,10 @@ impl From<InstallError> for InstallFailure {
     }
 }
 
-pub(crate) fn with_causes(error: &dyn Error) -> String {
-    let mut text = error.to_string();
-    let mut cause = error.source();
-    while let Some(error) = cause {
-        text.push_str(": ");
-        text.push_str(&error.to_string());
-        cause = error.source();
-    }
-    text
+pub(crate) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, InstallError> + Send + 'static,
+) -> Result<T, InstallError> {
+    files::blocking(InstallError::Stopped, work).await
 }
 
 #[cfg(test)]
@@ -718,9 +716,15 @@ mod tests {
         );
     }
 
-    #[test]
-    fn causes_are_listed_after_the_message() {
-        let error = InstallError::Disk(io::Error::other("disk full"));
-        assert!(with_causes(&error).ends_with(": disk full"));
+    #[tokio::test]
+    async fn lost_work_is_a_stopped_install_and_never_a_full_disk() {
+        let lost = blocking(|| -> Result<(), InstallError> { panic!("the work fell over") }).await;
+        let error = lost.unwrap_err();
+        assert_eq!(error.kind(), InstallFailureKind::Stopped);
+        assert_eq!(
+            error.to_string(),
+            "The install stopped unexpectedly. Try again."
+        );
+        assert!(launcher_core::causes::with_causes(&error).contains("panicked"));
     }
 }

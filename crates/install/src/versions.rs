@@ -4,12 +4,13 @@ use launcher_api::{
     ApiError, AppContent, ContentFile, ContentPage, Pack, PackSource, Pagination, ProjectSource,
 };
 use launcher_content::ContentSource;
+use launcher_core::causes::with_causes;
 use serde::Serialize;
 
 use crate::{
     catalog::{fits_target, newest_fitting},
     download::Download,
-    error::{with_causes, InstallError},
+    error::InstallError,
     history::{DownloadAction, DownloadItem, DownloadKind},
     installer::{Installer, Step, Stop},
     instance::Origin,

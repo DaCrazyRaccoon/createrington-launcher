@@ -5,6 +5,7 @@ use std::{
 };
 
 use launcher_api::{ContentDownload, PackFileSource, ProjectSource, ReleaseType};
+use launcher_core::causes::with_causes;
 use launcher_testing::Scratch;
 use launcher_testing::{read_request, unreachable_url, until};
 use tokio::{
@@ -14,7 +15,6 @@ use tokio::{
 
 use super::*;
 use crate::{
-    error::with_causes,
     progress::{Progress, ProgressSnapshot},
     retry::RETRIES,
     testing::{build, NoSession, Site},

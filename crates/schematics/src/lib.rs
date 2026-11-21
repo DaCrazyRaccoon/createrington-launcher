@@ -29,8 +29,8 @@ use std::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use flate2::{write::GzEncoder, Compression};
 use launcher_core::files::{
-    blocking, file_stem_from, is_plain_name, modified_at, write_numbered, write_whole_to_disk,
-    Kept, Key, Numbering,
+    file_stem_from, is_plain_name, modified_at, write_numbered, write_whole_to_disk, Kept, Key,
+    Numbering,
 };
 use launcher_install::{Instance, InstanceId};
 use serde::Serialize;
@@ -42,6 +42,7 @@ pub use swap::Swaps;
 pub use view::{ItemCount, Material, MeshGroup, PaletteBlock, Part, SchematicView, SubLevel};
 
 use assets::Index;
+use error::blocking;
 use view::view;
 
 /// The folder of an instance Create saves its schematics to and reads them from.
@@ -150,7 +151,7 @@ impl Schematics {
     ) -> Result<(), SchematicsError> {
         let path = self.file(instance, file).await?;
         let thumbnails = self.thumbnails.clone();
-        blocking(SchematicsError::Read, move || {
+        blocking(move || {
             let picture = STANDARD.decode(png).map_err(|_| SchematicsError::Picture)?;
             Ok(thumbnails.keep(Key::of_file(&path, bytes, modified_at), &picture)?)
         })
@@ -165,10 +166,7 @@ impl Schematics {
     ) -> Result<Option<Vec<u8>>, SchematicsError> {
         let path = self.file(instance, file).await?;
         let thumbnails = self.thumbnails.clone();
-        blocking(SchematicsError::Read, move || {
-            Ok(thumbnails.read(thumbnail_key(&path)?))
-        })
-        .await
+        blocking(move || Ok(thumbnails.read(thumbnail_key(&path)?))).await
     }
 
     /// The atlas a view named by key, or `None` when it is gone from the cache.
@@ -177,7 +175,7 @@ impl Schematics {
             return Ok(None);
         };
         let atlases = self.atlases.clone();
-        blocking(SchematicsError::Read, move || Ok(atlases.read(key))).await
+        blocking(move || Ok(atlases.read(key))).await
     }
 
     /// The mesh data a view named by key, or `None` when it is gone from the cache.
@@ -186,7 +184,7 @@ impl Schematics {
             return Ok(None);
         };
         let meshes = self.meshes.clone();
-        blocking(SchematicsError::Read, move || Ok(meshes.read(key))).await
+        blocking(move || Ok(meshes.read(key))).await
     }
 
     /// The schematics folder of an instance, whether it exists or not.
@@ -208,10 +206,7 @@ impl Schematics {
         let folder = Self::folder(instance);
         let known = Arc::clone(&self.known);
         let thumbnails = self.thumbnails.clone();
-        blocking(SchematicsError::Read, move || {
-            list(&folder, &known, &thumbnails)
-        })
-        .await
+        blocking(move || list(&folder, &known, &thumbnails)).await
     }
 
     /// Whether the instance has schematics to show: Create's blocks are among its mods, or its folder holds a schematic. `minecraft_version` is the version installed, `None` when nothing is.
@@ -255,10 +250,7 @@ impl Schematics {
         let index = self.index(instance, minecraft_version).await?;
         let atlases = self.atlases.clone();
         let meshes = self.meshes.clone();
-        blocking(SchematicsError::Read, move || {
-            view(&path, &index, &atlases, &meshes, &swaps)
-        })
-        .await
+        blocking(move || view(&path, &index, &atlases, &meshes, &swaps)).await
     }
 
     /// Every block the instance's jars describe, by ID, for the swap picker.
@@ -268,7 +260,7 @@ impl Schematics {
         minecraft_version: &str,
     ) -> Result<Vec<SchematicBlock>, SchematicsError> {
         let index = self.index(instance, minecraft_version).await?;
-        blocking(SchematicsError::Read, move || {
+        blocking(move || {
             Ok(assets::catalog(&index)
                 .into_iter()
                 .map(|block| SchematicBlock {
@@ -290,7 +282,7 @@ impl Schematics {
     ) -> Result<BTreeMap<String, String>, SchematicsError> {
         let index = self.index(instance, minecraft_version).await?;
         let wanted: BTreeSet<String> = blocks.into_iter().take(MOST_ICONS).collect();
-        blocking(SchematicsError::Read, move || {
+        blocking(move || {
             Ok(assets::icons(&index, &wanted)
                 .into_iter()
                 .map(|(block, png)| {
@@ -314,10 +306,7 @@ impl Schematics {
     ) -> Result<String, SchematicsError> {
         let path = self.file(instance, file).await?;
         let folder = Self::folder(instance);
-        blocking(SchematicsError::Read, move || {
-            save(&path, &folder, &swaps, save_as)
-        })
-        .await
+        blocking(move || save(&path, &folder, &swaps, save_as)).await
     }
 
     /// Copies `.nbt` files into the schematics folder, each under a name nothing has yet, and answers those names. A file that is not a schematic is refused before anything is copied.
@@ -327,17 +316,14 @@ impl Schematics {
         paths: Vec<PathBuf>,
     ) -> Result<Vec<String>, SchematicsError> {
         let folder = Self::folder(instance);
-        blocking(SchematicsError::Read, move || import(&folder, &paths)).await
+        blocking(move || import(&folder, &paths)).await
     }
 
     /// Moves the schematic to the recycle bin.
     pub async fn delete(&self, instance: &Instance, file: &str) -> Result<(), SchematicsError> {
         let path = self.file(instance, file).await?;
         let discard = self.discard;
-        blocking(SchematicsError::Read, move || {
-            discard(&path).map_err(SchematicsError::Delete)
-        })
-        .await
+        blocking(move || discard(&path).map_err(SchematicsError::Delete)).await
     }
 
     async fn index(
@@ -355,7 +341,7 @@ impl Schematics {
         }
         let mods = instance.folder().join(MODS_DIR);
         let cached = self.held().get(&instance.id).cloned();
-        let index = blocking(SchematicsError::Read, move || {
+        let index = blocking(move || {
             let stamps = assets::stamps(&client, &mods);
             Ok(match cached {
                 Some(index) if index.is_of(&stamps) => index,

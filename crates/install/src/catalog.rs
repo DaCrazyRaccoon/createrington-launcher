@@ -1,15 +1,16 @@
-use std::{io, path::Path};
+use std::path::Path;
 
 use launcher_api::{
     ContentFile, ContentFilters, ContentKind, ContentLoader, ContentPage, ContentQuery,
     ContentTarget, Pagination, Project, ProjectHit, ProjectSource, CONTENT_MAX_PAGE_SIZE,
 };
 use launcher_content::{ContentSource, HashedFile, Modrinth, PackFit, ProjectDetails};
+use launcher_core::causes::with_causes;
 use serde::Serialize;
 
 use crate::{
     download::{ContentDownloadError, Hosts},
-    error::{with_causes, InstallError},
+    error::{blocking, InstallError},
     hash::{self, Sha1},
     installers::Installers,
     instance::{Instance, InstanceId, InstanceProject, Origin},
@@ -384,10 +385,7 @@ impl<'a> PackCatalog<'a> {
             KeptPack::Curseforge(_) => {
                 let hashed = path.to_owned();
                 let (sha1, fingerprint) =
-                    tokio::task::spawn_blocking(move || hash::hashes_of(&hashed))
-                        .await
-                        .map_err(|error| InstallError::Disk(io::Error::other(error)))?
-                        .map_err(InstallError::Disk)?;
+                    blocking(move || hash::hashes_of(&hashed).map_err(InstallError::Disk)).await?;
                 let hashed = HashedFile {
                     sha1: sha1.to_string(),
                     fingerprint,

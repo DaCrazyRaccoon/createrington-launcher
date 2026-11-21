@@ -18,4 +18,5 @@ export type SchematicsFailureKind =
   | "name"
   | "name-taken"
   | "save"
+  | "stopped"
   | InstallFailureKind;

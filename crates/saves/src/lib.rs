@@ -12,12 +12,13 @@ use std::{
     time::SystemTime,
 };
 
-use launcher_core::files::{blocking, is_plain_name};
+use launcher_core::files::{blocking_or_none, is_plain_name};
 use launcher_install::{Instance, InstanceId};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     backups::{backups_in, is_zip, prune, stamp_now, zip_into},
+    error::blocking,
     worlds::{list, read_world, saved_at, sizes, world_folders, worlds_before},
 };
 
@@ -240,21 +241,21 @@ impl Saves {
         game_running: bool,
     ) -> Result<Vec<World>, SavesError> {
         let folder = Self::folder(instance);
-        blocking(SavesError::Read, move || list(&folder, game_running)).await
+        blocking(move || list(&folder, game_running)).await
     }
 
     /// The size on disk of every world, by its folder. A world is measured again once the game saved it since the last time.
     pub async fn sizes(&self, instance: &Instance) -> Result<BTreeMap<String, u64>, SavesError> {
         let folder = Self::folder(instance);
         let known = Arc::clone(&self.known_sizes);
-        blocking(SavesError::Read, move || sizes(&folder, &known)).await
+        blocking(move || sizes(&folder, &known)).await
     }
 
     /// The zips in the backups folder, newest first. A zip is read again only once its time or length changed.
     pub async fn backups(&self, instance: &Instance) -> Result<Vec<Backup>, SavesError> {
         let folder = Self::backups_folder(instance);
         let known = Arc::clone(&self.known_backups);
-        blocking(SavesError::Read, move || backups_in(&folder, &known)).await
+        blocking(move || backups_in(&folder, &known)).await
     }
 
     /// The world's `icon.png`, the picture the game shows in its world list.
@@ -312,7 +313,7 @@ impl Saves {
         let _changing = self.change(instance, game_running)?;
         let backups = Self::backups_folder(instance);
         let folder = folder.to_owned();
-        blocking(SavesError::Read, move || {
+        blocking(move || {
             fs::create_dir_all(&backups).map_err(SavesError::BackUp)?;
             zip_into(&backups, &world, &folder, &stamp_now(), ZIP)
         })
@@ -322,9 +323,11 @@ impl Saves {
     /// When each world of the instance was last saved, taken before its game starts. A missing saves folder holds no worlds.
     pub async fn worlds_before(&self, instance: &Instance) -> WorldsBefore {
         let folder = Self::folder(instance);
-        blocking(SavesError::Read, move || Ok(worlds_before(&folder)))
-            .await
-            .unwrap_or_default()
+        blocking_or_none("the look at the worlds before the game", move || {
+            worlds_before(&folder)
+        })
+        .await
+        .unwrap_or_default()
     }
 
     /// Zips every world the game saved since `before`, as `<date>_<folder>.auto.zip`, and then removes the oldest automatic backups of that world beyond `kept`; with `None` every older backup stays, for a run whose last save may be damaged. The player's own backups always stay. `starting` is told how many worlds there are to back up, before the first zip, and not at all when there is none. For once the game has ended: it does not ask whether the game runs.
@@ -339,7 +342,7 @@ impl Saves {
         let saves = Self::folder(instance);
         let backups = Self::backups_folder(instance);
         let known = Arc::clone(&self.known_backups);
-        blocking(SavesError::Read, move || {
+        blocking(move || {
             let played: Vec<(String, PathBuf)> = world_folders(&saves)?
                 .into_iter()
                 .filter(|(folder, path)| before.was_played(folder, saved_at(path)))
@@ -383,7 +386,7 @@ impl Saves {
         let saves = Self::folder(instance);
         let stem = file[..file.len() - ZIP.len()].to_owned();
         let discard = self.discard;
-        blocking(SavesError::Read, move || {
+        blocking(move || {
             let layout = files::backup_layout(&zip)
                 .map_err(SavesError::BadBackup)?
                 .ok_or_else(|| SavesError::BadBackup(io::ErrorKind::InvalidData.into()))?;
@@ -456,7 +459,7 @@ impl Saves {
         let _changing = self.change(instance, game_running)?;
         let saves = Self::folder(instance);
         let folder = folder.to_owned();
-        blocking(SavesError::Read, move || {
+        blocking(move || {
             let copy = saves.join(files::free_name(&saves, &folder, ""));
             let staging = files::staging_next_to(&copy);
             let _ = fs::remove_dir_all(&staging);
@@ -490,10 +493,7 @@ impl Saves {
         }
         let world = self.world(instance, folder).await?;
         let _changing = self.change(instance, game_running)?;
-        blocking(SavesError::Read, move || {
-            files::rename_level(&world, &name).map_err(SavesError::Write)
-        })
-        .await
+        blocking(move || files::rename_level(&world, &name).map_err(SavesError::Write)).await
     }
 
     /// Moves the world to the recycle bin.
@@ -506,10 +506,7 @@ impl Saves {
         let world = self.world(instance, folder).await?;
         let _changing = self.change(instance, game_running)?;
         let discard = self.discard;
-        blocking(SavesError::Read, move || {
-            discard(&world).map_err(SavesError::Delete)
-        })
-        .await
+        blocking(move || discard(&world).map_err(SavesError::Delete)).await
     }
 
     /// Moves the backup to the recycle bin, never while a change to the instance's worlds runs: it may be restoring this backup.
@@ -517,10 +514,7 @@ impl Saves {
         let path = self.backup_file(instance, file).await?;
         let _changing = self.change(instance, || false)?;
         let discard = self.discard;
-        blocking(SavesError::Read, move || {
-            discard(&path).map_err(SavesError::Delete)
-        })
-        .await
+        blocking(move || discard(&path).map_err(SavesError::Delete)).await
     }
 }
 

@@ -5,6 +5,7 @@ use std::{
 };
 
 use launcher_api::{Pack, PackFile, PackFileSource, PackFolder, PackSource};
+use launcher_core::{causes::with_causes, files::blocking_or_none};
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
@@ -14,7 +15,7 @@ use crate::{
     carry::CARRY_FILE,
     content::{EntryKind, ADDED_FILE, CONTENT_STAGING_DIR, FOLDERS},
     download::write_in_place,
-    error::{with_causes, InstallError},
+    error::InstallError,
     hash::Sha1,
     inspect,
     instance::INSTANCE_FILE,
@@ -238,7 +239,7 @@ impl PackRecord {
     }
 
     /// Whether every mod, resource pack and shader of the release is still there with its size. Overrides are not checked: the game and the player rewrite them.
-    pub(crate) async fn is_intact(&self, instance: &Path) -> bool {
+    pub(crate) async fn is_intact(&self, instance: &Path) -> Result<bool, InstallError> {
         let files = self.files.iter().map(|file| file.file.clone()).collect();
         marker::are_files_in_place(instance, files).await
     }
@@ -528,11 +529,10 @@ pub(crate) fn file_name(path: &str) -> String {
 
 /// The mod ID inside the jar at `path`, read off the runtime. `None` for anything that is not a jar with one.
 pub(crate) async fn mod_id_of(path: PathBuf) -> Option<String> {
-    tokio::task::spawn_blocking(move || {
+    blocking_or_none("the read of a mod ID", move || {
         inspect::inspect(&path, PackFolder::Mods, EntryKind::File)?.mod_id
     })
     .await
-    .ok()
     .flatten()
 }
 

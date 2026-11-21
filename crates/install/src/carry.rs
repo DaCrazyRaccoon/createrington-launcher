@@ -4,12 +4,13 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+use launcher_core::files::blocking_or_none;
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
 use crate::{
     download::{move_into_place, part_path},
-    error::InstallError,
+    error::{blocking, InstallError},
     history::{DownloadAction, DownloadItem, DownloadKind},
     installer::{Installer, Step, Stop},
     layout::safe_relative,
@@ -147,10 +148,7 @@ impl<'a> Carrying<'a> {
         let planned = {
             let carry = carry.clone();
             let instance = instance.to_owned();
-            tokio::task::spawn_blocking(move || planned_of(&carry, &instance))
-                .await
-                .map_err(|error| InstallError::Disk(io::Error::other(error)))?
-                .map_err(InstallError::Disk)?
+            blocking(move || planned_of(&carry, &instance).map_err(InstallError::Disk)).await?
         };
         let copies = self.without_carried_mods(planned.copies).await?;
         let total: u64 = copies.iter().map(|copy| copy.size).sum();
@@ -286,7 +284,7 @@ fn folder_names(folder: &Path) -> io::Result<Vec<String>> {
 
 async fn is_any_world_open(from: &Path) -> bool {
     let saves = from.join(SAVES);
-    tokio::task::spawn_blocking(move || {
+    blocking_or_none("the look for an open world to import", move || {
         folder_names(&saves)
             .unwrap_or_default()
             .iter()

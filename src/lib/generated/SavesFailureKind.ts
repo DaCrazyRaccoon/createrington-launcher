@@ -19,4 +19,5 @@ export type SavesFailureKind =
   | "copy"
   | "write"
   | "delete"
+  | "stopped"
   | InstallFailureKind;

@@ -2,13 +2,14 @@ use std::collections::{HashMap, HashSet};
 
 use launcher_api::{PackSource, Project, ProjectSource};
 use launcher_content::ContentSource;
+use launcher_core::causes::with_causes;
 use serde::Serialize;
 
 use crate::{
     cache::CachedFile,
     cfpack,
     content::{self, AddedFile, AddedSource, ContentEntry, ContentItem, ContentOrigin},
-    error::{with_causes, InstallError},
+    error::InstallError,
     identify::{self, Matched},
     installer::{seconds_now, Installer, DETAILS_TIMEOUT, PROJECTS_FRESH_FOR_SECS},
     instance::Origin,
