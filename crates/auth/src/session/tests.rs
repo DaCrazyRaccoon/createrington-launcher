@@ -61,13 +61,11 @@ impl TokenStore for BrokenStore {
     }
 }
 
+type Entries = HashMap<(Token, String), Arc<dyn TokenStore>>;
+
 #[derive(Clone, Default)]
 struct MemoryVault {
-    microsoft: Arc<StdMutex<HashMap<String, Arc<dyn TokenStore>>>>,
-    app: Arc<StdMutex<HashMap<String, Arc<dyn TokenStore>>>>,
-    minecraft: Arc<StdMutex<HashMap<String, Arc<dyn TokenStore>>>>,
-    xbox: Arc<StdMutex<HashMap<String, Arc<dyn TokenStore>>>>,
-    xsts: Arc<StdMutex<HashMap<String, Arc<dyn TokenStore>>>>,
+    entries: Arc<StdMutex<Entries>>,
     earlier_microsoft: MemoryStore,
     earlier_app: MemoryStore,
 }
@@ -75,111 +73,70 @@ struct MemoryVault {
 impl MemoryVault {
     fn holding(store: MemoryStore, app_store: impl TokenStore) -> Self {
         let vault = Self::default();
-        vault.give_microsoft("abc", store);
-        vault
-            .app
-            .lock()
-            .unwrap()
-            .insert("abc".into(), Arc::new(app_store));
+        vault.give(Token::Microsoft, "abc", store);
+        vault.give(Token::App, "abc", app_store);
         vault
     }
 
-    fn give_microsoft(&self, uuid: &str, store: MemoryStore) {
-        self.microsoft
+    fn give(&self, token: Token, uuid: &str, store: impl TokenStore) {
+        self.entries
             .lock()
             .unwrap()
-            .insert(uuid.into(), Arc::new(store));
-    }
-
-    fn give_app(&self, uuid: &str, store: MemoryStore) {
-        self.app
-            .lock()
-            .unwrap()
-            .insert(uuid.into(), Arc::new(store));
-    }
-
-    fn entry(
-        entries: &StdMutex<HashMap<String, Arc<dyn TokenStore>>>,
-        uuid: &str,
-    ) -> Arc<dyn TokenStore> {
-        let mut entries = entries.lock().unwrap();
-        Arc::clone(
-            entries
-                .entry(plain_uuid(uuid))
-                .or_insert_with(|| Arc::new(MemoryStore::default())),
-        )
+            .insert((token, plain_uuid(uuid)), Arc::new(store));
     }
 
     fn token_of(&self, uuid: &str) -> Option<String> {
-        Self::entry(&self.microsoft, uuid).load().unwrap()
+        self.store(Token::Microsoft, uuid).load().unwrap()
     }
 
     fn app_token_of(&self, uuid: &str) -> Option<String> {
-        Self::entry(&self.app, uuid).load().unwrap()
+        self.store(Token::App, uuid).load().unwrap()
     }
 
     fn minecraft_token_of(&self, uuid: &str) -> Option<(String, Duration)> {
-        Self::kept_in(&self.minecraft, uuid).map(|kept| (kept.token, kept.left))
+        self.kept(Token::Minecraft, uuid)
+            .map(|kept| (kept.token, kept.left))
     }
 
-    fn kept_in(
-        entries: &StdMutex<HashMap<String, Arc<dyn TokenStore>>>,
-        uuid: &str,
-    ) -> Option<Kept> {
-        kept::read(&Self::entry(entries, uuid).load().unwrap()?)
+    fn kept(&self, token: Token, uuid: &str) -> Option<Kept> {
+        kept::read(&self.store(token, uuid).load().unwrap()?)
     }
 
-    fn put(
-        entries: &StdMutex<HashMap<String, Arc<dyn TokenStore>>>,
-        token: &str,
-        user_hash: Option<&str>,
-        lasts: Duration,
-    ) {
-        let entry = kept::entry(token, user_hash, lasts).unwrap();
-        Self::entry(entries, "abc").save(&entry).unwrap();
+    fn put(&self, token: Token, value: &str, user_hash: Option<&str>, lasts: Duration) {
+        let entry = kept::entry(value, user_hash, lasts).unwrap();
+        self.store(token, "abc").save(&entry).unwrap();
     }
 
-    fn put_ran_out(entries: &StdMutex<HashMap<String, Arc<dyn TokenStore>>>, token: &str) {
+    fn put_ran_out(&self, token: Token, value: &str) {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs();
         let entry = format!(
-            r#"{{"token":"{token}","userHash":"hash","keptAt":{},"expiresAt":{}}}"#,
+            r#"{{"token":"{value}","userHash":"hash","keptAt":{},"expiresAt":{}}}"#,
             now - 2 * 86_400,
             now - 86_400
         );
-        Self::entry(entries, "abc").save(&entry).unwrap();
+        self.store(token, "abc").save(&entry).unwrap();
     }
 }
 
 impl Vault for MemoryVault {
-    fn microsoft(&self, uuid: &str) -> Arc<dyn TokenStore> {
-        Self::entry(&self.microsoft, uuid)
+    fn store(&self, token: Token, uuid: &str) -> Arc<dyn TokenStore> {
+        let mut entries = self.entries.lock().unwrap();
+        Arc::clone(
+            entries
+                .entry((token, plain_uuid(uuid)))
+                .or_insert_with(|| Arc::new(MemoryStore::default())),
+        )
     }
 
-    fn app(&self, uuid: &str) -> Arc<dyn TokenStore> {
-        Self::entry(&self.app, uuid)
-    }
-
-    fn minecraft(&self, uuid: &str) -> Arc<dyn TokenStore> {
-        Self::entry(&self.minecraft, uuid)
-    }
-
-    fn xbox(&self, uuid: &str) -> Arc<dyn TokenStore> {
-        Self::entry(&self.xbox, uuid)
-    }
-
-    fn xsts(&self, uuid: &str) -> Arc<dyn TokenStore> {
-        Self::entry(&self.xsts, uuid)
-    }
-
-    fn earlier_microsoft(&self) -> Arc<dyn TokenStore> {
-        Arc::new(self.earlier_microsoft.clone())
-    }
-
-    fn earlier_app(&self) -> Arc<dyn TokenStore> {
-        Arc::new(self.earlier_app.clone())
+    fn earlier(&self, token: Token) -> Arc<dyn TokenStore> {
+        match token {
+            Token::Microsoft => Arc::new(self.earlier_microsoft.clone()),
+            Token::App => Arc::new(self.earlier_app.clone()),
+            other => panic!("no earlier launcher kept {other:?}"),
+        }
     }
 }
 
@@ -808,11 +765,15 @@ async fn minecraft_session_without_a_stored_refresh_token_signs_the_player_out()
 
 fn after_last_run(lasts: Duration) -> MemoryVault {
     let vault = MemoryVault::default();
-    vault.give_microsoft("abc", MemoryStore::holding("refresh-token"));
+    vault.give(
+        Token::Microsoft,
+        "abc",
+        MemoryStore::holding("refresh-token"),
+    );
     if lasts.is_zero() {
-        MemoryVault::put_ran_out(&vault.minecraft, "stored-minecraft-token");
+        vault.put_ran_out(Token::Minecraft, "stored-minecraft-token");
     } else {
-        MemoryVault::put(&vault.minecraft, "stored-minecraft-token", None, lasts);
+        vault.put(Token::Minecraft, "stored-minecraft-token", None, lasts);
     }
     vault
 }
@@ -892,8 +853,8 @@ async fn microsoft_refusing_the_stored_sign_in_signs_out_and_drops_every_kept_to
     let dead_grant = r#"{"error":"invalid_grant","error_description":"expired"}"#;
     let (server, asked) = app_answering(vec![(400, dead_grant)]).await;
     let vault = after_last_run(Duration::ZERO);
-    MemoryVault::put_ran_out(&vault.xsts, "xsts-token");
-    MemoryVault::put_ran_out(&vault.xbox, "xbox-user-token");
+    vault.put_ran_out(Token::Xsts, "xsts-token");
+    vault.put_ran_out(Token::Xbox, "xbox-user-token");
     let auth = cold_start(&server, vault.clone());
 
     assert_eq!(auth.restore().await.unwrap(), None);
@@ -901,9 +862,9 @@ async fn microsoft_refusing_the_stored_sign_in_signs_out_and_drops_every_kept_to
     assert_eq!(paths(&asked), ["post /token"]);
     assert_eq!(auth.profile().await, None);
     assert_eq!(vault.token_of("abc"), None);
-    assert_eq!(vault.minecraft("abc").load().unwrap(), None);
-    assert_eq!(vault.xsts("abc").load().unwrap(), None);
-    assert_eq!(vault.xbox("abc").load().unwrap(), None);
+    assert_eq!(vault.store(Token::Minecraft, "abc").load().unwrap(), None);
+    assert_eq!(vault.store(Token::Xsts, "abc").load().unwrap(), None);
+    assert_eq!(vault.store(Token::Xbox, "abc").load().unwrap(), None);
     assert!(auth.player().await.is_err());
 }
 
@@ -951,7 +912,7 @@ async fn start_after_the_minecraft_token_ran_out_logs_in_with_the_kept_xsts_toke
     let (server, asked) =
         app_answering(vec![(200, MINECRAFT_LOGIN), (200, MINECRAFT_PROFILE)]).await;
     let vault = after_last_run(Duration::ZERO);
-    MemoryVault::put(&vault.xsts, "xsts-token", Some("hash"), HOUR);
+    vault.put(Token::Xsts, "xsts-token", Some("hash"), HOUR);
     let auth = cold_start(&server, vault.clone());
 
     auth.restore().await.unwrap().unwrap();
@@ -978,8 +939,8 @@ async fn start_after_the_xsts_token_ran_out_asks_for_one_with_the_kept_xbox_toke
     ])
     .await;
     let vault = after_last_run(Duration::ZERO);
-    MemoryVault::put_ran_out(&vault.xsts, "old-xsts-token");
-    MemoryVault::put(&vault.xbox, "xbox-user-token", None, 24 * HOUR);
+    vault.put_ran_out(Token::Xsts, "old-xsts-token");
+    vault.put(Token::Xbox, "xbox-user-token", None, 24 * HOUR);
     let auth = cold_start(&server, vault.clone());
 
     auth.restore().await.unwrap().unwrap();
@@ -992,7 +953,7 @@ async fn start_after_the_xsts_token_ran_out_asks_for_one_with_the_kept_xbox_toke
             "get /minecraft/profile"
         ]
     );
-    let xsts = MemoryVault::kept_in(&vault.xsts, "abc").unwrap();
+    let xsts = vault.kept(Token::Xsts, "abc").unwrap();
     assert_eq!(xsts.token, "xsts-token");
     assert_eq!(xsts.user_hash.as_deref(), Some("hash"));
     assert!(xsts.left > 15 * HOUR && xsts.left <= 16 * HOUR);
@@ -1015,13 +976,10 @@ async fn full_sign_in_chain_keeps_every_token_it_gets() {
 
     assert_eq!(lines_of(&asked).len(), 5);
     assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token-2"));
-    let user = MemoryVault::kept_in(&vault.xbox, "abc").unwrap();
+    let user = vault.kept(Token::Xbox, "abc").unwrap();
     assert_eq!(user.token, "xbox-user-token");
     assert!(user.left > 13 * 24 * HOUR);
-    assert_eq!(
-        MemoryVault::kept_in(&vault.xsts, "abc").unwrap().token,
-        "xsts-token"
-    );
+    assert_eq!(vault.kept(Token::Xsts, "abc").unwrap().token, "xsts-token");
     assert_eq!(
         vault.minecraft_token_of("abc").unwrap().0,
         "minecraft-token-2"
@@ -1029,9 +987,9 @@ async fn full_sign_in_chain_keeps_every_token_it_gets() {
 
     auth.sign_out(None).await.unwrap();
     assert_eq!(vault.token_of("abc"), None);
-    assert_eq!(vault.minecraft("abc").load().unwrap(), None);
-    assert_eq!(vault.xsts("abc").load().unwrap(), None);
-    assert_eq!(vault.xbox("abc").load().unwrap(), None);
+    assert_eq!(vault.store(Token::Minecraft, "abc").load().unwrap(), None);
+    assert_eq!(vault.store(Token::Xsts, "abc").load().unwrap(), None);
+    assert_eq!(vault.store(Token::Xbox, "abc").load().unwrap(), None);
 }
 
 #[tokio::test]
@@ -1043,7 +1001,7 @@ async fn a_kept_token_the_service_refuses_is_dropped_and_the_next_one_is_tried()
     ])
     .await;
     let vault = after_last_run(HOUR);
-    MemoryVault::put(&vault.xsts, "xsts-token", Some("hash"), HOUR);
+    vault.put(Token::Xsts, "xsts-token", Some("hash"), HOUR);
     let auth = cold_start(&server, vault.clone());
 
     auth.restore().await.unwrap().unwrap();
@@ -1075,7 +1033,7 @@ async fn kept_xbox_token_xsts_refuses_with_an_unknown_code_falls_back_to_microso
     ])
     .await;
     let vault = after_last_run(Duration::ZERO);
-    MemoryVault::put(&vault.xbox, "xbox-user-token", None, 24 * HOUR);
+    vault.put(Token::Xbox, "xbox-user-token", None, 24 * HOUR);
     let auth = cold_start(&server, vault.clone());
 
     let profile = auth.restore().await.unwrap().unwrap();
@@ -1101,7 +1059,7 @@ async fn kept_xbox_token_of_an_account_xbox_turns_away_signs_it_out() {
     let child = r#"{"Identity":"0","XErr":2148916238,"Message":""}"#;
     let (server, asked) = app_answering(vec![(401, child)]).await;
     let vault = after_last_run(Duration::ZERO);
-    MemoryVault::put(&vault.xbox, "xbox-user-token", None, 24 * HOUR);
+    vault.put(Token::Xbox, "xbox-user-token", None, 24 * HOUR);
     let auth = cold_start(&server, vault.clone());
 
     let restored = auth.restore().await;
@@ -1112,7 +1070,7 @@ async fn kept_xbox_token_of_an_account_xbox_turns_away_signs_it_out() {
     );
     assert_eq!(paths(&asked), ["post /xsts/authorize"]);
     assert_eq!(vault.token_of("abc"), None);
-    assert_eq!(vault.xbox("abc").load().unwrap(), None);
+    assert_eq!(vault.store(Token::Xbox, "abc").load().unwrap(), None);
 }
 
 #[tokio::test]
@@ -1128,14 +1086,14 @@ async fn kept_tokens_that_answer_for_another_player_are_dropped() {
     ])
     .await;
     let vault = after_last_run(HOUR);
-    MemoryVault::put(&vault.xbox, "xbox-user-token", None, 24 * HOUR);
+    vault.put(Token::Xbox, "xbox-user-token", None, 24 * HOUR);
     let auth = cold_start(&server, vault.clone());
 
     let profile = auth.restore().await.unwrap().unwrap();
 
     assert_eq!(profile.uuid, "abc");
     assert_eq!(lines_of(&asked).len(), 6);
-    assert_eq!(vault.xbox("abc").load().unwrap(), None);
+    assert_eq!(vault.store(Token::Xbox, "abc").load().unwrap(), None);
     assert_eq!(
         vault.minecraft_token_of("abc").unwrap().0,
         "minecraft-token-2"
@@ -1153,7 +1111,7 @@ async fn an_account_that_no_longer_owns_the_game_is_signed_out_from_its_kept_tok
     assert!(matches!(restored, Err(AuthError::NotOwned)), "{restored:?}");
     assert_eq!(auth.profile().await, None);
     assert_eq!(vault.token_of("abc"), None);
-    assert_eq!(vault.minecraft("abc").load().unwrap(), None);
+    assert_eq!(vault.store(Token::Minecraft, "abc").load().unwrap(), None);
 }
 
 #[tokio::test]
@@ -1243,9 +1201,9 @@ async fn renewal_that_ends_the_sign_in_and_fails_after_is_a_lost_sign_in() {
     let dead_grant = r#"{"error":"invalid_grant","error_description":"expired"}"#;
     let (server, asked) = app_answering(vec![(400, dead_grant)]).await;
     let vault = MemoryVault::holding(MemoryStore::holding("refresh-token"), BrokenStore);
-    MemoryVault::put_ran_out(&vault.minecraft, "stored-minecraft-token");
-    MemoryVault::put_ran_out(&vault.xsts, "xsts-token");
-    MemoryVault::put_ran_out(&vault.xbox, "xbox-user-token");
+    vault.put_ran_out(Token::Minecraft, "stored-minecraft-token");
+    vault.put_ran_out(Token::Xsts, "xsts-token");
+    vault.put_ran_out(Token::Xbox, "xbox-user-token");
     let accounts = MemoryAccounts::listing(&[steve()]);
     let mut auth = Auth::new(
         Some("client"),
@@ -1282,9 +1240,9 @@ async fn renewal_that_ends_the_sign_in_and_fails_after_is_a_lost_sign_in() {
     assert_eq!(auth.profile().await, None);
     assert!(accounts.saved().is_empty());
     assert_eq!(vault.token_of("abc"), None);
-    assert_eq!(vault.minecraft("abc").load().unwrap(), None);
-    assert_eq!(vault.xsts("abc").load().unwrap(), None);
-    assert_eq!(vault.xbox("abc").load().unwrap(), None);
+    assert_eq!(vault.store(Token::Minecraft, "abc").load().unwrap(), None);
+    assert_eq!(vault.store(Token::Xsts, "abc").load().unwrap(), None);
+    assert_eq!(vault.store(Token::Xbox, "abc").load().unwrap(), None);
 }
 
 #[tokio::test]
@@ -1858,18 +1816,11 @@ async fn browser_comes_back(sign_in_url: &str) {
     stream.read_to_string(&mut page).await.unwrap();
 }
 
-fn stored_for(vault: &MemoryVault, uuid: &str) -> Vec<&'static str> {
-    [
-        ("microsoft", vault.microsoft(uuid)),
-        ("app", vault.app(uuid)),
-        ("minecraft", vault.minecraft(uuid)),
-        ("xsts", vault.xsts(uuid)),
-        ("xbox", vault.xbox(uuid)),
-    ]
-    .into_iter()
-    .filter(|(_, store)| store.load().unwrap().is_some())
-    .map(|(name, _)| name)
-    .collect()
+fn stored_for(vault: &MemoryVault, uuid: &str) -> Vec<Token> {
+    Token::ALL
+        .into_iter()
+        .filter(|token| vault.store(*token, uuid).load().unwrap().is_some())
+        .collect()
 }
 
 #[tokio::test]
@@ -1890,7 +1841,7 @@ async fn sign_in_keeps_the_tokens_of_the_account_it_enters() {
     assert_eq!(flow.await.unwrap().unwrap().name, "Steve");
     assert_eq!(
         stored_for(&vault, "abc"),
-        ["microsoft", "minecraft", "xsts", "xbox"]
+        [Token::Minecraft, Token::Xsts, Token::Xbox, Token::Microsoft]
     );
     assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token-2"));
     assert_eq!(
@@ -1927,15 +1878,12 @@ async fn sign_in_keeps_its_tokens_before_the_account_can_be_signed_out() {
     let vault = MemoryVault::default();
     let accounts = MemoryAccounts::default();
     let listed_at_save = Arc::new(StdMutex::new(Vec::new()));
-    for entries in [&vault.xbox, &vault.xsts, &vault.minecraft] {
+    for token in Token::DERIVED {
         let store = ListWatchingStore {
             accounts: accounts.clone(),
             listed_at_save: Arc::clone(&listed_at_save),
         };
-        entries
-            .lock()
-            .unwrap()
-            .insert("abc".into(), Arc::new(store));
+        vault.give(token, "abc", store);
     }
     let auth = Arc::new(nobody_listed(
         &server,
@@ -1975,7 +1923,7 @@ async fn sign_in_the_app_refuses_for_the_version_keeps_no_token() {
         "{result:?}"
     );
     assert_eq!(lines_of(&asked).len(), 6);
-    assert_eq!(stored_for(&vault, "abc"), [""; 0]);
+    assert_eq!(stored_for(&vault, "abc"), []);
     assert!(accounts.saved().is_empty());
     assert_eq!(auth.profile().await, None);
 }
@@ -2002,7 +1950,7 @@ async fn sign_in_cancelled_while_the_app_is_asked_keeps_no_token() {
     auth.cancel_sign_in();
 
     assert!(matches!(flow.await.unwrap(), Err(AuthError::Cancelled)));
-    assert_eq!(stored_for(&vault, "abc"), [""; 0]);
+    assert_eq!(stored_for(&vault, "abc"), []);
     assert!(accounts.saved().is_empty());
 }
 
@@ -2128,7 +2076,11 @@ async fn verdict_goes_to_the_account_whose_token_was_answered() {
 async fn failed_renewal_of_the_account_switched_to_is_held_like_any_other() {
     let (server, asked) = app_answering(vec![(503, ""), (503, "")]).await;
     let vault = MemoryVault::default();
-    vault.give_microsoft("def", MemoryStore::holding("alex-refresh-token"));
+    vault.give(
+        Token::Microsoft,
+        "def",
+        MemoryStore::holding("alex-refresh-token"),
+    );
     let (auth, _) = two_accounts(&server, vault, MemoryMembership::default()).await;
     auth.switch("def").await.unwrap();
 
@@ -2176,8 +2128,16 @@ async fn signing_out_of_the_active_account_hands_over_to_the_next_one() {
         MemoryStore::holding("refresh-token"),
         MemoryStore::holding("abc:app-refresh-token"),
     );
-    vault.give_microsoft("def", MemoryStore::holding("alex-refresh-token"));
-    vault.give_app("def", MemoryStore::holding("def:alex-app-refresh-token"));
+    vault.give(
+        Token::Microsoft,
+        "def",
+        MemoryStore::holding("alex-refresh-token"),
+    );
+    vault.give(
+        Token::App,
+        "def",
+        MemoryStore::holding("def:alex-app-refresh-token"),
+    );
     let (auth, accounts) =
         two_accounts(UNREACHABLE_APP, vault.clone(), MemoryMembership::default()).await;
 
@@ -2206,13 +2166,88 @@ async fn signing_out_of_the_active_account_hands_over_to_the_next_one() {
     assert!(auth.take_ran_out().is_empty(), "a sign-out is no surprise");
 }
 
+fn downloading(auth: Auth) -> (Auth, Arc<AtomicBool>) {
+    let downloading = Arc::new(AtomicBool::new(true));
+    let asked = Arc::clone(&downloading);
+    let auth = auth.keeping_the_account_while(move || asked.load(Ordering::SeqCst));
+    (auth, downloading)
+}
+
+#[tokio::test]
+async fn no_other_account_takes_over_while_something_downloads() {
+    let vault = MemoryVault::holding(
+        MemoryStore::holding("refresh-token"),
+        MemoryStore::default(),
+    );
+    vault.give(
+        Token::Microsoft,
+        "def",
+        MemoryStore::holding("alex-refresh-token"),
+    );
+    let (auth, accounts) =
+        two_accounts(UNREACHABLE_APP, vault.clone(), MemoryMembership::default()).await;
+    let (auth, downloading) = downloading(auth);
+
+    for refused in [
+        auth.switch("def").await.map(Some),
+        auth.switch("nobody").await.map(Some),
+        auth.sign_out(None).await,
+        auth.sign_out(Some("ABC")).await,
+    ] {
+        assert!(
+            matches!(refused, Err(AuthError::Downloading)),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(auth.profile().await, Some(steve()));
+    assert_eq!(accounts.saved().active.as_deref(), Some("abc"));
+    assert_eq!(accounts.saved().accounts.len(), 2);
+    assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token"));
+
+    downloading.store(false, Ordering::SeqCst);
+
+    assert_eq!(auth.switch("def").await.unwrap().name, "Alex");
+    assert_eq!(auth.sign_out(None).await.unwrap(), Some(steve()));
+    assert_eq!(accounts.saved().accounts, [Account::from(&steve())]);
+}
+
+#[tokio::test]
+async fn sign_out_that_hands_nothing_over_goes_through_while_something_downloads() {
+    let vault = MemoryVault::holding(
+        MemoryStore::holding("refresh-token"),
+        MemoryStore::default(),
+    );
+    vault.give(
+        Token::Microsoft,
+        "def",
+        MemoryStore::holding("alex-refresh-token"),
+    );
+    let (auth, accounts) =
+        two_accounts(UNREACHABLE_APP, vault.clone(), MemoryMembership::default()).await;
+    let (auth, _downloading) = downloading(auth);
+
+    let still = auth.sign_out(Some("def")).await.unwrap();
+
+    assert_eq!(still, Some(steve()));
+    assert_eq!(vault.token_of("def"), None);
+    assert_eq!(accounts.saved().accounts, [Account::from(&steve())]);
+
+    assert_eq!(auth.sign_out(None).await.unwrap(), None);
+    assert!(accounts.saved().is_empty());
+    assert_eq!(vault.token_of("abc"), None);
+}
+
 #[tokio::test]
 async fn signing_out_of_another_account_keeps_the_active_one() {
     let vault = MemoryVault::holding(
         MemoryStore::holding("refresh-token"),
         MemoryStore::default(),
     );
-    vault.give_microsoft("def", MemoryStore::holding("alex-refresh-token"));
+    vault.give(
+        Token::Microsoft,
+        "def",
+        MemoryStore::holding("alex-refresh-token"),
+    );
     let (auth, accounts) =
         two_accounts(UNREACHABLE_APP, vault.clone(), MemoryMembership::default()).await;
 
@@ -2247,6 +2282,31 @@ async fn renewal_that_ends_after_a_switch_away_is_parked_for_later() {
 }
 
 #[tokio::test]
+async fn renewal_that_ends_after_a_switch_away_with_a_token_that_ran_out_is_not_parked() {
+    let (auth, _) = two_accounts(
+        UNREACHABLE_APP,
+        MemoryVault::default(),
+        MemoryMembership::default(),
+    )
+    .await;
+    let ran_out = Session {
+        expires_at: Instant::now(),
+        ..session_of(alex(), "alex-token")
+    };
+
+    let renewed = auth.settle("def", Ok(ran_out)).await.unwrap();
+
+    assert_eq!(renewed, alex());
+    assert!(auth.parked().is_empty());
+    assert_eq!(auth.switch("def").await.unwrap().name, "Alex");
+    assert_eq!(auth.access_token().await, None);
+    assert!(
+        auth.parked().contains_key("abc"),
+        "the account left still lasts, so it is parked"
+    );
+}
+
+#[tokio::test]
 async fn restore_hands_over_when_the_sign_in_of_the_active_account_ran_out() {
     let (server, asked) = app_answering(vec![
         (200, MICROSOFT_TOKENS),
@@ -2258,7 +2318,11 @@ async fn restore_hands_over_when_the_sign_in_of_the_active_account_ran_out() {
     ])
     .await;
     let vault = MemoryVault::default();
-    vault.give_microsoft("def", MemoryStore::holding("alex-refresh-token"));
+    vault.give(
+        Token::Microsoft,
+        "def",
+        MemoryStore::holding("alex-refresh-token"),
+    );
     let (auth, accounts) = two_accounts(&server, vault.clone(), MemoryMembership::default()).await;
     *auth.session.write().await = None;
 

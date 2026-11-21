@@ -6,6 +6,7 @@ use serde_json::json;
 
 use crate::{
     error::{log_service_failure, AuthError},
+    lifetime::LONGEST_SESSION,
     membership::Membership,
     xbox::XstsToken,
 };
@@ -15,7 +16,6 @@ pub(crate) const LOGIN_URL: &str =
 pub(crate) const PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
 pub(crate) const JOIN_URL: &str = "https://sessionserver.mojang.com/session/minecraft/join";
 const SERVICE: &str = "Minecraft";
-const LONGEST_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The signed-in player as the UI sees them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -48,7 +48,7 @@ impl From<LoginResponse> for MinecraftToken {
     fn from(login: LoginResponse) -> Self {
         Self {
             access_token: login.access_token,
-            lifetime: Duration::from_secs(login.expires_in).min(LONGEST_LIFETIME),
+            lifetime: Duration::from_secs(login.expires_in).min(LONGEST_SESSION),
         }
     }
 }
@@ -186,7 +186,7 @@ mod tests {
         .unwrap()
         .into();
 
-        assert_eq!(token.lifetime, LONGEST_LIFETIME);
+        assert_eq!(token.lifetime, LONGEST_SESSION);
     }
 
     #[test]

@@ -2,7 +2,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-const LONGEST_LIFETIME: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+const LONGEST_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const CLOCK_SLACK: Duration = Duration::from_secs(5 * 60);
 
 /// A token of the sign-in chain as the vault keeps it between runs.
@@ -39,7 +39,7 @@ fn entry_at(
     lifetime: Duration,
     now: SystemTime,
 ) -> Option<String> {
-    if token.is_empty() || lifetime.is_zero() || lifetime > LONGEST_LIFETIME {
+    if token.is_empty() || lifetime.is_zero() || lifetime > LONGEST_KEPT {
         return None;
     }
     let kept_at = seconds(now)?;
@@ -57,7 +57,7 @@ fn read_at(entry: &str, now: SystemTime) -> Option<Kept> {
     let now = seconds(now)?;
     let lifetime = entry.expires_at.checked_sub(entry.kept_at)?;
     if entry.token.is_empty()
-        || lifetime > LONGEST_LIFETIME.as_secs()
+        || lifetime > LONGEST_KEPT.as_secs()
         || entry.kept_at > now.saturating_add(CLOCK_SLACK.as_secs())
     {
         return None;
@@ -107,7 +107,7 @@ mod tests {
 
     #[test]
     fn a_lifetime_no_service_gives_is_refused() {
-        assert!(entry_at("token", None, LONGEST_LIFETIME * 2, at(0)).is_none());
+        assert!(entry_at("token", None, LONGEST_KEPT * 2, at(0)).is_none());
         assert!(entry_at("token", None, Duration::ZERO, at(0)).is_none());
         assert!(entry_at("", None, DAY, at(0)).is_none());
         assert!(entry_at("token", None, Duration::MAX, at(0)).is_none());

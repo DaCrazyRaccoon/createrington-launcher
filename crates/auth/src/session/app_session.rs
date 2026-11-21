@@ -6,8 +6,10 @@ use super::{log_failure, Auth, Renewal, Session, SignInStep, Steps};
 use crate::{
     app::{self, Admitted, AppAnswer},
     error::{AuthError, StoreError},
-    membership::{plain_uuid, Membership},
+    membership::Membership,
     minecraft::{self, Profile},
+    store::Token,
+    uuid::plain_uuid,
 };
 
 enum Current {
@@ -242,7 +244,7 @@ impl Auth {
         profile: &Profile,
     ) -> Result<Admitted, AuthError> {
         let stored = self
-            .with_store(&self.vault.app(&profile.uuid), |store| store.load())
+            .with_token(Token::App, &profile.uuid, |store| store.load())
             .await?
             .and_then(|entry| app::refresh_token_of(&entry, &profile.uuid));
         let remembered = if profile.membership.is_definite() {
@@ -274,10 +276,8 @@ impl Auth {
         match &admitted.access {
             Some(access) => {
                 let entry = app::bind(&profile.uuid, &access.refresh_token);
-                self.with_store(&self.vault.app(&profile.uuid), move |store| {
-                    store.save(&entry)
-                })
-                .await?;
+                self.with_token(Token::App, &profile.uuid, move |store| store.save(&entry))
+                    .await?;
                 log::info!("app session started for {}", profile.name);
             }
             None if admitted.membership.is_definite() => log::info!(
@@ -333,7 +333,7 @@ impl Auth {
 
     pub(super) async fn end_app_session(&self, uuid: &str) {
         let stored = self
-            .with_store(&self.vault.app(uuid), |store| store.load())
+            .with_token(Token::App, uuid, |store| store.load())
             .await;
         let Ok(Some(entry)) = stored else {
             return;

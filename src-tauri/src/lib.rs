@@ -82,6 +82,7 @@ pub fn run() {
         .setup(move |app| {
             let root = app.path().app_local_data_dir()?;
             let layout = Layout::new(&root);
+            let downloads = app.handle().clone();
             let auth = Auth::new(
                 config::msa_client_id(),
                 config::api_base_url(),
@@ -89,7 +90,12 @@ pub fn run() {
                 system_vault(config::channel(), layout.data().join(TOKENS_DIR)),
                 AccountsFile::at(layout.data().join(ACCOUNTS_FILE)),
                 MembershipFile::at(layout.data().join(MEMBERSHIP_FILE)),
-            )?;
+            )?
+            .keeping_the_account_while(move || {
+                downloads
+                    .try_state::<Installers>()
+                    .is_some_and(|installers| !installers.running().is_empty())
+            });
             tauri::async_runtime::spawn(plugins::forward_membership(
                 app.handle().clone(),
                 auth.membership_changes(),
