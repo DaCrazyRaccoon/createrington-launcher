@@ -19,7 +19,7 @@ use crate::{
     hash::Sha1,
     inspect,
     instance::INSTANCE_FILE,
-    layout::safe_relative,
+    layout::{safe_relative, single_name},
     loader::{GameVersion, Loader},
     marker::{self, InstalledFile, Versioned},
     mrpack::PACK_FILE,
@@ -515,9 +515,7 @@ pub(crate) fn content_path(
     file_name: &str,
     enabled: bool,
 ) -> Result<String, InstallError> {
-    safe_relative(file_name)
-        .filter(|name| name.components().count() == 1)
-        .ok_or(InstallError::UnsafePath)?;
+    single_name(file_name).ok_or(InstallError::UnsafePath)?;
     let suffix = if enabled { "" } else { DISABLED_SUFFIX };
     Ok(format!("{}/{file_name}{suffix}", folder.name()))
 }

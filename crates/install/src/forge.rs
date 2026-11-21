@@ -6,7 +6,6 @@ use std::{
 };
 
 use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
 use tokio::fs;
 
 use crate::{
@@ -15,12 +14,12 @@ use crate::{
     error::InstallError,
     files::Files,
     hash::Sha1,
-    layout::safe_relative,
     loader::{LoaderFamily, LoaderInstall, LoaderMetadata, LoaderPlan, LoaderVersion},
-    marker::{self, InstalledFile, Newer, Recorded, Shared, Versioned},
+    marker::{InstalledFile, Recorded},
     metadata::{fetch_bytes, fetch_counted},
     minecraft::{self, CLIENT_FILE, LIBRARIES_DIR},
     mojang::{Argument, VersionMetadata},
+    part::{self, FilesRecord, Place},
     processors::{self, InstallProfile, Places, Run},
     progress::Progress,
     rules,
@@ -28,7 +27,6 @@ use crate::{
 
 const NEOFORGE_MAVEN_URL: &str = "https://maven.neoforged.net/releases";
 const FORGE_MAVEN_URL: &str = "https://maven.minecraftforge.net";
-const METADATA_FILE: &str = "version.json";
 const WORK_DIR: &str = "install";
 const INSTALLER_FILE: &str = "installer.jar";
 const INSTALLER_MAX_BYTES: usize = 64 * 1024 * 1024;
@@ -149,11 +147,6 @@ impl LoaderFamily for Family {
         Ok(place(shared, &self.build(version, minecraft_version))?.marker)
     }
 
-    async fn listed(&self, marker: &Path) -> Result<Option<Shared<Vec<InstalledFile>>>, Newer> {
-        let found = marker::read_shared::<ForgeRecord>(marker).await?;
-        Ok(found.map(|found| found.map(|record| record.files)))
-    }
-
     async fn versions(
         &self,
         downloader: &Downloader,
@@ -232,36 +225,8 @@ fn is_before_neoforge(minecraft_version: &str) -> bool {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-struct ForgeRecord {
-    files: Vec<InstalledFile>,
-}
-
-impl Versioned for ForgeRecord {
-    const FORMAT: u32 = 1;
-}
-
-struct Place {
-    name: String,
-    metadata: PathBuf,
-    marker: PathBuf,
-    work: PathBuf,
-}
-
 fn place(shared: &Path, build: &Build) -> Result<Place, InstallError> {
-    let version = build.maven_version();
-    safe_relative(&version)
-        .filter(|name| name.components().count() == 1)
-        .ok_or(InstallError::UnsafePath)?;
-    let dir = build.family.id();
-    let family = shared.join(dir);
-    let folder = family.join(&version);
-    Ok(Place {
-        name: format!("{dir}/{version}"),
-        metadata: folder.join(METADATA_FILE),
-        marker: family.join(format!("{version}.json")),
-        work: folder.join(WORK_DIR),
-    })
+    Place::of(shared, build.family.id(), &build.maven_version())
 }
 
 fn metadata(bytes: &[u8]) -> Result<LoaderMetadata, serde_json::Error> {
@@ -286,39 +251,11 @@ async fn installed(
     build: &Build<'_>,
 ) -> Result<Option<LoaderMetadata>, InstallError> {
     let place = place(shared, build)?;
-    let Some(found) = marker::read_shared::<ForgeRecord>(&place.marker).await? else {
-        return Ok(None);
-    };
-    if !marker::are_files_in_place(shared, found.record.files).await? {
-        log::warn!("{} has lost files", build.name());
-        marker::discard(&place.marker, found.newer).await?;
-        return Ok(None);
-    }
-    let Ok(stored) = fs::read(&place.metadata).await else {
-        return marker::unusable(found.newer);
-    };
-    match metadata(&stored) {
-        Ok(metadata) => Ok(Some(metadata)),
-        Err(error) => {
-            log::warn!(
-                "the stored metadata of {} is unreadable: {error}",
-                build.name()
-            );
-            marker::unusable(found.newer)
-        }
-    }
+    part::installed_metadata(&build.name(), shared, &place, metadata).await
 }
 
 async fn recorded(shared: &Path, build: &Build<'_>) -> Result<Option<Recorded>, InstallError> {
-    let place = place(shared, build)?;
-    let found = marker::read_shared::<ForgeRecord>(&place.marker).await?;
-    Ok(found.map(|found| Recorded {
-        name: build.name(),
-        base: shared.to_owned(),
-        marker: place.marker,
-        files: found.record.files,
-        newer: found.newer,
-    }))
+    part::recorded::<FilesRecord>(build.name(), shared, place(shared, build)?.marker).await
 }
 
 struct ForgePlan {
@@ -326,10 +263,9 @@ struct ForgePlan {
     shared: PathBuf,
     batch: Batch,
     processing: Processing,
-    metadata_path: PathBuf,
+    place: Place,
     metadata: Vec<u8>,
-    marker: PathBuf,
-    record: ForgeRecord,
+    record: FilesRecord,
 }
 
 struct Processing {
@@ -478,11 +414,11 @@ async fn plan(
         return Err(build.never_made());
     }
     let place = place(shared, build)?;
-    let installer = place.work.join(INSTALLER_FILE);
+    let work = place.folder.join(WORK_DIR);
+    let installer = work.join(INSTALLER_FILE);
     fetch_installer(downloader, maven_url, build, &installer, progress).await?;
 
-    let work = place.work.clone();
-    let planned = plan_from(shared, build, minecraft, place, installer).await;
+    let planned = plan_from(shared, build, minecraft, place, &work, installer).await;
     if !matches!(planned, Ok(Some(_))) {
         remove_work(&work, &build.name()).await;
     }
@@ -500,6 +436,7 @@ async fn plan_from(
     build: &Build<'_>,
     minecraft: &VersionMetadata,
     place: Place,
+    work: &Path,
     installer: PathBuf,
 ) -> Result<Option<ForgePlan>, InstallError> {
     let minecraft_version = build.minecraft_version;
@@ -540,7 +477,7 @@ async fn plan_from(
         minecraft_version,
         client_jar: &client_jar,
         installer: &installer,
-        work: &place.work,
+        work,
     };
     let mappings = minecraft.downloads.client_mappings.as_ref();
     let prepared = processors::prepare(&profile, &places, mappings)?;
@@ -561,26 +498,21 @@ async fn plan_from(
     let mut outputs = prepared.outputs;
     outputs.retain(|path| !files.lists(path));
 
-    files.installed.push(InstalledFile {
-        path: format!("{}/{METADATA_FILE}", place.name),
-        size: stored.len() as u64,
-        sha1: Sha1::of(&stored),
-    });
+    files.installed.push(place.metadata_file(&stored));
     Ok(Some(ForgePlan {
         name: build.name(),
         shared: shared.to_owned(),
         batch: Batch::new(files.downloads),
         processing: Processing {
             installer,
-            work: place.work,
+            work: work.to_owned(),
             extracts: prepared.extracts,
             runs: prepared.runs,
             outputs,
         },
-        metadata_path: place.metadata,
+        place,
         metadata: stored,
-        marker: place.marker,
-        record: ForgeRecord {
+        record: FilesRecord {
             files: files.installed,
         },
     }))
@@ -651,14 +583,8 @@ impl ForgePlan {
             record.files.push(InstalledFile { path, size, sha1 });
         }
 
-        write_in_place(&self.metadata_path, &self.metadata)
-            .await
-            .map_err(InstallError::Disk)?;
-        marker::write(&self.marker, &record)
-            .await
-            .map_err(InstallError::Disk)?;
+        part::finish(&self.name, &self.place, &self.metadata, &record).await?;
         remove_work(&work, &self.name).await;
-        log::info!("installed {}", self.name);
         Ok(())
     }
 }

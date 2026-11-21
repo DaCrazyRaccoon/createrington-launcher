@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::{
-    maven,
+    marker, maven,
     processors::tests::{tool_jar, TOOL, TOOL_CLASS, TOOL_PATH},
     testing::{archive_of, calls, fake_java, Site},
 };
@@ -409,7 +409,7 @@ async fn record_written_before_formats_were_numbered_is_still_read() {
     let path = dir.join("21.1.249.json");
     std::fs::write(&path, include_str!("../fixtures/format-1/neoforge.json")).unwrap();
 
-    let record = marker::read::<ForgeRecord>(&path).await.unwrap().unwrap();
+    let record = marker::read::<FilesRecord>(&path).await.unwrap().unwrap();
 
     assert_eq!(record.files.len(), 2);
     assert_eq!(record.files[1].size, 505708);
@@ -450,7 +450,7 @@ async fn neoforge_is_installed_with_libraries_processor_outputs_and_a_record() {
         "after the downloads the files of the step are the processors"
     );
 
-    let record: ForgeRecord = serde_json::from_slice(&read("neoforge/21.1.249.json")).unwrap();
+    let record: FilesRecord = serde_json::from_slice(&read("neoforge/21.1.249.json")).unwrap();
     let recorded: Vec<_> = record.files.iter().map(|file| file.path.as_str()).collect();
     assert_eq!(recorded.len(), 6, "{recorded:?}");
     for path in [PATCHED, MAPPINGS, "neoforge/21.1.249/version.json"] {
@@ -819,12 +819,12 @@ async fn neoforge_for_minecraft_1_20_1_is_planned_from_its_forge_named_installer
 
     assert_eq!(plan.name, "NeoForge 47.1.106");
     assert_eq!(
-        plan.metadata_path,
+        plan.place.metadata(),
         setup
             .shared
             .join("neoforge")
             .join("1.20.1-47.1.106")
-            .join(METADATA_FILE)
+            .join("version.json")
     );
     assert_eq!(setup.site.asked_for(page), 1);
     let unpublished = Build {

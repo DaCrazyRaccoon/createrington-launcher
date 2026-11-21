@@ -37,6 +37,7 @@ mod modpack;
 mod mojang;
 mod mrpack;
 mod pack;
+mod part;
 mod plan;
 mod processors;
 mod profile;

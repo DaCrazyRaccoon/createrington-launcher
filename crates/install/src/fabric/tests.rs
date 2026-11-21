@@ -159,15 +159,8 @@ impl Setup {
         version: &str,
         minecraft_version: &str,
     ) -> Result<Option<FabricPlan>, InstallError> {
-        plan(
-            &self.shared,
-            &self.downloader,
-            &self.meta.url,
-            Family::Fabric,
-            version,
-            minecraft_version,
-        )
-        .await
+        let build = Family::Fabric.build(version, minecraft_version);
+        plan(&self.shared, &self.downloader, &self.meta.url, &build).await
     }
 
     async fn install(&self, progress: &Progress) -> Result<(), InstallError> {
@@ -191,10 +184,12 @@ async fn fabric_is_installed_with_its_libraries_and_a_record_in_minecrafts_form(
     let setup = Setup::new("fabric-install").await;
     let progress = Progress::new();
 
-    assert!(installed(&setup.shared, Family::Fabric, VERSION, MINECRAFT)
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        installed(&setup.shared, &Family::Fabric.build(VERSION, MINECRAFT))
+            .await
+            .unwrap()
+            .is_none()
+    );
     setup.install(&progress).await.unwrap();
 
     let read = |path: &str| std::fs::read(setup.shared.join(path)).unwrap();
@@ -204,7 +199,7 @@ async fn fabric_is_installed_with_its_libraries_and_a_record_in_minecrafts_form(
     assert_eq!(snapshot.done, snapshot.total);
     assert_eq!(snapshot.total, setup.meta.size);
 
-    let record: FabricRecord = serde_json::from_slice(&read("fabric/0.16.5-1.21.1.json")).unwrap();
+    let record: FilesRecord = serde_json::from_slice(&read("fabric/0.16.5-1.21.1.json")).unwrap();
     let recorded: Vec<_> = record.files.iter().map(|file| file.path.as_str()).collect();
     assert_eq!(
         recorded,
@@ -221,7 +216,7 @@ async fn fabric_is_installed_with_its_libraries_and_a_record_in_minecrafts_form(
         assert_eq!(Sha1::of(&on_disk), file.sha1, "{}", file.path);
     }
 
-    let loader = installed(&setup.shared, Family::Fabric, VERSION, MINECRAFT)
+    let loader = installed(&setup.shared, &Family::Fabric.build(VERSION, MINECRAFT))
         .await
         .unwrap()
         .unwrap();
@@ -289,7 +284,7 @@ async fn library_without_a_published_hash_is_fetched_with_the_hash_next_to_it() 
         "the file is in place before the batch"
     );
     assert_eq!(progress.snapshot().done, progress.snapshot().total);
-    let metadata = installed(&setup.shared, Family::Fabric, old, MINECRAFT)
+    let metadata = installed(&setup.shared, &Family::Fabric.build(old, MINECRAFT))
         .await
         .unwrap()
         .unwrap();
@@ -372,18 +367,22 @@ async fn fabric_that_lost_a_file_is_installed_again() {
     setup.install(&Progress::new()).await.unwrap();
 
     std::fs::remove_file(setup.shared.join(LOADER_PATH)).unwrap();
-    assert!(installed(&setup.shared, Family::Fabric, VERSION, MINECRAFT)
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        installed(&setup.shared, &Family::Fabric.build(VERSION, MINECRAFT))
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert!(!setup.marker().exists());
 
     setup.install(&Progress::new()).await.unwrap();
     assert!(setup.shared.join(LOADER_PATH).is_file());
-    assert!(installed(&setup.shared, Family::Fabric, VERSION, MINECRAFT)
-        .await
-        .unwrap()
-        .is_some());
+    assert!(
+        installed(&setup.shared, &Family::Fabric.build(VERSION, MINECRAFT))
+            .await
+            .unwrap()
+            .is_some()
+    );
     assert_eq!(
         setup
             .site
@@ -472,7 +471,7 @@ async fn file_outside_the_shared_folder_is_refused_before_a_library_is_downloade
 
     for (version, minecraft) in [("../0.16.5", MINECRAFT), (VERSION, "a/b"), ("", MINECRAFT)] {
         assert!(matches!(
-            installed(&setup.shared, Family::Fabric, version, minecraft).await,
+            installed(&setup.shared, &Family::Fabric.build(version, minecraft)).await,
             Err(InstallError::UnsafePath)
         ));
         let result = setup
@@ -551,16 +550,8 @@ async fn versions_are_listed_with_the_stable_ones_first() {
 async fn quilt_is_installed_in_its_own_folder_with_the_hashes_next_to_its_libraries() {
     let setup = Setup::new("quilt-install").await;
     let meta = publish_quilt(&setup.site, QUILT_VERSION, MINECRAFT);
-    let plan_quilt = || {
-        plan(
-            &setup.shared,
-            &setup.downloader,
-            &meta.url,
-            Family::Quilt,
-            QUILT_VERSION,
-            MINECRAFT,
-        )
-    };
+    let quilt = Family::Quilt.build(QUILT_VERSION, MINECRAFT);
+    let plan_quilt = || plan(&setup.shared, &setup.downloader, &meta.url, &quilt);
 
     let planned = plan_quilt().await.unwrap().unwrap();
     assert_eq!(planned.size(), meta.size);
@@ -578,24 +569,31 @@ async fn quilt_is_installed_in_its_own_folder_with_the_hashes_next_to_its_librar
     );
     assert!(setup.shared.join("quilt/0.29.2-1.21.1.json").is_file());
     assert!(!setup.shared.join("fabric").exists());
-    let loader = installed(&setup.shared, Family::Quilt, QUILT_VERSION, MINECRAFT)
-        .await
-        .unwrap()
-        .unwrap();
+    let loader = installed(
+        &setup.shared,
+        &Family::Quilt.build(QUILT_VERSION, MINECRAFT),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert_eq!(loader.id, "quilt-loader-0.29.2-1.21.1");
     assert_eq!(loader.main_class, QUILT_MAIN_CLASS);
     assert_eq!(loader.libraries.len(), 3);
     assert!(loader.arguments.jvm.is_empty());
-    assert!(
-        installed(&setup.shared, Family::Fabric, QUILT_VERSION, MINECRAFT)
-            .await
-            .unwrap()
-            .is_none()
-    );
-    let recorded = recorded(&setup.shared, Family::Quilt, QUILT_VERSION, MINECRAFT)
-        .await
-        .unwrap()
-        .unwrap();
+    assert!(installed(
+        &setup.shared,
+        &Family::Fabric.build(QUILT_VERSION, MINECRAFT)
+    )
+    .await
+    .unwrap()
+    .is_none());
+    let recorded = recorded(
+        &setup.shared,
+        &Family::Quilt.build(QUILT_VERSION, MINECRAFT),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert_eq!(recorded.name, "Quilt 0.29.2 for Minecraft 1.21.1");
 
     plan_quilt().await.unwrap().unwrap();
@@ -606,15 +604,10 @@ async fn quilt_is_installed_in_its_own_folder_with_the_hashes_next_to_its_librar
 async fn quilt_version_never_published_and_minecraft_quilt_has_no_page_for_are_told_apart() {
     let setup = Setup::new("quilt-unknown").await;
     let meta = publish_quilt(&setup.site, QUILT_VERSION, MINECRAFT);
-    let plan_quilt = |version: &'static str, minecraft: &'static str| {
-        plan(
-            &setup.shared,
-            &setup.downloader,
-            &meta.url,
-            Family::Quilt,
-            version,
-            minecraft,
-        )
+    let (shared, downloader, url) = (&setup.shared, &setup.downloader, &meta.url);
+    let plan_quilt = |version: &'static str, minecraft: &'static str| async move {
+        let build = Family::Quilt.build(version, minecraft);
+        plan(shared, downloader, url, &build).await
     };
 
     let result = plan_quilt("0.99.0", MINECRAFT)

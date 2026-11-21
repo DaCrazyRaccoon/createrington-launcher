@@ -11,7 +11,7 @@ use crate::{
     download::Downloader,
     error::InstallError,
     fabric, forge,
-    marker::{InstalledFile, Newer, Recorded, Shared},
+    marker::Recorded,
     mojang::{Arguments, Library, VersionMetadata},
     progress::Progress,
 };
@@ -56,9 +56,6 @@ pub(crate) trait LoaderFamily: Sync {
         version: &str,
         minecraft_version: &str,
     ) -> Result<PathBuf, InstallError>;
-
-    /// The files the marker at `marker`, one of this family's, lists relative to the shared folder.
-    async fn listed(&self, marker: &Path) -> Result<Option<Shared<Vec<InstalledFile>>>, Newer>;
 
     /// The versions `source_url` publishes for `minecraft_version`, the stable ones first and each group the newest first.
     async fn versions(

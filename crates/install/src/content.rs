@@ -12,7 +12,7 @@ use crate::{
     error::InstallError,
     hash::Sha1,
     inspect,
-    layout::safe_relative,
+    layout::{safe_relative, single_name},
     manage::is_gone,
     marker::{self, Versioned},
     pack::{key, toggled, PackRecord, DISABLED_SUFFIX},
@@ -353,9 +353,7 @@ pub async fn logo(
         .split_once('/')
         .ok_or_else(|| io::Error::other("no folder"))?;
     let known_folder = FOLDERS.iter().any(|known| known.name() == folder);
-    let plain_name = !name.is_empty()
-        && !name.contains(['/', '\\'])
-        && safe_relative(name).is_some_and(|safe| safe.components().count() == 1);
+    let plain_name = !name.contains(['/', '\\']) && single_name(name).is_some();
     if !known_folder || !plain_name || safe_relative(entry).is_none() {
         return Err(io::Error::other("not a logo of this instance"));
     }
