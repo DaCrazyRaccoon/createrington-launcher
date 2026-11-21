@@ -38,3 +38,9 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+[profile.perf]
+inherits = "release"
+codegen-units = 16
+incremental = true
+lto = false

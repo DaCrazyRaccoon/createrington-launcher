@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 // It starts the launcher with the WebView's debugging port open and reads the
 // timings from the page. See docs/performance.md for what each number means.
 
-const DEFAULT_EXE = join("target", "release", "createrington-launcher.exe");
+const DEFAULT_EXE = join("target", "perf", "createrington-launcher.exe");
 const FOLDERS = {
   production: "com.createrington.launcher",
   staging: "com.createrington.launcher.staging",
@@ -56,7 +56,7 @@ if (process.platform !== "win32") {
 }
 if (!existsSync(exe)) {
   fail(
-    `there is no launcher at ${exe}: build one (docs/performance.md) or pass --exe`,
+    `there is no launcher at ${exe}: build one with pnpm build:perf (docs/performance.md) or pass --exe`,
   );
 }
 if (!Number.isInteger(runs) || runs < 1) fail("--runs takes a whole number");
