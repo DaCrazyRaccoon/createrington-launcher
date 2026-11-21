@@ -606,6 +606,16 @@ impl Installer {
         result
     }
 
+    /// Runs what `run` makes of the progress as a run of the instance: claimed as `begin` claims it, stopped by `cancel` until it passes the last stop, and ended as `finish` ends it. Refused while a run is on.
+    pub(crate) async fn run<T, R>(&self, run: impl FnOnce(Progress) -> R) -> Result<T, InstallError>
+    where
+        R: Future<Output = Result<T, InstallError>>,
+    {
+        let (running, progress) = self.begin(Stop::Possible)?;
+        let result = self.unless_cancelled(run(progress)).await;
+        self.finish(running, result).await
+    }
+
     /// Runs `run` until it ends or `cancel` asks the run to stop, which ends it with `Cancelled`.
     pub(crate) async fn unless_cancelled<T>(
         &self,

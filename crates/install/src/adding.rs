@@ -22,7 +22,7 @@ use crate::{
     error::InstallError,
     hash::Sha1,
     history::{DownloadAction, DownloadItem},
-    installer::{seconds_now, Installer, Settled, Step, Stop},
+    installer::{seconds_now, Installer, Settled, Step},
     manage::{entry_at, fits, target_for, target_of, Present},
     marker::InstalledFile,
     pack::{self, key},
@@ -384,13 +384,11 @@ impl<'a> ContentAdding<'a> {
         file_id: &str,
         chosen: &[String],
     ) -> Result<ContentInstalled, InstallError> {
-        let (running, progress) = self.installer.begin(Stop::Possible)?;
-        let run = async {
+        let run = |progress| async move {
             let plan = self.content_plan(source, file_id).await?;
             self.install_planned(source, plan, chosen, &progress).await
         };
-        let result = self.installer.unless_cancelled(run).await;
-        self.installer.finish(running, result).await
+        self.installer.run(run).await
     }
 
     /// Updates an installed file to the one with this ID from `source`: plans it and installs it with the required dependencies that need installing, as one run of this instance from the first request on.
@@ -399,8 +397,7 @@ impl<'a> ContentAdding<'a> {
         source: &impl ContentSource,
         file_id: &str,
     ) -> Result<ContentInstalled, InstallError> {
-        let (running, progress) = self.installer.begin(Stop::Possible)?;
-        let run = async {
+        let run = |progress| async move {
             let plan = self.content_plan(source, file_id).await?;
             let required: Vec<String> = plan
                 .dependencies
@@ -414,8 +411,7 @@ impl<'a> ContentAdding<'a> {
             self.install_planned(source, plan, &required, &progress)
                 .await
         };
-        let result = self.installer.unless_cancelled(run).await;
-        self.installer.finish(running, result).await
+        self.installer.run(run).await
     }
 
     async fn install_planned(
