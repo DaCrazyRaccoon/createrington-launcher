@@ -16,7 +16,7 @@ use crate::{
     hash::Sha1,
     loader::{LoaderFamily, LoaderInstall, LoaderMetadata, LoaderPlan, LoaderVersion},
     marker::{InstalledFile, Recorded},
-    metadata::{fetch_bytes, fetch_counted},
+    metadata::{fetch_bytes, fetch_counted, published_sha1},
     minecraft::{self, CLIENT_FILE, LIBRARIES_DIR},
     mojang::{Argument, VersionMetadata},
     part::{self, FilesRecord, Place},
@@ -368,21 +368,12 @@ async fn fetch_installer(
     let version = build.maven_version();
     let url =
         format!("{maven_url}/{group}/{artifact}/{version}/{artifact}-{version}-installer.jar");
-    let published = fetch_bytes(downloader, &format!("{url}.sha1"), None)
+    let installer = format!("the {} installer", build.name());
+    let sha1 = published_sha1(downloader, &url, &installer)
         .await
         .map_err(|error| match error {
             InstallError::Service { status: 404 } => build.unknown(),
             other => other,
-        })?;
-    let sha1: Sha1 = String::from_utf8_lossy(&published)
-        .trim()
-        .parse()
-        .map_err(|_| {
-            log::error!(
-                "the published hash of the {} installer is not a hash",
-                build.name()
-            );
-            InstallError::Profile
         })?;
     if matches!(Sha1::of_file(path).await, Ok(found) if found == sha1) {
         return Ok(());

@@ -713,7 +713,7 @@ async fn installer_that_does_not_match_its_published_hash_is_refused() {
 
     setup.site.page(&format!("{page}.sha1"), b"<html>");
     let result = setup.plan(VERSION).await.map(|plan| plan.is_some());
-    assert!(matches!(result, Err(InstallError::Profile)));
+    assert!(matches!(result, Err(InstallError::Mismatch)));
     assert!(!setup
         .shared
         .join("neoforge/21.1.249/install/installer.jar")

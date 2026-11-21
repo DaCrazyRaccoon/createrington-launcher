@@ -14,7 +14,7 @@ use crate::{
     loader::{LoaderFamily, LoaderInstall, LoaderMetadata, LoaderPlan, LoaderVersion},
     marker::Recorded,
     maven,
-    metadata::{fetch_bytes, fetch_bytes_within, fetch_json},
+    metadata::{fetch_bytes, fetch_bytes_within, fetch_json, published_sha1},
     minecraft::LIBRARIES_DIR,
     mojang::VersionMetadata,
     part::{self, FilesRecord, Place},
@@ -319,7 +319,7 @@ async fn fetch_library(
 ) -> Result<(u64, Sha1), InstallError> {
     let sha1 = match published {
         Some(sha1) => sha1,
-        None => hash_next_to(downloader, url, name).await?,
+        None => published_sha1(downloader, url, name).await?,
     };
     if matches!(Sha1::of_file(target).await, Ok(found) if found == sha1) {
         let found = fs::metadata(target).await.map_err(InstallError::Disk)?;
@@ -330,21 +330,6 @@ async fn fetch_library(
         .await
         .map_err(InstallError::Disk)?;
     Ok((bytes.len() as u64, sha1))
-}
-
-async fn hash_next_to(
-    downloader: &Downloader,
-    url: &str,
-    name: &str,
-) -> Result<Sha1, InstallError> {
-    let published = fetch_bytes(downloader, &format!("{url}.sha1"), None).await?;
-    String::from_utf8_lossy(&published)
-        .trim()
-        .parse()
-        .map_err(|_| {
-            log::error!("the published hash of {name} is not a hash");
-            InstallError::Mismatch
-        })
 }
 
 impl FabricPlan {
