@@ -1,11 +1,9 @@
 use std::{
     collections::{hash_map::Entry, HashMap},
-    io,
     path::Path,
 };
 
 use serde::Deserialize;
-use tokio::fs;
 
 use crate::{
     archive,
@@ -81,6 +79,15 @@ pub(crate) struct PackIndex {
 }
 
 impl PackIndex {
+    /// The index a pack file holds as `json`, checked as `read_index` checks it.
+    pub(crate) fn parse(json: &[u8]) -> Result<Self, InstallError> {
+        let index: Index = serde_json::from_slice(json).map_err(|error| {
+            log::error!("the index of the pack file cannot be read: {error}");
+            InstallError::Pack
+        })?;
+        index_of(index)
+    }
+
     /// How many files the game on this computer needs from the pack.
     pub(crate) fn file_count(&self) -> usize {
         self.files.len()
@@ -94,39 +101,8 @@ struct IndexedFile {
 
 /// Reads the index of the pack file at `path`. A file that is not a Modrinth pack is `NotAPack`, one in a form this launcher does not read is `Pack`, a pack with a loader this launcher does not install is refused by the loader's name, and a listed file outside the game folder is `UnsafePath`. A file that cannot be read is `Disk`.
 pub(crate) async fn read_index(path: &Path) -> Result<PackIndex, InstallError> {
-    match fs::metadata(path).await {
-        Ok(found) if found.is_file() => {}
-        Ok(_) => return Err(InstallError::NotAPack),
-        Err(error) => return Err(InstallError::Disk(error)),
-    }
-    let entries = match archive::entries(path).await {
-        Ok(entries) => entries,
-        Err(InstallError::Archive(error)) => {
-            log::warn!("{} is not a zip file: {error}", path.display());
-            return Err(InstallError::NotAPack);
-        }
-        Err(error) => return Err(error),
-    };
-    if !entries.iter().any(|entry| entry == INDEX_ENTRY) {
-        log::warn!("{} has no {INDEX_ENTRY}", path.display());
-        return Err(InstallError::NotAPack);
-    }
-    let json = archive::read(path, &[INDEX_ENTRY]).await?.remove(0);
-    let index: Index = serde_json::from_slice(&json).map_err(|error| {
-        log::error!("the index of the pack file cannot be read: {error}");
-        InstallError::Pack
-    })?;
-    index_of(index)
-}
-
-/// Reads the index of the pack file an instance keeps. `PackFileGone` when the instance no longer has it.
-pub(crate) async fn read_kept_index(instance: &Path) -> Result<PackIndex, InstallError> {
-    match read_index(&instance.join(PACK_FILE)).await {
-        Err(InstallError::Disk(error)) if error.kind() == io::ErrorKind::NotFound => {
-            Err(InstallError::PackFileGone)
-        }
-        read => read,
-    }
+    let (_, json) = pack::open_pack(path, &[INDEX_ENTRY]).await?;
+    PackIndex::parse(&json)
 }
 
 fn index_of(index: Index) -> Result<PackIndex, InstallError> {
@@ -282,6 +258,8 @@ pub(crate) fn download_name(index: &PackIndex) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::io;
+
     use serde_json::{json, Value};
 
     use launcher_testing::Scratch;
@@ -579,10 +557,6 @@ pub(crate) mod tests {
             read_index(&folder.join("gone.mrpack")).await,
             Err(InstallError::Disk(error)) if error.kind() == io::ErrorKind::NotFound
         ));
-        assert!(matches!(
-            read_kept_index(&folder).await,
-            Err(InstallError::PackFileGone)
-        ));
     }
 
     #[tokio::test]
@@ -592,7 +566,7 @@ pub(crate) mod tests {
         let site = Site::open().await;
         write_pack_file(&site, &folder, "1.0.0");
         let downloader = Downloader::for_tests();
-        let index = read_kept_index(&folder).await.unwrap();
+        let index = read_index(&folder.join(PACK_FILE)).await.unwrap();
 
         let listing = listing(&folder.join(PACK_FILE), index, &downloader)
             .await

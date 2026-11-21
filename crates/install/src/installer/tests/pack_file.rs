@@ -169,7 +169,9 @@ async fn newer_pack_file_updates_the_instance_and_keeps_what_the_player_switched
     assert!(!instance.join("mods/sodium.jar.disabled").exists());
     assert_eq!(asked(&source), 0);
 
-    let index = mrpack::read_kept_index(&instance).await.unwrap();
+    let index = mrpack::read_index(&instance.join(mrpack::PACK_FILE))
+        .await
+        .unwrap();
     let listing = mrpack::listing(
         &instance.join(mrpack::PACK_FILE),
         index,

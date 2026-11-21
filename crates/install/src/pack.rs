@@ -67,6 +67,35 @@ pub(crate) fn incoming_pack_file(kept: &Path) -> PathBuf {
     kept.with_file_name(name)
 }
 
+/// Opens the pack file at `path` and reads the first of `entries` it has: which one that is, and what it holds. `NotAPack` for what is no file, no zip, or a zip with none of them; `Disk` for a file that cannot be read.
+pub(crate) async fn open_pack<'a>(
+    path: &Path,
+    entries: &[&'a str],
+) -> Result<(&'a str, Vec<u8>), InstallError> {
+    match fs::metadata(path).await {
+        Ok(found) if found.is_file() => {}
+        Ok(_) => return Err(InstallError::NotAPack),
+        Err(error) => return Err(InstallError::Disk(error)),
+    }
+    let held = match archive::entries(path).await {
+        Ok(held) => held,
+        Err(InstallError::Archive(error)) => {
+            log::warn!("{} is not a zip file: {error}", path.display());
+            return Err(InstallError::NotAPack);
+        }
+        Err(error) => return Err(error),
+    };
+    let Some(entry) = entries
+        .iter()
+        .find(|entry| held.iter().any(|name| name == *entry))
+    else {
+        log::warn!("{} has no {}", path.display(), entries.join(" and no "));
+        return Err(InstallError::NotAPack);
+    };
+    let contents = archive::read(path, &[entry]).await?.remove(0);
+    Ok((entry, contents))
+}
+
 /// Content of the player's that a pack install replaced with the pack's own copy, for the player to be told.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
