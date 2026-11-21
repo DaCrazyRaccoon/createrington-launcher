@@ -9,6 +9,7 @@ mod minecraft;
 mod pkce;
 mod session;
 mod store;
+mod uuid;
 mod xbox;
 
 pub use accounts::{Account, AccountStore, Accounts, AccountsFile};

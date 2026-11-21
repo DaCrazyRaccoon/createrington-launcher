@@ -2,7 +2,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use launcher_core::config::Channel;
 
-use crate::{error::StoreError, membership::plain_uuid};
+use crate::{error::StoreError, uuid::plain_uuid};
 
 #[cfg(windows)]
 mod dpapi;

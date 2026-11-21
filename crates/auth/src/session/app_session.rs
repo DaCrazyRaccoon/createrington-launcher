@@ -6,9 +6,10 @@ use super::{log_failure, Auth, Renewal, Session, SignInStep, Steps};
 use crate::{
     app::{self, Admitted, AppAnswer},
     error::{AuthError, StoreError},
-    membership::{plain_uuid, Membership},
+    membership::Membership,
     minecraft::{self, Profile},
     store::Token,
+    uuid::plain_uuid,
 };
 
 enum Current {

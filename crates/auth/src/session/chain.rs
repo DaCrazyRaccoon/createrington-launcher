@@ -4,9 +4,9 @@ use super::{Auth, Session, SignInStep};
 use crate::{
     error::{AuthError, XstsError},
     kept::{self, Kept},
-    membership::plain_uuid,
     minecraft::{self, MinecraftToken, Profile},
     store::Token,
+    uuid::plain_uuid,
     xbox::{self, UserToken, XstsToken},
 };
 

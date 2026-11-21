@@ -8,10 +8,7 @@ use launcher_api::{
 };
 
 use super::{log_failure, Auth};
-use crate::{
-    error::AuthError,
-    membership::{plain_uuid, Membership},
-};
+use crate::{error::AuthError, membership::Membership, uuid::plain_uuid};
 
 impl Auth {
     /// Every pack the app offers to the player.

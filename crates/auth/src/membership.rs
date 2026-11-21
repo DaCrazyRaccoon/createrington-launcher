@@ -8,7 +8,7 @@ use launcher_core::state::{self, Versioned};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::error::StoreError;
+use crate::{error::StoreError, uuid::plain_uuid};
 
 /// Whether the signed-in player is a member of Createrington, as the app last said.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,13 +94,6 @@ impl MembershipStore for MembershipFile {
         }
         self.write(&remembered)
     }
-}
-
-pub(crate) fn plain_uuid(uuid: &str) -> String {
-    uuid.chars()
-        .filter(|character| *character != '-')
-        .map(|character| character.to_ascii_lowercase())
-        .collect()
 }
 
 #[cfg(test)]

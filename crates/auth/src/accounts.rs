@@ -4,7 +4,7 @@ use launcher_core::state::{self, Versioned};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{error::StoreError, membership::plain_uuid, minecraft::Profile};
+use crate::{error::StoreError, minecraft::Profile, uuid::plain_uuid};
 
 /// One Minecraft account signed in on this machine, as the window lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -21,11 +21,12 @@ use crate::{
     error::{AuthError, PlayerError, StoreError},
     kept,
     loopback::Loopback,
-    membership::{plain_uuid, Membership, MembershipStore},
+    membership::{Membership, MembershipStore},
     microsoft,
     minecraft::{self, Profile},
     pkce::{self, Pkce},
     store::{Token, TokenStore, Vault},
+    uuid::plain_uuid,
     xbox,
 };
 

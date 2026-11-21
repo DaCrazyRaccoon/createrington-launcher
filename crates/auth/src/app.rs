@@ -2,10 +2,7 @@ use std::time::{Duration, Instant};
 
 use launcher_api::{ApiError, ErrorCode, SessionData};
 
-use crate::{
-    error::AuthError,
-    membership::{plain_uuid, Membership},
-};
+use crate::{error::AuthError, membership::Membership, uuid::plain_uuid};
 
 const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
 const LONGEST_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
