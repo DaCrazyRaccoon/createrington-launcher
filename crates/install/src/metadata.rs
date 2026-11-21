@@ -1,9 +1,10 @@
+use launcher_core::causes::with_causes;
 use reqwest::Client;
 use serde::de::DeserializeOwned;
 
 use crate::{
     download::Downloader,
-    error::{with_causes, InstallError},
+    error::InstallError,
     hash::Sha1,
     progress::Progress,
     retry::{self, Failed, RETRIES},

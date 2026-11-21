@@ -2,11 +2,12 @@ use std::{collections::HashMap, io, path::Path};
 
 use launcher_api::{ContentFile, PackFile, PackFileSource, PackFiles, Project};
 use launcher_content::{ContentSource, HashedFile, Modrinth};
+use launcher_core::causes::with_causes;
 use tokio::fs;
 
 use crate::{
     archive,
-    error::{with_causes, InstallError},
+    error::InstallError,
     loader::GameVersion,
     pack::{Manifest, MANIFEST_ENTRY, ZIP_FILE},
 };

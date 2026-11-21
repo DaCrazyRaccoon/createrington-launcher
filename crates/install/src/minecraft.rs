@@ -71,7 +71,7 @@ pub(crate) async fn installed(
     let Some(found) = marker::read_shared::<ClientRecord>(&place.marker).await? else {
         return Ok(None);
     };
-    if !marker::are_files_in_place(shared, found.record.files).await {
+    if !marker::are_files_in_place(shared, found.record.files).await? {
         log::warn!("the client of Minecraft {id} has lost files");
         marker::discard(&place.marker, found.newer).await?;
         return Ok(None);

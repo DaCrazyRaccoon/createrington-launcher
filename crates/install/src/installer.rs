@@ -11,7 +11,10 @@ use std::{
 
 use launcher_api::{AppContent, Pack};
 use launcher_content::Curseforge;
-use launcher_core::busy::{Busy, Claimed};
+use launcher_core::{
+    busy::{Busy, Claimed},
+    causes::with_causes,
+};
 use serde::Serialize;
 use tokio::sync::watch;
 
@@ -20,7 +23,7 @@ use crate::{
     carry::Carrying,
     content_import::ContentImport,
     disk,
-    error::{with_causes, InstallError},
+    error::InstallError,
     history::{DownloadItem, Ending},
     installers::Shared,
     instance::{Instance, InstanceId, Named, Origin},

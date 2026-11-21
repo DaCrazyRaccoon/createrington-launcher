@@ -4,11 +4,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use launcher_core::files::blocking;
 use sha1::Digest;
 use zip::{result::ZipError, ZipArchive};
 
-use crate::{abandon, error::InstallError, hash::Sha1};
+use crate::{
+    abandon,
+    error::{blocking, InstallError},
+    hash::Sha1,
+};
 
 const MAX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 const COPY_BUFFER: usize = 64 * 1024;
@@ -34,7 +37,7 @@ pub(crate) struct Measured {
 /// The name of every file of a zip or jar file. Folders are left out, and a name that cannot be decoded fails the listing, since no entry could be taken out by it.
 pub(crate) async fn entries(archive: &Path) -> Result<Vec<String>, InstallError> {
     let archive = archive.to_owned();
-    blocking(InstallError::Disk, move || {
+    blocking(move || {
         let mut archive = open(&archive)?;
         let mut entries = Vec::new();
         for index in 0..archive.len() {
@@ -52,7 +55,7 @@ pub(crate) async fn entries(archive: &Path) -> Result<Vec<String>, InstallError>
 pub(crate) async fn read(archive: &Path, entries: &[&str]) -> Result<Vec<Vec<u8>>, InstallError> {
     let archive = archive.to_owned();
     let entries: Vec<String> = entries.iter().map(|entry| (*entry).to_owned()).collect();
-    blocking(InstallError::Disk, move || {
+    blocking(move || {
         let mut archive = open(&archive)?;
         entries
             .iter()
@@ -72,7 +75,7 @@ pub(crate) async fn measure(
     let archive = archive.to_owned();
     let entries: Vec<String> = entries.iter().map(|entry| (*entry).to_owned()).collect();
     let (_waiting, abandoned) = abandon::waiting();
-    blocking(InstallError::Disk, move || {
+    blocking(move || {
         let mut archive = open(&archive)?;
         let mut left = budget;
         let mut measured = Vec::with_capacity(entries.len());
@@ -104,7 +107,7 @@ pub(crate) async fn extract(
 ) -> Result<(), InstallError> {
     let archive = archive.to_owned();
     let (_waiting, abandoned) = abandon::waiting();
-    blocking(InstallError::Disk, move || {
+    blocking(move || {
         let mut archive = open(&archive)?;
         for file in &files {
             if abandoned.is_set() {

@@ -135,7 +135,7 @@ pub(crate) async fn installed(
     let Some(found) = marker::read_shared::<JavaRecord>(&place.marker).await? else {
         return Ok(None);
     };
-    if !marker::are_files_in_place(&place.home, found.record.files).await {
+    if !marker::are_files_in_place(&place.home, found.record.files).await? {
         log::warn!("Java ({component}) has lost files");
         marker::discard(&place.marker, found.newer).await?;
         return Ok(None);

@@ -6,11 +6,11 @@ use std::{
 
 use launcher_api::{ContentDependency, Project, ProjectSource};
 use launcher_content::{ContentSource, HashedFile};
+use launcher_core::{causes::with_causes, files::blocking_or_none};
 
 use crate::{
     cache::{CachedHashes, CachedIdentity, CachedInspection, IdentityAnswer, ProjectCache},
     content::{ContentEntry, ContentItem, ContentOrigin, EntryKind, Identified},
-    error::with_causes,
     hash::{self, Sha1},
     inspect::{self, FileInfo},
     pack::{key, toggled, PackRecord},
@@ -398,7 +398,7 @@ async fn hash_entries(
         .iter()
         .map(|&index| (index, entries[index].clone()))
         .collect();
-    let hashed = tokio::task::spawn_blocking(move || {
+    let hashed = blocking_or_none("hashing the files put there by hand", move || {
         let mut hashed = HashMap::new();
         let mut read = Vec::new();
         for (index, entry) in to_hash {
@@ -432,12 +432,8 @@ async fn hash_entries(
         (hashed, read)
     })
     .await;
-    let (hashed, read) = match hashed {
-        Ok(hashed) => hashed,
-        Err(_) => {
-            log::warn!("hashing the files put there by hand failed");
-            return HashMap::new();
-        }
+    let Some((hashed, read)) = hashed else {
+        return HashMap::new();
     };
     if !read.is_empty() {
         log::debug!("hashed {} files put there by hand", read.len());
@@ -460,7 +456,7 @@ pub(crate) async fn inspect_entries(
     let root = instance.to_owned();
     let stats = {
         let entries = entries.clone();
-        tokio::task::spawn_blocking(move || {
+        blocking_or_none("the look at the files to inspect", move || {
             entries
                 .iter()
                 .map(|entry| {
@@ -500,9 +496,11 @@ pub(crate) async fn inspect_entries(
         let root = instance.to_owned();
         let to_read: Vec<ContentEntry> =
             unread.iter().map(|&index| entries[index].clone()).collect();
-        let read = tokio::task::spawn_blocking(move || inspect_all(&root, &to_read))
-            .await
-            .unwrap_or_default();
+        let read = blocking_or_none("the inspection of the files", move || {
+            inspect_all(&root, &to_read)
+        })
+        .await
+        .unwrap_or_default();
         for (&index, (_, info)) in unread.iter().zip(read) {
             if let (Some((size, modified)), Some(info)) =
                 (stats.get(index).copied().flatten(), &info)

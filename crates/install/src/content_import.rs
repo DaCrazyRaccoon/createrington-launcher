@@ -18,7 +18,7 @@ use crate::{
         CONTENT_STAGING_DIR,
     },
     download::move_into_place,
-    error::InstallError,
+    error::{blocking, InstallError},
     hash::{self, Sha1},
     identify,
     inspect::{self, FileInfo},
@@ -286,9 +286,7 @@ impl<'a> ContentImport<'a> {
             .map(|entry| (entry.path.clone(), entry.size))
             .collect();
         let (reads, installed_sha1s) =
-            tokio::task::spawn_blocking(move || read_all(&instance, unique, &installed))
-                .await
-                .map_err(|error| InstallError::Disk(io::Error::other(error)))?;
+            blocking(move || Ok(read_all(&instance, unique, &installed))).await?;
 
         let mut sha1s: Vec<String> = Vec::new();
         let mut fingerprints: HashMap<String, u32> = HashMap::new();

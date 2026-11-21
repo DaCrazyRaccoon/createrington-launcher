@@ -46,7 +46,7 @@ async fn newer_release_replaces_the_files_that_changed_and_leaves_the_rest() {
     let record = record(&instance).await.unwrap().unwrap();
     assert_eq!(record.version, "1.3.4");
     assert!(record.is_release(&source.pack()));
-    assert!(record.is_intact(&instance).await);
+    assert!(record.is_intact(&instance).await.unwrap());
     assert_eq!(file_ids(&record), [41, 12, 16, 13]);
 }
 
@@ -143,7 +143,7 @@ async fn override_of_a_hundred_megabytes_installs_from_the_pack_file() {
         record.shipped("shaderpacks/complementary.zip"),
         Some(Sha1::of(shader))
     );
-    assert!(record.is_intact(&instance).await);
+    assert!(record.is_intact(&instance).await.unwrap());
 }
 
 #[tokio::test]
@@ -312,7 +312,7 @@ async fn update_that_cannot_finish_its_downloads_leaves_the_installed_release_as
     assert!(matches!(held, Err(InstallError::ManualFiles(_))));
 
     assert_eq!(record(&instance).await.unwrap().unwrap(), installed);
-    assert!(installed.is_intact(&instance).await);
+    assert!(installed.is_intact(&instance).await.unwrap());
     assert_eq!(
         names(&instance.join("mods")),
         ["create-6.0.6.jar", "jei.jar"]
@@ -377,7 +377,7 @@ async fn update_stopped_before_the_swap_leaves_the_installed_release_as_it_was()
 
     assert!(matches!(stopped, Err(InstallError::Cancelled)));
     assert_eq!(record(&instance).await.unwrap().unwrap(), installed);
-    assert!(installed.is_intact(&instance).await);
+    assert!(installed.is_intact(&instance).await.unwrap());
     assert_eq!(
         names(&instance.join("mods")),
         ["create-6.0.6.jar", "jei.jar"]

@@ -9,6 +9,7 @@ use launcher_api::{
     CONTENT_MAX_PAGE_SIZE,
 };
 use launcher_content::{latest_fitting, ContentSource, HashedFile};
+use launcher_core::causes::with_causes;
 use serde::Serialize;
 use tokio::fs;
 
@@ -18,7 +19,7 @@ use crate::{
         CONTENT_STAGING_DIR,
     },
     download::{move_into_place, Download},
-    error::{with_causes, InstallError},
+    error::InstallError,
     hash::Sha1,
     history::{DownloadAction, DownloadItem},
     installer::{seconds_now, Installer, Settled, Step, Stop},

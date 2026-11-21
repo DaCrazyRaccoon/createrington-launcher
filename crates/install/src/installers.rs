@@ -1,19 +1,19 @@
 use std::{
     collections::HashMap,
-    io,
     path::PathBuf,
     sync::{atomic::AtomicUsize, Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
 
 use launcher_content::{CurseforgeKey, Modrinth, PackFit};
+use launcher_core::{causes::with_causes, files::blocking_or_none};
 use tokio::sync::Notify;
 
 use crate::{
     cache::ProjectCache,
     catalog::{pack_fit_of, PackCatalog},
     download::{AppHost, Downloader, ParallelDownloads},
-    error::{with_causes, InstallError},
+    error::{blocking, InstallError},
     history::DownloadHistory,
     installer::{InstallStatus, Installer, RunningDownload},
     instance::{Instance, InstanceId, Instances},
@@ -338,10 +338,11 @@ impl Installers {
     /// The free space of the drive that holds the launcher's data, in bytes. `None` when the system does not answer.
     pub async fn free_space(&self) -> Option<u64> {
         let root = self.shared.layout.root().to_path_buf();
-        tokio::task::spawn_blocking(move || crate::disk::free_space(&root).ok())
-            .await
-            .ok()
-            .flatten()
+        blocking_or_none("the question for the free disk space", move || {
+            crate::disk::free_space(&root).ok()
+        })
+        .await
+        .flatten()
     }
 
     async fn claim_if_idle(
@@ -362,10 +363,8 @@ impl Installers {
 
     async fn claim_shared(&self) -> Result<Option<Held<'_>>, InstallError> {
         let folder = self.shared.layout.shared();
-        let claimed = tokio::task::spawn_blocking(move || SharedLock::try_claim(&folder))
-            .await
-            .map_err(|error| InstallError::Disk(io::Error::other(error)))?
-            .map_err(InstallError::Disk)?;
+        let claimed =
+            blocking(move || SharedLock::try_claim(&folder).map_err(InstallError::Disk)).await?;
         Ok(claimed.map(|lock| Held::new(lock, &self.shared.holding)))
     }
 

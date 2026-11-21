@@ -3,10 +3,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use launcher_core::files::{missing_is_fine, size_of};
+use launcher_core::files::{blocking_or_none, missing_is_fine, size_of};
 use serde::Serialize;
 
-use crate::{download::PART_SUFFIX, error::InstallError, installers::Shared, java, layout::Layout};
+use crate::{
+    download::PART_SUFFIX,
+    error::{blocking, InstallError},
+    installers::Shared,
+    java,
+    layout::Layout,
+};
 
 const WEBVIEW_MARKER: &str = "webview.clear";
 const SQLITE_SIDE_FILES: [&str; 2] = ["-wal", "-shm"];
@@ -33,7 +39,7 @@ pub struct CacheUsage {
 
 pub(crate) async fn usage(layout: &Layout) -> CacheUsage {
     let layout = layout.clone();
-    tokio::task::spawn_blocking(move || measure(&layout))
+    blocking_or_none("measuring the cache", move || measure(&layout))
         .await
         .unwrap_or_default()
 }
@@ -64,10 +70,7 @@ pub(crate) async fn clear(shared: &Shared) -> Result<(), InstallError> {
         .await
         .map_err(|error| InstallError::Disk(io::Error::other(error)))?;
     let layout = shared.layout.clone();
-    tokio::task::spawn_blocking(move || clear_files(&layout))
-        .await
-        .map_err(|error| InstallError::Disk(io::Error::other(error)))?
-        .map_err(InstallError::Disk)
+    blocking(move || clear_files(&layout).map_err(InstallError::Disk)).await
 }
 
 fn clear_files(layout: &Layout) -> io::Result<()> {

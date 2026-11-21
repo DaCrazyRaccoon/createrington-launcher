@@ -5,13 +5,14 @@ use launcher_api::{
     ContentTarget, PackFolder, Pagination, Project, ProjectHit, ProjectSource, ReleaseLevel,
 };
 use launcher_content::{ContentSource, InstalledContent, NewestFile, ProjectDetails};
+use launcher_core::{causes::with_causes, files::blocking_or_none};
 use serde::Serialize;
 use tokio::fs;
 
 use crate::{
     content::{self, Added, AddedFile, ContentEntry, ContentOrigin, EntryKind, FOLDERS},
     download::move_into_place,
-    error::{with_causes, InstallError},
+    error::InstallError,
     hash::Sha1,
     identify, inspect,
     installer::{seconds_now, Installer, PROJECTS_FRESH_FOR_SECS},
@@ -408,7 +409,7 @@ impl<'a> ContentManager<'a> {
             })
             .map(|entry| entry.path.clone())
             .collect();
-        tokio::task::spawn_blocking(move || {
+        blocking_or_none("the read of the mod IDs", move || {
             jars.into_iter()
                 .filter_map(|path| {
                     let mod_id =

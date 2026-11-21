@@ -12,7 +12,11 @@ use serde_json::Value;
 use tokio::fs;
 
 use crate::{
-    abandon, download::write_in_place, error::InstallError, hash::Sha1, progress::Progress,
+    abandon,
+    download::write_in_place,
+    error::{self, InstallError},
+    hash::Sha1,
+    progress::Progress,
 };
 
 pub use launcher_core::state::Versioned;
@@ -162,16 +166,19 @@ pub(crate) fn unusable<T>(newer: bool) -> Result<Option<T>, InstallError> {
     }
 }
 
-/// Whether every recorded file is still below `base` with its recorded size. Nothing is hashed, so it is quick enough for every launch.
-pub(crate) async fn are_files_in_place(base: &Path, files: Vec<InstalledFile>) -> bool {
+/// Whether every recorded file is still below `base` with its recorded size. Nothing is hashed, so it is quick enough for every launch. A look that never answered is `Stopped`, never a part with lost files.
+pub(crate) async fn are_files_in_place(
+    base: &Path,
+    files: Vec<InstalledFile>,
+) -> Result<bool, InstallError> {
     let base = base.to_owned();
-    let check = move || {
-        files.iter().all(|file| {
+    error::blocking(move || {
+        Ok(files.iter().all(|file| {
             std::fs::metadata(base.join(&file.path))
                 .is_ok_and(|found| found.is_file() && found.len() == file.size)
-        })
-    };
-    tokio::task::spawn_blocking(check).await.unwrap_or(false)
+        }))
+    })
+    .await
 }
 
 /// The files a completely installed part recorded, for the full check of a repair.
@@ -210,11 +217,9 @@ impl Recorded {
                     damaged.push(file.path);
                 }
             }
-            damaged
+            Ok(damaged)
         };
-        let damaged = tokio::task::spawn_blocking(hash)
-            .await
-            .map_err(|error| InstallError::Disk(io::Error::other(error)))?;
+        let damaged = error::blocking(hash).await?;
         if let Some(first) = damaged.first() {
             log::warn!(
                 "{} has {} damaged files, the first is {first}",
