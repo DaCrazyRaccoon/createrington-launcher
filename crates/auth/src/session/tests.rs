@@ -2211,6 +2211,31 @@ async fn renewal_that_ends_after_a_switch_away_is_parked_for_later() {
 }
 
 #[tokio::test]
+async fn renewal_that_ends_after_a_switch_away_with_a_token_that_ran_out_is_not_parked() {
+    let (auth, _) = two_accounts(
+        UNREACHABLE_APP,
+        MemoryVault::default(),
+        MemoryMembership::default(),
+    )
+    .await;
+    let ran_out = Session {
+        expires_at: Instant::now(),
+        ..session_of(alex(), "alex-token")
+    };
+
+    let renewed = auth.settle("def", Ok(ran_out)).await.unwrap();
+
+    assert_eq!(renewed, alex());
+    assert!(auth.parked().is_empty());
+    assert_eq!(auth.switch("def").await.unwrap().name, "Alex");
+    assert_eq!(auth.access_token().await, None);
+    assert!(
+        auth.parked().contains_key("abc"),
+        "the account left still lasts, so it is parked"
+    );
+}
+
+#[tokio::test]
 async fn restore_hands_over_when_the_sign_in_of_the_active_account_ran_out() {
     let (server, asked) = app_answering(vec![
         (200, MICROSOFT_TOKENS),

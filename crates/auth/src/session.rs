@@ -329,13 +329,16 @@ impl Auth {
         {
             return;
         }
-        let mut parked = self.parked();
-        let incoming = parked.remove(uuid).filter(Session::is_valid);
-        if let Some(mut outgoing) = std::mem::replace(&mut *session, incoming) {
-            outgoing.app = None;
-            if outgoing.is_valid() {
-                parked.insert(outgoing.owner(), outgoing);
-            }
+        let incoming = self.parked().remove(uuid).filter(Session::is_valid);
+        if let Some(outgoing) = std::mem::replace(&mut *session, incoming) {
+            self.park(outgoing);
+        }
+    }
+
+    fn park(&self, mut outgoing: Session) {
+        outgoing.app = None;
+        if outgoing.is_valid() {
+            self.parked().insert(outgoing.owner(), outgoing);
         }
     }
 
@@ -449,11 +452,8 @@ impl Auth {
         }
         self.parked().remove(&uuid);
         let outgoing = self.session.write().await.replace(session);
-        if let Some(mut outgoing) = outgoing.filter(|outgoing| outgoing.owner() != uuid) {
-            outgoing.app = None;
-            if outgoing.is_valid() {
-                self.parked().insert(outgoing.owner(), outgoing);
-            }
+        if let Some(outgoing) = outgoing.filter(|outgoing| outgoing.owner() != uuid) {
+            self.park(outgoing);
         }
         self.persist().await;
         self.publish(Some(profile.membership));
@@ -781,9 +781,7 @@ impl Auth {
                     *self.session.write().await = Some(session);
                     self.publish(Some(profile.membership));
                 } else {
-                    let mut parked = session;
-                    parked.app = None;
-                    self.parked().insert(plain_uuid(uuid), parked);
+                    self.park(session);
                 }
                 Ok(profile)
             }
