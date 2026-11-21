@@ -172,13 +172,15 @@ pub(crate) async fn are_files_in_place(
     files: Vec<InstalledFile>,
 ) -> Result<bool, InstallError> {
     let base = base.to_owned();
-    error::blocking(move || {
-        Ok(files.iter().all(|file| {
-            std::fs::metadata(base.join(&file.path))
-                .is_ok_and(|found| found.is_file() && found.len() == file.size)
-        }))
+    error::blocking(move || Ok(are_in_place(&base, &files))).await
+}
+
+/// Like `are_files_in_place`, on the thread that asks: for work that is already off the async runtime.
+pub(crate) fn are_in_place(base: &Path, files: &[InstalledFile]) -> bool {
+    files.iter().all(|file| {
+        std::fs::metadata(base.join(&file.path))
+            .is_ok_and(|found| found.is_file() && found.len() == file.size)
     })
-    .await
 }
 
 /// The files a completely installed part recorded, for the full check of a repair.

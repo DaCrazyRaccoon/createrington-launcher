@@ -75,6 +75,12 @@ pub(crate) fn safe_relative(path: &str) -> Option<PathBuf> {
         .then(|| path.to_owned())
 }
 
+/// `name` when it is one plain name, which stays in the folder it is put in and names nothing below it. A slash of either kind is refused wherever it stands and on every system: `a/` has one part too, and a marker named after it would land inside the folder it belongs next to.
+pub(crate) fn single_name(name: &str) -> Option<&str> {
+    let plain = !name.contains(['/', '\\']) && safe_relative(name).is_some();
+    plain.then_some(name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,6 +94,19 @@ mod tests {
         );
         for path in ["", "..", "../x", "bin/../../x", "/x", "bin/../x"] {
             assert_eq!(safe_relative(path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn only_one_plain_name_is_a_single_name() {
+        for name in ["1.21.1", "java-runtime-delta", "create.jar"] {
+            assert_eq!(single_name(name), Some(name));
+        }
+        for name in ["", ".", "..", "../x", "a/b", "/x", "a/../b"] {
+            assert_eq!(single_name(name), None, "{name}");
+        }
+        for name in ["a/", "a/.", "a//", r"a\", r"a\b"] {
+            assert_eq!(single_name(name), None, "{name}");
         }
     }
 

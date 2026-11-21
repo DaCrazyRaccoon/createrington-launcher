@@ -19,6 +19,7 @@ use crate::{
     marker::{self, InstalledFile, Newer, Versioned},
     minecraft,
     pack::{key, PackRecord, Swap, RECORD_FILE, SWAP_FILE},
+    part::{self, FilesRecord},
 };
 
 /// What a tidy of the shared folder removed, or what one would remove.
@@ -59,8 +60,7 @@ impl Kind {
     ) -> Result<Option<marker::Shared<Vec<InstalledFile>>>, Newer> {
         match self {
             Self::Java => java::listed(marker).await,
-            Self::Minecraft => minecraft::listed(marker).await,
-            Self::Loader(kind) => kind.family().listed(marker).await,
+            Self::Minecraft | Self::Loader(_) => part::listed::<FilesRecord>(marker).await,
         }
     }
 }

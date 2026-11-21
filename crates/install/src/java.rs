@@ -9,6 +9,7 @@ use crate::{
     layout::safe_relative,
     marker::{self, InstalledFile, Newer, Recorded, Shared, Versioned},
     mojang::{Mojang, RuntimeEntry},
+    part::{self, Listing, Place},
     progress::Progress,
 };
 
@@ -41,6 +42,16 @@ struct JavaRecord {
 
 impl Versioned for JavaRecord {
     const FORMAT: u32 = 1;
+}
+
+impl Listing for JavaRecord {
+    fn files(&self) -> &[InstalledFile] {
+        &self.files
+    }
+
+    fn into_files(self) -> Vec<InstalledFile> {
+        self.files
+    }
 }
 
 #[cfg(unix)]
@@ -83,20 +94,12 @@ async fn make_executable(_home: &Path, _executables: &[String]) -> Result<(), In
     Ok(())
 }
 
-struct Place {
-    home: PathBuf,
-    marker: PathBuf,
+fn place(shared: &Path, component: &str) -> Result<Place, InstallError> {
+    Place::of(shared, JAVA_DIR, component)
 }
 
-fn place(shared: &Path, component: &str) -> Result<Place, InstallError> {
-    let name = safe_relative(component)
-        .filter(|name| name.components().count() == 1)
-        .ok_or(InstallError::UnsafePath)?;
-    let java = shared.join(JAVA_DIR);
-    Ok(Place {
-        home: java.join(&name),
-        marker: java.join(format!("{component}.json")),
-    })
+fn name(component: &str) -> String {
+    format!("Java ({component})")
 }
 
 /// Every runtime that is installed with all its files, by component.
@@ -131,24 +134,20 @@ pub(crate) async fn installed(
     shared: &Path,
     component: &str,
 ) -> Result<Option<JavaRuntime>, InstallError> {
-    let place = place(shared, component)?;
-    let Some(found) = marker::read_shared::<JavaRecord>(&place.marker).await? else {
+    let Place { folder, marker, .. } = place(shared, component)?;
+    let installed = part::installed::<JavaRecord>(&name(component), &folder, &marker).await?;
+    let Some(Shared { record, newer }) = installed else {
         return Ok(None);
     };
-    if !marker::are_files_in_place(&place.home, found.record.files).await? {
-        log::warn!("Java ({component}) has lost files");
-        marker::discard(&place.marker, found.newer).await?;
-        return Ok(None);
-    }
-    if !are_executables_in_place(&place.home, found.record.executables.as_deref()).await {
+    if !are_executables_in_place(&folder, record.executables.as_deref()).await {
         log::warn!("Java ({component}) has a program without the executable bit");
-        marker::discard(&place.marker, found.newer).await?;
+        marker::discard(&marker, newer).await?;
         return Ok(None);
     }
     Ok(Some(JavaRuntime {
         component: component.to_owned(),
-        version: found.record.version,
-        home: place.home,
+        version: record.version,
+        home: folder,
     }))
 }
 
@@ -156,15 +155,8 @@ pub(crate) async fn recorded(
     shared: &Path,
     component: &str,
 ) -> Result<Option<Recorded>, InstallError> {
-    let place = place(shared, component)?;
-    let found = marker::read_shared::<JavaRecord>(&place.marker).await?;
-    Ok(found.map(|found| Recorded {
-        name: format!("Java ({component})"),
-        base: place.home,
-        marker: place.marker,
-        files: found.record.files,
-        newer: found.newer,
-    }))
+    let Place { folder, marker, .. } = place(shared, component)?;
+    part::recorded::<JavaRecord>(name(component), &folder, marker).await
 }
 
 /// Where the marker of the runtime `component` is.
@@ -174,8 +166,7 @@ pub(crate) fn marker_of(shared: &Path, component: &str) -> Result<PathBuf, Insta
 
 /// The files the marker at `marker` lists, relative to the runtime's own folder.
 pub(crate) async fn listed(marker: &Path) -> Result<Option<Shared<Vec<InstalledFile>>>, Newer> {
-    let found = marker::read_shared::<JavaRecord>(marker).await?;
-    Ok(found.map(|found| found.map(|record| record.files)))
+    part::listed::<JavaRecord>(marker).await
 }
 
 /// Everything a Java runtime still needs, worked out before the first file is downloaded.
@@ -197,7 +188,11 @@ pub(crate) async fn plan(
     if installed(shared, component).await?.is_some() {
         return Ok(None);
     }
-    let place = place(shared, component)?;
+    let Place {
+        folder: home,
+        marker,
+        ..
+    } = place(shared, component)?;
     let (version, manifest) = mojang.java_runtime(downloader, component).await?;
 
     let mut folders = Vec::new();
@@ -205,9 +200,7 @@ pub(crate) async fn plan(
     let mut files = Vec::new();
     let mut executables = Vec::new();
     for (path, entry) in manifest.files {
-        let target = place
-            .home
-            .join(safe_relative(&path).ok_or(InstallError::UnsafePath)?);
+        let target = home.join(safe_relative(&path).ok_or(InstallError::UnsafePath)?);
         match entry {
             RuntimeEntry::Directory => folders.push(target),
             RuntimeEntry::File {
@@ -239,11 +232,11 @@ pub(crate) async fn plan(
     Ok(Some(JavaPlan {
         batch: Batch::new(downloads),
         folders,
-        marker: place.marker,
+        marker,
         runtime: JavaRuntime {
             component: component.to_owned(),
             version: version.clone(),
-            home: place.home,
+            home,
         },
         record: JavaRecord {
             version,

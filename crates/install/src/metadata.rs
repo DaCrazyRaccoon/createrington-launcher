@@ -50,6 +50,22 @@ pub(crate) async fn fetch_counted(
     fetch(downloader, url, sha1, limit, Some(progress)).await
 }
 
+/// The SHA-1 a Maven publishes next to the file at `url`, as `url.sha1`. An answer that is no hash is a mismatch: the server sent something other than what the publisher put there. `name` is what the log calls the file.
+pub(crate) async fn published_sha1(
+    downloader: &Downloader,
+    url: &str,
+    name: &str,
+) -> Result<Sha1, InstallError> {
+    let published = fetch_bytes(downloader, &format!("{url}.sha1"), None).await?;
+    String::from_utf8_lossy(&published)
+        .trim()
+        .parse()
+        .map_err(|_| {
+            log::error!("the published hash of {name} is not a hash");
+            InstallError::Mismatch
+        })
+}
+
 async fn fetch(
     downloader: &Downloader,
     url: &str,
@@ -209,6 +225,30 @@ mod tests {
 
         assert!(matches!(result, Err(InstallError::Mismatch)));
         assert_eq!(site.targets().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn hash_published_next_to_a_file_is_read_and_anything_else_there_is_a_mismatch() {
+        let site = Site::open().await;
+        let downloader = Downloader::for_tests();
+        let url = site.url("/maven/asm.jar");
+        let sha1 = Sha1::of(b"asm");
+
+        site.page("/maven/asm.jar.sha1", format!("{sha1}\n"));
+        assert_eq!(
+            published_sha1(&downloader, &url, "asm").await.unwrap(),
+            sha1
+        );
+
+        site.page("/maven/asm.jar.sha1", b"<html>");
+        let broken = published_sha1(&downloader, &url, "asm").await;
+        assert!(matches!(broken, Err(InstallError::Mismatch)));
+
+        let missing = published_sha1(&downloader, &site.url("/maven/none.jar"), "none").await;
+        assert!(matches!(
+            missing,
+            Err(InstallError::Service { status: 404 })
+        ));
     }
 
     #[tokio::test]
