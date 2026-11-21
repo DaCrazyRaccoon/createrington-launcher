@@ -19,4 +19,4 @@ pub use launcher_api::{Build, PackReleases};
 pub use membership::{Membership, MembershipFile, MembershipStore};
 pub use minecraft::Profile;
 pub use session::{Auth, SignInStep, SignedInPlayer};
-pub use store::{system_vault, KeyringStore, TokenStore, Vault};
+pub use store::{system_vault, KeyringStore, Token, TokenStore, Vault};

@@ -1,7 +1,4 @@
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use super::{Auth, Session, SignInStep};
 use crate::{
@@ -9,7 +6,7 @@ use crate::{
     kept::{self, Kept},
     membership::plain_uuid,
     minecraft::{self, MinecraftToken, Profile},
-    store::TokenStore,
+    store::Token,
     xbox::{self, UserToken, XstsToken},
 };
 
@@ -26,7 +23,7 @@ impl Auth {
         &self,
         uuid: &str,
     ) -> Result<Option<(MinecraftToken, Profile)>, AuthError> {
-        if let Some(minecraft) = self.kept(&self.vault.minecraft(uuid)).await {
+        if let Some(minecraft) = self.kept(Token::Minecraft, uuid).await {
             self.reach(SignInStep::Profile);
             let profile = minecraft::profile(
                 &self.http,
@@ -48,7 +45,7 @@ impl Auth {
                 Ok(_) => return self.drop_kept_chain(uuid).await,
                 Err(error) if is_refusal(&error) => {
                     log::info!("the kept Minecraft token was refused, trying the one before it");
-                    self.drop_kept(&self.vault.minecraft(uuid)).await;
+                    self.drop_kept(Token::Minecraft, uuid).await;
                 }
                 Err(error) => return Err(error),
             }
@@ -57,7 +54,7 @@ impl Auth {
             token,
             user_hash: Some(user_hash),
             left,
-        }) = self.kept(&self.vault.xsts(uuid)).await
+        }) = self.kept(Token::Xsts, uuid).await
         {
             let xsts = XstsToken {
                 token,
@@ -70,11 +67,11 @@ impl Auth {
                     return Ok(Some((minecraft, profile)));
                 }
                 Ok(_) => return self.drop_kept_chain(uuid).await,
-                Err(error) if is_refusal(&error) => self.drop_kept(&self.vault.xsts(uuid)).await,
+                Err(error) if is_refusal(&error) => self.drop_kept(Token::Xsts, uuid).await,
                 Err(error) => return Err(error),
             }
         }
-        if let Some(user) = self.kept(&self.vault.xbox(uuid)).await {
+        if let Some(user) = self.kept(Token::Xbox, uuid).await {
             match self.with_user_token(&user.token).await {
                 Ok((xsts, minecraft, profile)) if is_owned_by(&profile, uuid) => {
                     log::info!("signed in with the kept Xbox Live token");
@@ -82,15 +79,15 @@ impl Auth {
                     return Ok(Some((minecraft, profile)));
                 }
                 Ok(_) => return self.drop_kept_chain(uuid).await,
-                Err(error) if is_refusal(&error) => self.drop_kept(&self.vault.xbox(uuid)).await,
+                Err(error) if is_refusal(&error) => self.drop_kept(Token::Xbox, uuid).await,
                 Err(error) => return Err(error),
             }
         }
         Ok(None)
     }
 
-    async fn kept(&self, store: &Arc<dyn TokenStore>) -> Option<Kept> {
-        let entry = match self.with_store(store, |store| store.load()).await {
+    async fn kept(&self, token: Token, uuid: &str) -> Option<Kept> {
+        let entry = match self.with_token(token, uuid, |store| store.load()).await {
             Ok(entry) => entry?,
             Err(error) => {
                 log::warn!("a kept sign-in token could not be read: {}", error.detail());
@@ -102,16 +99,17 @@ impl Auth {
 
     async fn keep(
         &self,
-        store: &Arc<dyn TokenStore>,
-        token: &str,
+        token: Token,
+        uuid: &str,
+        value: &str,
         user_hash: Option<&str>,
         lifetime: Duration,
     ) {
-        let Some(entry) = kept::entry(token, user_hash, lifetime) else {
+        let Some(entry) = kept::entry(value, user_hash, lifetime) else {
             return;
         };
         if let Err(error) = self
-            .with_store(store, move |store| store.save(&entry))
+            .with_token(token, uuid, move |store| store.save(&entry))
             .await
         {
             log::warn!("a sign-in token could not be kept: {}", error.detail());
@@ -119,24 +117,30 @@ impl Auth {
     }
 
     async fn keep_xbox(&self, uuid: &str, user: &UserToken) {
-        let store = self.vault.xbox(uuid);
-        self.keep(&store, &user.token, None, user.lifetime).await;
+        self.keep(Token::Xbox, uuid, &user.token, None, user.lifetime)
+            .await;
     }
 
     async fn keep_xsts(&self, uuid: &str, xsts: &XstsToken) {
-        let store = self.vault.xsts(uuid);
-        self.keep(&store, &xsts.token, Some(&xsts.user_hash), xsts.lifetime)
+        let user_hash = Some(xsts.user_hash.as_str());
+        self.keep(Token::Xsts, uuid, &xsts.token, user_hash, xsts.lifetime)
             .await;
     }
 
     async fn keep_minecraft(&self, uuid: &str, minecraft: &MinecraftToken) {
-        let store = self.vault.minecraft(uuid);
-        self.keep(&store, &minecraft.access_token, None, minecraft.lifetime)
-            .await;
+        let lifetime = minecraft.lifetime;
+        self.keep(
+            Token::Minecraft,
+            uuid,
+            &minecraft.access_token,
+            None,
+            lifetime,
+        )
+        .await;
     }
 
-    async fn drop_kept(&self, store: &Arc<dyn TokenStore>) {
-        if let Err(error) = self.with_store(store, |store| store.clear()).await {
+    async fn drop_kept(&self, token: Token, uuid: &str) {
+        if let Err(error) = self.with_token(token, uuid, |store| store.clear()).await {
             log::warn!(
                 "a refused sign-in token could not be removed: {}",
                 error.detail()
@@ -149,12 +153,8 @@ impl Auth {
         uuid: &str,
     ) -> Result<Option<(MinecraftToken, Profile)>, AuthError> {
         log::warn!("the kept sign-in tokens answered for another player, dropping them");
-        for store in [
-            self.vault.minecraft(uuid),
-            self.vault.xsts(uuid),
-            self.vault.xbox(uuid),
-        ] {
-            self.drop_kept(&store).await;
+        for token in Token::DERIVED {
+            self.drop_kept(token, uuid).await;
         }
         Ok(None)
     }

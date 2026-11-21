@@ -10,12 +10,53 @@ mod dpapi;
 mod protected;
 
 const SERVICE: &str = "com.createrington.launcher";
-const MICROSOFT_ACCOUNT: &str = "microsoft-refresh-token";
-const APP_ACCOUNT: &str = "app-refresh-token";
-const MINECRAFT_ACCOUNT: &str = "minecraft-access-token";
-const XBOX_ACCOUNT: &str = "xbox-user-token";
-const XSTS_ACCOUNT: &str = "xsts-token";
 const CURSEFORGE_KEY_ACCOUNT: &str = "curseforge-api-key";
+
+/// One of the tokens the vault keeps for an account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Token {
+    /// The Microsoft refresh token, which the Xbox Live, XSTS and Minecraft tokens are derived from.
+    Microsoft,
+    /// The refresh token of the main app.
+    App,
+    /// The account's last Minecraft access token with its expiry, used until it runs out and for a start while Microsoft cannot be reached.
+    Minecraft,
+    /// The account's Xbox Live user token with its expiry, so Microsoft is asked only once it runs out.
+    Xbox,
+    /// The account's XSTS token for Minecraft with its user hash and expiry.
+    Xsts,
+}
+
+impl Token {
+    /// Every token of an account, the Microsoft refresh token last: cleared in this order, no token is left behind without the one it was derived from.
+    pub const ALL: [Self; 5] = [
+        Self::App,
+        Self::Minecraft,
+        Self::Xsts,
+        Self::Xbox,
+        Self::Microsoft,
+    ];
+
+    /// The tokens derived from the Microsoft refresh token, in the order a start tries them.
+    pub const DERIVED: [Self; 3] = [Self::Minecraft, Self::Xsts, Self::Xbox];
+
+    fn entry(self) -> &'static str {
+        match self {
+            Self::Microsoft => "microsoft-refresh-token",
+            Self::App => "app-refresh-token",
+            Self::Minecraft => "minecraft-access-token",
+            Self::Xbox => "xbox-user-token",
+            Self::Xsts => "xsts-token",
+        }
+    }
+
+    fn form(self) -> Form {
+        match self {
+            Self::Microsoft | Self::App => Form::Password,
+            Self::Minecraft | Self::Xbox | Self::Xsts => Form::Bytes,
+        }
+    }
+}
 
 /// Where one token lives between runs.
 pub trait TokenStore: Send + Sync + 'static {
@@ -26,18 +67,10 @@ pub trait TokenStore: Send + Sync + 'static {
 
 /// Where the tokens of every signed-in account live between runs: one entry per token and account, keyed by the Minecraft UUID.
 pub trait Vault: Send + Sync + 'static {
-    fn microsoft(&self, uuid: &str) -> Arc<dyn TokenStore>;
-    fn app(&self, uuid: &str) -> Arc<dyn TokenStore>;
-    /// The account's last Minecraft access token with its expiry, used until it runs out and for a start while Microsoft cannot be reached.
-    fn minecraft(&self, uuid: &str) -> Arc<dyn TokenStore>;
-    /// The account's Xbox Live user token with its expiry, so Microsoft is asked only once it runs out.
-    fn xbox(&self, uuid: &str) -> Arc<dyn TokenStore>;
-    /// The account's XSTS token for Minecraft with its user hash and expiry.
-    fn xsts(&self, uuid: &str) -> Arc<dyn TokenStore>;
-    /// The single Microsoft entry of a launcher from before several accounts, moved into the account's own entry at the first start.
-    fn earlier_microsoft(&self) -> Arc<dyn TokenStore>;
-    /// The single app entry of a launcher from before several accounts.
-    fn earlier_app(&self) -> Arc<dyn TokenStore>;
+    /// The entry of this token of the account.
+    fn store(&self, token: Token, uuid: &str) -> Arc<dyn TokenStore>;
+    /// The single entry of a launcher from before several accounts, which kept `Token::Microsoft` and `Token::App` only. It is moved into the account's own entry at the first start.
+    fn earlier(&self, token: Token) -> Arc<dyn TokenStore>;
 }
 
 /// Where this computer keeps the accounts' tokens. On Windows that is one file per token under `folder`, protected for this Windows user: Credential Manager refuses an entry over 2560 bytes, which a token can be. Elsewhere it is the OS keyring.
@@ -91,7 +124,7 @@ impl KeyringVault {
         }
     }
 
-    fn store(&self, account: String, form: Form) -> Arc<dyn TokenStore> {
+    fn entry(&self, account: String, form: Form) -> Arc<dyn TokenStore> {
         Arc::new(KeyringStore {
             service: self.service.clone(),
             account,
@@ -101,37 +134,17 @@ impl KeyringVault {
 }
 
 impl Vault for KeyringVault {
-    fn microsoft(&self, uuid: &str) -> Arc<dyn TokenStore> {
-        self.store(account_entry(MICROSOFT_ACCOUNT, uuid), Form::Password)
+    fn store(&self, token: Token, uuid: &str) -> Arc<dyn TokenStore> {
+        self.entry(account_entry(token, uuid), token.form())
     }
 
-    fn app(&self, uuid: &str) -> Arc<dyn TokenStore> {
-        self.store(account_entry(APP_ACCOUNT, uuid), Form::Password)
-    }
-
-    fn minecraft(&self, uuid: &str) -> Arc<dyn TokenStore> {
-        self.store(account_entry(MINECRAFT_ACCOUNT, uuid), Form::Bytes)
-    }
-
-    fn xbox(&self, uuid: &str) -> Arc<dyn TokenStore> {
-        self.store(account_entry(XBOX_ACCOUNT, uuid), Form::Bytes)
-    }
-
-    fn xsts(&self, uuid: &str) -> Arc<dyn TokenStore> {
-        self.store(account_entry(XSTS_ACCOUNT, uuid), Form::Bytes)
-    }
-
-    fn earlier_microsoft(&self) -> Arc<dyn TokenStore> {
-        self.store(MICROSOFT_ACCOUNT.to_string(), Form::Password)
-    }
-
-    fn earlier_app(&self) -> Arc<dyn TokenStore> {
-        self.store(APP_ACCOUNT.to_string(), Form::Password)
+    fn earlier(&self, token: Token) -> Arc<dyn TokenStore> {
+        self.entry(token.entry().to_owned(), token.form())
     }
 }
 
-fn account_entry(token: &str, uuid: &str) -> String {
-    format!("{token}:{}", plain_uuid(uuid))
+fn account_entry(token: Token, uuid: &str) -> String {
+    format!("{}:{}", token.entry(), plain_uuid(uuid))
 }
 
 impl TokenStore for KeyringStore {
@@ -245,15 +258,28 @@ mod tests {
     #[test]
     fn every_account_keeps_its_own_entries() {
         assert_eq!(
-            account_entry(MICROSOFT_ACCOUNT, "01234567-89AB-cdef-0123-456789abcdef"),
+            account_entry(Token::Microsoft, "01234567-89AB-cdef-0123-456789abcdef"),
             "microsoft-refresh-token:0123456789abcdef0123456789abcdef"
         );
-        assert_eq!(account_entry(APP_ACCOUNT, "ffff"), "app-refresh-token:ffff");
+        assert_eq!(account_entry(Token::App, "ffff"), "app-refresh-token:ffff");
         assert_eq!(
-            account_entry(MINECRAFT_ACCOUNT, "ffff"),
+            account_entry(Token::Minecraft, "ffff"),
             "minecraft-access-token:ffff"
         );
-        assert_eq!(account_entry(XBOX_ACCOUNT, "ffff"), "xbox-user-token:ffff");
-        assert_eq!(account_entry(XSTS_ACCOUNT, "ffff"), "xsts-token:ffff");
+        assert_eq!(account_entry(Token::Xbox, "ffff"), "xbox-user-token:ffff");
+        assert_eq!(account_entry(Token::Xsts, "ffff"), "xsts-token:ffff");
+    }
+
+    #[test]
+    fn every_token_is_listed_once_and_the_microsoft_one_last() {
+        let mut entries: Vec<&str> = Token::ALL.into_iter().map(Token::entry).collect();
+        entries.sort_unstable();
+        entries.dedup();
+
+        assert_eq!(entries.len(), Token::ALL.len());
+        assert_eq!(Token::ALL.last(), Some(&Token::Microsoft));
+        assert!(Token::DERIVED
+            .iter()
+            .all(|token| Token::ALL.contains(token) && *token != Token::Microsoft));
     }
 }

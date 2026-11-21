@@ -79,7 +79,9 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::store::{protected::ProtectedFiles, Form, KeyringStore, TokenStore, Vault};
+    use crate::store::{
+        account_entry, protected::ProtectedFiles, KeyringStore, Token, TokenStore, Vault,
+    };
 
     #[test]
     fn what_windows_protects_reads_back_and_does_not_show_the_token() {
@@ -104,42 +106,22 @@ mod tests {
     }
 
     impl CredentialManager {
-        fn entry(&self, account: &str) -> Arc<dyn TokenStore> {
+        fn entry(&self, account: String, token: Token) -> Arc<dyn TokenStore> {
             Arc::new(KeyringStore {
                 service: self.service.clone(),
-                account: account.to_owned(),
-                form: Form::Password,
+                account,
+                form: token.form(),
             })
         }
     }
 
     impl Vault for CredentialManager {
-        fn microsoft(&self, uuid: &str) -> Arc<dyn TokenStore> {
-            self.entry(&format!("microsoft-refresh-token:{uuid}"))
+        fn store(&self, token: Token, uuid: &str) -> Arc<dyn TokenStore> {
+            self.entry(account_entry(token, uuid), token)
         }
 
-        fn app(&self, uuid: &str) -> Arc<dyn TokenStore> {
-            self.entry(&format!("app-refresh-token:{uuid}"))
-        }
-
-        fn minecraft(&self, uuid: &str) -> Arc<dyn TokenStore> {
-            self.entry(&format!("minecraft-access-token:{uuid}"))
-        }
-
-        fn xbox(&self, uuid: &str) -> Arc<dyn TokenStore> {
-            self.entry(&format!("xbox-user-token:{uuid}"))
-        }
-
-        fn xsts(&self, uuid: &str) -> Arc<dyn TokenStore> {
-            self.entry(&format!("xsts-token:{uuid}"))
-        }
-
-        fn earlier_microsoft(&self) -> Arc<dyn TokenStore> {
-            self.entry("microsoft-refresh-token")
-        }
-
-        fn earlier_app(&self) -> Arc<dyn TokenStore> {
-            self.entry("app-refresh-token")
+        fn earlier(&self, token: Token) -> Arc<dyn TokenStore> {
+            self.entry(token.entry().to_owned(), token)
         }
     }
 
@@ -151,7 +133,7 @@ mod tests {
         let credential_manager = CredentialManager {
             service: service.clone(),
         };
-        let in_credential_manager = credential_manager.microsoft("ffff");
+        let in_credential_manager = credential_manager.store(Token::Microsoft, "ffff");
         let short = "M.C540_BAY.0.U.-".repeat(20);
         let long = "M.C540_BAY.0.U.-".repeat(81);
         assert!(long.len() > 1280 && long.len() < 2560);
@@ -163,7 +145,7 @@ mod tests {
         );
 
         let files = ProtectedFiles::new(folder.to_path_buf(), Dpapi, credential_manager);
-        let store = files.microsoft("ffff");
+        let store = files.store(Token::Microsoft, "ffff");
         assert_eq!(store.load().unwrap(), Some(short));
         assert_eq!(in_credential_manager.load().unwrap(), None);
 

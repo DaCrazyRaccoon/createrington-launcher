@@ -25,7 +25,7 @@ use crate::{
     microsoft,
     minecraft::{self, Profile},
     pkce::{self, Pkce},
-    store::{TokenStore, Vault},
+    store::{Token, TokenStore, Vault},
     xbox,
 };
 
@@ -524,7 +524,7 @@ impl Auth {
         }
 
         let stored = self
-            .with_store(&self.vault.minecraft(uuid), |store| store.load())
+            .with_token(Token::Minecraft, uuid, |store| store.load())
             .await
             .unwrap_or_else(|error| {
                 log::warn!(
@@ -567,8 +567,10 @@ impl Auth {
     }
 
     async fn renew_account(&self, uuid: &str) -> Result<Option<Profile>, AuthError> {
-        let store = self.vault.microsoft(uuid);
-        let Some(refresh_token) = self.with_store(&store, |store| store.load()).await? else {
+        let stored = self
+            .with_token(Token::Microsoft, uuid, |store| store.load())
+            .await?;
+        let Some(refresh_token) = stored else {
             self.run_out(uuid).await?;
             return Ok(None);
         };
@@ -604,7 +606,7 @@ impl Auth {
     }
 
     async fn adopt_earlier(&self) -> Result<Option<Profile>, AuthError> {
-        let earlier = self.vault.earlier_microsoft();
+        let earlier = self.vault.earlier(Token::Microsoft);
         let Some(refresh_token) = self.with_store(&earlier, |store| store.load()).await? else {
             self.forget_nobody().await;
             return Ok(None);
@@ -643,11 +645,11 @@ impl Auth {
         let uuid = plain_uuid(&profile.uuid);
         self.save_refresh_token(&uuid, tokens.refresh_token).await?;
         let earlier_app = self
-            .with_store(&self.vault.earlier_app(), |store| store.load())
+            .with_store(&self.vault.earlier(Token::App), |store| store.load())
             .await?
             .filter(|entry| app::refresh_token_of(entry, &uuid).is_some());
         if let Some(entry) = earlier_app {
-            self.with_store(&self.vault.app(&uuid), move |store| store.save(&entry))
+            self.with_token(Token::App, &uuid, move |store| store.save(&entry))
                 .await?;
         }
         {
@@ -677,9 +679,9 @@ impl Auth {
     }
 
     async fn clear_earlier_now(&self) -> Result<(), AuthError> {
-        self.with_store(&self.vault.earlier_app(), |store| store.clear())
+        self.with_store(&self.vault.earlier(Token::App), |store| store.clear())
             .await?;
-        self.with_store(&self.vault.earlier_microsoft(), |store| store.clear())
+        self.with_store(&self.vault.earlier(Token::Microsoft), |store| store.clear())
             .await
     }
 
@@ -807,7 +809,7 @@ impl Auth {
     }
 
     async fn save_refresh_token(&self, uuid: &str, refresh_token: String) -> Result<(), AuthError> {
-        self.with_store(&self.vault.microsoft(uuid), move |store| {
+        self.with_token(Token::Microsoft, uuid, move |store| {
             store.save(&refresh_token)
         })
         .await
@@ -856,14 +858,8 @@ impl Auth {
         }
         self.persist().await;
         let mut result = Ok(());
-        for store in [
-            self.vault.app(&uuid),
-            self.vault.minecraft(&uuid),
-            self.vault.xsts(&uuid),
-            self.vault.xbox(&uuid),
-            self.vault.microsoft(&uuid),
-        ] {
-            let cleared = self.with_store(&store, |store| store.clear()).await;
+        for token in Token::ALL {
+            let cleared = self.with_token(token, &uuid, |store| store.clear()).await;
             if result.is_ok() {
                 result = cleared;
             }
@@ -878,6 +874,15 @@ impl Auth {
 
     fn client_id(&self) -> Result<&str, AuthError> {
         self.client_id.as_deref().ok_or(AuthError::NotConfigured)
+    }
+
+    async fn with_token<T, F>(&self, token: Token, uuid: &str, action: F) -> Result<T, AuthError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&dyn TokenStore) -> Result<T, StoreError> + Send + 'static,
+    {
+        self.with_store(&self.vault.store(token, uuid), action)
+            .await
     }
 
     async fn with_store<T, F>(&self, store: &Arc<dyn TokenStore>, action: F) -> Result<T, AuthError>
