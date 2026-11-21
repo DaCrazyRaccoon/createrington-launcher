@@ -29,8 +29,8 @@ use std::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use flate2::{write::GzEncoder, Compression};
 use launcher_core::files::{
-    file_stem_from, is_plain_name, modified_at, write_numbered, write_whole_to_disk, Kept, Key,
-    Numbering,
+    blocking_or_none, file_stem_from, is_plain_name, modified_at, write_numbered,
+    write_whole_to_disk, Kept, Key, Numbering,
 };
 use launcher_install::{Instance, InstanceId};
 use serde::Serialize;
@@ -211,7 +211,9 @@ impl Schematics {
 
     /// Whether the instance has schematics to show: Create's blocks are among its mods, or its folder holds a schematic. `minecraft_version` is the version installed, `None` when nothing is.
     pub async fn is_shown(&self, instance: &Instance, minecraft_version: Option<&str>) -> bool {
-        if has_schematics(&Self::folder(instance)) {
+        let folder = Self::folder(instance);
+        let held = blocking_or_none("the look for schematics", move || has_schematics(&folder));
+        if held.await.unwrap_or(false) {
             return true;
         }
         let Some(version) = minecraft_version else {

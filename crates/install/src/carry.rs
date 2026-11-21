@@ -5,7 +5,7 @@ use std::{
 };
 
 use launcher_api::PackFolder;
-use launcher_core::files::blocking_or_none;
+use launcher_core::files::{self, blocking_or_none};
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
@@ -233,7 +233,7 @@ fn is_staging_name(name: &str) -> bool {
 }
 
 async fn remove_staged_worlds(saves: &Path) {
-    let Ok(names) = folder_names(saves) else {
+    let Ok(names) = folders_in(saves).await else {
         return;
     };
     for name in names.iter().filter(|name| is_staging_name(name)) {
@@ -244,7 +244,8 @@ async fn remove_staged_worlds(saves: &Path) {
 }
 
 async fn free_world_name(saves: &Path, world: &str) -> io::Result<String> {
-    let taken: HashSet<String> = folder_names(saves)?
+    let taken: HashSet<String> = folders_in(saves)
+        .await?
         .into_iter()
         .map(|name| name.to_lowercase())
         .collect();
@@ -255,6 +256,11 @@ async fn free_world_name(saves: &Path, world: &str) -> io::Result<String> {
         .map(|number| format!("{world} ({number})"))
         .find(|candidate| !taken.contains(&candidate.to_lowercase()))
         .unwrap_or_else(|| world.to_owned()))
+}
+
+async fn folders_in(folder: &Path) -> io::Result<Vec<String>> {
+    let folder = folder.to_owned();
+    files::blocking(std::convert::identity, move || folder_names(&folder)).await
 }
 
 fn folder_names(folder: &Path) -> io::Result<Vec<String>> {
