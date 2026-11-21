@@ -353,7 +353,7 @@ pub async fn logo(
         .split_once('/')
         .ok_or_else(|| io::Error::other("no folder"))?;
     let known_folder = FOLDERS.iter().any(|known| known.name() == folder);
-    let plain_name = !name.contains(['/', '\\']) && single_name(name).is_some();
+    let plain_name = single_name(name).is_some();
     if !known_folder || !plain_name || safe_relative(entry).is_none() {
         return Err(io::Error::other("not a logo of this instance"));
     }

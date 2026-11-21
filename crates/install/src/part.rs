@@ -218,7 +218,7 @@ mod tests {
         assert_eq!(listed.path, "neoforge/21.1.249/version.json");
         assert_eq!(listed.size, METADATA.len() as u64);
         assert_eq!(listed.sha1, Sha1::of(METADATA));
-        for id in ["", "..", "../21.1.249", "a/b"] {
+        for id in ["", "..", "../21.1.249", "a/b", "21.1.249/"] {
             assert!(
                 matches!(
                     Place::of(shared, "neoforge", id),
