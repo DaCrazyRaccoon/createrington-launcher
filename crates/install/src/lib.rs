@@ -1,3 +1,5 @@
+#![cfg_attr(not(test), warn(clippy::too_many_lines))]
+
 mod abandon;
 mod adding;
 mod archive;
