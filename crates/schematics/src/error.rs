@@ -1,6 +1,9 @@
 use std::io;
 
-use launcher_core::files::KeepError;
+use launcher_core::{
+    causes::log_causes,
+    files::{self, KeepError},
+};
 use launcher_install::{InstallError, InstallFailureKind};
 use launcher_nbt::NbtError;
 use serde::Serialize;
@@ -38,6 +41,9 @@ pub enum SchematicsError {
     NameTaken,
     #[error("The schematic could not be saved. Check that the disk is not full.")]
     Save(#[source] io::Error),
+    /// Work off the async runtime never answered: it panicked, or the launcher is closing.
+    #[error("Working on the schematics stopped unexpectedly. Try again.")]
+    Stopped(#[source] io::Error),
     #[error(transparent)]
     Install(#[from] InstallError),
 }
@@ -84,6 +90,7 @@ pub enum SchematicsFailureKind {
     Name,
     NameTaken,
     Save,
+    Stopped,
     #[serde(untagged)]
     Install(InstallFailureKind),
 }
@@ -104,9 +111,16 @@ impl SchematicsError {
             Self::Name => SchematicsFailureKind::Name,
             Self::NameTaken => SchematicsFailureKind::NameTaken,
             Self::Save(_) => SchematicsFailureKind::Save,
+            Self::Stopped(_) => SchematicsFailureKind::Stopped,
             Self::Install(error) => SchematicsFailureKind::Install(error.kind()),
         }
     }
+}
+
+pub(crate) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, SchematicsError> + Send + 'static,
+) -> Result<T, SchematicsError> {
+    files::blocking(SchematicsError::Stopped, work).await
 }
 
 /// What the UI receives when a request about schematics fails. Carries no path.
@@ -119,6 +133,7 @@ pub struct SchematicsFailure {
 
 impl From<SchematicsError> for SchematicsFailure {
     fn from(error: SchematicsError) -> Self {
+        log_causes(&error);
         Self {
             kind: error.kind(),
             message: error.to_string(),
@@ -134,6 +149,8 @@ impl From<InstallError> for SchematicsFailure {
 
 #[cfg(test)]
 mod tests {
+    use launcher_core::causes::with_causes;
+
     use super::*;
 
     #[test]
@@ -151,5 +168,21 @@ mod tests {
         let gone =
             serde_json::to_value(SchematicsFailure::from(InstallError::UnknownInstance)).unwrap();
         assert_eq!(gone["kind"], "unknown-instance");
+    }
+
+    #[tokio::test]
+    async fn lost_work_is_stopped_and_keeps_why_for_the_log() {
+        let lost =
+            blocking(|| -> Result<(), SchematicsError> { panic!("the work fell over") }).await;
+        let error = lost.unwrap_err();
+        assert!(matches!(error, SchematicsError::Stopped(_)));
+        assert!(with_causes(&error).contains("panicked"));
+        let failure = SchematicsFailure::from(error);
+        assert_eq!(failure.kind, SchematicsFailureKind::Stopped);
+        assert_eq!(
+            failure.message,
+            "Working on the schematics stopped unexpectedly. Try again."
+        );
+        assert_eq!(serde_json::to_value(failure).unwrap()["kind"], "stopped");
     }
 }
