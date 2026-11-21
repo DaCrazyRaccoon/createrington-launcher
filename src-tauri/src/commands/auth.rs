@@ -1,6 +1,5 @@
-use launcher_auth::{Account, Accounts, Auth, AuthError, AuthFailure, Profile, SignInStep};
+use launcher_auth::{Account, Accounts, Auth, AuthFailure, Profile, SignInStep};
 use launcher_core::startup::{Restored, Startup};
-use launcher_install::Installers;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
@@ -45,11 +44,7 @@ pub(crate) fn auth_cancel_sign_in(auth: State<'_, Auth>) {
 pub(crate) async fn auth_sign_out(
     account: Option<String>,
     auth: State<'_, Auth>,
-    installers: State<'_, Installers>,
 ) -> Result<Option<Profile>, AuthFailure> {
-    if auth.accounts().hands_over(account.as_deref()) && !installers.running().is_empty() {
-        return Err(AuthError::Downloading.into());
-    }
     Ok(auth.sign_out(account.as_deref()).await?)
 }
 
@@ -57,11 +52,7 @@ pub(crate) async fn auth_sign_out(
 pub(crate) async fn auth_switch(
     account: String,
     auth: State<'_, Auth>,
-    installers: State<'_, Installers>,
 ) -> Result<Profile, AuthFailure> {
-    if !installers.running().is_empty() {
-        return Err(AuthError::Downloading.into());
-    }
     Ok(auth.switch(&account).await?)
 }
 

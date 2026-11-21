@@ -2166,6 +2166,77 @@ async fn signing_out_of_the_active_account_hands_over_to_the_next_one() {
     assert!(auth.take_ran_out().is_empty(), "a sign-out is no surprise");
 }
 
+fn downloading(auth: Auth) -> (Auth, Arc<AtomicBool>) {
+    let downloading = Arc::new(AtomicBool::new(true));
+    let asked = Arc::clone(&downloading);
+    let auth = auth.keeping_the_account_while(move || asked.load(Ordering::SeqCst));
+    (auth, downloading)
+}
+
+#[tokio::test]
+async fn no_other_account_takes_over_while_something_downloads() {
+    let vault = MemoryVault::holding(
+        MemoryStore::holding("refresh-token"),
+        MemoryStore::default(),
+    );
+    vault.give(
+        Token::Microsoft,
+        "def",
+        MemoryStore::holding("alex-refresh-token"),
+    );
+    let (auth, accounts) =
+        two_accounts(UNREACHABLE_APP, vault.clone(), MemoryMembership::default()).await;
+    let (auth, downloading) = downloading(auth);
+
+    for refused in [
+        auth.switch("def").await.map(Some),
+        auth.switch("nobody").await.map(Some),
+        auth.sign_out(None).await,
+        auth.sign_out(Some("ABC")).await,
+    ] {
+        assert!(
+            matches!(refused, Err(AuthError::Downloading)),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(auth.profile().await, Some(steve()));
+    assert_eq!(accounts.saved().active.as_deref(), Some("abc"));
+    assert_eq!(accounts.saved().accounts.len(), 2);
+    assert_eq!(vault.token_of("abc").as_deref(), Some("refresh-token"));
+
+    downloading.store(false, Ordering::SeqCst);
+
+    assert_eq!(auth.switch("def").await.unwrap().name, "Alex");
+    assert_eq!(auth.sign_out(None).await.unwrap(), Some(steve()));
+    assert_eq!(accounts.saved().accounts, [Account::from(&steve())]);
+}
+
+#[tokio::test]
+async fn sign_out_that_hands_nothing_over_goes_through_while_something_downloads() {
+    let vault = MemoryVault::holding(
+        MemoryStore::holding("refresh-token"),
+        MemoryStore::default(),
+    );
+    vault.give(
+        Token::Microsoft,
+        "def",
+        MemoryStore::holding("alex-refresh-token"),
+    );
+    let (auth, accounts) =
+        two_accounts(UNREACHABLE_APP, vault.clone(), MemoryMembership::default()).await;
+    let (auth, _downloading) = downloading(auth);
+
+    let still = auth.sign_out(Some("def")).await.unwrap();
+
+    assert_eq!(still, Some(steve()));
+    assert_eq!(vault.token_of("def"), None);
+    assert_eq!(accounts.saved().accounts, [Account::from(&steve())]);
+
+    assert_eq!(auth.sign_out(None).await.unwrap(), None);
+    assert!(accounts.saved().is_empty());
+    assert_eq!(vault.token_of("abc"), None);
+}
+
 #[tokio::test]
 async fn signing_out_of_another_account_keeps_the_active_one() {
     let vault = MemoryVault::holding(

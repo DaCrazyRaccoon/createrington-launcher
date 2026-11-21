@@ -193,6 +193,7 @@ pub struct Auth {
     cancelled: watch::Sender<bool>,
     step: watch::Sender<Option<SignInStep>>,
     membership: watch::Sender<Option<Membership>>,
+    is_downloading: Box<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl Auth {
@@ -233,7 +234,17 @@ impl Auth {
             cancelled: watch::Sender::new(false),
             step: watch::Sender::new(None),
             membership: watch::Sender::new(None),
+            is_downloading: Box::new(|| false),
         })
+    }
+
+    /// Keeps the active account while `is_downloading` says yes: a download goes through the app session of the active account, so `switch` and a `sign_out` that hands over to another account are refused with `AuthError::Downloading` meanwhile.
+    pub fn keeping_the_account_while(
+        mut self,
+        is_downloading: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.is_downloading = Box::new(is_downloading);
+        self
     }
 
     /// Every account signed in on this machine, and the active one.
@@ -298,8 +309,11 @@ impl Auth {
 
     /// Makes the account the active one at once, with its parked session when it still lasts. The
     /// session of the account it replaces is parked without its app session. Its sessions are
-    /// renewed by the next `restore`, or by the first call that needs them.
+    /// renewed by the next `restore`, or by the first call that needs them. Refused while something downloads.
     pub async fn switch(&self, uuid: &str) -> Result<Profile, AuthError> {
+        if (self.is_downloading)() {
+            return Err(AuthError::Downloading);
+        }
         let uuid = plain_uuid(uuid);
         {
             let mut roster = self.roster();
@@ -688,10 +702,15 @@ impl Auth {
 
     /// Signs out of the account, the active one when `uuid` is `None`. When it was the active one
     /// the next account takes over at once, and the window gets its profile; `None` when no account is left.
+    /// A sign-out that hands over to another account is refused while something downloads.
     pub async fn sign_out(&self, uuid: Option<&str>) -> Result<Option<Profile>, AuthError> {
         let Some(uuid) = uuid.map(plain_uuid).or_else(|| self.active_uuid()) else {
             return Ok(None);
         };
+        let hands_over = self.roster().list.hands_over(&uuid);
+        if hands_over && (self.is_downloading)() {
+            return Err(AuthError::Downloading);
+        }
         if self.is_active(&uuid) {
             self.cancel_sign_in();
         }
