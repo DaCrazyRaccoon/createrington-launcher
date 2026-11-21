@@ -5,7 +5,7 @@ use std::{
 };
 
 use launcher_api::{
-    ContentFile, ContentPage, ContentTarget, PackFolder, Project, ReleaseLevel,
+    ContentFile, ContentPage, ContentTarget, PackFolder, Project, ProjectSource, ReleaseLevel,
     CONTENT_MAX_PAGE_SIZE,
 };
 use launcher_content::{latest_fitting, ContentSource, HashedFile};
@@ -254,119 +254,8 @@ impl<'a> ContentAdding<'a> {
             .ok_or_else(|| InstallError::ContentUnfit(project.name.clone()))?;
         let entries = manager.entries(record.as_ref(), &added).await?;
         let present = manager.present(&entries).await;
-
-        let replaces = match present.path_of(&project) {
-            Some(path) => {
-                let entry = entry_at(&entries, path).ok_or(InstallError::ContentMissing)?;
-                match entry.project_key() {
-                    Some(key) if key.source == project.source => {}
-                    Some(key) if matches!(entry.origin, ContentOrigin::Added { .. }) => {
-                        return Err(InstallError::ContentAddedFrom {
-                            name: project.name.clone(),
-                            site: key.source,
-                        });
-                    }
-                    _ => return Err(InstallError::ContentInPack(project.name.clone())),
-                }
-                Some(path.clone())
-            }
-            None => None,
-        };
-
-        let mut dependencies = Vec::new();
-        let mut seen: HashSet<String> = HashSet::from([file.project_id.clone()]);
-        let mut queue: VecDeque<(String, bool)> = file
-            .dependencies
-            .iter()
-            .filter(|dependency| dependency.source == source.site())
-            .map(|dependency| (dependency.project_id.clone(), dependency.required))
-            .collect();
-        while !queue.is_empty() && seen.len() <= DEPENDENCY_LIMIT {
-            let level: Vec<(String, bool)> = queue.drain(..).collect();
-            let mut asked: Vec<String> = Vec::new();
-            let mut required_of: HashMap<String, bool> = HashMap::new();
-            for (id, required) in level {
-                *required_of.entry(id.clone()).or_insert(false) |= required;
-                if !asked.contains(&id) {
-                    asked.push(id);
-                }
-            }
-            asked.retain(|id| !seen.contains(id));
-            if asked.is_empty() {
-                break;
-            }
-            let ids: Vec<&str> = asked.iter().map(String::as_str).collect();
-            let projects: HashMap<String, Project> = source
-                .projects(&ids)
-                .await?
-                .into_iter()
-                .map(|project| (project.id.clone(), project))
-                .collect();
-            let mut found =
-                latest_fitting_files(source, &asked, &projects, &present, &target).await?;
-            for id in asked {
-                seen.insert(id.clone());
-                let required = required_of.get(&id).copied().unwrap_or(false);
-                let Some(project) = projects.get(&id).cloned() else {
-                    dependencies.push(PlannedDependency {
-                        project_id: id,
-                        project: None,
-                        required,
-                        state: DependencyState::Unfit,
-                    });
-                    continue;
-                };
-                if let Some(path) = present.path_of(&project) {
-                    dependencies.push(PlannedDependency {
-                        project_id: id,
-                        project: Some(project),
-                        required,
-                        state: DependencyState::Present { path: path.clone() },
-                    });
-                    continue;
-                }
-                let fitting = match found.remove(&id) {
-                    Some(file) => Some(file),
-                    None => {
-                        let page = ContentPage { page: 0, limit: 1 };
-                        match source.files(&id, &target, page).await {
-                            Ok(listed) => listed.files.into_iter().next(),
-                            Err(launcher_content::ContentError::NotFound { .. }) => None,
-                            Err(error) => return Err(error.into()),
-                        }
-                    }
-                };
-                let state = match fitting {
-                    None => DependencyState::Unfit,
-                    Some(found) if found.download.url.is_none() => DependencyState::Manual {
-                        file_name: found.file_name,
-                        page_url: found.page_url,
-                    },
-                    Some(found) => {
-                        if required {
-                            queue.extend(
-                                found
-                                    .dependencies
-                                    .iter()
-                                    .filter(|dependency| {
-                                        dependency.required && dependency.source == source.site()
-                                    })
-                                    .map(|dependency| (dependency.project_id.clone(), true)),
-                            );
-                        }
-                        DependencyState::Install {
-                            file: Box::new(found),
-                        }
-                    }
-                };
-                dependencies.push(PlannedDependency {
-                    project_id: id,
-                    project: Some(project),
-                    required,
-                    state,
-                });
-            }
-        }
+        let replaces = replaced_path(&project, &entries, &present)?;
+        let dependencies = planned_dependencies(source, &file, &present, &target).await?;
         Ok(ContentPlan {
             file,
             project,
@@ -439,55 +328,70 @@ impl<'a> ContentAdding<'a> {
             return Err(InstallError::PackFile(plan.file.file_name.clone()));
         }
 
-        let mut files = vec![Incoming::of(
-            plan.file.clone(),
-            plan.folder,
-            plan.replaces.clone(),
-        )?];
-        let action = match plan.replaces {
-            Some(_) => DownloadAction::Update,
-            None => DownloadAction::Install,
-        };
-        let mut items = vec![DownloadItem::of_content(&plan.project, &plan.file, action)];
-        for dependency in &plan.dependencies {
-            let DependencyState::Install { file } = &dependency.state else {
-                continue;
-            };
-            if !chosen.contains(&dependency.project_id) {
-                continue;
-            }
-            let Some(project) = dependency.project.as_ref() else {
-                continue;
-            };
-            let Some(folder) = project.kind.folder() else {
-                continue;
-            };
-            files.push(Incoming::of(file.as_ref().clone(), folder, None)?);
-            items.push(DownloadItem::of_content(
-                project,
-                file,
-                DownloadAction::Install,
-            ));
-        }
-
+        let (files, items) = incoming_of(&plan, chosen)?;
         let staging = instance.join(CONTENT_STAGING_DIR);
+        self.fetch_staged(&staging, &files, items, progress).await?;
+        installer.pass_the_last_stop()?;
+
+        let (placements, skipped) = self.plan_placements(&staging, files, &entries).await?;
+        let site = source.site();
+        let (installed, mut fetched) = self
+            .place_all(&staging, placements, &mut added, &site)
+            .await?;
+
+        let mut projects = vec![plan.project.clone()];
+        projects.extend(
+            plan.dependencies
+                .iter()
+                .filter_map(|dependency| dependency.project.clone()),
+        );
+        installer.shared.cache.remember(projects).await;
+        fetched.extend(
+            plan.dependencies
+                .iter()
+                .filter_map(|dependency| match &dependency.state {
+                    DependencyState::Install { file } => Some(file.as_ref().clone()),
+                    _ => None,
+                }),
+        );
+        installer.shared.cache.remember_dependencies(&fetched).await;
+        Ok(ContentInstalled { installed, skipped })
+    }
+
+    async fn fetch_staged(
+        self,
+        staging: &Path,
+        files: &[Incoming],
+        items: Vec<DownloadItem>,
+        progress: &Progress,
+    ) -> Result<(), InstallError> {
+        let installer = self.installer;
         let mut downloads = Vec::new();
-        for incoming in &files {
+        for incoming in files {
             let file = &incoming.file;
-            let download = Download::of_content(file, &staging)
+            let download = Download::of_content(file, staging)
                 .map_err(|error| InstallError::content_download(file, error))?;
             downloads.push(download);
         }
         installer.declare(items).await;
-        clear_content_staging(&staging).await?;
+        clear_content_staging(staging).await?;
         let fetched = installer.shared.downloader.fetch(downloads, progress).await;
         if let Err(error) = fetched {
-            let _ = fs::remove_dir_all(&staging).await;
+            let _ = fs::remove_dir_all(staging).await;
             return Err(error.into());
         }
-        installer.pass_the_last_stop()?;
+        Ok(())
+    }
 
-        let mod_ids = self.installed_mod_ids(&entries, &files).await;
+    async fn plan_placements(
+        self,
+        staging: &Path,
+        files: Vec<Incoming>,
+        entries: &[ContentEntry],
+    ) -> Result<(Vec<Placement>, Vec<String>), InstallError> {
+        let installer = self.installer;
+        let instance = installer.instance.folder();
+        let mod_ids = self.installed_mod_ids(entries, &files).await;
         let mut placements = Vec::new();
         let mut skipped = Vec::new();
         let mut taken: HashSet<String> = HashSet::new();
@@ -512,7 +416,7 @@ impl<'a> ContentAdding<'a> {
             }
             let replaced = replaces
                 .as_deref()
-                .and_then(|path| entry_at(&entries, path))
+                .and_then(|path| entry_at(entries, path))
                 .cloned();
             let free = free_path(instance, folder, &file.file_name, replaced.as_ref())
                 .await
@@ -523,7 +427,7 @@ impl<'a> ContentAdding<'a> {
             let path = match free {
                 Ok(path) => path,
                 Err(error) => {
-                    let _ = fs::remove_dir_all(&staging).await;
+                    let _ = fs::remove_dir_all(staging).await;
                     return Err(error);
                 }
             };
@@ -537,15 +441,25 @@ impl<'a> ContentAdding<'a> {
                 source,
             });
         }
+        Ok((placements, skipped))
+    }
 
+    async fn place_all(
+        self,
+        staging: &Path,
+        placements: Vec<Placement>,
+        added: &mut Added,
+        site: &ProjectSource,
+    ) -> Result<(Vec<String>, Vec<ContentFile>), InstallError> {
+        let installer = self.installer;
         let now = seconds_now();
         let mut installed = Vec::new();
         let mut fetched = Vec::new();
         let mut failed = None;
         for placement in placements {
-            match self.place(&staging, placement, now, &mut added).await {
+            match self.place(staging, placement, now, added).await {
                 Ok((path, file)) => {
-                    log::info!("installed {path} from {}", source.site().name());
+                    log::info!("installed {path} from {}", site.name());
                     installer.settle(&file.file_name, Settled::Placed);
                     installed.push(path);
                     fetched.push(file);
@@ -556,32 +470,15 @@ impl<'a> ContentAdding<'a> {
                 }
             }
         }
-        let written = content::write_added(instance, &added)
+        let written = content::write_added(installer.instance.folder(), added)
             .await
             .map_err(InstallError::Disk);
-        let _ = fs::remove_dir_all(&staging).await;
+        let _ = fs::remove_dir_all(staging).await;
         if let Some(error) = failed {
             return Err(error);
         }
         written?;
-
-        let mut projects = vec![plan.project.clone()];
-        projects.extend(
-            plan.dependencies
-                .iter()
-                .filter_map(|dependency| dependency.project.clone()),
-        );
-        installer.shared.cache.remember(projects).await;
-        fetched.extend(
-            plan.dependencies
-                .iter()
-                .filter_map(|dependency| match &dependency.state {
-                    DependencyState::Install { file } => Some(file.as_ref().clone()),
-                    _ => None,
-                }),
-        );
-        installer.shared.cache.remember_dependencies(&fetched).await;
-        Ok(ContentInstalled { installed, skipped })
+        Ok((installed, fetched))
     }
 
     /// Moves one downloaded file into place as `swap_in` does and puts it into the record: as a replacement of the pack's file, or as the player's own. The record is the caller's to write.
@@ -673,6 +570,167 @@ impl<'a> ContentAdding<'a> {
             .into_keys()
             .collect()
     }
+}
+
+fn replaced_path(
+    project: &Project,
+    entries: &[ContentEntry],
+    present: &Present,
+) -> Result<Option<String>, InstallError> {
+    let Some(path) = present.path_of(project) else {
+        return Ok(None);
+    };
+    let entry = entry_at(entries, path).ok_or(InstallError::ContentMissing)?;
+    match entry.project_key() {
+        Some(key) if key.source == project.source => Ok(Some(path.clone())),
+        Some(key) if matches!(entry.origin, ContentOrigin::Added { .. }) => {
+            Err(InstallError::ContentAddedFrom {
+                name: project.name.clone(),
+                site: key.source,
+            })
+        }
+        _ => Err(InstallError::ContentInPack(project.name.clone())),
+    }
+}
+
+async fn planned_dependencies(
+    source: &impl ContentSource,
+    file: &ContentFile,
+    present: &Present,
+    target: &ContentTarget,
+) -> Result<Vec<PlannedDependency>, InstallError> {
+    let site = source.site();
+    let mut dependencies = Vec::new();
+    let mut seen: HashSet<String> = HashSet::from([file.project_id.clone()]);
+    let mut queue: VecDeque<(String, bool)> = file
+        .dependencies
+        .iter()
+        .filter(|dependency| dependency.source == site)
+        .map(|dependency| (dependency.project_id.clone(), dependency.required))
+        .collect();
+    while !queue.is_empty() && seen.len() <= DEPENDENCY_LIMIT {
+        let (mut asked, required_of) = level_of(queue.drain(..));
+        asked.retain(|id| !seen.contains(id));
+        if asked.is_empty() {
+            break;
+        }
+        let ids: Vec<&str> = asked.iter().map(String::as_str).collect();
+        let projects: HashMap<String, Project> = source
+            .projects(&ids)
+            .await?
+            .into_iter()
+            .map(|project| (project.id.clone(), project))
+            .collect();
+        let mut found = latest_fitting_files(source, &asked, &projects, present, target).await?;
+        for id in asked {
+            seen.insert(id.clone());
+            let required = required_of.get(&id).copied().unwrap_or(false);
+            let project = projects.get(&id).cloned();
+            let state = match project.as_ref().map(|project| present.path_of(project)) {
+                None => DependencyState::Unfit,
+                Some(Some(path)) => DependencyState::Present { path: path.clone() },
+                Some(None) => {
+                    let fitting = fitting_file(source, &id, found.remove(&id), target).await?;
+                    let state = state_of(fitting);
+                    if let (true, DependencyState::Install { file }) = (required, &state) {
+                        let needed = file
+                            .dependencies
+                            .iter()
+                            .filter(|dependency| dependency.required && dependency.source == site);
+                        queue
+                            .extend(needed.map(|dependency| (dependency.project_id.clone(), true)));
+                    }
+                    state
+                }
+            };
+            dependencies.push(PlannedDependency {
+                project_id: id,
+                project,
+                required,
+                state,
+            });
+        }
+    }
+    Ok(dependencies)
+}
+
+fn level_of(level: impl Iterator<Item = (String, bool)>) -> (Vec<String>, HashMap<String, bool>) {
+    let mut asked: Vec<String> = Vec::new();
+    let mut required_of: HashMap<String, bool> = HashMap::new();
+    for (id, required) in level {
+        *required_of.entry(id.clone()).or_insert(false) |= required;
+        if !asked.contains(&id) {
+            asked.push(id);
+        }
+    }
+    (asked, required_of)
+}
+
+async fn fitting_file(
+    source: &impl ContentSource,
+    project_id: &str,
+    listed: Option<ContentFile>,
+    target: &ContentTarget,
+) -> Result<Option<ContentFile>, InstallError> {
+    if listed.is_some() {
+        return Ok(listed);
+    }
+    let page = ContentPage { page: 0, limit: 1 };
+    match source.files(project_id, target, page).await {
+        Ok(listed) => Ok(listed.files.into_iter().next()),
+        Err(launcher_content::ContentError::NotFound { .. }) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn state_of(fitting: Option<ContentFile>) -> DependencyState {
+    match fitting {
+        None => DependencyState::Unfit,
+        Some(found) if found.download.url.is_none() => DependencyState::Manual {
+            file_name: found.file_name,
+            page_url: found.page_url,
+        },
+        Some(found) => DependencyState::Install {
+            file: Box::new(found),
+        },
+    }
+}
+
+fn incoming_of(
+    plan: &ContentPlan,
+    chosen: &[String],
+) -> Result<(Vec<Incoming>, Vec<DownloadItem>), InstallError> {
+    let mut files = vec![Incoming::of(
+        plan.file.clone(),
+        plan.folder,
+        plan.replaces.clone(),
+    )?];
+    let action = match plan.replaces {
+        Some(_) => DownloadAction::Update,
+        None => DownloadAction::Install,
+    };
+    let mut items = vec![DownloadItem::of_content(&plan.project, &plan.file, action)];
+    for dependency in &plan.dependencies {
+        let DependencyState::Install { file } = &dependency.state else {
+            continue;
+        };
+        if !chosen.contains(&dependency.project_id) {
+            continue;
+        }
+        let Some(project) = dependency.project.as_ref() else {
+            continue;
+        };
+        let Some(folder) = project.kind.folder() else {
+            continue;
+        };
+        files.push(Incoming::of(file.as_ref().clone(), folder, None)?);
+        items.push(DownloadItem::of_content(
+            project,
+            file,
+            DownloadAction::Install,
+        ));
+    }
+    Ok((files, items))
 }
 
 async fn latest_fitting_files(
