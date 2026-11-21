@@ -2,6 +2,7 @@ mod auth;
 mod client;
 mod content;
 mod error;
+mod names;
 mod pack;
 
 pub use auth::{AppSession, Challenge, Player, SessionData};

@@ -7,8 +7,8 @@ use launcher_api::{
 use launcher_core::time::seconds_at;
 use serde::Deserialize;
 
-use super::{json_list, pagination, project_of, Modrinth};
-use crate::error::ContentError;
+use super::{json_list, project_of, Modrinth, ProjectParts};
+use crate::{error::ContentError, shared::pagination};
 
 #[derive(Deserialize)]
 struct SearchAnswer {
@@ -30,15 +30,15 @@ struct Hit {
 }
 
 fn hit_project(hit: Hit) -> Option<ProjectHit> {
-    let project = project_of(
-        &hit.project_type,
-        hit.project_id,
-        hit.slug,
-        hit.title,
-        hit.description,
-        hit.author,
-        hit.icon_url,
-    )?;
+    let project = project_of(ProjectParts {
+        project_type: hit.project_type,
+        id: hit.project_id,
+        slug: hit.slug,
+        title: hit.title,
+        description: hit.description,
+        author: hit.author,
+        icon_url: hit.icon_url,
+    })?;
     Some(ProjectHit {
         project,
         downloads: hit.downloads,
@@ -100,7 +100,7 @@ impl Modrinth {
             ("offset", page.offset().to_string()),
             ("limit", page.limit.to_string()),
         ];
-        let answer: SearchAnswer = self.get("/search", &parameters).await?;
+        let answer: SearchAnswer = self.requests.get("/search", &parameters).await?;
         Ok(ContentSearch {
             projects: answer
                 .hits
@@ -122,7 +122,7 @@ impl Modrinth {
             ("facets", format!("[{}]", json_list(&facet))),
             ("limit", ids.len().to_string()),
         ];
-        let answer: SearchAnswer = self.get("/search", &query).await?;
+        let answer: SearchAnswer = self.requests.get("/search", &query).await?;
         Ok(answer
             .hits
             .into_iter()

@@ -240,7 +240,7 @@ impl ProjectCache {
                             file_id,
                             project: source
                                 .zip(id)
-                                .map(|(source, id)| (source_named(source), id)),
+                                .map(|(source, id)| (ProjectSource::named(&source), id)),
                             seen_at: u64::try_from(seen_at).unwrap_or_default(),
                         })
                     })
@@ -268,7 +268,7 @@ impl ProjectCache {
                         let seen_at: i64 = row.get(9)?;
                         Ok(CachedProject {
                             project: Project {
-                                source: source_named(source),
+                                source: ProjectSource::named(&source),
                                 id: row.get(1)?,
                                 slug: row.get(2)?,
                                 kind: ContentKind::named(&kind),
@@ -339,7 +339,7 @@ impl ProjectCache {
             let rows = lookup.query_map(params![source.name(), file_id], |row| {
                 let dep_source: String = row.get(0)?;
                 Ok(ContentDependency {
-                    source: source_named(dep_source),
+                    source: ProjectSource::named(&dep_source),
                     project_id: row.get(1)?,
                     required: row.get(2)?,
                 })
@@ -518,14 +518,6 @@ fn remember_projects(
         ])?;
     }
     Ok(())
-}
-
-fn source_named(name: String) -> ProjectSource {
-    match name.as_str() {
-        "curseforge" => ProjectSource::Curseforge,
-        "modrinth" => ProjectSource::Modrinth,
-        _ => ProjectSource::Other(name),
-    }
 }
 
 fn joined_ids(ids: &[String]) -> String {

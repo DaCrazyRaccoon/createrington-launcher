@@ -4,7 +4,8 @@ use launcher_api::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{non_empty, MINECRAFT};
+use super::MINECRAFT;
+use crate::shared::non_empty;
 
 const SITE: &str = "https://www.curseforge.com/minecraft";
 const SORT_BY_POPULARITY: u32 = 2;
@@ -311,7 +312,7 @@ pub(super) fn file_of(raw: RawFile, project: &Project) -> Option<ContentFile> {
     let game_versions = raw.game_versions.unwrap_or_default();
     let loaders = game_versions
         .iter()
-        .map(|entry| ContentLoader::named(&entry.to_ascii_lowercase()))
+        .map(|entry| ContentLoader::named(entry))
         .filter(|loader| !matches!(loader, ContentLoader::Other(_)))
         .collect();
     let game_versions = game_versions

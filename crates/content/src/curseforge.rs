@@ -2,18 +2,23 @@ use std::{collections::HashMap, future::Future, sync::Arc};
 
 use launcher_api::{
     ApiError, AppContent, ContentCategory, ContentFile, ContentFiles, ContentKind, ContentLoader,
-    ContentPage, ContentQuery, ContentSearch, ContentTarget, ErrorCode, LatestFile, Project,
-    ProjectSource, ReleaseLevel,
+    ContentPage, ContentQuery, ContentSearch, ContentTarget, ErrorCode, Project, ProjectSource,
+    ReleaseLevel,
 };
 
 use crate::{
     api::CurseforgeApi,
     error::ContentError,
     key::CurseforgeKey,
-    modrinth::pagination,
+    shared::{
+        curseforge::{
+            details_of, fingerprints_of, id_of, identified_of, ids_of, newest_of, not_found,
+        },
+        non_empty, nothing_found,
+    },
     source::{
         ContentSource, HashedFile, IdentifiedFile, InstalledContent, NewestFile, PackFit,
-        ProjectDetails, ProjectLinks,
+        ProjectDetails,
     },
 };
 
@@ -99,12 +104,7 @@ impl<A: AppContent> Curseforge<A> {
     }
 
     async fn app_projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
-        let mut asked: Vec<u64> = Vec::new();
-        for id in ids.iter().filter_map(|id| id_of(id)) {
-            if !asked.contains(&id) {
-                asked.push(id);
-            }
-        }
+        let asked = ids_of(ids);
         if asked.is_empty() {
             return Ok(Vec::new());
         }
@@ -123,23 +123,7 @@ impl<A: AppContent> Curseforge<A> {
     async fn app_project_details(&self, id: &str) -> Result<ProjectDetails, ContentError> {
         let id = id_of(id).ok_or_else(not_found)?;
         let found = self.app.content_project(id).await.map_err(app_error)?;
-        Ok(ProjectDetails {
-            project: found.project,
-            description: found.description.filter(|text| !text.trim().is_empty()),
-            downloads: found.downloads,
-            followers: None,
-            categories: found.categories,
-            license: None,
-            links: ProjectLinks {
-                source: found.links.source,
-                issues: found.links.issues,
-                wiki: found.links.wiki,
-                discord: None,
-            },
-            created_at: found.created_at,
-            updated_at: found.updated_at,
-            gallery: found.gallery,
-        })
+        Ok(details_of(found))
     }
 
     async fn app_files(
@@ -161,12 +145,7 @@ impl<A: AppContent> Curseforge<A> {
     }
 
     async fn app_files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
-        let mut asked: Vec<u64> = Vec::new();
-        for id in ids.iter().filter_map(|id| id_of(id)) {
-            if !asked.contains(&id) {
-                asked.push(id);
-            }
-        }
+        let asked = ids_of(ids);
         if asked.is_empty() {
             return Ok(Vec::new());
         }
@@ -209,7 +188,7 @@ impl<A: AppContent> Curseforge<A> {
             .content_changelog(project_id, file_id)
             .await
             .map_err(app_error)?;
-        Ok(changelog.filter(|text| !text.trim().is_empty()))
+        Ok(non_empty(changelog))
     }
 
     async fn app_newest(
@@ -230,12 +209,7 @@ impl<A: AppContent> Curseforge<A> {
         &self,
         files: &[HashedFile],
     ) -> Result<Vec<IdentifiedFile>, ContentError> {
-        let mut fingerprints: Vec<u32> = Vec::new();
-        for file in files {
-            if !fingerprints.contains(&file.fingerprint) {
-                fingerprints.push(file.fingerprint);
-            }
-        }
+        let fingerprints = fingerprints_of(files);
         if fingerprints.is_empty() {
             return Ok(Vec::new());
         }
@@ -244,44 +218,8 @@ impl<A: AppContent> Curseforge<A> {
             .identify_fingerprints(&fingerprints)
             .await
             .map_err(app_error)?;
-        let matches: Vec<Matched> = found
-            .matches
-            .into_iter()
-            .map(|found| Matched {
-                fingerprint: found.fingerprint,
-                project: found.project,
-                file: found.file,
-            })
-            .collect();
-        Ok(identified_of(files, &matches))
+        Ok(identified_of(files, &found.matches))
     }
-}
-
-/// A CurseForge ID is a positive number. Anything else names nothing there.
-pub(crate) fn id_of(id: &str) -> Option<u64> {
-    id.parse().ok().filter(|id| *id > 0)
-}
-
-/// An empty page of a search that asks the site nothing.
-pub(crate) fn nothing_found(page: ContentPage) -> ContentSearch {
-    let page = page.clamped();
-    ContentSearch {
-        projects: Vec::new(),
-        pagination: pagination(page.page, page.limit, 0),
-    }
-}
-
-fn not_found() -> ContentError {
-    ContentError::NotFound {
-        site: ProjectSource::Curseforge,
-    }
-}
-
-/// The file CurseForge matched to a fingerprint, with its project.
-pub(crate) struct Matched {
-    pub(crate) fingerprint: u32,
-    pub(crate) project: Project,
-    pub(crate) file: ContentFile,
 }
 
 fn searched(query: &ContentQuery) -> ContentQuery {
@@ -298,104 +236,6 @@ fn next_loaded(target: &ContentTarget) -> Option<ContentTarget> {
         loader: Some(next),
         ..target.clone()
     })
-}
-
-/// The newest file by ID among the project's `latest_files` that fits the target and is finished enough for `level`, for content of this kind. A mod fits by the target's own loader first, like `files` asks: a file for the next loader it loads is taken only when the project lists none for its own. `None` when the project lists nothing fitting, as a Modrinth project never lists anything.
-pub fn latest_fitting<'a>(
-    project: &'a Project,
-    kind: &ContentKind,
-    target: &ContentTarget,
-    level: ReleaseLevel,
-) -> Option<&'a LatestFile> {
-    let loaders: Vec<Option<ContentLoader>> = match &target.loader {
-        Some(loader) if *kind == ContentKind::Mod => loader.loads().into_iter().map(Some).collect(),
-        _ => vec![None],
-    };
-    let newest_for = |loader: &Option<ContentLoader>| {
-        project
-            .latest_files
-            .iter()
-            .filter(|latest| {
-                target
-                    .minecraft_version
-                    .as_ref()
-                    .is_none_or(|version| latest.game_version == *version)
-            })
-            .filter(|latest| loader.is_none() || latest.loader == *loader)
-            .filter(|latest| level.admits(&latest.release_type))
-            .filter_map(|latest| Some((id_of(&latest.file_id)?, latest)))
-            .max_by_key(|(id, _)| *id)
-            .map(|(_, latest)| latest)
-    };
-    loaders.iter().find_map(newest_for)
-}
-
-/// For each installed file whose project lists a newer file that fits the target and the level, that file: the newest by ID among the project's `latest_files`, when it is newer than the installed one.
-pub(crate) fn newest_of(
-    projects: &[Project],
-    installed: &[InstalledContent],
-    target: &ContentTarget,
-    level: ReleaseLevel,
-) -> Vec<NewestFile> {
-    let by_id: HashMap<&str, &Project> = projects
-        .iter()
-        .map(|project| (project.id.as_str(), project))
-        .collect();
-    let mut newest = Vec::new();
-    for file in installed {
-        let Some(project) = by_id.get(file.project_id.as_str()) else {
-            continue;
-        };
-        let Some(latest) = latest_fitting(project, &file.kind, target, level) else {
-            continue;
-        };
-        let Some(id) = id_of(&latest.file_id) else {
-            continue;
-        };
-        if id_of(&file.file_id).is_some_and(|installed| installed >= id) {
-            continue;
-        }
-        newest.push(NewestFile {
-            project_id: file.project_id.clone(),
-            installed_id: file.file_id.clone(),
-            file_id: latest.file_id.clone(),
-            file_name: latest.file_name.clone(),
-            version: None,
-        });
-    }
-    newest
-}
-
-/// A fingerprint is 32 bits, so a match is taken only when the file's SHA-1 is the one CurseForge publishes for the matched file.
-pub(crate) fn identified_of(files: &[HashedFile], matches: &[Matched]) -> Vec<IdentifiedFile> {
-    files
-        .iter()
-        .filter_map(|file| {
-            let mut same_fingerprint = matches
-                .iter()
-                .filter(|found| found.fingerprint == file.fingerprint)
-                .peekable();
-            let other = same_fingerprint
-                .peek()
-                .map(|found| found.file.file_name.clone());
-            let Some(found) =
-                same_fingerprint.find(|found| found.file.sha1.eq_ignore_ascii_case(&file.sha1))
-            else {
-                if let Some(other) = other {
-                    log::info!(
-                        "a file with the fingerprint of {other} is not that file by its hash, left alone"
-                    );
-                }
-                return None;
-            };
-            Some(IdentifiedFile {
-                sha1: file.sha1.clone(),
-                project: found.project.clone(),
-                file: found.file.clone(),
-                version: None,
-            })
-        })
-        .collect()
 }
 
 fn app_error(error: ApiError) -> ContentError {

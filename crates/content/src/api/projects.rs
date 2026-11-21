@@ -10,7 +10,7 @@ use super::{
     raw::{project_of, Data, ModIds, RawProject},
     CurseforgeApi, BATCH,
 };
-use crate::error::ContentError;
+use crate::{error::ContentError, shared::distinct};
 
 const PROJECT_FRESH_FOR: Duration = Duration::from_secs(60 * 60);
 const UNKNOWN_FRESH_FOR: Duration = Duration::from_secs(5 * 60);
@@ -56,18 +56,14 @@ impl CurseforgeApi {
         let mut missing = Vec::new();
         {
             let projects = self.projects.lock().unwrap_or_else(PoisonError::into_inner);
-            for id in ids {
-                match projects.get(id) {
+            for id in distinct(ids.iter().copied()) {
+                match projects.get(&id) {
                     Some(remembered) if remembered.is_fresh() => {
                         if let Some(project) = &remembered.project {
-                            found.insert(*id, project.clone());
+                            found.insert(id, project.clone());
                         }
                     }
-                    _ => {
-                        if !missing.contains(id) {
-                            missing.push(*id);
-                        }
-                    }
+                    _ => missing.push(id),
                 }
             }
         }

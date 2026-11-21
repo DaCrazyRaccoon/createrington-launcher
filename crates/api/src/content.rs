@@ -2,7 +2,7 @@ use std::{future::Future, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{error::ApiError, pack::PackFolder};
+use crate::{error::ApiError, names::names, pack::PackFolder};
 
 mod files;
 mod projects;
@@ -52,27 +52,14 @@ pub enum ContentKind {
     Other(String),
 }
 
+names!(ContentKind {
+    Mod => "mod",
+    Resourcepack => "resourcepack",
+    Shader => "shader",
+    Modpack => "modpack",
+});
+
 impl ContentKind {
-    pub fn name(&self) -> &str {
-        match self {
-            Self::Mod => "mod",
-            Self::Resourcepack => "resourcepack",
-            Self::Shader => "shader",
-            Self::Modpack => "modpack",
-            Self::Other(name) => name,
-        }
-    }
-
-    pub fn named(name: &str) -> Self {
-        match name {
-            "mod" => Self::Mod,
-            "resourcepack" => Self::Resourcepack,
-            "shader" => Self::Shader,
-            "modpack" => Self::Modpack,
-            other => Self::Other(other.to_owned()),
-        }
-    }
-
     /// The folder of the game that holds content of this kind. `None` for a kind this launcher does not place in a folder.
     pub fn folder(&self) -> Option<PackFolder> {
         match self {
@@ -102,27 +89,14 @@ pub enum ContentLoader {
     Other(String),
 }
 
+names!(ContentLoader {
+    Neoforge => "neoforge",
+    Forge => "forge",
+    Fabric => "fabric",
+    Quilt => "quilt",
+});
+
 impl ContentLoader {
-    pub fn name(&self) -> &str {
-        match self {
-            Self::Neoforge => "neoforge",
-            Self::Forge => "forge",
-            Self::Fabric => "fabric",
-            Self::Quilt => "quilt",
-            Self::Other(name) => name,
-        }
-    }
-
-    pub fn named(name: &str) -> Self {
-        match name {
-            "neoforge" => Self::Neoforge,
-            "forge" => Self::Forge,
-            "fabric" => Self::Fabric,
-            "quilt" => Self::Quilt,
-            other => Self::Other(other.to_owned()),
-        }
-    }
-
     /// The loaders whose mods run on this one: its own, and Fabric's on Quilt, which loads Fabric mods too.
     pub fn loads(&self) -> Vec<ContentLoader> {
         match self {
@@ -144,18 +118,15 @@ pub enum ReleaseType {
     Other(String),
 }
 
+names!(ReleaseType {
+    Release => "release",
+    Beta => "beta",
+    Alpha => "alpha",
+});
+
 impl ReleaseType {
     pub(crate) fn release() -> Self {
         Self::Release
-    }
-
-    pub fn named(name: &str) -> Self {
-        match name {
-            "release" => Self::Release,
-            "beta" => Self::Beta,
-            "alpha" => Self::Alpha,
-            other => Self::Other(other.to_owned()),
-        }
     }
 }
 
