@@ -506,6 +506,14 @@ pub(crate) async fn list(
     record: Option<&PackRecord>,
     added: &Added,
 ) -> io::Result<Vec<ContentEntry>> {
+    let known = known_files(record, added);
+    let instance = instance.to_owned();
+    tokio::task::spawn_blocking(move || scan(&instance, &known))
+        .await
+        .map_err(io::Error::other)?
+}
+
+fn known_files(record: Option<&PackRecord>, added: &Added) -> HashMap<String, Known> {
     let mut known = HashMap::new();
     for file in &added.files {
         let origin = ContentOrigin::Added {
@@ -543,79 +551,116 @@ pub(crate) async fn list(
         };
         known.insert(key(&file.file.path), known_file);
     }
-    let instance = instance.to_owned();
-    let scan = move || {
-        let mut entries: Vec<ContentEntry> = Vec::new();
-        let mut claims: HashMap<String, Vec<Claim>> = HashMap::new();
-        for folder in FOLDERS {
-            let found = match std::fs::read_dir(instance.join(folder.name())) {
-                Ok(found) => found,
+    known
+}
+
+fn scan(instance: &Path, known: &HashMap<String, Known>) -> io::Result<Vec<ContentEntry>> {
+    let mut entries: Vec<ContentEntry> = Vec::new();
+    let mut claims: HashMap<String, Vec<Claim>> = HashMap::new();
+    for folder in FOLDERS {
+        let found = match std::fs::read_dir(instance.join(folder.name())) {
+            Ok(found) => found,
+            Err(error) if is_gone(&error) => continue,
+            Err(error) => return Err(error),
+        };
+        for entry in found {
+            let entry = entry?;
+            let on_disk = entry.path();
+            let file_name = entry.file_name().to_string_lossy().into_owned();
+            let (kind, size) = match looked_at(&on_disk) {
+                Ok(looked) => looked,
                 Err(error) if is_gone(&error) => continue,
                 Err(error) => return Err(error),
             };
-            for entry in found {
-                let entry = entry?;
-                let on_disk = entry.path();
-                let found = entry.file_name().to_string_lossy().into_owned();
-                let (kind, size) = match looked_at(&on_disk) {
-                    Ok(looked) => looked,
-                    Err(error) if is_gone(&error) => continue,
-                    Err(error) => return Err(error),
-                };
-                let path = format!("{}/{found}", folder.name());
-                let (name, enabled) = match found.strip_suffix(DISABLED_SUFFIX) {
-                    Some(name) => (name.to_owned(), false),
-                    None => (found.clone(), true),
-                };
-                let exact = key(&path);
-                let twin = key(&toggled(&path));
-                let recorded = [(&exact, true), (&twin, false)]
-                    .into_iter()
-                    .find(|(record_key, _)| known.contains_key(*record_key));
-                if recorded.is_none() && !is_content(folder, kind, &name) {
-                    continue;
-                }
-                let origin = match recorded {
-                    Some((record_key, exact)) => {
-                        let claim = Claim {
-                            entry: entries.len(),
-                            on_disk,
-                            exact,
-                        };
-                        claims.entry(record_key.clone()).or_default().push(claim);
-                        known[record_key].origin.clone()
-                    }
-                    None => ContentOrigin::ByHand,
-                };
-                entries.push(ContentEntry {
-                    folder,
-                    kind,
-                    name,
-                    path,
-                    size,
-                    enabled,
-                    origin,
-                });
+            let found = Found {
+                folder,
+                on_disk,
+                file_name,
+                kind,
+                size,
+            };
+            let Some((entry, claim)) = found.into_entry(known, entries.len()) else {
+                continue;
+            };
+            if let Some((record_key, claim)) = claim {
+                claims.entry(record_key).or_default().push(claim);
             }
+            entries.push(entry);
         }
-        for (record_key, claims) in claims.iter().filter(|(_, claims)| claims.len() > 1) {
-            let recorded = recorded_one(claims, &known[record_key]);
-            for claim in claims.iter().filter(|claim| claim.entry != recorded) {
-                entries[claim.entry].origin = ContentOrigin::ByHand;
+    }
+    for (record_key, claims) in claims.iter().filter(|(_, claims)| claims.len() > 1) {
+        let recorded = recorded_one(claims, &known[record_key]);
+        for claim in claims.iter().filter(|claim| claim.entry != recorded) {
+            entries[claim.entry].origin = ContentOrigin::ByHand;
+        }
+    }
+    entries.sort_by_cached_key(|entry| {
+        (
+            entry.folder.name(),
+            entry.name.to_lowercase(),
+            entry.path.clone(),
+        )
+    });
+    Ok(entries)
+}
+
+struct Found {
+    folder: PackFolder,
+    on_disk: PathBuf,
+    file_name: String,
+    kind: EntryKind,
+    size: u64,
+}
+
+impl Found {
+    fn into_entry(
+        self,
+        known: &HashMap<String, Known>,
+        index: usize,
+    ) -> Option<(ContentEntry, Option<(String, Claim)>)> {
+        let Self {
+            folder,
+            on_disk,
+            file_name: found,
+            kind,
+            size,
+        } = self;
+        let path = format!("{}/{found}", folder.name());
+        let (name, enabled) = match found.strip_suffix(DISABLED_SUFFIX) {
+            Some(name) => (name.to_owned(), false),
+            None => (found.clone(), true),
+        };
+        let exact = key(&path);
+        let twin = key(&toggled(&path));
+        let recorded = [(exact, true), (twin, false)]
+            .into_iter()
+            .find(|(record_key, _)| known.contains_key(record_key));
+        if recorded.is_none() && !is_content(folder, kind, &name) {
+            return None;
+        }
+        let (origin, claim) = match recorded {
+            Some((record_key, exact)) => {
+                let claim = Claim {
+                    entry: index,
+                    on_disk,
+                    exact,
+                };
+                let origin = known[&record_key].origin.clone();
+                (origin, Some((record_key, claim)))
             }
-        }
-        entries.sort_by_cached_key(|entry| {
-            (
-                entry.folder.name(),
-                entry.name.to_lowercase(),
-                entry.path.clone(),
-            )
-        });
-        Ok(entries)
-    };
-    tokio::task::spawn_blocking(scan)
-        .await
-        .map_err(io::Error::other)?
+            None => (ContentOrigin::ByHand, None),
+        };
+        let entry = ContentEntry {
+            folder,
+            kind,
+            name,
+            path,
+            size,
+            enabled,
+            origin,
+        };
+        Some((entry, claim))
+    }
 }
 
 fn looked_at(on_disk: &Path) -> io::Result<(EntryKind, u64)> {
