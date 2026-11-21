@@ -52,10 +52,15 @@ impl<'a> ContentPath<'a> {
 
     /// Whether the entry is a jar of the mods folder, switched on or off.
     pub(crate) fn is_mod_jar(self) -> bool {
-        let name = self.name.to_lowercase();
-        let name = name.strip_suffix(DISABLED_SUFFIX).unwrap_or(&name);
-        self.folder == PackFolder::Mods && name.ends_with(JAR)
+        self.folder == PackFolder::Mods && is_jar_name(self.name)
     }
+}
+
+/// Whether a file called `name` is a jar, switched on or off.
+pub(crate) fn is_jar_name(name: &str) -> bool {
+    let name = name.to_lowercase();
+    let name = name.strip_suffix(DISABLED_SUFFIX).unwrap_or(&name);
+    name.ends_with(JAR)
 }
 
 /// The content folder a path of the instance lies in, however deep.

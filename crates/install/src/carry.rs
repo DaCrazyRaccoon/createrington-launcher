@@ -4,12 +4,13 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+use launcher_api::PackFolder;
 use launcher_core::files::blocking_or_none;
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
 use crate::{
-    content::{folder_of, ContentPath},
+    content::{folder_of, is_jar_name, ContentPath},
     download::{move_into_place, part_path},
     error::{blocking, InstallError},
     history::{DownloadAction, DownloadItem, DownloadKind},
@@ -223,7 +224,7 @@ impl<'a> Carrying<'a> {
 fn is_entry(entry: &str) -> bool {
     match single_name(entry) {
         Some(name) => !pack::is_launcher_file(name),
-        None => is_mod_jar(entry),
+        None => ContentPath::parse(entry).is_some_and(ContentPath::is_mod_jar),
     }
 }
 
@@ -299,12 +300,13 @@ fn planned_of(carry: &Carry, instance: &Path) -> io::Result<Planned> {
             Err(error) => return Err(error),
         };
         if metadata.is_file() {
+            let relative = Path::new(entry);
             let to = instance.join(entry);
-            if folder_of(entry).is_some() && is_held_already(&to) {
+            if content_folder_of(relative).is_some() && is_held_already(&to) {
                 continue;
             }
             planned.copies.push(Copy {
-                jar: is_mod_jar(entry),
+                jar: is_mod_jar(relative),
                 to,
                 from,
                 size: metadata.len(),
@@ -322,15 +324,14 @@ fn planned_of(carry: &Carry, instance: &Path) -> io::Result<Planned> {
                     } else if kind.is_file() && name != SESSION_LOCK {
                         let (placed, world) = placed(&relative);
                         let to = instance.join(placed);
-                        let path = slashed(&relative);
-                        if folder_of(&path).is_some() && is_held_already(&to) {
+                        if content_folder_of(&relative).is_some() && is_held_already(&to) {
                             continue;
                         }
                         if let Some(world) = world.filter(|world| worlds.insert(world.clone())) {
                             planned.worlds.push(world);
                         }
                         planned.copies.push(Copy {
-                            jar: is_mod_jar(&path),
+                            jar: is_mod_jar(&relative),
                             from: child.path(),
                             to,
                             size: child.metadata()?.len(),
@@ -359,16 +360,20 @@ fn placed(relative: &Path) -> (PathBuf, Option<String>) {
     (placed, Some(world))
 }
 
-fn slashed(relative: &Path) -> String {
-    let parts: Vec<_> = relative
-        .components()
-        .map(|part| part.as_os_str().to_string_lossy())
-        .collect();
-    parts.join("/")
+fn content_folder_of(relative: &Path) -> Option<PackFolder> {
+    let Some(Component::Normal(first)) = relative.components().next() else {
+        return None;
+    };
+    folder_of(&first.to_string_lossy())
 }
 
-fn is_mod_jar(path: &str) -> bool {
-    ContentPath::parse(path).is_some_and(ContentPath::is_mod_jar)
+fn is_mod_jar(relative: &Path) -> bool {
+    let mut parts = relative.components();
+    let (Some(_), Some(Component::Normal(name)), None) = (parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    content_folder_of(relative) == Some(PackFolder::Mods) && is_jar_name(&name.to_string_lossy())
 }
 
 fn is_held_already(to: &Path) -> bool {
