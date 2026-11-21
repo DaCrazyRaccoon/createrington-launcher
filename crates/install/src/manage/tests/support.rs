@@ -356,3 +356,180 @@ pub(crate) async fn paths_and_origins(installer: &Installer) -> Vec<(String, boo
         })
         .collect()
 }
+
+pub(crate) struct Search {
+    pub(crate) installer: Installer,
+    pub(crate) modrinth: FakeContent,
+    pub(crate) _site: Site,
+    pub(crate) _root: launcher_testing::Scratch,
+}
+
+pub(crate) async fn mods_to_search(test: &str) -> Search {
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer(test).await;
+    let source = pack(&site);
+    installer.modpack().install(&source).await.unwrap();
+    let modrinth = FakeContent::new(ProjectSource::Modrinth)
+        .project("sodium", "sodium", ContentKind::Mod)
+        .project("create-m", "create", ContentKind::Mod)
+        .project("lithium", "lithium", ContentKind::Mod)
+        .project("nofile", "nofile", ContentKind::Mod)
+        .project("textures", "textures", ContentKind::Resourcepack)
+        .project("prickle", "prickle", ContentKind::Mod)
+        .project("iris", "iris", ContentKind::Mod)
+        .file(
+            &site,
+            "sodium",
+            "sodium-v2",
+            "sodium-2.jar",
+            Some(&jar("sodium")),
+            &[("lithium", true), ("prickle", true), ("iris", false)],
+        )
+        .file(
+            &site,
+            "prickle",
+            "prickle-v1",
+            "prickle.jar",
+            Some(&jar("prickle")),
+            &[],
+        )
+        .file(
+            &site,
+            "iris",
+            "iris-v1",
+            "iris.jar",
+            Some(&jar("iris")),
+            &[],
+        )
+        .file(
+            &site,
+            "sodium",
+            "sodium-v1",
+            "sodium-1.jar",
+            Some(&jar("sodium")),
+            &[],
+        )
+        .file(
+            &site,
+            "lithium",
+            "lithium-v1",
+            "lithium.jar",
+            Some(&jar("lithium")),
+            &[],
+        )
+        .beta("prickle-v1");
+    installer
+        .adding()
+        .content_install(&modrinth, "lithium-v1", &[])
+        .await
+        .unwrap();
+    Search {
+        installer,
+        modrinth,
+        _site: site,
+        _root: root,
+    }
+}
+
+pub(crate) struct Adding {
+    pub(crate) installer: Installer,
+    pub(crate) modrinth: FakeContent,
+    pub(crate) instance: PathBuf,
+    pub(crate) _site: Site,
+    pub(crate) _root: launcher_testing::Scratch,
+}
+
+pub(crate) async fn mods_to_add(test: &str) -> Adding {
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer(test).await;
+    let source = pack(&site);
+    installer.modpack().install(&source).await.unwrap();
+    let instance = root.join("instances/dev");
+    let modrinth = FakeContent::new(ProjectSource::Modrinth)
+        .project("sodium", "sodium", ContentKind::Mod)
+        .project("lithium", "lithium", ContentKind::Mod)
+        .project("iris", "iris", ContentKind::Mod)
+        .project("create-m", "create", ContentKind::Mod)
+        .project("blocked", "blocked", ContentKind::Mod)
+        .project("unfit", "unfit", ContentKind::Mod)
+        .project("twin", "twin", ContentKind::Mod)
+        .project(
+            "pack-kind",
+            "a-modpack",
+            ContentKind::Other("modpack".into()),
+        )
+        .file(
+            &site,
+            "sodium",
+            "sodium-v1",
+            "sodium.jar",
+            Some(&jar("sodium")),
+            &[
+                ("lithium", true),
+                ("iris", false),
+                ("create-m", true),
+                ("blocked", true),
+                ("unfit", true),
+                ("nowhere", true),
+            ],
+        )
+        .file(
+            &site,
+            "lithium",
+            "lithium-v1",
+            "lithium.jar",
+            Some(&jar("lithium")),
+            &[("iris", true)],
+        )
+        .file(
+            &site,
+            "iris",
+            "iris-v1",
+            "iris.jar",
+            Some(&jar("iris")),
+            &[],
+        )
+        .file(&site, "blocked", "blocked-v1", "blocked.jar", None, &[])
+        .file(
+            &site,
+            "twin",
+            "twin-v1",
+            "twin.jar",
+            Some(&jar("lithium")),
+            &[],
+        )
+        .file(
+            &site,
+            "pack-kind",
+            "pack-v1",
+            "pack.mrpack",
+            Some(b"zip"),
+            &[],
+        );
+    Adding {
+        installer,
+        modrinth,
+        instance,
+        _site: site,
+        _root: root,
+    }
+}
+
+pub(crate) async fn sodium_with_lithium(
+    installer: &Installer,
+    modrinth: &FakeContent,
+) -> crate::ContentInstalled {
+    installer
+        .adding()
+        .content_install(modrinth, "sodium-v1", &["lithium".to_owned()])
+        .await
+        .unwrap()
+}

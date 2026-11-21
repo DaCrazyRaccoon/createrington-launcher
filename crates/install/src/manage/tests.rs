@@ -8,10 +8,8 @@ use launcher_content::{ContentError, HashedFile, IdentifiedFile, PackFit, Projec
 
 use super::*;
 use crate::{
-    adding::{DependencyState, Placement},
-    content::{AddedSource, ContentItem, Identified, CONTENT_STAGING_DIR},
+    content::{AddedSource, ContentItem, Identified},
     hash::Sha1,
-    history::DownloadAction,
     identify::UNKNOWN_FOR_SECS,
     installer::tests::{
         custom_installer, installer, pack, pack_file_installer, pack_of, InstallerSetup,
@@ -22,10 +20,10 @@ use crate::{
 
 mod support;
 
-mod adding;
 mod fit;
 mod matching;
-mod placing;
+mod removing;
+mod search;
 mod switch;
 mod updates;
 
