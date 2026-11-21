@@ -86,6 +86,7 @@ mod repair;
 mod space;
 mod status;
 mod update;
+mod upkeep;
 mod versions;
 
 pub(crate) use support::*;
