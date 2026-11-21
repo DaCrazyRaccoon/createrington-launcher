@@ -11,6 +11,7 @@ use std::{
 };
 
 use launcher_api::{PackOffer, Project, ProjectSource};
+use launcher_core::files::blocking;
 use serde::{Deserialize, Serialize};
 
 pub use error::{ImportError, ImportFailure, ImportFailureKind};
@@ -152,16 +153,12 @@ pub async fn scan(
     offers: &[PackOffer],
 ) -> Result<Scan, ImportError> {
     let roots = roots.clone();
-    let scanned = tokio::task::spawn_blocking(move || match launcher {
+    let scanned = reading(launcher, move || match launcher {
         Launcher::Curseforge => curseforge::scan(&roots.home, &roots.data),
         Launcher::Modrinth => modrinth::scan(&roots.data),
         Launcher::Prism => prism::scan(&roots.data),
-    })
-    .await
-    .map_err(io::Error::other)
-    .and_then(|scanned| scanned)
-    .map_err(|source| ImportError::Unreadable { launcher, source })?;
-    let (installed, mut found) = scanned;
+    });
+    let (installed, mut found) = scanned.await?;
     for instance in &mut found {
         instance.createrington = ours(instance, offers);
     }
@@ -190,6 +187,15 @@ pub async fn find(
         .into_iter()
         .find(|found| found.folder == folder)
         .ok_or(ImportError::Gone)
+}
+
+/// Runs work that reads the files of `launcher` off the async runtime. Work that fails, or never answers, is `Unreadable`.
+pub(crate) async fn reading<T: Send + 'static>(
+    launcher: Launcher,
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> Result<T, ImportError> {
+    let unreadable = move |source| ImportError::Unreadable { launcher, source };
+    blocking(unreadable, move || work().map_err(unreadable)).await
 }
 
 fn ours(found: &Found, offers: &[PackOffer]) -> Option<String> {
