@@ -123,41 +123,43 @@ fn site_path(kind: &ContentKind) -> Option<&'static str> {
     }
 }
 
-fn project_of(
-    project_type: &str,
+struct ProjectParts {
+    project_type: String,
     id: String,
     slug: String,
     title: String,
     description: Option<String>,
     author: Option<String>,
     icon_url: Option<String>,
-) -> Option<Project> {
-    let kind = ContentKind::named(project_type);
+}
+
+fn project_of(parts: ProjectParts) -> Option<Project> {
+    let kind = ContentKind::named(&parts.project_type);
     let path = site_path(&kind)?;
     Some(Project {
         source: ProjectSource::Modrinth,
-        url: format!("{SITE}/{path}/{slug}"),
-        id,
-        slug,
+        url: format!("{SITE}/{path}/{}", parts.slug),
+        id: parts.id,
+        slug: parts.slug,
         kind,
-        name: title,
-        summary: non_empty(description),
-        author: non_empty(author),
-        icon_url: non_empty(icon_url),
+        name: parts.title,
+        summary: non_empty(parts.description),
+        author: non_empty(parts.author),
+        icon_url: non_empty(parts.icon_url),
         latest_files: Vec::new(),
     })
 }
 
 fn answered_project(answer: ProjectAnswer, author: Option<String>) -> Option<Project> {
-    project_of(
-        &answer.project_type,
-        answer.id,
-        answer.slug,
-        answer.title,
-        answer.description,
+    project_of(ProjectParts {
+        project_type: answer.project_type,
+        id: answer.id,
+        slug: answer.slug,
+        title: answer.title,
+        description: answer.description,
         author,
-        answer.icon_url,
-    )
+        icon_url: answer.icon_url,
+    })
 }
 
 fn json_list(items: &[String]) -> String {
