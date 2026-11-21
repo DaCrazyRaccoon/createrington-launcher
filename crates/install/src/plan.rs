@@ -1,6 +1,6 @@
 use std::{
     collections::{hash_map::Entry, HashMap, HashSet},
-    io,
+    io, mem,
     path::{Path, PathBuf},
     time::Instant,
 };
@@ -116,6 +116,28 @@ struct Moves {
     removals: Vec<String>,
 }
 
+impl Moves {
+    async fn apply(&self, instance: &Path, staging: &Path) -> Result<usize, InstallError> {
+        for rename in &self.renames {
+            move_into_place(&instance.join(&rename.from), &instance.join(&rename.to))
+                .await
+                .map_err(InstallError::Disk)?;
+        }
+        let mut removed = 0;
+        for path in &self.removals {
+            match fs::remove_file(instance.join(path)).await {
+                Ok(()) => removed += 1,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(InstallError::Disk(error)),
+            }
+        }
+        for path in &self.incoming {
+            move_staged(staging, instance, path).await?;
+        }
+        Ok(removed)
+    }
+}
+
 struct Custom {
     added: Added,
     changed: bool,
@@ -149,6 +171,48 @@ impl Custom {
                 .any(|path| key(path) == key(&suspect.pack_path));
         }
     }
+
+    async fn settle_suspects(
+        &mut self,
+        instance: &Path,
+        staging: &Path,
+        version: &str,
+    ) -> Vec<String> {
+        let mut removals = Vec::new();
+        for suspect in mem::take(&mut self.suspected) {
+            let custom = &suspect.custom;
+            if !custom.path.starts_with("mods/") || custom.is_at(&suspect.pack_path) {
+                continue;
+            }
+            let pack_jar = match suspect.pack_incoming {
+                true => staging.join(&suspect.pack_path),
+                false => instance.join(&suspect.pack_path),
+            };
+            let mut custom_jar = instance.join(&custom.path);
+            if !fs::try_exists(&custom_jar).await.unwrap_or(false) {
+                custom_jar = instance.join(toggled(&custom.path));
+            }
+            let (pack_mod, custom_mod) = (mod_id_of(pack_jar).await, mod_id_of(custom_jar).await);
+            match (pack_mod, custom_mod) {
+                (Some(pack_mod), Some(custom_mod)) if pack_mod == custom_mod => {
+                    log::info!(
+                        "release {version} ships the mod {pack_mod} as {}, the pack's copy takes the place of the player's {}",
+                        suspect.pack_path,
+                        custom.path
+                    );
+                    removals.push(custom.path.clone());
+                    removals.push(toggled(&custom.path));
+                    self.take(&custom.path, suspect.name.clone());
+                }
+                _ => log::info!(
+                    "the player's {} shares its slug with {} of release {version} but is not the same mod, it stays",
+                    custom.path,
+                    suspect.pack_path
+                ),
+            }
+        }
+        removals
+    }
 }
 
 struct Suspected {
@@ -165,6 +229,23 @@ struct Placed {
     incoming: Vec<String>,
     renames: Vec<Rename>,
     manual: Vec<ManualFile>,
+}
+
+/// What every plan of a release works with: the instance the release goes into, the downloader that fetches its zip, the cache that learns the projects of its files, the progress of the run, and whether the run is a repair.
+#[derive(Clone, Copy)]
+pub(crate) struct Planning<'a> {
+    pub instance: &'a Path,
+    pub downloader: &'a Downloader,
+    pub cache: &'a ProjectCache,
+    pub progress: &'a Progress,
+    pub repair: bool,
+}
+
+impl<'a> Planning<'a> {
+    /// The progress a repair counts the files it checks into. `None` for a run that is no repair.
+    pub(crate) fn repair_progress(self) -> Option<&'a Progress> {
+        self.repair.then_some(self.progress)
+    }
 }
 
 /// Everything a pack release still needs in an instance, worked out before the first mod is downloaded.
@@ -423,21 +504,20 @@ pub(crate) fn zip_hosts(pack: &Pack) -> Hosts {
     }
 }
 
-/// Downloads the zip of the release the app announces, counted into `progress` unless this is a `repair`, which counts only the installed files it checks, and plans it as `plan_zip` does, once its manifest agrees with the announcement. `kept` goes into the record of the release. The app resolves the files, and what it says about their projects goes into `cache`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the parts of a release each caller holds separately, a struct would be built for one call"
-)]
+/// Downloads the zip of the release the app announces, counted into the progress unless the run is a repair, which counts only the installed files it checks, and plans it as `plan_zip` does, once its manifest agrees with the announcement. `kept` goes into the record of the release. The app resolves the files, and what it says about their projects goes into the cache.
 pub(crate) async fn plan_release(
-    instance: &Path,
-    downloader: &Downloader,
+    planning: Planning<'_>,
     source: &impl PackSource,
     pack: &Pack,
     kept: bool,
-    progress: &Progress,
-    repair: bool,
-    cache: &ProjectCache,
 ) -> Result<PackPlan, InstallError> {
+    let Planning {
+        instance,
+        downloader,
+        progress,
+        repair,
+        ..
+    } = planning;
     let started = Instant::now();
     let zip = instance.join(ZIP_FILE);
     let published = Download {
@@ -492,14 +572,12 @@ pub(crate) async fn plan_release(
         overrides: Vec::new(),
     };
     let planned = plan_zip(
-        instance,
+        planning,
         &zip,
         shipped_manifest,
         manifest,
         release,
         resolved,
-        repair.then_some(progress),
-        cache,
     )
     .await?;
     log::info!(
@@ -599,139 +677,46 @@ impl PackPlan {
         progress: &Progress,
         before_swap: impl FnOnce() -> Result<(), InstallError>,
     ) -> Result<InstallOutcome, InstallError> {
-        let instance = &self.instance;
+        let Self {
+            instance,
+            archive,
+            batch,
+            mut moves,
+            overrides,
+            manifest,
+            manual,
+            swap,
+            mut custom,
+        } = self;
+        let instance = instance.as_path();
         let staging = instance.join(STAGING_DIR);
-        let record = &self.swap.record;
-        let Moves {
-            incoming,
-            renames,
-            mut removals,
-        } = self.moves;
-        marker::write(&instance.join(SWAP_FILE), &self.swap)
+        let record = &swap.record;
+        marker::write(&instance.join(SWAP_FILE), &swap)
             .await
             .map_err(InstallError::Disk)?;
-        clear_staging(&staging, incoming.iter().map(|path| key(path)).collect())
+        let incoming = moves.incoming.iter().map(|path| key(path)).collect();
+        clear_staging(&staging, incoming)
             .await
             .map_err(InstallError::Disk)?;
 
-        let brought = incoming.len() + renames.len();
-        downloader.run(self.batch, progress).await?;
+        downloader.run(batch, progress).await?;
         let downloaded = Instant::now();
-        if !self.manual.is_empty() {
-            return Err(InstallError::ManualFiles(self.manual));
+        if !manual.is_empty() {
+            return Err(InstallError::ManualFiles(manual));
         }
-        let mut kept = HashSet::new();
-        let mut extracts = Vec::new();
-        for file in &self.overrides {
-            if file.is_kept(instance).await {
-                kept.insert(file.path.as_str());
-                progress.advance(file.size);
-            } else {
-                extracts.push(file.extract(&staging));
-            }
-        }
-        let advanced = progress.clone();
-        archive::extract(&self.archive, extracts, move |bytes| {
-            advanced.advance(bytes);
-        })
-        .await?;
-
-        let Custom {
-            mut added,
-            changed: mut added_changed,
-            mut replaced,
-            suspected,
-        } = self.custom;
-        for suspect in suspected {
-            let custom = &suspect.custom;
-            if !custom.path.starts_with("mods/") || custom.is_at(&suspect.pack_path) {
-                continue;
-            }
-            let pack_jar = match suspect.pack_incoming {
-                true => staging.join(&suspect.pack_path),
-                false => instance.join(&suspect.pack_path),
-            };
-            let mut custom_jar = instance.join(&custom.path);
-            if !fs::try_exists(&custom_jar).await.unwrap_or(false) {
-                custom_jar = instance.join(toggled(&custom.path));
-            }
-            let (pack_mod, custom_mod) = (mod_id_of(pack_jar).await, mod_id_of(custom_jar).await);
-            match (pack_mod, custom_mod) {
-                (Some(pack_mod), Some(custom_mod)) if pack_mod == custom_mod => {
-                    log::info!(
-                        "release {} ships the mod {pack_mod} as {}, the pack's copy takes the place of the player's {}",
-                        record.version,
-                        suspect.pack_path,
-                        custom.path
-                    );
-                    removals.push(custom.path.clone());
-                    removals.push(toggled(&custom.path));
-                    replaced.push(Replaced {
-                        name: suspect.name.clone(),
-                        path: custom.path.clone(),
-                    });
-                    added.forget_at(&custom.path);
-                    added_changed = true;
-                }
-                _ => log::info!(
-                    "the player's {} shares its slug with {} of release {} but is not the same mod, it stays",
-                    custom.path,
-                    suspect.pack_path,
-                    record.version
-                ),
-            }
-        }
+        let kept = stage_overrides(&archive, &overrides, instance, progress).await?;
+        let same_mods = custom
+            .settle_suspects(instance, &staging, &record.version)
+            .await;
+        moves.removals.extend(same_mods);
 
         before_swap()?;
         marker::remove(&instance.join(RECORD_FILE))
             .await
             .map_err(InstallError::Disk)?;
-        for rename in &renames {
-            move_into_place(&instance.join(&rename.from), &instance.join(&rename.to))
-                .await
-                .map_err(InstallError::Disk)?;
-        }
-        let mut removed = 0;
-        for path in &removals {
-            match fs::remove_file(instance.join(path)).await {
-                Ok(()) => removed += 1,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(InstallError::Disk(error)),
-            }
-        }
-        for path in &incoming {
-            let target = instance.join(path);
-            if let Some(folder) = target.parent() {
-                fs::create_dir_all(folder)
-                    .await
-                    .map_err(InstallError::Disk)?;
-            }
-            move_into_place(&staging.join(path), &target)
-                .await
-                .map_err(InstallError::Disk)?;
-        }
-        for file in &self.overrides {
-            let target = instance.join(&file.path);
-            if kept.contains(file.path.as_str()) {
-                if fs::try_exists(&target).await.unwrap_or(false) {
-                    continue;
-                }
-                log::warn!(
-                    "{} went missing while the release was installed, the pack's copy goes back",
-                    file.path
-                );
-                archive::extract(&self.archive, vec![file.extract(&staging)], |_| {}).await?;
-            }
-            if let Some(folder) = target.parent() {
-                fs::create_dir_all(folder)
-                    .await
-                    .map_err(InstallError::Disk)?;
-            }
-            move_into_place(&staging.join(&file.path), &target)
-                .await
-                .map_err(InstallError::Disk)?;
-        }
-        if let Some(manifest) = &self.manifest {
+        let removed = moves.apply(instance, &staging).await?;
+        place_overrides(&archive, &overrides, instance, &kept).await?;
+        if let Some(manifest) = &manifest {
             write_in_place(&instance.join(MANIFEST_FILE), manifest)
                 .await
                 .map_err(InstallError::Disk)?;
@@ -740,8 +725,8 @@ impl PackPlan {
         marker::write(&instance.join(RECORD_FILE), record)
             .await
             .map_err(InstallError::Disk)?;
-        if added_changed {
-            content::write_added(instance, &added)
+        if custom.changed {
+            content::write_added(instance, &custom.added)
                 .await
                 .map_err(InstallError::Disk)?;
         }
@@ -755,11 +740,75 @@ impl PackPlan {
             _ => {}
         }
         log::info!(
-            "installed modpack release {} with {} files: {brought} brought in, {removed} removed, {:.1} s after the last download",
+            "installed modpack release {} with {} files: {} brought in, {removed} removed, {:.1} s after the last download",
             record.version,
             record.files.len(),
+            moves.incoming.len() + moves.renames.len(),
             downloaded.elapsed().as_secs_f64()
         );
-        Ok(InstallOutcome { replaced })
+        Ok(InstallOutcome {
+            replaced: custom.replaced,
+        })
     }
+}
+
+async fn stage_overrides<'o>(
+    archive: &Path,
+    overrides: &'o [Override],
+    instance: &Path,
+    progress: &Progress,
+) -> Result<HashSet<&'o str>, InstallError> {
+    let staging = instance.join(STAGING_DIR);
+    let mut kept = HashSet::new();
+    let mut extracts = Vec::new();
+    for file in overrides {
+        if file.is_kept(instance).await {
+            kept.insert(file.path.as_str());
+            progress.advance(file.size);
+        } else {
+            extracts.push(file.extract(&staging));
+        }
+    }
+    let advanced = progress.clone();
+    archive::extract(archive, extracts, move |bytes| {
+        advanced.advance(bytes);
+    })
+    .await?;
+    Ok(kept)
+}
+
+async fn place_overrides(
+    archive: &Path,
+    overrides: &[Override],
+    instance: &Path,
+    kept: &HashSet<&str>,
+) -> Result<(), InstallError> {
+    let staging = instance.join(STAGING_DIR);
+    for file in overrides {
+        if kept.contains(file.path.as_str()) {
+            let there = fs::try_exists(instance.join(&file.path)).await;
+            if there.unwrap_or(false) {
+                continue;
+            }
+            log::warn!(
+                "{} went missing while the release was installed, the pack's copy goes back",
+                file.path
+            );
+            archive::extract(archive, vec![file.extract(&staging)], |_| {}).await?;
+        }
+        move_staged(&staging, instance, &file.path).await?;
+    }
+    Ok(())
+}
+
+async fn move_staged(staging: &Path, instance: &Path, path: &str) -> Result<(), InstallError> {
+    let target = instance.join(path);
+    if let Some(folder) = target.parent() {
+        fs::create_dir_all(folder)
+            .await
+            .map_err(InstallError::Disk)?;
+    }
+    move_into_place(&staging.join(path), &target)
+        .await
+        .map_err(InstallError::Disk)
 }

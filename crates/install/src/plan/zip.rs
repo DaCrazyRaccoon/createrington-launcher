@@ -7,7 +7,7 @@ use launcher_api::{PackFile, PackFiles, ProjectSource};
 
 use crate::{
     cache::ProjectCache,
-    content::{AddedFile, AddedSource},
+    content::{AddedFile, AddedSource, Replacement},
     download::{is_in_place, Batch, Download},
     error::{InstallError, ManualFile},
     marker::InstalledFile,
@@ -22,24 +22,22 @@ use crate::{
 use super::{
     before, expect_checks, is_placed, measure_overrides, named, override_entries, overrides_of,
     placed_at, removals_of, served, sha1, unlisted, Before, Custom, Moves, PackPlan, Placed,
-    Rename, Suspected, Wanted,
+    Planning, Rename, Suspected, Wanted,
 };
 
-/// Compares a release in a zip of CurseForge's export format with what the launcher put into the instance before: a file with the same CurseForge ID stays, a new one is downloaded, one that is gone is removed. Nothing in the instance changes yet. `release` is the record of the release without its files and overrides, `resolved` says where each listed file comes from: a required file nobody resolved fails the plan, one that ships disabled is skipped, and one no source serves is manual. `repair` is set for a full check: every file is hashed and counted into it, and every override goes back to what the pack ships. What the sources say about the projects of the files goes into `cache`.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the parts of a release each caller holds separately, a struct would be built for one call"
-)]
+/// Compares a release in a zip of CurseForge's export format with what the launcher put into the instance before: a file with the same CurseForge ID stays, a new one is downloaded, one that is gone is removed. Nothing in the instance changes yet. `release` is the record of the release without its files and overrides, `resolved` says where each listed file comes from: a required file nobody resolved fails the plan, one that ships disabled is skipped, and one no source serves is manual. A repair is a full check: every file is hashed and counted into the progress, and every override goes back to what the pack ships. What the sources say about the projects of the files goes into the cache.
 pub(crate) async fn plan_zip(
-    instance: &Path,
+    planning: Planning<'_>,
     zip: &Path,
     shipped_manifest: Vec<u8>,
     mut manifest: Manifest,
     release: PackRecord,
     resolved: PackFiles,
-    repair: Option<&Progress>,
-    cache: &ProjectCache,
 ) -> Result<PackPlan, InstallError> {
+    let Planning {
+        instance, cache, ..
+    } = planning;
+    let repair = planning.repair_progress();
     let mut listed = HashSet::new();
     manifest.files.retain(|file| listed.insert(file.file_id));
     cache.remember_files(&resolved).await;
@@ -162,44 +160,9 @@ async fn wanted_files<'a>(
             sha1: sha1(&file.sha1)?,
         };
         if let Some(replacement) = choice.and_then(|choice| choice.replaced_by) {
-            let chosen = InstalledFile {
-                path: content_path(file.folder, &replacement.file_name, enabled)?,
-                size: replacement.size,
-                sha1: replacement.sha1,
-            };
-            let pack_wins = replacement.pack_file_id != file.file_id
-                && replacement
-                    .file_id
-                    .parse::<u64>()
-                    .is_ok_and(|chosen_id| chosen_id <= file.file_id);
-            let in_place = is_in_place(&placed_at(instance, &chosen.path, &chosen)).await
-                || is_in_place(&placed_at(instance, &toggled(&chosen.path), &chosen)).await;
-            if pack_wins {
-                log::info!(
-                    "release {} ships {} as file {}, which takes the place of the chosen file {}",
-                    release.version,
-                    file.file_name,
-                    file.file_id,
-                    replacement.file_id
-                );
-                custom.replaced.push(crate::pack::Replaced {
-                    name: named(file),
-                    path: chosen.path.clone(),
-                });
-            } else if !in_place {
-                log::warn!(
-                    "the chosen file {} is gone, the pack's file {} takes its place",
-                    chosen.path,
-                    file.file_name
-                );
-            } else {
+            let chosen = chosen_file(instance, file, replacement, enabled, release, custom).await?;
+            if let Some(chosen) = chosen {
                 target = chosen;
-            }
-            if pack_wins || !in_place {
-                custom.added.choose(Some(project), file.file_id, |choice| {
-                    choice.replaced_by = None;
-                });
-                custom.changed = true;
             }
         }
         if !paths.insert(key(&target.path)) {
@@ -225,6 +188,56 @@ async fn wanted_files<'a>(
         });
     }
     Ok(wanted)
+}
+
+async fn chosen_file(
+    instance: &Path,
+    file: &PackFile,
+    replacement: Replacement,
+    enabled: bool,
+    release: &PackRecord,
+    custom: &mut Custom,
+) -> Result<Option<InstalledFile>, InstallError> {
+    let chosen = InstalledFile {
+        path: content_path(file.folder, &replacement.file_name, enabled)?,
+        size: replacement.size,
+        sha1: replacement.sha1,
+    };
+    let pack_wins = replacement.pack_file_id != file.file_id
+        && replacement
+            .file_id
+            .parse::<u64>()
+            .is_ok_and(|chosen_id| chosen_id <= file.file_id);
+    let in_place = is_in_place(&placed_at(instance, &chosen.path, &chosen)).await
+        || is_in_place(&placed_at(instance, &toggled(&chosen.path), &chosen)).await;
+    if !pack_wins && in_place {
+        return Ok(Some(chosen));
+    }
+    if pack_wins {
+        log::info!(
+            "release {} ships {} as file {}, which takes the place of the chosen file {}",
+            release.version,
+            file.file_name,
+            file.file_id,
+            replacement.file_id
+        );
+        custom.replaced.push(crate::pack::Replaced {
+            name: named(file),
+            path: chosen.path,
+        });
+    } else {
+        log::warn!(
+            "the chosen file {} is gone, the pack's file {} takes its place",
+            chosen.path,
+            file.file_name
+        );
+    }
+    let project = ProjectKey::curseforge(file.project_id);
+    custom.added.choose(Some(project), file.file_id, |choice| {
+        choice.replaced_by = None;
+    });
+    custom.changed = true;
+    Ok(None)
 }
 
 async fn take_custom_files(

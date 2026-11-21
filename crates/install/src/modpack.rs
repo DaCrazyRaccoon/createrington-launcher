@@ -12,7 +12,7 @@ use crate::{
     loader::GameVersion,
     manage, mrpack,
     pack::{self, InstallOutcome, PackRecord},
-    plan::{self, PackPlan},
+    plan::{self, PackPlan, Planning},
     progress::Progress,
     runtime::{is_ready, Held, Plans},
 };
@@ -212,17 +212,8 @@ impl<'a> Modpack<'a> {
             .runtime()
             .prepare(&shared, &game, java, progress, repair)
             .await?;
-        let pack = plan::plan_release(
-            instance,
-            &installer.shared.downloader,
-            source,
-            &pack,
-            kept.is_some(),
-            progress,
-            repair,
-            &installer.shared.cache,
-        )
-        .await?;
+        let planning = self.planning(progress, repair);
+        let pack = plan::plan_release(planning, source, &pack, kept.is_some()).await?;
         self.install_planned(lock, plans, pack, progress).await
     }
 
@@ -434,8 +425,8 @@ impl<'a> Modpack<'a> {
             .runtime()
             .prepare(&shared, &game, None, progress, repair)
             .await?;
-        let checked = repair.then_some(progress);
-        let pack = self.plan_pack_file(app, kept, keeps, checked).await?;
+        let planning = self.planning(progress, repair);
+        let pack = self.plan_pack_file(app, kept, keeps, planning).await?;
         self.install_planned(lock, plans, pack, progress).await
     }
 
@@ -469,10 +460,10 @@ impl<'a> Modpack<'a> {
         app: &impl AppContent,
         kept: KeptPack,
         keeps: bool,
-        repair: Option<&Progress>,
+        planning: Planning<'_>,
     ) -> Result<PackPlan, InstallError> {
         let installer = self.installer;
-        let instance = installer.instance.folder();
+        let instance = planning.instance;
         match kept {
             KeptPack::Modrinth(index) => {
                 let mut listing = mrpack::listing(
@@ -482,7 +473,7 @@ impl<'a> Modpack<'a> {
                 )
                 .await?;
                 listing.record.kept = keeps;
-                plan::plan_listed(instance, listing, repair).await
+                plan::plan_listed(instance, listing, planning.repair_progress()).await
             }
             KeptPack::Curseforge(manifest) => {
                 let curseforge = installer.curseforge(app);
@@ -495,17 +486,29 @@ impl<'a> Modpack<'a> {
                 let mut release = PackRecord::of_pack_file(manifest.version(), &manifest.game);
                 release.kept = keeps;
                 plan::plan_zip(
-                    instance,
+                    planning,
                     &instance.join(cfpack::PACK_ZIP),
                     manifest.shipped,
                     manifest.manifest,
                     release,
                     resolved,
-                    repair,
-                    &installer.shared.cache,
                 )
                 .await
             }
+        }
+    }
+
+    fn planning<'p>(self, progress: &'p Progress, repair: bool) -> Planning<'p>
+    where
+        'a: 'p,
+    {
+        let installer = self.installer;
+        Planning {
+            instance: installer.instance.folder(),
+            downloader: &installer.shared.downloader,
+            cache: &installer.shared.cache,
+            progress,
+            repair,
         }
     }
 

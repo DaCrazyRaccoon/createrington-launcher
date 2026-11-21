@@ -237,14 +237,16 @@ async fn update_stages_only_the_overrides_it_writes_and_brings_back_one_that_wen
     let downloader = Downloader::for_tests();
     let progress = Progress::new();
     let plan = plan_release(
-        &instance,
-        &downloader,
+        Planning {
+            instance: &instance,
+            downloader: &downloader,
+            cache: &cache(),
+            progress: &Progress::new(),
+            repair: false,
+        },
         &source,
         &source.pack(),
         false,
-        &Progress::new(),
-        false,
-        &cache(),
     )
     .await
     .unwrap();
@@ -358,14 +360,16 @@ async fn update_stopped_before_the_swap_leaves_the_installed_release_as_it_was()
     let source = next(&site, &files, OVERRIDES);
     let downloader = Downloader::for_tests();
     let update = plan_release(
-        &instance,
-        &downloader,
+        Planning {
+            instance: &instance,
+            downloader: &downloader,
+            cache: &cache(),
+            progress: &Progress::new(),
+            repair: false,
+        },
         &source,
         &source.pack(),
         false,
-        &Progress::new(),
-        false,
-        &cache(),
     )
     .await
     .unwrap();

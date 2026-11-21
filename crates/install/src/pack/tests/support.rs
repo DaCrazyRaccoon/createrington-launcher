@@ -435,14 +435,16 @@ pub(crate) async fn install(
 ) -> Result<(), InstallError> {
     let downloader = Downloader::for_tests();
     let plan = plan_release(
-        instance,
-        &downloader,
+        Planning {
+            instance,
+            downloader: &downloader,
+            cache: &cache(),
+            progress: &Progress::new(),
+            repair: false,
+        },
         source,
         &source.pack(),
         false,
-        &Progress::new(),
-        false,
-        &cache(),
     )
     .await?;
     progress.expect(plan.size());

@@ -6,14 +6,16 @@ async fn repair(instance: &Path, source: &FakeSource) -> Result<ProgressSnapshot
     let downloader = Downloader::for_tests();
     let progress = Progress::new();
     let plan = plan_release(
-        instance,
-        &downloader,
+        Planning {
+            instance,
+            downloader: &downloader,
+            cache: &cache(),
+            progress: &progress,
+            repair: true,
+        },
         source,
         &source.pack(),
         false,
-        &progress,
-        true,
-        &cache(),
     )
     .await?;
     let checked = progress.snapshot();

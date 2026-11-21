@@ -64,14 +64,16 @@ async fn install_pack(instance: &Path, site: &Site) -> PackRecord {
     let downloader = Downloader::for_tests();
     let progress = Progress::new();
     let plan = plan::plan_release(
-        instance,
-        &downloader,
+        plan::Planning {
+            instance,
+            downloader: &downloader,
+            cache: &pack::tests::cache(),
+            progress: &Progress::new(),
+            repair: false,
+        },
         &source,
         &source.pack(),
         false,
-        &Progress::new(),
-        false,
-        &pack::tests::cache(),
     )
     .await
     .unwrap();
