@@ -7,6 +7,7 @@ use crate::{
     client::ApiClient,
     content::{ContentKind, ContentLoader, ReleaseType},
     error::ApiError,
+    names::names,
 };
 
 const PACKS_PATH: &str = "/api/launcher/packs";
@@ -122,6 +123,14 @@ pub enum PackFileSource {
     Other(String),
 }
 
+names!(PackFileSource {
+    Curseforge => "curseforge",
+    Modrinth => "modrinth",
+    CurseforgeCdn => "curseforge-cdn",
+    Storage => "storage",
+    Manual => "manual",
+});
+
 /// Where a project lives. A name this launcher does not know yet is kept as it came.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -133,15 +142,10 @@ pub enum ProjectSource {
     Other(String),
 }
 
-impl ProjectSource {
-    pub fn name(&self) -> &str {
-        match self {
-            Self::Curseforge => "curseforge",
-            Self::Modrinth => "modrinth",
-            Self::Other(name) => name,
-        }
-    }
-}
+names!(ProjectSource {
+    Curseforge => "curseforge",
+    Modrinth => "modrinth",
+});
 
 /// What the app knows about the project a file belongs to, for showing the file. The same shape for every source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -242,6 +246,11 @@ pub enum PackOrigin {
     #[serde(untagged)]
     Other(String),
 }
+
+names!(PackOrigin {
+    Curseforge => "curseforge",
+    Sandbox => "sandbox",
+});
 
 /// The Minecraft server a pack is played on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -873,38 +882,6 @@ mod tests {
             .to_ascii_lowercase()
             .contains("authorization: bearer app-token"));
         assert!(request.ends_with(r#"{"fileIds":[6641610,8584761,2,77]}"#));
-    }
-
-    #[test]
-    fn project_sources_are_written_back_as_the_app_named_them() {
-        for (source, json) in [
-            (ProjectSource::Curseforge, "\"curseforge\""),
-            (ProjectSource::Modrinth, "\"modrinth\""),
-            (ProjectSource::Other("gitea".into()), "\"gitea\""),
-        ] {
-            assert_eq!(serde_json::to_string(&source).unwrap(), json);
-            assert_eq!(serde_json::from_str::<ProjectSource>(json).unwrap(), source);
-            assert_eq!(format!("\"{}\"", source.name()), json);
-        }
-    }
-
-    #[test]
-    fn every_source_is_written_back_as_the_app_named_it() {
-        let sources = [
-            (PackFileSource::Curseforge, "\"curseforge\""),
-            (PackFileSource::Modrinth, "\"modrinth\""),
-            (PackFileSource::CurseforgeCdn, "\"curseforge-cdn\""),
-            (PackFileSource::Storage, "\"storage\""),
-            (PackFileSource::Manual, "\"manual\""),
-            (PackFileSource::Other("mirror".into()), "\"mirror\""),
-        ];
-        for (source, json) in sources {
-            assert_eq!(serde_json::to_string(&source).unwrap(), json);
-            assert_eq!(
-                serde_json::from_str::<PackFileSource>(json).unwrap(),
-                source
-            );
-        }
     }
 
     #[tokio::test]

@@ -9,7 +9,7 @@ use crate::{
     sqlite::now,
 };
 
-use super::{joined_ids, listed_ids, source_named, ProjectCache};
+use super::{joined_ids, listed_ids, ProjectCache};
 
 const REMEMBER_HASHES: &str = "INSERT OR REPLACE INTO hashes
     (instance, path, size, modified, sha1, fingerprint, seen_at)
@@ -216,7 +216,7 @@ impl ProjectCache {
                         let seen_at: i64 = row.get(4)?;
                         let identified = match (source, project_id, file_id) {
                             (Some(source), Some(project_id), Some(file_id)) => Some(Identified {
-                                source: source_named(source),
+                                source: ProjectSource::named(&source),
                                 project_id,
                                 file_id,
                             }),
@@ -228,7 +228,7 @@ impl ProjectCache {
                             unknown_on: unknown_on
                                 .split(',')
                                 .filter(|name| !name.is_empty())
-                                .map(|name| source_named(name.to_owned()))
+                                .map(ProjectSource::named)
                                 .collect(),
                             seen_at: u64::try_from(seen_at).unwrap_or_default(),
                         })
