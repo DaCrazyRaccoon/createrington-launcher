@@ -1,5 +1,6 @@
 use std::io;
 
+use launcher_core::causes::with_causes;
 use launcher_install::{InstallError, InstallFailureKind};
 use serde::Serialize;
 
@@ -51,10 +52,7 @@ pub struct ImportFailure {
 
 impl From<ImportError> for ImportFailure {
     fn from(error: ImportError) -> Self {
-        match &error {
-            ImportError::Unreadable { source, .. } => log::warn!("{error}: {source}"),
-            ImportError::Gone | ImportError::Install(_) => log::warn!("{error}"),
-        }
+        log::warn!("{}", with_causes(&error));
         Self {
             kind: error.kind(),
             message: error.to_string(),

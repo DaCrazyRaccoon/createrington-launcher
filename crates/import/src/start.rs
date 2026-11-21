@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use launcher_api::{PackOffer, ProjectSource};
 use launcher_content::ContentSource;
+use launcher_core::files::blocking_or_none;
 use launcher_install::{
     is_world_open, Carry, InstallError, Installers, Instance, InstanceProject, Instances,
 };
@@ -103,7 +104,7 @@ async fn entries_of(found: &Found, kinds: &[Kind]) -> Result<Vec<String>, Import
 
 async fn is_any_world_open(folder: &Path) -> bool {
     let folder = folder.to_owned();
-    tokio::task::spawn_blocking(move || {
+    blocking_or_none("the look for an open world to import", move || {
         worlds_in(&folder)
             .iter()
             .any(|world| is_world_open(&folder.join("saves").join(world)))
