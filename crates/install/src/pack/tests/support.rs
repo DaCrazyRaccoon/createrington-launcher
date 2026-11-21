@@ -80,10 +80,6 @@ impl PackSource for FakeSource {
 /// The file as the app's content endpoints would answer it.
 pub(crate) fn content_file_of(file: &PackFile) -> ContentFile {
     ContentFile {
-        source: ProjectSource::Curseforge,
-        project_id: file.project_id.to_string(),
-        id: file.file_id.to_string(),
-        file_name: file.file_name.clone(),
         size: file.size,
         sha1: file.sha1.clone(),
         page_url: file
@@ -94,15 +90,14 @@ pub(crate) fn content_file_of(file: &PackFile) -> ContentFile {
             served_by: file.source.clone().unwrap_or(PackFileSource::Curseforge),
             url: file.url.clone(),
         },
-        display_name: file.file_name.clone(),
-        version: None,
-        release_type: ReleaseType::Release,
-        published_at: None,
         game_versions: vec!["1.21.1".into()],
         loaders: vec![ContentLoader::Neoforge],
-        dependencies: Vec::new(),
-        downloads: None,
-        changelog: None,
+        ..content_file(
+            ProjectSource::Curseforge,
+            &file.project_id.to_string(),
+            &file.file_id.to_string(),
+            &file.file_name,
+        )
     }
 }
 
@@ -331,42 +326,27 @@ pub(crate) fn publish_pack(
                 url: file.served.then(|| site.url(&page)),
                 page_url: None,
                 project: Some(Project {
-                    source: ProjectSource::Curseforge,
-                    id: (file.id + 1000).to_string(),
-                    slug: file
-                        .name
-                        .trim_end_matches(".jar")
-                        .trim_end_matches(".zip")
-                        .to_owned(),
-                    kind: launcher_api::ContentKind::named(match file.folder {
-                        PackFolder::Mods => "mod",
-                        PackFolder::Resourcepacks => "resourcepack",
-                        PackFolder::Shaderpacks => "shader",
-                    }),
                     name: format!("Project {}", file.name),
-                    summary: None,
                     author: Some("author".into()),
                     icon_url: Some(format!("https://media.example/{}.png", file.id)),
                     url: format!("https://www.curseforge.com/minecraft/mc-mods/{}", file.id),
-                    latest_files: Vec::new(),
+                    ..project(
+                        ProjectSource::Curseforge,
+                        &(file.id + 1000).to_string(),
+                        file.name.trim_end_matches(".jar").trim_end_matches(".zip"),
+                        launcher_api::ContentKind::named(match file.folder {
+                            PackFolder::Mods => "mod",
+                            PackFolder::Resourcepacks => "resourcepack",
+                            PackFolder::Shaderpacks => "shader",
+                        }),
+                    )
                 }),
             }
         })
         .collect();
     let source = FakeSource {
         pack: Mutex::new(Pack {
-            project: Some(Project {
-                source: ProjectSource::Curseforge,
-                id: "995001".into(),
-                slug: "createrington-pack".into(),
-                kind: launcher_api::ContentKind::named("modpack"),
-                name: "Createrington Pack".into(),
-                summary: Some("A synthetic test pack".into()),
-                author: Some("author".into()),
-                icon_url: Some("https://media.example/pack.png".into()),
-                url: "https://www.curseforge.com/minecraft/modpacks/createrington-pack".into(),
-                latest_files: Vec::new(),
-            }),
+            project: Some(pack_project("Createrington Pack")),
             version: "1.3.3".into(),
             minecraft_version: minecraft.to_owned(),
             mod_loader: PackLoader {

@@ -69,16 +69,17 @@ async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
     .unwrap();
     std::fs::write(folder.join("mods/sodium.jar"), b"sodium").unwrap();
     let sodium = Project {
-        source: ProjectSource::Modrinth,
-        id: "AANobbMI".into(),
-        slug: "sodium".into(),
-        kind: ContentKind::Mod,
         name: "Sodium".into(),
         summary: Some("Fast".into()),
         author: Some("jellysquid3".into()),
         icon_url: Some("https://cdn.modrinth.com/sodium.png".into()),
         url: "https://modrinth.com/mod/sodium".into(),
-        latest_files: Vec::new(),
+        ..project(
+            ProjectSource::Modrinth,
+            "AANobbMI",
+            "sodium",
+            ContentKind::Mod,
+        )
     };
     content::write_added(
         folder,

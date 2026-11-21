@@ -113,7 +113,10 @@ pub(crate) mod testing {
         pin::Pin,
     };
 
-    use launcher_api::{AppSession, Build};
+    use launcher_api::{
+        AppSession, Build, ContentDependency, ContentDownload, ContentFile, ContentKind,
+        PackFileSource, Project, ProjectSource, ReleaseType,
+    };
     pub(crate) use launcher_testing::Site;
 
     /// Nobody is signed in at the app.
@@ -134,6 +137,90 @@ pub(crate) mod testing {
             version: "0.2.0".into(),
             platform: "windows-x86_64".into(),
         }
+    }
+
+    /// A project named after its `slug` that says nothing else about itself. A test sets what it reads on top, with struct update.
+    pub(crate) fn project(
+        source: ProjectSource,
+        id: &str,
+        slug: &str,
+        kind: ContentKind,
+    ) -> Project {
+        Project {
+            source,
+            id: id.into(),
+            slug: slug.into(),
+            kind,
+            name: slug.into(),
+            summary: None,
+            author: None,
+            icon_url: None,
+            url: String::new(),
+            latest_files: Vec::new(),
+        }
+    }
+
+    /// The project the fake pack of the tests is published as, under `name`.
+    pub(crate) fn pack_project(name: &str) -> Project {
+        Project {
+            name: name.into(),
+            summary: Some("A synthetic test pack".into()),
+            author: Some("author".into()),
+            icon_url: Some("https://media.example/pack.png".into()),
+            url: "https://www.curseforge.com/minecraft/modpacks/createrington-pack".into(),
+            ..project(
+                ProjectSource::Curseforge,
+                "995001",
+                "createrington-pack",
+                ContentKind::named("modpack"),
+            )
+        }
+    }
+
+    /// A release file shown under its file name that says nothing else about itself: no size, no hash, no page, nobody serves it. A test sets what it reads on top, with struct update.
+    pub(crate) fn content_file(
+        source: ProjectSource,
+        project_id: &str,
+        id: &str,
+        file_name: &str,
+    ) -> ContentFile {
+        ContentFile {
+            source,
+            project_id: project_id.into(),
+            id: id.into(),
+            file_name: file_name.into(),
+            size: 0,
+            sha1: String::new(),
+            page_url: String::new(),
+            download: ContentDownload {
+                served_by: PackFileSource::Manual,
+                url: None,
+            },
+            display_name: file_name.into(),
+            version: None,
+            release_type: ReleaseType::Release,
+            published_at: None,
+            game_versions: Vec::new(),
+            loaders: Vec::new(),
+            dependencies: Vec::new(),
+            downloads: None,
+            changelog: None,
+        }
+    }
+
+    /// What a file depends on: each project of `source` by its id, and whether it is required.
+    pub(crate) fn dependencies_on(
+        source: &ProjectSource,
+        projects: &[(&str, bool)],
+    ) -> Vec<ContentDependency> {
+        projects
+            .iter()
+            .map(|(project_id, required)| ContentDependency {
+                source: source.clone(),
+                project_id: (*project_id).into(),
+                required: *required,
+            })
+            .collect()
     }
 
     pub(crate) fn archive_of(entries: &[(&str, &[u8])]) -> Vec<u8> {

@@ -28,16 +28,10 @@ impl FakeContent {
 
     pub(crate) fn project(mut self, id: &str, slug: &str, kind: ContentKind) -> Self {
         self.projects.push(Project {
-            source: self.site.clone(),
-            id: id.into(),
-            slug: slug.into(),
-            kind,
             name: format!("Project {slug}"),
-            summary: None,
             author: Some("author".into()),
-            icon_url: None,
             url: format!("https://site.example/{slug}"),
-            latest_files: Vec::new(),
+            ..project(self.site.clone(), id, slug, kind)
         });
         self
     }
@@ -91,10 +85,6 @@ impl FakeContent {
         }
         let bytes = contents.unwrap_or(b"unserved");
         self.files.push(ContentFile {
-            source: self.site.clone(),
-            project_id: project_id.into(),
-            id: id.into(),
-            file_name: name.into(),
             size: bytes.len() as u64,
             sha1: Sha1::of(bytes).to_string(),
             page_url: format!("https://site.example/files/{id}"),
@@ -105,22 +95,10 @@ impl FakeContent {
                 },
                 url: contents.map(|_| site.url(&page)),
             },
-            display_name: name.into(),
-            version: None,
-            release_type: ReleaseType::Release,
-            published_at: None,
             game_versions: vec!["1.21.1".into()],
             loaders: vec![ContentLoader::Neoforge],
-            dependencies: dependencies
-                .iter()
-                .map(|(project_id, required)| ContentDependency {
-                    source: self.site.clone(),
-                    project_id: (*project_id).into(),
-                    required: *required,
-                })
-                .collect(),
-            downloads: None,
-            changelog: None,
+            dependencies: dependencies_on(&self.site, dependencies),
+            ..content_file(self.site.clone(), project_id, id, name)
         });
         self
     }

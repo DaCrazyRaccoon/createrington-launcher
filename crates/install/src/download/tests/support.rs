@@ -129,23 +129,11 @@ pub(crate) fn content_file(
         _ => ProjectSource::Curseforge,
     };
     ContentFile {
-        source,
-        project_id: "p".into(),
-        id: "f".into(),
-        file_name: name.into(),
         size: name.len() as u64,
         sha1: sha1.into(),
         page_url: "https://example.com/p/files/f".into(),
         download: ContentDownload { served_by, url },
-        display_name: name.into(),
-        version: None,
-        release_type: ReleaseType::Release,
-        published_at: None,
-        game_versions: Vec::new(),
-        loaders: Vec::new(),
-        dependencies: Vec::new(),
-        downloads: None,
-        changelog: None,
+        ..testing::content_file(source, "p", "f", name)
     }
 }
 

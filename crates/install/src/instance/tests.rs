@@ -2,6 +2,7 @@ use launcher_testing::Scratch;
 use serde_json::{json, Value};
 
 use super::*;
+use crate::testing::pack_project;
 
 fn file_of(folder: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(folder.join(INSTANCE_FILE)).unwrap()).unwrap()
@@ -14,6 +15,28 @@ fn folders(root: &Path) -> Vec<String> {
         .collect();
     names.sort();
     names
+}
+
+/// Writes the instance file of `folder` by hand, as no launcher of today does: format 1, named and identified after the folder, Createrington's, of the dev channel, made at a fixed moment. Each field of `changed` replaces the one of that name or is added.
+pub(crate) fn write_instance_file(folder: &Path, changed: Value) {
+    std::fs::create_dir_all(folder).unwrap();
+    let name = folder.file_name().unwrap().to_string_lossy();
+    let mut stored = json!({
+        "format": 1,
+        "id": name,
+        "name": name,
+        "channel": "dev",
+        "origin": { "source": "createrington" },
+        "createdAt": 1_790_000_000,
+    });
+    for (field, value) in changed.as_object().unwrap() {
+        stored[field] = value.clone();
+    }
+    std::fs::write(
+        folder.join(INSTANCE_FILE),
+        serde_json::to_vec(&stored).unwrap(),
+    )
+    .unwrap();
 }
 
 /// The one instance of the dev channel in `root`, in a folder the player gave a name of their own.
@@ -49,21 +72,6 @@ pub(crate) async fn another_instance(root: &Path, name: &str) -> Instance {
         .unwrap()
 }
 
-fn project(name: &str) -> Project {
-    Project {
-        source: launcher_api::ProjectSource::Curseforge,
-        id: "995001".into(),
-        slug: "createrington-pack".into(),
-        kind: launcher_api::ContentKind::named("modpack"),
-        name: name.into(),
-        summary: Some("A synthetic test pack".into()),
-        author: Some("author".into()),
-        icon_url: Some("https://media.example/pack.png".into()),
-        url: "https://www.curseforge.com/minecraft/modpacks/createrington-pack".into(),
-        latest_files: Vec::new(),
-    }
-}
-
 #[tokio::test]
 async fn an_instance_is_named_after_the_project_it_is_described_with() {
     let root = Scratch::new("instance-describe");
@@ -71,7 +79,7 @@ async fn an_instance_is_named_after_the_project_it_is_described_with() {
     let first = instances.list().await.unwrap().remove(0);
     assert_eq!(first.project, None);
     assert_eq!(file_of(first.folder()).get("project"), None);
-    let pack = project(" Createrington Pack ");
+    let pack = pack_project(" Createrington Pack ");
 
     assert!(first.describe(&pack).await.unwrap());
     assert!(!first.describe(&pack).await.unwrap());
@@ -94,7 +102,7 @@ async fn an_instance_is_named_after_the_project_it_is_described_with() {
         file_of(first.folder())["project"]
     );
 
-    let renamed = project("Createrington Pack: Reloaded");
+    let renamed = pack_project("Createrington Pack: Reloaded");
     assert!(described.describe(&renamed).await.unwrap());
     assert_eq!(
         instances.find(&first.id).await.unwrap().name,
@@ -110,7 +118,7 @@ async fn a_project_without_a_name_or_an_icon_leaves_the_instance_its_own() {
     let first = instances.list().await.unwrap().remove(0);
     let bare = Project {
         icon_url: Some(String::new()),
-        ..project("  ")
+        ..pack_project("  ")
     };
 
     assert!(first.describe(&bare).await.unwrap());
@@ -129,21 +137,14 @@ async fn an_instance_whose_stored_project_cannot_be_read_is_still_that_instance(
         .into_iter()
         .enumerate()
     {
-        std::fs::create_dir_all(&folder).unwrap();
-        let stored = json!({
-            "format": 1,
-            "id": "described-before",
-            "name": "Createrington Pack",
-            "channel": "dev",
-            "origin": { "source": "createrington" },
-            "createdAt": 1_790_000_000,
-            "project": unreadable,
-        });
-        std::fs::write(
-            folder.join(INSTANCE_FILE),
-            serde_json::to_vec(&stored).unwrap(),
-        )
-        .unwrap();
+        write_instance_file(
+            &folder,
+            json!({
+                "id": "described-before",
+                "name": "Createrington Pack",
+                "project": unreadable,
+            }),
+        );
         let instances = Instances::new(&root, Channel::Dev);
 
         let listed = instances.list().await.unwrap();
@@ -155,7 +156,7 @@ async fn an_instance_whose_stored_project_cannot_be_read_is_still_that_instance(
         assert_eq!(folders(&root), ["Createrington Pack"]);
 
         assert!(listed[0]
-            .describe(&project("Createrington Pack"))
+            .describe(&pack_project("Createrington Pack"))
             .await
             .unwrap());
         let healed = instances.find(&listed[0].id).await.unwrap();
@@ -168,23 +169,8 @@ async fn an_instance_from_before_packs_had_names_is_the_main_pack() {
     let root = Scratch::new("instance-slug");
     let folder = |name: &str| root.join("instances").join(name);
     for (name, slug) in [("Old", None), ("Test", Some("test-server"))] {
-        std::fs::create_dir_all(folder(name)).unwrap();
-        let mut stored = json!({
-            "format": 1,
-            "id": name,
-            "name": name,
-            "channel": "dev",
-            "origin": { "source": "createrington" },
-            "createdAt": 1_790_000_000,
-        });
-        if let Some(slug) = slug {
-            stored["slug"] = json!(slug);
-        }
-        std::fs::write(
-            folder(name).join(INSTANCE_FILE),
-            serde_json::to_vec(&stored).unwrap(),
-        )
-        .unwrap();
+        let slug = slug.map_or(json!({}), |slug| json!({ "slug": slug }));
+        write_instance_file(&folder(name), slug);
     }
     let instances = Instances::new(&root, Channel::Dev);
 
@@ -193,7 +179,10 @@ async fn an_instance_from_before_packs_had_names_is_the_main_pack() {
     let slugs: Vec<_> = listed.iter().map(Instance::pack_slug).collect();
     assert_eq!(slugs, [Some("createrington"), Some("test-server")]);
     let old = &listed[0];
-    assert!(old.describe(&project("Createrington Pack")).await.unwrap());
+    assert!(old
+        .describe(&pack_project("Createrington Pack"))
+        .await
+        .unwrap());
     assert_eq!(file_of(old.folder())["slug"], json!("createrington"));
     assert_eq!(
         instances.find(&listed[1].id).await.unwrap().pack_slug(),
@@ -239,7 +228,7 @@ async fn a_pack_gets_an_instance_of_its_own_once() {
 async fn a_new_instance_of_a_pack_is_named_after_its_project() {
     let root = Scratch::new("instance-of-pack-project");
     let instances = Instances::new(&root, Channel::Dev);
-    let pack = project("Createrington Test: Snapshot");
+    let pack = pack_project("Createrington Test: Snapshot");
 
     let test = instances
         .of_pack(
@@ -443,27 +432,20 @@ async fn an_empty_folder_of_that_name_is_taken_over() {
 
 fn waiting(root: &Path, folder: &str, format: u32) -> PathBuf {
     let folder = root.join("instances").join(folder);
-    std::fs::create_dir_all(&folder).unwrap();
-    let stored = json!({
-        "format": format,
-        "id": folder.file_name().unwrap().to_string_lossy(),
-        "name": "Createrington Pack",
-        "channel": "dev",
-        "origin": { "source": "createrington" },
-        "createdAt": 1_790_000_000,
-        "project": {
+    write_instance_file(
+        &folder,
+        json!({
+            "format": format,
             "name": "Createrington Pack",
-            "summary": null,
-            "iconUrl": null,
-            "url": "https://www.curseforge.com/minecraft/modpacks/createrington-pack",
-        },
-        "unnamedFolder": true,
-    });
-    std::fs::write(
-        folder.join(INSTANCE_FILE),
-        serde_json::to_vec(&stored).unwrap(),
-    )
-    .unwrap();
+            "project": {
+                "name": "Createrington Pack",
+                "summary": null,
+                "iconUrl": null,
+                "url": "https://www.curseforge.com/minecraft/modpacks/createrington-pack",
+            },
+            "unnamedFolder": true,
+        }),
+    );
     folder
 }
 
@@ -477,7 +459,7 @@ async fn the_folder_of_the_first_instance_is_named_after_its_modpack_once() {
     assert_eq!(named_now().await.unwrap(), Named::NotYet);
     assert_eq!(folders(&root), ["Createrington"]);
 
-    let pack = project("Createrington Rails 'n Sails");
+    let pack = pack_project("Createrington Rails 'n Sails");
     first.describe(&pack).await.unwrap();
     assert_eq!(named_now().await.unwrap(), Named::Moved);
 
@@ -492,7 +474,7 @@ async fn the_folder_of_the_first_instance_is_named_after_its_modpack_once() {
     assert_eq!(folders(&root), ["Createrington Rails 'n Sails"]);
 
     named
-        .describe(&project("Createrington Skies"))
+        .describe(&pack_project("Createrington Skies"))
         .await
         .unwrap();
     assert_eq!(named_now().await.unwrap(), Named::InPlace);
@@ -508,7 +490,10 @@ async fn a_folder_that_has_the_name_of_the_modpack_already_stays_and_waits_no_lo
     let root = Scratch::new("instance-name-same");
     let instances = Instances::new(&root, Channel::Dev);
     let first = instances.list().await.unwrap().remove(0);
-    first.describe(&project("createrington")).await.unwrap();
+    first
+        .describe(&pack_project("createrington"))
+        .await
+        .unwrap();
 
     let named = instances.name_folder(&first.id).await.unwrap();
 
@@ -524,7 +509,7 @@ async fn a_folder_that_is_kept_waits_no_longer_and_is_never_moved() {
     let root = Scratch::new("instance-keep-folder");
     let instances = Instances::new(&root, Channel::Dev);
     let first = instances.list().await.unwrap().remove(0);
-    let pack = project("Createrington Pack");
+    let pack = pack_project("Createrington Pack");
     first.describe(&pack).await.unwrap();
 
     assert!(first.keep_folder().await.unwrap());
@@ -561,7 +546,9 @@ async fn a_folder_whose_name_is_taken_gets_a_number() {
 async fn an_instance_that_does_not_wait_for_a_name_is_never_moved() {
     let root = Scratch::new("instance-name-own");
     let own = first_instance(&root).await;
-    own.describe(&project("Createrington Pack")).await.unwrap();
+    own.describe(&pack_project("Createrington Pack"))
+        .await
+        .unwrap();
     let newer = waiting(&root, "newer", 2);
     let instances = Instances::new(&root, Channel::Dev);
     let listed = instances.list().await.unwrap();
@@ -661,18 +648,15 @@ async fn a_folder_that_vanishes_while_the_list_is_read_is_left_out() {
 async fn an_instance_of_a_newer_launcher_is_listed_and_left_as_it_is() {
     let root = Scratch::new("instance-newer");
     let folder = root.join("instances").join("Createrington");
-    std::fs::create_dir_all(&folder).unwrap();
-    let newer = json!({
-        "format": 2,
-        "id": "made-by-a-newer-launcher",
-        "name": "Createrington",
-        "channel": "dev",
-        "origin": { "source": "createrington" },
-        "createdAt": 1_790_000_000,
-        "somethingNew": true,
-    });
-    let written = serde_json::to_vec(&newer).unwrap();
-    std::fs::write(folder.join(INSTANCE_FILE), &written).unwrap();
+    write_instance_file(
+        &folder,
+        json!({
+            "format": 2,
+            "id": "made-by-a-newer-launcher",
+            "somethingNew": true,
+        }),
+    );
+    let written = std::fs::read(folder.join(INSTANCE_FILE)).unwrap();
 
     let listed = Instances::new(&root, Channel::Dev).list().await.unwrap();
 
@@ -722,7 +706,9 @@ async fn an_instance_file_that_cannot_be_read_is_an_error_and_stays_as_it_is() {
 
     let unreadable = [
         instance.hold_pack_version("newVers0").await,
-        instance.describe(&project("Fabulously Optimized")).await,
+        instance
+            .describe(&pack_project("Fabulously Optimized"))
+            .await,
         instance.keep_folder().await,
     ];
 
@@ -975,20 +961,14 @@ async fn a_modrinth_instance_keeps_its_ids_and_project_and_is_read_without_them(
     );
 
     let by_hand = root.join("instances").join("By Hand");
-    std::fs::create_dir_all(&by_hand).unwrap();
-    let stored = json!({
-        "format": 1,
-        "id": "by-hand",
-        "name": "By Hand",
-        "channel": "dev",
-        "origin": { "source": "modrinth" },
-        "createdAt": 1_790_000_000,
-    });
-    std::fs::write(
-        by_hand.join(INSTANCE_FILE),
-        serde_json::to_vec(&stored).unwrap(),
-    )
-    .unwrap();
+    write_instance_file(
+        &by_hand,
+        json!({
+            "id": "by-hand",
+            "name": "By Hand",
+            "origin": { "source": "modrinth" },
+        }),
+    );
 
     let listed = instances.list().await.unwrap();
 
@@ -1084,20 +1064,13 @@ async fn a_custom_instance_with_a_loader_this_launcher_does_not_install_is_refus
 async fn a_custom_instance_written_by_hand_is_read() {
     let root = Scratch::new("instance-custom-by-hand");
     let folder = root.join("instances").join("Vanilla 1.19");
-    std::fs::create_dir_all(&folder).unwrap();
-    let stored = json!({
-        "format": 1,
-        "id": "by-hand",
-        "name": "Vanilla 1.19",
-        "channel": "dev",
-        "origin": { "source": "custom", "minecraftVersion": "1.19", "loader": null },
-        "createdAt": 1_790_000_000,
-    });
-    std::fs::write(
-        folder.join(INSTANCE_FILE),
-        serde_json::to_vec(&stored).unwrap(),
-    )
-    .unwrap();
+    write_instance_file(
+        &folder,
+        json!({
+            "id": "by-hand",
+            "origin": { "source": "custom", "minecraftVersion": "1.19", "loader": null },
+        }),
+    );
 
     let listed = Instances::new(&root, Channel::Dev).list().await.unwrap();
 

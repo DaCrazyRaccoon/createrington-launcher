@@ -224,16 +224,14 @@ async fn instance_of_a_newer_launcher_is_refused_before_anything_is_asked_and_ca
     } = installers("installer-newer-instance").await;
     let source = pack(&site);
     let folder = root.join("instances/dev");
-    std::fs::create_dir_all(&folder).unwrap();
-    let newer = json!({
-        "format": 2,
-        "id": "made-by-a-newer-launcher",
-        "name": "Createrington",
-        "channel": "dev",
-        "origin": { "source": "createrington" },
-        "createdAt": 1_790_000_000,
-    });
-    std::fs::write(folder.join("instance.json"), newer.to_string()).unwrap();
+    write_instance_file(
+        &folder,
+        json!({
+            "format": 2,
+            "id": "made-by-a-newer-launcher",
+            "name": "Createrington",
+        }),
+    );
     let instances = Instances::new(&root, Channel::Dev);
     let instance = instances.list().await.unwrap().remove(0);
     let installer = installers.of(&instance);

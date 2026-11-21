@@ -4,7 +4,7 @@ use std::{
     time::Instant,
 };
 
-use launcher_api::{ContentDownload, PackFileSource, ProjectSource, ReleaseType};
+use launcher_api::{ContentDownload, PackFileSource, ProjectSource};
 use launcher_core::causes::with_causes;
 use launcher_testing::Scratch;
 use launcher_testing::{read_request, unreachable_url, until};
@@ -17,7 +17,7 @@ use super::*;
 use crate::{
     progress::{Progress, ProgressSnapshot},
     retry::RETRIES,
-    testing::{build, NoSession, Site},
+    testing::{self, build, NoSession, Site},
 };
 
 mod support;

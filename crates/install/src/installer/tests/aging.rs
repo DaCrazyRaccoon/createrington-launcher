@@ -194,16 +194,14 @@ async fn file_the_app_knows_no_project_for_is_asked_about_once_a_day() {
     let mut source = pack(&site);
     source.files[2].project = None;
     source.files[3].project = Some(Project {
-        source: ProjectSource::Modrinth,
-        id: "shader-on-modrinth".into(),
-        slug: "shader".into(),
-        kind: ContentKind::Shader,
         name: "Shader from Modrinth".into(),
-        summary: None,
-        author: None,
-        icon_url: None,
         url: "https://modrinth.com/shader/shader".into(),
-        latest_files: Vec::new(),
+        ..project(
+            ProjectSource::Modrinth,
+            "shader-on-modrinth",
+            "shader",
+            ContentKind::Shader,
+        )
     });
     let instance = first_instance(&root).await;
     installers
