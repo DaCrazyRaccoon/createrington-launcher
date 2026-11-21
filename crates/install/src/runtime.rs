@@ -90,20 +90,35 @@ impl<'a> Runtime<'a> {
         if !repair && is_ready(&shared, game).await? {
             return Ok(InstallOutcome::default());
         }
-        let lock = self.lock(&shared).await?;
-        if repair {
-            self.installer.update_step(Some(Step::Verify));
-            self.check(&shared, game, progress).await?;
-        } else {
-            self.installer.update_step(Some(Step::Prepare));
-        }
-        let plans = self.plan(&shared, game, expected_java, progress).await?;
+        let (lock, plans) = self
+            .prepare(&shared, game, expected_java, progress, repair)
+            .await?;
         self.installer.fits(plans.space()).await?;
         progress.expect(plans.size());
         let installed = self.execute(plans, &shared, progress).await;
         drop(lock);
         self.installer.told_when_full(installed, progress).await?;
         Ok(InstallOutcome::default())
+    }
+
+    /// Claims the lock on the shared folder, saying whose install is waited for meanwhile, and plans under it what `game` runs on and is not in place yet. With `repair`, every installed file is checked against its hash first, as `check` does. A loader installer the plan downloads counts into `progress`. `expected_java` is the Java the pack recommends, a cross-check only.
+    pub(crate) async fn prepare(
+        self,
+        shared: &Path,
+        game: &GameVersion,
+        expected_java: Option<u32>,
+        progress: &Progress,
+        repair: bool,
+    ) -> Result<(Held<'a>, Plans), InstallError> {
+        let lock = self.lock(shared).await?;
+        if repair {
+            self.installer.update_step(Some(Step::Verify));
+            self.check(shared, game, progress).await?;
+        } else {
+            self.installer.update_step(Some(Step::Prepare));
+        }
+        let plans = self.plan(shared, game, expected_java, progress).await?;
+        Ok((lock, plans))
     }
 
     /// Checks every installed file of what `game` runs on against its hash, counting them into `progress`.
@@ -129,8 +144,7 @@ impl<'a> Runtime<'a> {
         Ok(())
     }
 
-    /// Claims the lock on the shared folder, saying whose install is waited for meanwhile.
-    pub(crate) async fn lock(self, shared: &Path) -> Result<Held<'a>, InstallError> {
+    async fn lock(self, shared: &Path) -> Result<Held<'a>, InstallError> {
         let holding = &self.installer.shared.holding;
         let lock = SharedLock::claim(shared, || {
             let waiting = match holding.load(Ordering::Acquire) {
@@ -174,8 +188,7 @@ impl<'a> Runtime<'a> {
         Ok(())
     }
 
-    /// Plans what `game` runs on and is not in place yet. A loader installer this downloads counts into `progress`. `expected_java` is the Java the pack recommends, a cross-check only.
-    pub(crate) async fn plan(
+    async fn plan(
         self,
         shared: &Path,
         game: &GameVersion,

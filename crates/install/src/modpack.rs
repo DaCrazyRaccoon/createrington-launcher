@@ -1,6 +1,4 @@
-use std::path::Path;
-
-use launcher_api::{ApiError, AppContent, ErrorCode, PackSource};
+use launcher_api::{ApiError, AppContent, ErrorCode, Pack, PackSource};
 use launcher_core::causes::with_causes;
 
 use crate::{
@@ -14,9 +12,9 @@ use crate::{
     loader::GameVersion,
     manage, mrpack,
     pack::{self, InstallOutcome, PackRecord},
-    plan,
+    plan::{self, PackPlan},
     progress::Progress,
-    runtime::is_ready,
+    runtime::{is_ready, Held, Plans},
 };
 
 #[derive(Clone, Copy)]
@@ -42,12 +40,9 @@ impl<'a> Modpack<'a> {
         self,
         source: &(impl PackSource + AppContent),
     ) -> Result<InstallOutcome, InstallError> {
-        let (running, progress) = self.installer.begin(Stop::Possible)?;
-        let result = self
-            .installer
-            .unless_cancelled(self.run_then_carry(source, &progress, Wanted::Followed))
-            .await;
-        self.installer.finish(running, result).await
+        self.installer
+            .run(|progress| self.run_then_carry(source, progress, Wanted::Followed))
+            .await
     }
 
     /// Installs the release with this version in place of the installed one. A release older than the newest is kept from then on: `install` and `repair` stay on it until `install_newest`. Waiting files are copied in last, as in `install`.
@@ -56,13 +51,9 @@ impl<'a> Modpack<'a> {
         source: &(impl PackSource + AppContent),
         version: &str,
     ) -> Result<InstallOutcome, InstallError> {
-        let (running, progress) = self.installer.begin(Stop::Possible)?;
-        let wanted = Wanted::Release(version);
-        let result = self
-            .installer
-            .unless_cancelled(self.run_then_carry(source, &progress, wanted))
-            .await;
-        self.installer.finish(running, result).await
+        self.installer
+            .run(|progress| self.run_then_carry(source, progress, Wanted::Release(version)))
+            .await
     }
 
     /// Installs the newest release in place of the installed one, also when that one is kept. Waiting files are copied in last, as in `install`.
@@ -70,22 +61,19 @@ impl<'a> Modpack<'a> {
         self,
         source: &(impl PackSource + AppContent),
     ) -> Result<InstallOutcome, InstallError> {
-        let (running, progress) = self.installer.begin(Stop::Possible)?;
-        let result = self
-            .installer
-            .unless_cancelled(self.run_then_carry(source, &progress, Wanted::Newest))
-            .await;
-        self.installer.finish(running, result).await
+        self.installer
+            .run(|progress| self.run_then_carry(source, progress, Wanted::Newest))
+            .await
     }
 
     async fn run_then_carry(
         self,
         source: &(impl PackSource + AppContent),
-        progress: &Progress,
+        progress: Progress,
         wanted: Wanted<'_>,
     ) -> Result<InstallOutcome, InstallError> {
-        let outcome = self.run(source, progress, false, wanted).await?;
-        self.installer.carrying().carry_pending(progress).await?;
+        let outcome = self.run(source, &progress, false, wanted).await?;
+        self.installer.carrying().carry_pending(&progress).await?;
         Ok(outcome)
     }
 
@@ -137,54 +125,47 @@ impl<'a> Modpack<'a> {
         wanted: Wanted<'_>,
     ) -> Result<InstallOutcome, InstallError> {
         let installer = self.installer;
-        let slug = match &installer.instance.origin {
-            Origin::Createrington { slug } => slug,
+        match &installer.instance.origin {
+            Origin::Createrington { slug } => {
+                self.run_release(source, slug, progress, repair, wanted)
+                    .await
+            }
             Origin::Custom {
                 minecraft_version,
                 loader,
             } => {
                 installer.instance.usable()?;
                 let game = GameVersion::parse(minecraft_version, loader.as_deref())?;
-                return installer
+                installer
                     .runtime()
                     .install(&game, progress, repair, None)
-                    .await;
+                    .await
             }
             Origin::Modrinth { .. } | Origin::Curseforge { .. } => {
-                return self.run_pack_file(source, progress, repair, wanted).await
+                self.run_pack_file(source, progress, repair, wanted).await
             }
-        };
+        }
+    }
+
+    async fn run_release(
+        self,
+        source: &impl PackSource,
+        slug: &str,
+        progress: &Progress,
+        repair: bool,
+        wanted: Wanted<'_>,
+    ) -> Result<InstallOutcome, InstallError> {
+        let installer = self.installer;
         let shared = installer.shared.layout.shared();
         let instance = installer.instance.folder();
         let installed = installer.record().await?;
         let follows = matches!(wanted, Wanted::Followed);
-        let versions = installer.versions();
-        let latest = match versions.latest_pack(source, slug).await {
-            Ok(pack) => pack,
-            Err(error) if is_definite(&error) => return Err(error.into()),
-            Err(error) => {
-                log::warn!(
-                    "the app did not say which release is the newest: {}",
-                    with_causes(&error)
-                );
-                if repair {
-                    return Err(match InstallError::from(error) {
-                        InstallError::AppUnavailable => InstallError::RepairUnavailable,
-                        other => other,
-                    });
-                }
-                if let Some(record) = installed.filter(|_| follows) {
-                    if is_complete(&shared, instance, &record).await? {
-                        log::warn!(
-                            "release {} is installed and is started without asking the app",
-                            record.version
-                        );
-                        pack::restore_manifest(instance, &record).await;
-                        return Ok(InstallOutcome::default());
-                    }
-                }
-                return Err(error.into());
-            }
+        let started_as_it_is = installed.as_ref().filter(|_| follows && !repair);
+        let Some(latest) = self
+            .newest_release(source, slug, started_as_it_is, repair)
+            .await?
+        else {
+            return Ok(InstallOutcome::default());
         };
         installer.describe(&latest).await;
         installer.keep_folder().await;
@@ -198,52 +179,11 @@ impl<'a> Modpack<'a> {
         };
         let kept = kept.map(str::to_owned);
         if let Some(record) = installed.as_ref().filter(|_| !repair) {
-            let there = match &kept {
-                Some(version) => record.kept && record.version == *version,
-                None => record.is_release(&latest),
-            };
-            if there
-                && !pack::is_under_way(instance).await
-                && is_complete(&shared, instance, record).await?
+            if self
+                .stay_on(source, record, &latest, kept.as_deref())
+                .await?
             {
-                let mut record = record.clone();
-                if record.kept && kept.is_none() {
-                    log::info!(
-                        "release {} is the newest again and no longer kept",
-                        record.version
-                    );
-                    pack::unkeep(instance, &record)
-                        .await
-                        .map_err(InstallError::Disk)?;
-                    record.kept = false;
-                }
-                pack::restore_manifest(instance, &record).await;
-                if record.lacks_details() && !installer.has_asked_about(&record.version) {
-                    let completed = tokio::time::timeout(
-                        DETAILS_TIMEOUT,
-                        pack::complete_details(instance, &record, source, &installer.shared.cache),
-                    )
-                    .await;
-                    match completed {
-                        Ok(Ok(())) => installer.remember_asked(&record.version),
-                        Ok(Err(error)) => log::warn!(
-                            "the project and the source of the installed files stay unknown: {}",
-                            with_causes(&error)
-                        ),
-                        Err(_) => log::warn!(
-                            "the app did not place the installed files within {} s, their project and source stay unknown until the next start",
-                            DETAILS_TIMEOUT.as_secs()
-                        ),
-                    }
-                }
                 return Ok(InstallOutcome::default());
-            }
-            if !there {
-                log::info!(
-                    "release {} is installed and release {} is wanted",
-                    record.version,
-                    kept.as_deref().unwrap_or(&latest.version)
-                );
             }
         }
         let pack = match &kept {
@@ -252,9 +192,9 @@ impl<'a> Modpack<'a> {
                 Some(pack) => pack,
                 None => {
                     log::warn!("release {version} is no longer in the list of the app");
-                    if let Some(record) = installed.filter(|_| follows && !repair) {
-                        if is_complete(&shared, instance, &record).await? {
-                            pack::restore_manifest(instance, &record).await;
+                    if let Some(record) = started_as_it_is {
+                        if self.is_complete(record).await? {
+                            pack::restore_manifest(instance, record).await;
                             return Ok(InstallOutcome::default());
                         }
                     }
@@ -263,51 +203,167 @@ impl<'a> Modpack<'a> {
             },
         };
         let game = GameVersion::parse(&pack.minecraft_version, Some(&pack.mod_loader.id))?;
-
-        let action = match &installed {
-            _ if repair => DownloadAction::Repair,
-            None => DownloadAction::Install,
-            Some(record) if record.version != pack.version => DownloadAction::Update,
-            Some(_) => DownloadAction::Repair,
-        };
-        let (name, icon_url) = installer.instance.shown_now().await;
-        installer
-            .declare(vec![DownloadItem {
-                kind: DownloadKind::Modpack,
-                action,
-                name,
-                file: pack.zip.file_name.clone(),
-                icon_url,
-            }])
+        let file = pack.zip.file_name.clone();
+        self.declare_pack(installed.as_ref(), &pack.version, file, repair)
             .await;
 
-        let runtime = installer.runtime();
-        let lock = runtime.lock(&shared).await?;
-        if repair {
-            installer.update_step(Some(Step::Verify));
-            runtime.check(&shared, &game, progress).await?;
-        } else {
-            installer.update_step(Some(Step::Prepare));
-        }
-        let plans = runtime
-            .plan(&shared, &game, Some(pack.java_major_version), progress)
+        let java = Some(pack.java_major_version);
+        let (lock, plans) = installer
+            .runtime()
+            .prepare(&shared, &game, java, progress, repair)
             .await?;
-        let kept = kept.is_some();
         let pack = plan::plan_release(
             instance,
             &installer.shared.downloader,
             source,
             &pack,
-            kept,
+            kept.is_some(),
             progress,
             repair,
             &installer.shared.cache,
         )
         .await?;
+        self.install_planned(lock, plans, pack, progress).await
+    }
+
+    async fn newest_release(
+        self,
+        source: &impl PackSource,
+        slug: &str,
+        started_as_it_is: Option<&PackRecord>,
+        repair: bool,
+    ) -> Result<Option<Pack>, InstallError> {
+        let error = match self.installer.versions().latest_pack(source, slug).await {
+            Ok(pack) => return Ok(Some(pack)),
+            Err(error) if is_definite(&error) => return Err(error.into()),
+            Err(error) => error,
+        };
+        log::warn!(
+            "the app did not say which release is the newest: {}",
+            with_causes(&error)
+        );
+        if repair {
+            return Err(match InstallError::from(error) {
+                InstallError::AppUnavailable => InstallError::RepairUnavailable,
+                other => other,
+            });
+        }
+        if let Some(record) = started_as_it_is {
+            if self.is_complete(record).await? {
+                log::warn!(
+                    "release {} is installed and is started without asking the app",
+                    record.version
+                );
+                pack::restore_manifest(self.installer.instance.folder(), record).await;
+                return Ok(None);
+            }
+        }
+        Err(error.into())
+    }
+
+    async fn stay_on(
+        self,
+        source: &impl PackSource,
+        record: &PackRecord,
+        latest: &Pack,
+        kept: Option<&str>,
+    ) -> Result<bool, InstallError> {
+        let instance = self.installer.instance.folder();
+        let there = match kept {
+            Some(version) => record.kept && record.version == version,
+            None => record.is_release(latest),
+        };
+        if !there {
+            log::info!(
+                "release {} is installed and release {} is wanted",
+                record.version,
+                kept.unwrap_or(&latest.version)
+            );
+            return Ok(false);
+        }
+        if pack::is_under_way(instance).await || !self.is_complete(record).await? {
+            return Ok(false);
+        }
+        let mut record = record.clone();
+        if record.kept && kept.is_none() {
+            log::info!(
+                "release {} is the newest again and no longer kept",
+                record.version
+            );
+            pack::unkeep(instance, &record)
+                .await
+                .map_err(InstallError::Disk)?;
+            record.kept = false;
+        }
+        pack::restore_manifest(instance, &record).await;
+        self.complete_details(source, &record).await;
+        Ok(true)
+    }
+
+    async fn complete_details(self, source: &impl PackSource, record: &PackRecord) {
+        let installer = self.installer;
+        if !record.lacks_details() || installer.has_asked_about(&record.version) {
+            return;
+        }
+        let instance = installer.instance.folder();
+        let completed = tokio::time::timeout(
+            DETAILS_TIMEOUT,
+            pack::complete_details(instance, record, source, &installer.shared.cache),
+        )
+        .await;
+        match completed {
+            Ok(Ok(())) => installer.remember_asked(&record.version),
+            Ok(Err(error)) => log::warn!(
+                "the project and the source of the installed files stay unknown: {}",
+                with_causes(&error)
+            ),
+            Err(_) => log::warn!(
+                "the app did not place the installed files within {} s, their project and source stay unknown until the next start",
+                DETAILS_TIMEOUT.as_secs()
+            ),
+        }
+    }
+
+    async fn declare_pack(
+        self,
+        installed: Option<&PackRecord>,
+        version: &str,
+        file: String,
+        repair: bool,
+    ) {
+        let action = match installed {
+            _ if repair => DownloadAction::Repair,
+            None => DownloadAction::Install,
+            Some(record) if record.version != version => DownloadAction::Update,
+            Some(_) => DownloadAction::Repair,
+        };
+        let (name, icon_url) = self.installer.instance.shown_now().await;
+        let item = DownloadItem {
+            kind: DownloadKind::Modpack,
+            action,
+            name,
+            file,
+            icon_url,
+        };
+        self.installer.declare(vec![item]).await;
+    }
+
+    async fn install_planned(
+        self,
+        lock: Held<'_>,
+        plans: Plans,
+        pack: PackPlan,
+        progress: &Progress,
+    ) -> Result<InstallOutcome, InstallError> {
+        let installer = self.installer;
+        let shared = installer.shared.layout.shared();
         installer.fits(plans.space() + pack.size()).await?;
         progress.expect(plans.size() + pack.size());
         let installed = async {
-            runtime.execute(plans, &shared, progress).await?;
+            installer
+                .runtime()
+                .execute(plans, &shared, progress)
+                .await?;
             drop(lock);
             installer.update_step(Some(Step::Pack));
             pack.install(&installer.shared.downloader, progress, || {
@@ -330,27 +386,10 @@ impl<'a> Modpack<'a> {
         let shared = installer.shared.layout.shared();
         let instance = installer.instance.folder();
         let installed = installer.record().await?;
-        let versions = installer.versions();
-        let finished = versions.finish_pack_swap().await?;
-        let read_kept = || KeptPack::read_kept(&installer.instance.origin, instance);
-        let mut kept = match read_kept().await {
-            Ok(Some(kept)) => kept,
-            Ok(None) => return Err(InstallError::Pack),
-            Err(InstallError::PackFileGone) => {
-                if let Some(record) = installed.as_ref().filter(|_| !repair) {
-                    if !pack::is_under_way(instance).await
-                        && is_complete(&shared, instance, record).await?
-                    {
-                        log::warn!(
-                            "the pack file is gone and release {} is installed, it is started as it is",
-                            record.version
-                        );
-                        return Ok(InstallOutcome::default());
-                    }
-                }
-                return Err(InstallError::PackFileGone);
-            }
-            Err(error) => return Err(error),
+        let finished = installer.versions().finish_pack_swap().await?;
+        let started_as_it_is = installed.as_ref().filter(|_| !repair);
+        let Some(mut kept) = self.kept_pack(started_as_it_is).await? else {
+            return Ok(InstallOutcome::default());
         };
         let (keeps, downloaded) = match repair {
             true => (installed.as_ref().is_some_and(|record| record.kept), false),
@@ -363,17 +402,17 @@ impl<'a> Modpack<'a> {
                     .follow_pack_version(app, installed.as_ref(), &game, progress, wanted)
                     .await?;
                 if downloaded {
-                    kept = read_kept().await?.ok_or(InstallError::Pack)?;
+                    kept = KeptPack::read_kept(&installer.instance.origin, instance)
+                        .await?
+                        .ok_or(InstallError::Pack)?;
                 }
                 (keeps, downloaded)
             }
         };
         let swapped = downloaded || finished;
-        if let Some(record) = installed.as_ref().filter(|_| !repair) {
+        if let Some(record) = started_as_it_is {
             if record.version == kept.version() && !swapped && record.kept == keeps {
-                if !pack::is_under_way(instance).await
-                    && is_complete(&shared, instance, record).await?
-                {
+                if !pack::is_under_way(instance).await && self.is_complete(record).await? {
                     return Ok(InstallOutcome::default());
                 }
             } else if record.version != kept.version() {
@@ -386,34 +425,55 @@ impl<'a> Modpack<'a> {
         }
         let game = kept.game().clone();
         if !downloaded {
-            let action = match &installed {
-                _ if repair => DownloadAction::Repair,
-                None => DownloadAction::Install,
-                Some(record) if record.version != kept.version() => DownloadAction::Update,
-                Some(_) => DownloadAction::Repair,
-            };
-            let (name, icon_url) = installer.instance.shown_now().await;
-            installer
-                .declare(vec![DownloadItem {
-                    kind: DownloadKind::Modpack,
-                    action,
-                    name,
-                    file: kept.download_name(),
-                    icon_url,
-                }])
+            let file = kept.download_name();
+            self.declare_pack(installed.as_ref(), kept.version(), file, repair)
                 .await;
         }
 
-        let runtime = installer.runtime();
-        let lock = runtime.lock(&shared).await?;
-        if repair {
-            installer.update_step(Some(Step::Verify));
-            runtime.check(&shared, &game, progress).await?;
-        } else {
-            installer.update_step(Some(Step::Prepare));
+        let (lock, plans) = installer
+            .runtime()
+            .prepare(&shared, &game, None, progress, repair)
+            .await?;
+        let checked = repair.then_some(progress);
+        let pack = self.plan_pack_file(app, kept, keeps, checked).await?;
+        self.install_planned(lock, plans, pack, progress).await
+    }
+
+    async fn kept_pack(
+        self,
+        started_as_it_is: Option<&PackRecord>,
+    ) -> Result<Option<KeptPack>, InstallError> {
+        let installer = self.installer;
+        let instance = installer.instance.folder();
+        match KeptPack::read_kept(&installer.instance.origin, instance).await {
+            Ok(Some(kept)) => Ok(Some(kept)),
+            Ok(None) => Err(InstallError::Pack),
+            Err(InstallError::PackFileGone) => {
+                if let Some(record) = started_as_it_is {
+                    if !pack::is_under_way(instance).await && self.is_complete(record).await? {
+                        log::warn!(
+                            "the pack file is gone and release {} is installed, it is started as it is",
+                            record.version
+                        );
+                        return Ok(None);
+                    }
+                }
+                Err(InstallError::PackFileGone)
+            }
+            Err(error) => Err(error),
         }
-        let plans = runtime.plan(&shared, &game, None, progress).await?;
-        let pack = match kept {
+    }
+
+    async fn plan_pack_file(
+        self,
+        app: &impl AppContent,
+        kept: KeptPack,
+        keeps: bool,
+        repair: Option<&Progress>,
+    ) -> Result<PackPlan, InstallError> {
+        let installer = self.installer;
+        let instance = installer.instance.folder();
+        match kept {
             KeptPack::Modrinth(index) => {
                 let mut listing = mrpack::listing(
                     &instance.join(mrpack::PACK_FILE),
@@ -422,7 +482,7 @@ impl<'a> Modpack<'a> {
                 )
                 .await?;
                 listing.record.kept = keeps;
-                plan::plan_listed(instance, listing, repair.then_some(progress)).await?
+                plan::plan_listed(instance, listing, repair).await
             }
             KeptPack::Curseforge(manifest) => {
                 let curseforge = installer.curseforge(app);
@@ -432,7 +492,7 @@ impl<'a> Modpack<'a> {
                     Some(&installer.shared.sites.modrinth),
                 )
                 .await?;
-                let mut release = PackRecord::of_pack_file(manifest.version(), &game);
+                let mut release = PackRecord::of_pack_file(manifest.version(), &manifest.game);
                 release.kept = keeps;
                 plan::plan_zip(
                     instance,
@@ -441,24 +501,19 @@ impl<'a> Modpack<'a> {
                     manifest.manifest,
                     release,
                     resolved,
-                    repair.then_some(progress),
+                    repair,
                     &installer.shared.cache,
                 )
-                .await?
+                .await
             }
-        };
-        installer.fits(plans.space() + pack.size()).await?;
-        progress.expect(plans.size() + pack.size());
-        let installed = async {
-            runtime.execute(plans, &shared, progress).await?;
-            drop(lock);
-            installer.update_step(Some(Step::Pack));
-            pack.install(&installer.shared.downloader, progress, || {
-                installer.pass_the_last_stop()
-            })
-            .await
-        };
-        installer.told_when_full(installed.await, progress).await
+        }
+    }
+
+    async fn is_complete(self, record: &PackRecord) -> Result<bool, InstallError> {
+        let shared = self.installer.shared.layout.shared();
+        let instance = self.installer.instance.folder();
+        let game = record.game()?;
+        Ok(record.is_intact(instance).await? && is_ready(&shared, &game).await?)
     }
 
     async fn follow_pack_version(
@@ -528,13 +583,4 @@ pub(crate) fn is_definite(error: &ApiError) -> bool {
                     | ErrorCode::UpdateRequired
             )
         )
-}
-
-async fn is_complete(
-    shared: &Path,
-    instance: &Path,
-    record: &PackRecord,
-) -> Result<bool, InstallError> {
-    let game = record.game()?;
-    Ok(record.is_intact(instance).await? && is_ready(shared, &game).await?)
 }
