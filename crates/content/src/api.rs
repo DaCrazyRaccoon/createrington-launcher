@@ -1,9 +1,9 @@
 use std::{collections::HashMap, sync::Mutex, time::Duration};
 
 use launcher_api::{
-    ContentCategory, ContentFile, ContentFiles, ContentKind, ContentPage, ContentQuery,
-    ContentSearch, ContentTarget, Project, ProjectHit, ProjectSource, ReleaseLevel,
-    CONTENT_CATEGORIES_MAX, CONTENT_FINGERPRINTS_MAX,
+    ContentCategory, ContentFile, ContentFiles, ContentKind, ContentLinks, ContentPage,
+    ContentProjectDetails, ContentQuery, ContentSearch, ContentTarget, FingerprintMatch, Project,
+    ProjectHit, ProjectSource, ReleaseLevel, CONTENT_CATEGORIES_MAX, CONTENT_FINGERPRINTS_MAX,
 };
 use launcher_core::http::client_builder;
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT};
@@ -17,14 +17,18 @@ use self::{
     },
 };
 use crate::{
-    curseforge::{id_of, identified_of, newest_of, nothing_found, Matched},
     error::ContentError,
     key::KeyError,
-    modrinth::pagination,
     requests::{if_found, Requests, Rules},
+    shared::{
+        curseforge::{
+            details_of, fingerprints_of, id_of, identified_of, ids_of, newest_of, not_found,
+        },
+        distinct, non_empty, nothing_found, pagination,
+    },
     source::{
         ContentSource, HashedFile, IdentifiedFile, InstalledContent, NewestFile, PackFit,
-        ProjectDetails, ProjectLinks,
+        ProjectDetails,
     },
 };
 
@@ -44,16 +48,6 @@ const BATCH: usize = 100;
 pub struct CurseforgeApi {
     requests: Requests,
     projects: Mutex<HashMap<u64, Remembered>>,
-}
-
-fn not_found() -> ContentError {
-    ContentError::NotFound {
-        site: ProjectSource::Curseforge,
-    }
-}
-
-fn non_empty(text: Option<String>) -> Option<String> {
-    text.filter(|text| !text.trim().is_empty())
 }
 
 fn page_size_within(page: ContentPage) -> u32 {
@@ -135,15 +129,11 @@ impl ContentSource for CurseforgeApi {
     /// Most popular first without a sort, as through the app. A kind CurseForge has no class for answers nothing.
     async fn search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
         let page = query.page.clamped();
-        let nothing = ContentSearch {
-            projects: Vec::new(),
-            pagination: pagination(page.page, page.limit, 0),
-        };
         let Some(class) = class_of(&query.kind) else {
-            return Ok(nothing);
+            return Ok(nothing_found(page));
         };
         if page.offset() >= MOST_RESULTS {
-            return Ok(nothing);
+            return Ok(nothing_found(page));
         }
         let mut pairs = vec![
             ("gameId", MINECRAFT.to_string()),
@@ -178,7 +168,7 @@ impl ContentSource for CurseforgeApi {
             }
         }
         let Some(answer) = self.get::<Page<RawProject>>("/mods/search", &pairs).await? else {
-            return Ok(nothing);
+            return Ok(nothing_found(page));
         };
         let projects: Vec<ProjectHit> = answer
             .data
@@ -250,12 +240,7 @@ impl ContentSource for CurseforgeApi {
     }
 
     async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
-        let mut asked: Vec<u64> = Vec::new();
-        for id in ids.iter().filter_map(|id| id_of(id)) {
-            if !asked.contains(&id) {
-                asked.push(id);
-            }
-        }
+        let asked = ids_of(ids);
         if asked.is_empty() {
             return Ok(Vec::new());
         }
@@ -276,33 +261,22 @@ impl ContentSource for CurseforgeApi {
         let project = project.ok_or_else(not_found)?;
         let description: Option<Data<Option<String>>> =
             self.get(&format!("/mods/{id}/description"), &[]).await?;
-        Ok(ProjectDetails {
+        let links = raw.links.map(|links| ContentLinks {
+            source: links.source_url,
+            issues: links.issues_url,
+            wiki: links.wiki_url,
+        });
+        Ok(details_of(ContentProjectDetails {
             project,
-            description: non_empty(description.and_then(|answer| answer.data)),
+            description: description.and_then(|answer| answer.data),
             downloads: raw.download_count,
-            followers: None,
             categories: raw
                 .categories
                 .into_iter()
                 .flatten()
                 .map(|category| category.name)
                 .collect(),
-            license: None,
-            links: ProjectLinks {
-                source: raw
-                    .links
-                    .as_ref()
-                    .and_then(|links| non_empty(links.source_url.clone())),
-                issues: raw
-                    .links
-                    .as_ref()
-                    .and_then(|links| non_empty(links.issues_url.clone())),
-                wiki: raw
-                    .links
-                    .as_ref()
-                    .and_then(|links| non_empty(links.wiki_url.clone())),
-                discord: None,
-            },
+            links: links.unwrap_or_default(),
             created_at: raw.date_created,
             updated_at: raw.date_modified,
             gallery: raw
@@ -311,7 +285,7 @@ impl ContentSource for CurseforgeApi {
                 .flatten()
                 .map(|picture| picture.url)
                 .collect(),
-        })
+        }))
     }
 
     /// The project is asked for first: its page names every file's page, and only a mod is filtered by loader.
@@ -369,12 +343,7 @@ impl ContentSource for CurseforgeApi {
 
     /// The files are asked for in batches, then their projects in batches: every file's page needs its project.
     async fn files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
-        let mut asked: Vec<u64> = Vec::new();
-        for id in ids.iter().filter_map(|id| id_of(id)) {
-            if !asked.contains(&id) {
-                asked.push(id);
-            }
-        }
+        let asked = ids_of(ids);
         let mut raws: Vec<RawFile> = Vec::new();
         for chunk in asked.chunks(BATCH) {
             let answer: Option<Data<Vec<RawFile>>> = self
@@ -382,12 +351,7 @@ impl ContentSource for CurseforgeApi {
                 .await?;
             raws.extend(answer.map(|answer| answer.data).unwrap_or_default());
         }
-        let mut project_ids: Vec<u64> = Vec::new();
-        for raw in &raws {
-            if !project_ids.contains(&raw.mod_id) {
-                project_ids.push(raw.mod_id);
-            }
-        }
+        let project_ids = distinct(raws.iter().map(|raw| raw.mod_id));
         let projects = self.projects_by_id(&project_ids).await?;
         let mut files: Vec<ContentFile> = raws
             .into_iter()
@@ -439,12 +403,7 @@ impl ContentSource for CurseforgeApi {
 
     /// CurseForge answers every fingerprint at once with the file behind each; the projects come in one more request. A match is taken only when the file's SHA-1 is the one CurseForge publishes.
     async fn identify(&self, files: &[HashedFile]) -> Result<Vec<IdentifiedFile>, ContentError> {
-        let mut fingerprints: Vec<u32> = Vec::new();
-        for file in files {
-            if !fingerprints.contains(&file.fingerprint) {
-                fingerprints.push(file.fingerprint);
-            }
-        }
+        let fingerprints = fingerprints_of(files);
         if fingerprints.is_empty() {
             return Ok(Vec::new());
         }
@@ -461,12 +420,7 @@ impl ContentSource for CurseforgeApi {
             let found = answer
                 .and_then(|answer| answer.data.exact_matches)
                 .unwrap_or_default();
-            let mut project_ids: Vec<u64> = Vec::new();
-            for found in &found {
-                if !project_ids.contains(&found.file.mod_id) {
-                    project_ids.push(found.file.mod_id);
-                }
-            }
+            let project_ids = distinct(found.iter().map(|found| found.file.mod_id));
             let projects = self.projects_by_id(&project_ids).await?;
             for found in found {
                 let Some(fingerprint) = found.file.file_fingerprint else {
@@ -478,7 +432,7 @@ impl ContentSource for CurseforgeApi {
                 let Some(file) = file_of(found.file, project) else {
                     continue;
                 };
-                matches.push(Matched {
+                matches.push(FingerprintMatch {
                     fingerprint,
                     project: project.clone(),
                     file,

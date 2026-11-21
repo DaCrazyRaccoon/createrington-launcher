@@ -10,8 +10,12 @@ use launcher_api::{
 };
 use serde::Deserialize;
 
-use super::{is_well_formed, json_list, non_empty, pagination, Modrinth, SITE};
-use crate::{error::ContentError, requests::if_found};
+use super::{is_well_formed, json_list, Modrinth, SITE};
+use crate::{
+    error::ContentError,
+    requests::if_found,
+    shared::{distinct, non_empty, pagination},
+};
 
 const LISTING_FRESH_FOR: Duration = Duration::from_secs(5 * 60);
 /// How many versions are asked for by ID at once: Modrinth takes them in the query string, which stays short this way.
@@ -162,12 +166,8 @@ impl Modrinth {
         &self,
         listed: Vec<Listed>,
     ) -> Result<Vec<ContentFile>, ContentError> {
-        let mut named: Vec<String> = Vec::new();
-        for (version_id, _) in listed.iter().flat_map(|entry| &entry.by_version) {
-            if !named.contains(version_id) {
-                named.push(version_id.clone());
-            }
-        }
+        let by_version = listed.iter().flat_map(|entry| &entry.by_version);
+        let named = distinct(by_version.map(|(version_id, _)| version_id.clone()));
         let asked: Vec<String> = named
             .iter()
             .filter(|version_id| is_well_formed(version_id))

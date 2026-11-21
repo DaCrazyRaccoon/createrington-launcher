@@ -4,7 +4,8 @@ use launcher_api::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{non_empty, MINECRAFT};
+use super::MINECRAFT;
+use crate::shared::non_empty;
 
 const SITE: &str = "https://www.curseforge.com/minecraft";
 const SORT_BY_POPULARITY: u32 = 2;

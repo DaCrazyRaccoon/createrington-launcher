@@ -7,8 +7,8 @@ use launcher_api::{
 use launcher_core::time::seconds_at;
 use serde::Deserialize;
 
-use super::{json_list, pagination, project_of, Modrinth};
-use crate::error::ContentError;
+use super::{json_list, project_of, Modrinth};
+use crate::{error::ContentError, shared::pagination};
 
 #[derive(Deserialize)]
 struct SearchAnswer {

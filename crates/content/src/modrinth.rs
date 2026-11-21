@@ -2,7 +2,7 @@ use std::{collections::HashMap, sync::Mutex, time::Duration};
 
 use launcher_api::{
     ContentCategory, ContentFile, ContentFiles, ContentKind, ContentLoader, ContentPage,
-    ContentQuery, ContentSearch, ContentTarget, Pagination, Project, ProjectSource, ReleaseLevel,
+    ContentQuery, ContentSearch, ContentTarget, Project, ProjectSource, ReleaseLevel,
 };
 use launcher_core::http::client_builder;
 use serde::{Deserialize, Serialize};
@@ -11,6 +11,7 @@ use self::versions::{file_of, listed_of, page_of, primary_file, Listing, Version
 use crate::{
     error::ContentError,
     requests::{if_found, Requests, Rules},
+    shared::{distinct, non_empty, nothing_found},
     source::{
         ContentSource, HashedFile, IdentifiedFile, InstalledContent, ModrinthPack, NewestFile,
         PackFit, ProjectDetails, ProjectLinks,
@@ -96,10 +97,6 @@ struct HashesQuestion<'a> {
     algorithm: &'static str,
 }
 
-fn non_empty(text: Option<String>) -> Option<String> {
-    text.filter(|text| !text.trim().is_empty())
-}
-
 fn is_well_formed(id: &str) -> bool {
     !id.is_empty()
         && id != "."
@@ -161,17 +158,6 @@ fn answered_project(answer: ProjectAnswer, author: Option<String>) -> Option<Pro
         author,
         answer.icon_url,
     )
-}
-
-/// One page's pagination for a list of `total` items.
-pub(crate) fn pagination(page: u32, limit: u32, total: u64) -> Pagination {
-    let total = u32::try_from(total).unwrap_or(u32::MAX);
-    Pagination {
-        page,
-        limit,
-        total,
-        total_pages: total.div_ceil(limit),
-    }
 }
 
 fn json_list(items: &[String]) -> String {
@@ -315,11 +301,7 @@ impl ContentSource for Modrinth {
             .as_deref()
             .map(|wanted| fit.minecraft_versions.iter().any(|known| known == wanted));
         if loaders.is_empty() || version == Some(false) {
-            let page = query.page.clamped();
-            return Ok(ContentSearch {
-                projects: Vec::new(),
-                pagination: pagination(page.page, page.limit, 0),
-            });
+            return Ok(nothing_found(query.page));
         }
         let mut facets = vec![loaders];
         if let Some(wanted) = &query.filters.minecraft_version {
@@ -347,12 +329,7 @@ impl ContentSource for Modrinth {
     }
 
     async fn projects(&self, ids: &[&str]) -> Result<Vec<Project>, ContentError> {
-        let mut asked: Vec<&str> = Vec::new();
-        for id in ids {
-            if is_well_formed(id) && !asked.contains(id) {
-                asked.push(id);
-            }
-        }
+        let asked = distinct(ids.iter().copied().filter(|id| is_well_formed(id)));
         let mut found = HashMap::new();
         for ids in asked.chunks(SEARCH_MAX_LIMIT as usize) {
             found.extend(self.listed(ids).await?);
@@ -478,12 +455,8 @@ impl ContentSource for Modrinth {
 
     /// Modrinth answers many versions at once by their IDs, in no set order.
     async fn files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
-        let mut asked: Vec<String> = Vec::new();
-        for id in ids {
-            if is_well_formed(id) && !asked.iter().any(|known| known == id) {
-                asked.push((*id).to_owned());
-            }
-        }
+        let well_formed = ids.iter().filter(|id| is_well_formed(id));
+        let asked = distinct(well_formed.map(|id| (*id).to_owned()));
         let mut listed = Vec::new();
         for chunk in asked.chunks(VERSIONS_BATCH) {
             let versions: Vec<Version> = self
@@ -601,12 +574,8 @@ impl ContentSource for Modrinth {
 
     /// One request with every hash, then one for the projects of the versions it named. A version is taken as the file of it that carries the asked hash, never as another file of the same version.
     async fn identify(&self, files: &[HashedFile]) -> Result<Vec<IdentifiedFile>, ContentError> {
-        let mut hashes: Vec<&str> = Vec::new();
-        for file in files {
-            if !file.sha1.is_empty() && !hashes.contains(&file.sha1.as_str()) {
-                hashes.push(&file.sha1);
-            }
-        }
+        let hashes = files.iter().map(|file| file.sha1.as_str());
+        let hashes = distinct(hashes.filter(|sha1| !sha1.is_empty()));
         if hashes.is_empty() {
             return Ok(Vec::new());
         }
