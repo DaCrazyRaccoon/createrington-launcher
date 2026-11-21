@@ -1,13 +1,19 @@
 use super::*;
 
-#[tokio::test]
-async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_fitting_file() {
+struct Search {
+    installer: Installer,
+    modrinth: FakeContent,
+    _site: Site,
+    _root: launcher_testing::Scratch,
+}
+
+async fn mods_to_search(test: &str) -> Search {
     let InstallerSetup {
         installer,
         site,
-        root: _root,
+        root,
         ..
-    } = installer("manage-search").await;
+    } = installer(test).await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let modrinth = FakeContent::new(ProjectSource::Modrinth)
@@ -64,6 +70,22 @@ async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_f
         .content_install(&modrinth, "lithium-v1", &[])
         .await
         .unwrap();
+    Search {
+        installer,
+        modrinth,
+        _site: site,
+        _root: root,
+    }
+}
+
+#[tokio::test]
+async fn a_search_marks_what_the_instance_holds() {
+    let Search {
+        installer,
+        modrinth,
+        _site,
+        _root,
+    } = mods_to_search("manage-search").await;
 
     let page = ContentPage { page: 0, limit: 20 };
     let mods = installer
@@ -118,6 +140,17 @@ async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_f
     );
     assert_eq!(mods.target.minecraft_version.as_deref(), Some("1.21.1"));
     assert_eq!(mods.target.loader, Some(ContentLoader::Neoforge));
+}
+
+#[tokio::test]
+async fn a_search_asks_the_site_for_its_kind_words_and_filters_and_for_the_loader_of_mods_only() {
+    let Search {
+        installer,
+        modrinth,
+        _site,
+        _root,
+    } = mods_to_search("manage-search-filters").await;
+    let page = ContentPage { page: 0, limit: 20 };
 
     let packs = installer
         .manage()
@@ -139,6 +172,16 @@ async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_f
         modrinth.asked().last().unwrap(),
         "search \"faith\" resourcepack for Some(\"1.21.1\") None page 0 in [\"vanilla-like\"]"
     );
+}
+
+#[tokio::test]
+async fn a_project_plans_its_newest_fitting_file() {
+    let Search {
+        installer,
+        modrinth,
+        _site,
+        _root,
+    } = mods_to_search("manage-plan-newest").await;
 
     let plan = installer
         .adding()
@@ -169,6 +212,16 @@ async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_f
         missing,
         Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
     ));
+}
+
+#[tokio::test]
+async fn an_update_brings_the_required_dependency_that_is_missing() {
+    let Search {
+        installer,
+        modrinth,
+        _site,
+        _root,
+    } = mods_to_search("manage-update-dependency").await;
 
     let updated = installer
         .adding()
@@ -183,15 +236,21 @@ async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_f
     assert!(updated.skipped.is_empty());
 }
 
-#[tokio::test]
-async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependencies_and_their_records(
-) {
+struct Adding {
+    installer: Installer,
+    modrinth: FakeContent,
+    instance: PathBuf,
+    _site: Site,
+    _root: launcher_testing::Scratch,
+}
+
+async fn mods_to_add(test: &str) -> Adding {
     let InstallerSetup {
         installer,
         site,
         root,
         ..
-    } = installer("manage-add").await;
+    } = installer(test).await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -256,6 +315,35 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
             Some(b"zip"),
             &[],
         );
+    Adding {
+        installer,
+        modrinth,
+        instance,
+        _site: site,
+        _root: root,
+    }
+}
+
+async fn sodium_with_lithium(
+    installer: &Installer,
+    modrinth: &FakeContent,
+) -> crate::ContentInstalled {
+    installer
+        .adding()
+        .content_install(modrinth, "sodium-v1", &["lithium".to_owned()])
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_plan_tells_what_is_present_what_installs_and_what_cannot() {
+    let Adding {
+        installer,
+        modrinth,
+        _site,
+        _root,
+        ..
+    } = mods_to_add("manage-add-plan").await;
 
     let plan = installer
         .adding()
@@ -305,12 +393,19 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
         missing,
         Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
     ));
+}
 
-    let installed = installer
-        .adding()
-        .content_install(&modrinth, "sodium-v1", &["lithium".to_owned()])
-        .await
-        .unwrap();
+#[tokio::test]
+async fn an_install_brings_the_chosen_dependencies_and_their_records() {
+    let Adding {
+        installer,
+        modrinth,
+        instance,
+        _site,
+        _root,
+    } = mods_to_add("manage-add").await;
+
+    let installed = sodium_with_lithium(&installer, &modrinth).await;
 
     assert_eq!(installed.installed, ["mods/sodium.jar", "mods/lithium.jar"]);
     assert!(installed.skipped.is_empty());
@@ -371,6 +466,18 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
         }])
         .await;
     assert_eq!(cached.len(), 1);
+}
+
+#[tokio::test]
+async fn a_plan_for_a_file_that_is_installed_says_what_it_replaces() {
+    let Adding {
+        installer,
+        modrinth,
+        _site,
+        _root,
+        ..
+    } = mods_to_add("manage-add-again").await;
+    sodium_with_lithium(&installer, &modrinth).await;
 
     let again = installer
         .adding()
@@ -382,6 +489,18 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
         &again.dependencies[0].state,
         DependencyState::Present { path } if path == "mods/lithium.jar"
     ));
+}
+
+#[tokio::test]
+async fn a_file_the_instance_holds_under_another_name_is_left_out_and_is_no_download() {
+    let Adding {
+        installer,
+        modrinth,
+        instance,
+        _site,
+        _root,
+    } = mods_to_add("manage-add-twin").await;
+    sodium_with_lithium(&installer, &modrinth).await;
 
     let installed = installer
         .adding()
@@ -397,6 +516,17 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
         !downloaded.iter().any(|entry| entry.item.file == "twin.jar"),
         "a file that was left out is no download"
     );
+}
+
+#[tokio::test]
+async fn a_file_nobody_serves_is_refused_with_its_name_and_page() {
+    let Adding {
+        installer,
+        modrinth,
+        _site,
+        _root,
+        ..
+    } = mods_to_add("manage-add-blocked").await;
 
     let refused = installer
         .adding()
@@ -406,7 +536,18 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
         refused,
         Err(InstallError::ContentManual { name, page_url }) if name == "blocked.jar" && page_url.ends_with("/blocked-v1")
     ));
+}
 
+#[tokio::test]
+async fn a_remove_plan_tells_what_needs_the_file_and_what_only_the_file_needed() {
+    let Adding {
+        installer,
+        modrinth,
+        instance,
+        _site,
+        _root,
+    } = mods_to_add("manage-remove-plan").await;
+    sodium_with_lithium(&installer, &modrinth).await;
     installer
         .adding()
         .content_install(&modrinth, "iris-v1", &[])
@@ -451,6 +592,23 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
         .await;
     assert!(matches!(missing, Err(InstallError::ContentMissing)));
     assert!(instance.join("mods/sodium.jar").exists());
+}
+
+#[tokio::test]
+async fn removing_the_last_added_file_removes_the_record_of_what_was_added() {
+    let Adding {
+        installer,
+        modrinth,
+        instance,
+        _site,
+        _root,
+    } = mods_to_add("manage-remove-all").await;
+    sodium_with_lithium(&installer, &modrinth).await;
+    installer
+        .adding()
+        .content_install(&modrinth, "iris-v1", &[])
+        .await
+        .unwrap();
 
     installer
         .manage()
