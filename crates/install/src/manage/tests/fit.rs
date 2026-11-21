@@ -240,7 +240,7 @@ async fn the_versions_of_a_project_fit_the_modpack_and_name_the_file_the_instanc
     let cached = installer
         .shared
         .cache
-        .lookup(vec![(ProjectSource::Curseforge, "1011".into())])
+        .lookup(vec![ProjectKey::curseforge(1011)])
         .await;
     assert_eq!(cached[0].project.name, "Project create");
 }

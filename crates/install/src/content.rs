@@ -16,6 +16,7 @@ use crate::{
     manage::is_gone,
     marker::{self, Versioned},
     pack::{key, toggled, PackRecord, DISABLED_SUFFIX},
+    project_key::ProjectKey,
 };
 
 pub(crate) const ADDED_FILE: &str = "added.json";
@@ -88,6 +89,33 @@ pub enum AddedSource {
     },
 }
 
+impl AddedSource {
+    /// The record of the file `site` knows by these IDs. `None` when the record cannot name it: a CurseForge ID that is no number, or a site the record does not know.
+    pub(crate) fn of(site: &ProjectSource, project_id: &str, file_id: &str) -> Option<Self> {
+        match site {
+            ProjectSource::Curseforge => Some(Self::Curseforge {
+                project_id: project_id.parse().ok()?,
+                file_id: file_id.parse().ok()?,
+            }),
+            ProjectSource::Modrinth => Some(Self::Modrinth {
+                project_id: project_id.to_owned(),
+                version_id: file_id.to_owned(),
+            }),
+            ProjectSource::Other(_) => None,
+        }
+    }
+
+    pub(crate) fn project_key(&self) -> ProjectKey {
+        match self {
+            Self::Curseforge { project_id, .. } => ProjectKey::curseforge(*project_id),
+            Self::Modrinth { project_id, .. } => ProjectKey {
+                source: ProjectSource::Modrinth,
+                id: project_id.clone(),
+            },
+        }
+    }
+}
+
 /// One mod, resource pack or shader the player added through the launcher, as the instance records it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -106,15 +134,8 @@ pub struct AddedFile {
 }
 
 impl AddedFile {
-    pub(crate) fn project_key(&self) -> (ProjectSource, String) {
-        match &self.source {
-            AddedSource::Curseforge { project_id, .. } => {
-                (ProjectSource::Curseforge, project_id.to_string())
-            }
-            AddedSource::Modrinth { project_id, .. } => {
-                (ProjectSource::Modrinth, project_id.clone())
-            }
-        }
+    pub(crate) fn project_key(&self) -> ProjectKey {
+        self.source.project_key()
     }
 
     pub(crate) fn file_id(&self) -> String {
@@ -177,10 +198,10 @@ pub struct Choice {
 }
 
 impl Choice {
-    fn is_about(&self, project: Option<&(ProjectSource, String)>, file_id: u64) -> bool {
+    fn is_about(&self, project: Option<&ProjectKey>, file_id: u64) -> bool {
         match &self.of {
             ChoiceOf::Project { source, project_id } => {
-                project.is_some_and(|(of_source, of_id)| of_source == source && of_id == project_id)
+                project.is_some_and(|of| of.source == *source && of.id == *project_id)
             }
             ChoiceOf::File { file_id: of } => *of == file_id,
         }
@@ -205,18 +226,14 @@ impl Versioned for Added {
 
 impl Added {
     /// The choice about a pack file: by its project when one is known, else by the file itself.
-    pub(crate) fn choice_for(
-        &self,
-        project: Option<&(ProjectSource, String)>,
-        file_id: u64,
-    ) -> Option<&Choice> {
+    pub(crate) fn choice_for(&self, project: Option<&ProjectKey>, file_id: u64) -> Option<&Choice> {
         self.choices
             .iter()
             .find(|choice| choice.is_about(project, file_id))
     }
 
     /// Whether the player deleted this pack file: its whole project, or the file itself.
-    pub(crate) fn has_removed(&self, project: &(ProjectSource, String), file_id: u64) -> bool {
+    pub(crate) fn has_removed(&self, project: &ProjectKey, file_id: u64) -> bool {
         self.choices
             .iter()
             .any(|choice| choice.removed && choice.is_about(Some(project), file_id))
@@ -225,7 +242,7 @@ impl Added {
     /// Changes the choice about a pack file, making it when there is none. A choice that then says nothing is dropped.
     pub(crate) fn choose(
         &mut self,
-        project: Option<(ProjectSource, String)>,
+        project: Option<ProjectKey>,
         file_id: u64,
         change: impl FnOnce(&mut Choice),
     ) {
@@ -237,7 +254,10 @@ impl Added {
             Some(index) => index,
             None => {
                 let of = match project {
-                    Some((source, project_id)) => ChoiceOf::Project { source, project_id },
+                    Some(ProjectKey { source, id }) => ChoiceOf::Project {
+                        source,
+                        project_id: id,
+                    },
                     None => ChoiceOf::File { file_id },
                 };
                 self.choices.push(Choice {
@@ -305,6 +325,15 @@ pub struct Identified {
     pub file_id: String,
 }
 
+impl Identified {
+    pub(crate) fn project_key(&self) -> ProjectKey {
+        ProjectKey {
+            source: self.source.clone(),
+            id: self.project_id.clone(),
+        }
+    }
+}
+
 /// What an entry of a content folder is on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -353,25 +382,18 @@ pub struct ContentItem {
 
 impl ContentEntry {
     /// The project the entry belongs to, when a record names one.
-    pub fn project_key(&self) -> Option<(ProjectSource, String)> {
+    pub fn project_key(&self) -> Option<ProjectKey> {
         match &self.origin {
             ContentOrigin::Pack {
                 project_id: Some(id),
                 ..
-            } => Some((ProjectSource::Curseforge, id.to_string())),
+            } => Some(ProjectKey::curseforge(*id)),
             ContentOrigin::Pack {
                 matched: Some(found),
                 ..
-            } => Some((found.source.clone(), found.project_id.clone())),
+            } => Some(found.project_key()),
             ContentOrigin::Pack { .. } | ContentOrigin::ByHand => None,
-            ContentOrigin::Added { source, .. } => Some(match source {
-                AddedSource::Curseforge { project_id, .. } => {
-                    (ProjectSource::Curseforge, project_id.to_string())
-                }
-                AddedSource::Modrinth { project_id, .. } => {
-                    (ProjectSource::Modrinth, project_id.clone())
-                }
-            }),
+            ContentOrigin::Added { source, .. } => Some(source.project_key()),
         }
     }
 
@@ -501,9 +523,7 @@ pub(crate) async fn list(
         .map(|record| record.files.as_slice())
         .unwrap_or_default()
     {
-        let project = file
-            .project_id
-            .map(|id| (ProjectSource::Curseforge, id.to_string()));
+        let project = file.project_id.map(ProjectKey::curseforge);
         let replaced_by = file
             .file_id
             .and_then(|file_id| added.choice_for(project.as_ref(), file_id))

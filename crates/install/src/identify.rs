@@ -14,6 +14,7 @@ use crate::{
     hash::{self, Sha1},
     inspect::{self, FileInfo},
     pack::{key, toggled, PackRecord},
+    project_key::ProjectKey,
 };
 
 const IDENTIFY_TIMEOUT: Duration = Duration::from_secs(10);
@@ -544,7 +545,7 @@ pub(crate) fn stat(instance: &Path, entry: &ContentEntry) -> Option<(u64, u64)> 
 /// Puts what every entry says about itself together with what the app said about its project.
 pub(crate) fn describe(
     inspected: Vec<(ContentEntry, FileInfo)>,
-    projects: HashMap<(ProjectSource, String), Project>,
+    projects: HashMap<ProjectKey, Project>,
     by_file_id: HashMap<u64, Project>,
 ) -> Vec<ContentItem> {
     inspected

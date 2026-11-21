@@ -1,4 +1,4 @@
-use launcher_api::ContentKind;
+use launcher_api::{ContentKind, ProjectSource};
 
 use super::*;
 use crate::{

@@ -28,7 +28,7 @@ async fn a_switched_pack_file_keeps_its_state_through_the_check_and_an_update_an
     assert_eq!(names(&mods), ["create.jar.disabled", "optional.jar"]);
     let added = added_record(&instance).await;
     assert_eq!(added.choices.len(), 2);
-    let create = (ProjectSource::Curseforge, "1011".to_owned());
+    let create = ProjectKey::curseforge(1011);
     assert_eq!(
         added.choice_for(Some(&create), 11).unwrap().enabled,
         Some(false)
@@ -120,7 +120,7 @@ async fn a_deleted_pack_file_stays_deleted_through_the_check_and_an_update_and_r
     assert_eq!(names(&mods), ["addon.jar", "optional.jar.disabled"]);
     assert!(!instance.join("shaderpacks/shader.zip").exists());
     let added = added_record(&instance).await;
-    let create = (ProjectSource::Curseforge, "1011".to_owned());
+    let create = ProjectKey::curseforge(1011);
     assert_eq!(added.choices.len(), 2);
     assert!(added.choice_for(Some(&create), 11).unwrap().removed);
     let record = pack::record(&instance).await.unwrap().unwrap();

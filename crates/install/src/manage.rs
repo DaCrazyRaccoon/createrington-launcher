@@ -2,7 +2,7 @@ use std::{collections::HashMap, io, path::PathBuf};
 
 use launcher_api::{
     ContentFile, ContentFilters, ContentKind, ContentLoader, ContentPage, ContentQuery,
-    ContentTarget, PackFolder, Pagination, Project, ProjectHit, ProjectSource, ReleaseLevel,
+    ContentTarget, PackFolder, Pagination, Project, ProjectHit, ReleaseLevel,
 };
 use launcher_content::{ContentSource, InstalledContent, NewestFile, ProjectDetails};
 use launcher_core::{causes::with_causes, files::blocking_or_none};
@@ -18,6 +18,7 @@ use crate::{
     installer::{seconds_now, Installer, PROJECTS_FRESH_FOR_SECS},
     loader::{GameVersion, Loader, LoaderKind},
     pack::{self, key, toggled, PackRecord},
+    project_key::ProjectKey,
 };
 
 /// One page of a site's search, each result marked with the instance's file of the same project.
@@ -184,14 +185,14 @@ pub(crate) fn entry_at<'a>(entries: &'a [ContentEntry], path: &str) -> Option<&'
 
 /// The entries that hold a project, by project key, and the slug of each known project, for telling what is present.
 pub(crate) struct Present {
-    by_project: HashMap<(ProjectSource, String), String>,
+    by_project: HashMap<ProjectKey, String>,
     by_slug: HashMap<String, String>,
 }
 
 impl Present {
     pub(crate) fn path_of(&self, project: &Project) -> Option<&String> {
         self.by_project
-            .get(&(project.source.clone(), project.id.clone()))
+            .get(&ProjectKey::of(project))
             .or_else(|| self.by_slug.get(&project.slug))
     }
 }
@@ -240,7 +241,7 @@ impl<'a> ContentManager<'a> {
             .into_iter()
             .filter_map(|cached| {
                 let project = &cached.project;
-                let path = by_project.get(&(project.source.clone(), project.id.clone()))?;
+                let path = by_project.get(&ProjectKey::of(project))?;
                 Some((project.slug.clone(), path.clone()))
             })
             .collect();
@@ -296,7 +297,7 @@ impl<'a> ContentManager<'a> {
             ..
         } = &entry.origin
         {
-            let project = project_id.map(|id| (ProjectSource::Curseforge, id.to_string()));
+            let project = project_id.map(ProjectKey::curseforge);
             added.choose(project, *file_id, |choice| choice.enabled = Some(enabled));
             content::write_added(instance, &added)
                 .await
@@ -422,9 +423,11 @@ impl<'a> ContentManager<'a> {
             .iter()
             .filter(|file| !file.is_at(&entry.path))
             .collect();
-        let needs = |file: &AddedFile, (source, id): &(ProjectSource, String)| {
+        let needs = |file: &AddedFile, key: &ProjectKey| {
             file.dependencies.iter().any(|dependency| {
-                dependency.required && dependency.source == *source && dependency.project_id == *id
+                dependency.required
+                    && dependency.source == key.source
+                    && dependency.project_id == key.id
             })
         };
         let mut needed_by = Vec::new();
@@ -531,7 +534,7 @@ impl<'a> ContentManager<'a> {
                     project_id,
                     ..
                 } => {
-                    let project = project_id.map(|id| (ProjectSource::Curseforge, id.to_string()));
+                    let project = project_id.map(ProjectKey::curseforge);
                     let files_of_project = record.as_ref().map_or(0, |record| {
                         let files = record.files.iter();
                         files.filter(|file| file.project_id == *project_id).count()
@@ -593,7 +596,10 @@ impl<'a> ContentManager<'a> {
             .installer
             .shared
             .cache
-            .lookup(vec![(site.clone(), project_id.to_owned())])
+            .lookup(vec![ProjectKey {
+                source: site.clone(),
+                id: project_id.to_owned(),
+            }])
             .await
             .into_iter()
             .next()
@@ -615,7 +621,10 @@ impl<'a> ContentManager<'a> {
         let target = target_for(&game, &project.kind)?;
         let listed = source.files(project_id, &target, page).await?;
         let entries = self.entries(record.as_ref(), &added).await?;
-        let wanted = (site, project.id.clone());
+        let wanted = ProjectKey {
+            source: site,
+            id: project.id.clone(),
+        };
         let installed = entries
             .iter()
             .filter(|entry| entry.project_key().as_ref() == Some(&wanted))
@@ -651,7 +660,11 @@ impl<'a> ContentManager<'a> {
             .collect();
         let mut installed: Vec<(String, InstalledContent)> = Vec::new();
         for entry in &entries {
-            let Some((entry_site, project_id)) = entry.project_key() else {
+            let Some(ProjectKey {
+                source: entry_site,
+                id: project_id,
+            }) = entry.project_key()
+            else {
                 continue;
             };
             if entry_site != site {
