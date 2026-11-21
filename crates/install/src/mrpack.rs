@@ -1,12 +1,8 @@
-use std::{
-    collections::{hash_map::Entry, HashMap},
-    path::Path,
-};
+use std::{collections::HashMap, path::Path};
 
 use serde::Deserialize;
 
 use crate::{
-    archive,
     download::{Downloader, Hosts},
     error::InstallError,
     layout::safe_relative,
@@ -23,7 +19,6 @@ const FORMAT_VERSION: u64 = 1;
 const GAME: &str = "minecraft";
 const OVERRIDES: &str = "overrides/";
 const CLIENT_OVERRIDES: &str = "client-overrides/";
-const SERVER_OVERRIDES: &str = "server-overrides/";
 const UNSUPPORTED: &str = "unsupported";
 const MINECRAFT: &str = "minecraft";
 const LOADERS: [(&str, &str); 4] = [
@@ -206,41 +201,7 @@ pub(crate) async fn listing(
         return Err(InstallError::Refused(refused));
     }
 
-    let mut shipped: HashMap<String, (String, String, bool)> = HashMap::new();
-    for entry in archive::entries(path).await? {
-        let (relative, client) = if let Some(relative) = entry.strip_prefix(CLIENT_OVERRIDES) {
-            (relative, true)
-        } else if let Some(relative) = entry.strip_prefix(OVERRIDES) {
-            (relative, false)
-        } else {
-            if entry.starts_with(SERVER_OVERRIDES) {
-                log::debug!("skipping {entry}, which is for a server");
-            }
-            continue;
-        };
-        if relative.is_empty() {
-            continue;
-        }
-        safe_relative(relative).ok_or(InstallError::UnsafePath)?;
-        if pack::is_launcher_file(relative) {
-            log::warn!("skipping {relative} of the pack: the launcher keeps its own file there");
-            continue;
-        }
-        match shipped.entry(pack::key(relative)) {
-            Entry::Vacant(vacant) => {
-                vacant.insert((relative.to_owned(), entry, client));
-            }
-            Entry::Occupied(mut taken) if client && !taken.get().2 => {
-                taken.insert((relative.to_owned(), entry, client));
-            }
-            Entry::Occupied(_) => {}
-        }
-    }
-    let mut shipped: Vec<(String, String)> = shipped
-        .into_values()
-        .map(|(relative, entry, _)| (relative, entry))
-        .collect();
-    shipped.sort();
+    let shipped = plan::override_entries(path, &[OVERRIDES, CLIENT_OVERRIDES]).await?;
     let overrides =
         plan::measure_overrides(path, &index.name, shipped, pack::MAX_OVERRIDES_BYTES).await?;
     Ok(Listing {
