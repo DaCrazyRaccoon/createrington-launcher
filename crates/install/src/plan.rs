@@ -812,3 +812,6 @@ async fn move_staged(staging: &Path, instance: &Path, path: &str) -> Result<(), 
         .await
         .map_err(InstallError::Disk)
 }
+
+#[cfg(test)]
+mod tests;
