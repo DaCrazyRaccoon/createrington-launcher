@@ -599,6 +599,7 @@ async fn a_copied_folder_is_an_instance_of_its_own() {
     assert_eq!(instances.find(&listed[1].id).await.unwrap(), listed[1]);
 }
 
+#[cfg(any(windows, target_os = "macos"))]
 #[tokio::test]
 async fn a_copy_whose_name_comes_first_does_not_take_the_place_of_the_original() {
     let root = Scratch::new("instance-copy-first");
@@ -608,12 +609,9 @@ async fn a_copy_whose_name_comes_first_does_not_take_the_place_of_the_original()
     let copy = root.join("instances").join("Backup");
     std::fs::create_dir_all(&copy).unwrap();
     std::fs::copy(first.folder().join(INSTANCE_FILE), copy.join(INSTANCE_FILE)).unwrap();
-    if std::fs::metadata(&copy)
+    std::fs::metadata(&copy)
         .and_then(|found| found.created())
-        .is_err()
-    {
-        return;
-    }
+        .expect("this system says when a folder was made");
 
     let listed = instances.list().await.unwrap();
 
