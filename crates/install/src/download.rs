@@ -91,7 +91,7 @@ pub enum Hosts {
     Listed,
     /// No host at all: a source this launcher does not know.
     Unknown,
-    /// Any address. Only for what Mojang's and NeoForge's own files name, which neither the app nor a content site has a say in.
+    /// Any address: the one variant that switches the host guard off. For the files of Java, of the Minecraft client and of every loader, whose addresses Mojang and the loader's publisher name and neither the app nor a content site has a say in.
     Any,
 }
 
