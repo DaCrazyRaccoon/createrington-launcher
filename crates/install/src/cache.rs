@@ -6,7 +6,10 @@ use launcher_api::{
 use launcher_content::{InstalledContent, NewestFile};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
-use crate::sqlite::{self, now, Db, DbError};
+use crate::{
+    project_key::ProjectKey,
+    sqlite::{self, now, Db, DbError},
+};
 
 mod files;
 
@@ -125,7 +128,7 @@ pub struct CachedProject {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CachedFile {
     pub file_id: u64,
-    pub project: Option<(ProjectSource, String)>,
+    pub project: Option<ProjectKey>,
     pub seen_at: u64,
 }
 
@@ -189,16 +192,10 @@ impl ProjectCache {
             .iter()
             .filter_map(|file| file.project.clone())
             .collect();
-        let mut files: Vec<(u64, Option<(ProjectSource, String)>)> = answer
+        let mut files: Vec<(u64, Option<ProjectKey>)> = answer
             .files
             .iter()
-            .map(|file| {
-                let project = file
-                    .project
-                    .as_ref()
-                    .map(|project| (project.source.clone(), project.id.clone()));
-                (file.file_id, project)
-            })
+            .map(|file| (file.file_id, file.project.as_ref().map(ProjectKey::of)))
             .collect();
         files.extend(answer.unresolved_file_ids.iter().map(|id| (*id, None)));
         let seen_at = now();
@@ -207,7 +204,7 @@ impl ProjectCache {
             let mut remember_file = transaction.prepare(REMEMBER_FILE)?;
             for (file_id, project) in &files {
                 let (source, id) = match project {
-                    Some((source, id)) => (Some(source.name().to_owned()), Some(id.clone())),
+                    Some(key) => (Some(key.source.name().to_owned()), Some(key.id.clone())),
                     None => (None, None),
                 };
                 remember_file.execute(params![
@@ -238,9 +235,10 @@ impl ProjectCache {
                         let seen_at: i64 = row.get(2)?;
                         Ok(CachedFile {
                             file_id,
-                            project: source
-                                .zip(id)
-                                .map(|(source, id)| (ProjectSource::named(&source), id)),
+                            project: source.zip(id).map(|(source, id)| ProjectKey {
+                                source: ProjectSource::named(&source),
+                                id,
+                            }),
                             seen_at: u64::try_from(seen_at).unwrap_or_default(),
                         })
                     })
@@ -253,16 +251,16 @@ impl ProjectCache {
     }
 
     /// What the cache holds about these projects. A project it does not hold is left out. A cache that fails is logged and answers with nothing.
-    pub async fn lookup(&self, keys: Vec<(ProjectSource, String)>) -> Vec<CachedProject> {
+    pub async fn lookup(&self, keys: Vec<ProjectKey>) -> Vec<CachedProject> {
         if keys.is_empty() {
             return Vec::new();
         }
         self.read(move |connection| {
             let mut lookup = connection.prepare(LOOKUP)?;
             let mut found = Vec::new();
-            for (source, id) in &keys {
+            for key in &keys {
                 let cached = lookup
-                    .query_row(params![source.name(), id], |row| {
+                    .query_row(params![key.source.name(), key.id], |row| {
                         let source: String = row.get(0)?;
                         let kind: String = row.get(3)?;
                         let seen_at: i64 = row.get(9)?;

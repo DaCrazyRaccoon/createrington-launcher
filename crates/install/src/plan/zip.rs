@@ -16,6 +16,7 @@ use crate::{
         PackRecord, Swap, DEFAULT_OVERRIDES, MAX_OVERRIDES_BYTES, STAGING_DIR,
     },
     progress::Progress,
+    project_key::ProjectKey,
 };
 
 use super::{
@@ -142,7 +143,7 @@ async fn wanted_files<'a>(
             }
             continue;
         };
-        let project = (ProjectSource::Curseforge, file.project_id.to_string());
+        let project = ProjectKey::curseforge(file.project_id);
         let choice = custom
             .added
             .choice_for(Some(&project), file.file_id)
@@ -241,7 +242,7 @@ async fn take_custom_files(
         .files
         .iter()
         .map(AddedFile::project_key)
-        .filter(|(source, _)| *source == ProjectSource::Modrinth)
+        .filter(|key| key.source == ProjectSource::Modrinth)
         .collect();
     let slugs: HashMap<String, String> = cache
         .lookup(modrinth_keys)

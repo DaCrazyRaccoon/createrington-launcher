@@ -443,7 +443,7 @@ async fn added_record_is_written_as_the_other_records_and_read_back() {
 #[tokio::test]
 async fn choices_are_kept_per_project_or_per_file_and_an_empty_one_is_dropped() {
     let instance = Scratch::new("content-choices");
-    let create = (ProjectSource::Curseforge, "1011".to_owned());
+    let create = ProjectKey::curseforge(1011);
     let mut added = Added::default();
     added.choose(Some(create.clone()), 11, |choice| {
         choice.enabled = Some(false);
@@ -639,4 +639,27 @@ fn content_path_is_a_content_folder_and_one_plain_name_in_it() {
     assert_eq!(folder_of("config/mods/a.jar"), None);
     assert_eq!(folder_of("modsx/a.jar"), None);
     assert_eq!(folder_of(""), None);
+}
+
+#[test]
+fn a_record_names_a_file_only_by_ids_its_site_can_have() {
+    let curseforge = ProjectSource::Curseforge;
+    assert_eq!(
+        AddedSource::of(&curseforge, "1011", "7000"),
+        Some(AddedSource::Curseforge {
+            project_id: 1011,
+            file_id: 7000,
+        })
+    );
+    assert_eq!(AddedSource::of(&curseforge, "create", "7000"), None);
+    assert_eq!(AddedSource::of(&curseforge, "1011", ""), None);
+    assert_eq!(
+        AddedSource::of(&ProjectSource::Modrinth, "AANobbMI", "mc1.21.1-0.6.0"),
+        Some(AddedSource::Modrinth {
+            project_id: "AANobbMI".into(),
+            version_id: "mc1.21.1-0.6.0".into(),
+        })
+    );
+    let other = ProjectSource::Other("gitea".into());
+    assert_eq!(AddedSource::of(&other, "1", "2"), None);
 }

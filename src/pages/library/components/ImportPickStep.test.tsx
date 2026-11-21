@@ -31,6 +31,7 @@ const WORLDS: ImportHolding = {
   kind: "worlds",
   entries: ["saves"],
   count: 1,
+  memoryMb: null,
   second: 0,
   off: 0,
   names: ["New World"],

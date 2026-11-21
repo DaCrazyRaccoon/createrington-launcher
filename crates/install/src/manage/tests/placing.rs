@@ -47,6 +47,36 @@ async fn an_install_that_cannot_place_every_file_places_none_and_records_nothing
     );
 }
 
+#[tokio::test]
+async fn a_file_the_record_cannot_name_is_refused_before_it_is_downloaded() {
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-install-unnamed").await;
+    let source = pack(&site);
+    installer.modpack().install(&source).await.unwrap();
+    let instance = root.join("instances/dev");
+    let curseforge = FakeContent::new(ProjectSource::Curseforge)
+        .project("2022", "jade", ContentKind::Mod)
+        .file(&site, "2022", "newest", "jade.jar", Some(&jar("jade")), &[]);
+
+    let refused = installer
+        .adding()
+        .content_install(&curseforge, "newest", &[])
+        .await;
+
+    assert!(matches!(
+        refused,
+        Err(InstallError::ContentNotFound(ProjectSource::Curseforge))
+    ));
+    assert_eq!(site.asked_for("/content/jade.jar"), 0);
+    assert!(!instance.join("mods/jade.jar").exists());
+    assert!(!instance.join(CONTENT_STAGING_DIR).exists());
+    assert!(!instance.join("added.json").exists());
+}
+
 async fn placing_create_7(
     installer: &Installer,
     site: &Site,
@@ -87,6 +117,10 @@ async fn placing_create_7(
         replaced: Some(replaced),
         path: "mods/create-7.jar".to_owned(),
         sha1,
+        source: AddedSource::Curseforge {
+            project_id: 1011,
+            file_id: 7000,
+        },
     };
     (placement, added, staging)
 }

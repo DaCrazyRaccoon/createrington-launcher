@@ -36,10 +36,6 @@ fn sodium() -> Project {
     }
 }
 
-fn key(project: &Project) -> (ProjectSource, String) {
-    (project.source.clone(), project.id.clone())
-}
-
 #[tokio::test]
 async fn what_a_file_said_is_kept_per_instance_and_path_and_forgotten_with_the_file() {
     let dir = Scratch::new("cache-inspections");
@@ -295,9 +291,9 @@ async fn projects_are_kept_and_found_by_source_and_id() {
 
     let found = cache
         .lookup(vec![
-            key(&sodium()),
-            (ProjectSource::Curseforge, "1".into()),
-            key(&create()),
+            ProjectKey::of(&sodium()),
+            ProjectKey::curseforge(1),
+            ProjectKey::of(&create()),
         ])
         .await;
 
@@ -320,7 +316,7 @@ async fn what_the_app_says_later_replaces_what_it_said_before() {
 
     cache.remember(vec![renamed.clone()]).await;
 
-    let found = cache.lookup(vec![key(&create())]).await;
+    let found = cache.lookup(vec![ProjectKey::of(&create())]).await;
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].project, renamed);
     let other = Project {
@@ -328,7 +324,7 @@ async fn what_the_app_says_later_replaces_what_it_said_before() {
         ..create()
     };
     cache.remember(vec![other.clone()]).await;
-    let found = cache.lookup(vec![key(&other)]).await;
+    let found = cache.lookup(vec![ProjectKey::of(&other)]).await;
     assert_eq!(found[0].project.source, other.source);
 }
 
@@ -341,16 +337,19 @@ async fn cache_survives_the_launcher_and_a_damaged_one_is_made_again() {
         cache.remember(vec![create()]).await;
     }
     let reopened = ProjectCache::open(&path).unwrap();
-    let found = reopened.lookup(vec![key(&create())]).await;
+    let found = reopened.lookup(vec![ProjectKey::of(&create())]).await;
     assert_eq!(found[0].project, create());
     drop(reopened);
 
     std::fs::write(&path, b"not a database at all, just text").unwrap();
     let remade = ProjectCache::open(&path).unwrap();
-    assert!(remade.lookup(vec![key(&create())]).await.is_empty());
+    assert!(remade
+        .lookup(vec![ProjectKey::of(&create())])
+        .await
+        .is_empty());
     remade.remember(vec![sodium()]).await;
     assert_eq!(
-        remade.lookup(vec![key(&sodium())]).await[0].project,
+        remade.lookup(vec![ProjectKey::of(&sodium())]).await[0].project,
         sodium()
     );
     drop(remade);
@@ -378,10 +377,13 @@ async fn cache_of_another_version_is_emptied_and_kept_working() {
 
     let reopened = ProjectCache::open(&path).unwrap();
 
-    assert!(reopened.lookup(vec![key(&create())]).await.is_empty());
+    assert!(reopened
+        .lookup(vec![ProjectKey::of(&create())])
+        .await
+        .is_empty());
     reopened.remember(vec![create()]).await;
     assert_eq!(
-        reopened.lookup(vec![key(&create())]).await[0].project,
+        reopened.lookup(vec![ProjectKey::of(&create())]).await[0].project,
         create()
     );
     let connection = Connection::open(&path).unwrap();
@@ -426,15 +428,15 @@ async fn what_the_app_said_about_each_pack_file_is_kept_with_or_without_a_projec
     assert_eq!(
         summary,
         [
-            (11, Some(key(&create()))),
+            (11, Some(ProjectKey::of(&create()))),
             (12, None),
-            (13, Some(key(&sodium()))),
+            (13, Some(ProjectKey::of(&sodium()))),
             (14, None),
         ]
     );
     assert!(files.iter().all(|file| file.seen_at > 1_700_000_000));
     assert_eq!(
-        cache.lookup(vec![key(&sodium())]).await[0].project,
+        cache.lookup(vec![ProjectKey::of(&sodium())]).await[0].project,
         sodium()
     );
     cache.backdate(100).await;
@@ -583,7 +585,10 @@ async fn cache_that_fails_keeps_nothing_and_answers_with_nothing() {
         .unwrap();
 
     cache.remember(vec![create()]).await;
-    assert!(cache.lookup(vec![key(&create())]).await.is_empty());
+    assert!(cache
+        .lookup(vec![ProjectKey::of(&create())])
+        .await
+        .is_empty());
     assert!(cache.lookup_files(vec![11]).await.is_empty());
     let dependencies = cache.lookup_dependencies(ProjectSource::Modrinth, "v1");
     assert!(dependencies.await.is_empty());

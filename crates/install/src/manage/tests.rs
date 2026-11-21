@@ -2,7 +2,7 @@ use std::{path::Path, sync::Mutex};
 
 use launcher_api::{
     ContentCategory, ContentDependency, ContentDownload, ContentFiles, ContentQuery, ContentSearch,
-    LatestFile, PackFileSource, Pagination, ReleaseType,
+    LatestFile, PackFileSource, Pagination, ProjectSource, ReleaseType,
 };
 use launcher_content::{ContentError, HashedFile, IdentifiedFile, PackFit, ProjectDetails};
 

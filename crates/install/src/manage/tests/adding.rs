@@ -365,7 +365,10 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
     let cached = installer
         .shared
         .cache
-        .lookup(vec![(ProjectSource::Modrinth, "lithium".into())])
+        .lookup(vec![ProjectKey {
+            source: ProjectSource::Modrinth,
+            id: "lithium".into(),
+        }])
         .await;
     assert_eq!(cached.len(), 1);
 

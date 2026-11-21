@@ -5,7 +5,7 @@ use std::{
 };
 
 use launcher_api::{
-    ContentFile, ContentPage, ContentTarget, PackFolder, Project, ProjectSource, ReleaseLevel,
+    ContentFile, ContentPage, ContentTarget, PackFolder, Project, ReleaseLevel,
     CONTENT_MAX_PAGE_SIZE,
 };
 use launcher_content::{latest_fitting, ContentSource, HashedFile};
@@ -18,15 +18,17 @@ use crate::{
         self, Added, AddedFile, AddedSource, ContentEntry, ContentOrigin, Replacement,
         CONTENT_STAGING_DIR,
     },
-    download::{move_into_place, Download},
+    download::Download,
     error::InstallError,
     hash::Sha1,
     history::{DownloadAction, DownloadItem},
     installer::{seconds_now, Installer, Settled, Step, Stop},
-    manage::{entry_at, fits, is_gone, target_for, target_of, Present},
+    manage::{entry_at, fits, target_for, target_of, Present},
     marker::InstalledFile,
-    pack::{self, content_path, key, toggled},
+    pack::{self, key},
+    placing::{clear_content_staging, free_path, swap_in},
     progress::Progress,
+    project_key::ProjectKey,
 };
 
 const DEPENDENCY_LIMIT: usize = 64;
@@ -134,6 +136,30 @@ pub struct ContentInstalled {
     pub skipped: Vec<String>,
 }
 
+struct Incoming {
+    file: ContentFile,
+    folder: PackFolder,
+    replaces: Option<String>,
+    source: AddedSource,
+}
+
+impl Incoming {
+    fn of(
+        file: ContentFile,
+        folder: PackFolder,
+        replaces: Option<String>,
+    ) -> Result<Self, InstallError> {
+        let source = AddedSource::of(&file.source, &file.project_id, &file.id)
+            .ok_or_else(|| InstallError::ContentNotFound(file.source.clone()))?;
+        Ok(Self {
+            file,
+            folder,
+            replaces,
+            source,
+        })
+    }
+}
+
 /// One file of an install, with everything decided before the first file moves.
 pub(crate) struct Placement {
     pub(crate) file: ContentFile,
@@ -142,6 +168,8 @@ pub(crate) struct Placement {
     pub(crate) replaced: Option<ContentEntry>,
     pub(crate) path: String,
     pub(crate) sha1: Sha1,
+    /// What the record names the file by when it is the player's own.
+    pub(crate) source: AddedSource,
 }
 
 /// Content the player brings into one instance from a site: planned with what it needs, then downloaded, verified and put into place as a run of the instance.
@@ -231,11 +259,11 @@ impl<'a> ContentAdding<'a> {
             Some(path) => {
                 let entry = entry_at(&entries, path).ok_or(InstallError::ContentMissing)?;
                 match entry.project_key() {
-                    Some((site, _)) if site == project.source => {}
-                    Some((site, _)) if matches!(entry.origin, ContentOrigin::Added { .. }) => {
+                    Some(key) if key.source == project.source => {}
+                    Some(key) if matches!(entry.origin, ContentOrigin::Added { .. }) => {
                         return Err(InstallError::ContentAddedFrom {
                             name: project.name.clone(),
-                            site,
+                            site: key.source,
                         });
                     }
                     _ => return Err(InstallError::ContentInPack(project.name.clone())),
@@ -415,8 +443,11 @@ impl<'a> ContentAdding<'a> {
             return Err(InstallError::PackFile(plan.file.file_name.clone()));
         }
 
-        let mut files: Vec<(ContentFile, PackFolder, Option<String>)> =
-            vec![(plan.file.clone(), plan.folder, plan.replaces.clone())];
+        let mut files = vec![Incoming::of(
+            plan.file.clone(),
+            plan.folder,
+            plan.replaces.clone(),
+        )?];
         let action = match plan.replaces {
             Some(_) => DownloadAction::Update,
             None => DownloadAction::Install,
@@ -435,7 +466,7 @@ impl<'a> ContentAdding<'a> {
             let Some(folder) = project.kind.folder() else {
                 continue;
             };
-            files.push((file.as_ref().clone(), folder, None));
+            files.push(Incoming::of(file.as_ref().clone(), folder, None)?);
             items.push(DownloadItem::of_content(
                 project,
                 file,
@@ -445,7 +476,8 @@ impl<'a> ContentAdding<'a> {
 
         let staging = instance.join(CONTENT_STAGING_DIR);
         let mut downloads = Vec::new();
-        for (file, _, _) in &files {
+        for incoming in &files {
+            let file = &incoming.file;
             let download = Download::of_content(file, &staging)
                 .map_err(|error| InstallError::content_download(file, error))?;
             downloads.push(download);
@@ -463,7 +495,13 @@ impl<'a> ContentAdding<'a> {
         let mut placements = Vec::new();
         let mut skipped = Vec::new();
         let mut taken: HashSet<String> = HashSet::new();
-        for (file, folder, replaces) in files {
+        for incoming in files {
+            let Incoming {
+                file,
+                folder,
+                replaces,
+                source,
+            } = incoming;
             if folder == PackFolder::Mods && replaces.is_none() {
                 let found = pack::mod_id_of(staging.join(&file.file_name)).await;
                 if found.is_some_and(|mod_id| mod_ids.contains(&mod_id)) {
@@ -480,19 +518,19 @@ impl<'a> ContentAdding<'a> {
                 .as_deref()
                 .and_then(|path| entry_at(&entries, path))
                 .cloned();
-            let enabled = replaced.as_ref().is_none_or(|entry| entry.enabled);
-            let path = content_path(folder, &file.file_name, enabled)?;
-            let same_place = replaced
-                .as_ref()
-                .is_some_and(|entry| key(&entry.path) == key(&path));
-            let on_disk = fs::try_exists(instance.join(&path)).await.unwrap_or(false)
-                || fs::try_exists(instance.join(toggled(&path)))
-                    .await
-                    .unwrap_or(false);
-            if (!same_place && on_disk) || !taken.insert(key(&path)) {
-                let _ = fs::remove_dir_all(&staging).await;
-                return Err(InstallError::ContentConflict);
-            }
+            let free = free_path(instance, folder, &file.file_name, replaced.as_ref())
+                .await
+                .and_then(|path| match taken.insert(key(&path)) {
+                    true => Ok(path),
+                    false => Err(InstallError::ContentConflict),
+                });
+            let path = match free {
+                Ok(path) => path,
+                Err(error) => {
+                    let _ = fs::remove_dir_all(&staging).await;
+                    return Err(error);
+                }
+            };
             let sha1 = file.sha1.parse().map_err(|_| InstallError::Mismatch)?;
             placements.push(Placement {
                 file,
@@ -500,6 +538,7 @@ impl<'a> ContentAdding<'a> {
                 replaced,
                 path,
                 sha1,
+                source,
             });
         }
 
@@ -549,7 +588,7 @@ impl<'a> ContentAdding<'a> {
         Ok(ContentInstalled { installed, skipped })
     }
 
-    /// Moves one downloaded file into place and puts it into the record: as a replacement of the pack's file, or as the player's own. The new file goes in before the one it replaces is removed (a rename over the same path replaces it), so a move that fails leaves the instance as it was. The record is the caller's to write.
+    /// Moves one downloaded file into place as `swap_in` does and puts it into the record: as a replacement of the pack's file, or as the player's own. The record is the caller's to write.
     pub(crate) async fn place(
         self,
         staging: &Path,
@@ -563,6 +602,7 @@ impl<'a> ContentAdding<'a> {
             replaced,
             path,
             sha1,
+            source,
         } = placement;
         if let Some(ContentOrigin::Pack { file_id: None, .. }) =
             replaced.as_ref().map(|entry| &entry.origin)
@@ -570,39 +610,15 @@ impl<'a> ContentAdding<'a> {
             return Err(InstallError::PackFile(file.file_name.clone()));
         }
         let instance = self.installer.instance.folder();
-        let target = instance.join(&path);
-        fs::create_dir_all(instance.join(folder.name()))
-            .await
-            .map_err(InstallError::Disk)?;
-        move_into_place(&staging.join(&file.file_name), &target)
-            .await
-            .map_err(InstallError::Disk)?;
-        if let Some(entry) = replaced
-            .as_ref()
-            .filter(|entry| key(&entry.path) != key(&path))
-        {
-            match fs::remove_file(instance.join(&entry.path)).await {
-                Ok(()) => {}
-                Err(error) if is_gone(&error) => {}
-                Err(error) => {
-                    log::warn!(
-                        "{} could not be removed, taking {path} back out: {error}",
-                        entry.path
-                    );
-                    if let Err(undo) = fs::remove_file(&target).await {
-                        log::warn!("{path} stays: {undo}");
-                    }
-                    return Err(InstallError::Disk(error));
-                }
-            }
-        }
+        let staged = staging.join(&file.file_name);
+        swap_in(instance, &staged, folder, &path, replaced.as_ref()).await?;
         match replaced.as_ref().map(|entry| &entry.origin) {
             Some(ContentOrigin::Pack {
                 file_id: Some(file_id),
                 project_id,
                 ..
             }) => {
-                let project = project_id.map(|id| (ProjectSource::Curseforge, id.to_string()));
+                let project = project_id.map(ProjectKey::curseforge);
                 let replacement = Replacement {
                     file_id: file.id.clone(),
                     pack_file_id: *file_id,
@@ -626,20 +642,10 @@ impl<'a> ContentAdding<'a> {
                 )
                 .await?;
             }
-            other => {
-                if let Some(entry) = replaced.as_ref().filter(|_| other.is_some()) {
+            _ => {
+                if let Some(entry) = &replaced {
                     added.forget_at(&entry.path);
                 }
-                let source = match file.source {
-                    ProjectSource::Curseforge => AddedSource::Curseforge {
-                        project_id: file.project_id.parse().unwrap_or_default(),
-                        file_id: file.id.parse().unwrap_or_default(),
-                    },
-                    _ => AddedSource::Modrinth {
-                        project_id: file.project_id.clone(),
-                        version_id: file.id.clone(),
-                    },
-                };
                 added.files.push(AddedFile {
                     source,
                     path: path.clone(),
@@ -656,11 +662,11 @@ impl<'a> ContentAdding<'a> {
     async fn installed_mod_ids(
         self,
         entries: &[ContentEntry],
-        incoming: &[(ContentFile, PackFolder, Option<String>)],
+        incoming: &[Incoming],
     ) -> HashSet<String> {
         let new_jar = incoming
             .iter()
-            .any(|(_, folder, replaces)| *folder == PackFolder::Mods && replaces.is_none());
+            .any(|file| file.folder == PackFolder::Mods && file.replaces.is_none());
         if !new_jar {
             return HashSet::new();
         }
@@ -708,12 +714,4 @@ async fn latest_fitting_files(
         }
     }
     Ok(found)
-}
-
-async fn clear_content_staging(staging: &Path) -> Result<(), InstallError> {
-    match fs::remove_dir_all(staging).await {
-        Ok(()) => Ok(()),
-        Err(error) if is_gone(&error) => Ok(()),
-        Err(error) => Err(InstallError::Disk(error)),
-    }
 }

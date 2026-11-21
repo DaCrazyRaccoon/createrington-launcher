@@ -85,21 +85,12 @@ pub async fn start<S: ContentSource>(
 }
 
 async fn entries_of(found: &Found, kinds: &[Kind]) -> Result<Vec<String>, ImportError> {
-    let found = found.clone();
-    let kinds = kinds.to_vec();
-    let launcher = found.launcher;
-    tokio::task::spawn_blocking(move || {
-        let held = holdings(&found)?;
-        Ok(held
-            .into_iter()
-            .filter(|holding| kinds.contains(&holding.kind))
-            .flat_map(|holding| holding.entries)
-            .collect())
-    })
-    .await
-    .map_err(std::io::Error::other)
-    .and_then(|entries| entries)
-    .map_err(|source| ImportError::Unreadable { launcher, source })
+    let held = holdings(found).await?;
+    Ok(held
+        .into_iter()
+        .filter(|holding| kinds.contains(&holding.kind))
+        .flat_map(|holding| holding.entries)
+        .collect())
 }
 
 async fn is_any_world_open(folder: &Path) -> bool {

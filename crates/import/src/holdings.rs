@@ -3,7 +3,7 @@ use std::{io, path::Path};
 use launcher_core::files::size_of;
 use serde::{Deserialize, Serialize};
 
-use crate::{curseforge, worlds_in, Found, Launcher};
+use crate::{curseforge, reading, worlds_in, Found, ImportError, Launcher};
 
 const MODS: &str = "mods";
 const RESOURCE_PACKS: &str = "resourcepacks";
@@ -141,6 +141,8 @@ pub struct Holding {
     pub entries: Vec<String>,
     /// How many of the kind there are: worlds, pictures, resource packs, files, mods. `None` when only the install can tell, as for the mods a modpack does not ship when its launcher does not say which it ships.
     pub count: Option<u32>,
+    /// The memory setting the kind brings over, in megabytes. `None` for every other kind, and when the instance has no setting of its own.
+    pub memory_mb: Option<u64>,
     /// Shader packs, next to the resource packs of `count`.
     pub second: u32,
     /// The mods of `count` that are switched off.
@@ -149,8 +151,22 @@ pub struct Holding {
     pub names: Vec<String>,
 }
 
-/// What `found` holds of every kind, in the order of `Kind::ALL`, counted without reading any file's contents. Blocking.
-pub fn holdings(found: &Found) -> io::Result<Vec<Holding>> {
+/// What `found` holds of every kind, in the order of `Kind::ALL`, counted without reading any file's contents.
+pub async fn holdings(found: &Found) -> Result<Vec<Holding>, ImportError> {
+    let found = found.clone();
+    reading(found.launcher, move || count_held(&found)).await
+}
+
+/// How many bytes the import copies of each kind `found` holds, every file under the kind's entries added up without following links. The mods are left out: which of them come along only the install decides. Seconds long for a world of many gigabytes.
+pub async fn sizes(found: &Found) -> Result<Vec<KindSize>, ImportError> {
+    let found = found.clone();
+    reading(found.launcher, move || {
+        Ok(measure(&found, &count_held(&found)?))
+    })
+    .await
+}
+
+fn count_held(found: &Found) -> io::Result<Vec<Holding>> {
     let folder = Path::new(&found.folder);
     let mut names: Vec<String> = std::fs::read_dir(folder)?
         .flatten()
@@ -175,6 +191,7 @@ fn holding_of(kind: Kind, entries: Vec<String>, found: &Found, folder: &Path) ->
     let mut holding = Holding {
         kind,
         count: Some(entries.len() as u32),
+        memory_mb: None,
         second: 0,
         off: 0,
         names: entries.iter().take(SHOWN_NAMES).cloned().collect(),
@@ -211,8 +228,7 @@ fn holding_of(kind: Kind, entries: Vec<String>, found: &Found, folder: &Path) ->
             holding.off = off;
         }
         Kind::Memory => {
-            holding.count = found.memory_mb.map(|mb| mb as u32);
-            holding.names.clear();
+            holding.memory_mb = found.memory_mb;
         }
         _ => {}
     }
@@ -306,8 +322,7 @@ pub struct KindSize {
     pub bytes: u64,
 }
 
-/// The size of what each holding copies, every file under its entries added up without following links. The mods are left out: which of them come along only the install decides. Blocking, and seconds long for a world of many gigabytes.
-pub fn sizes(found: &Found, holdings: &[Holding]) -> Vec<KindSize> {
+fn measure(found: &Found, holdings: &[Holding]) -> Vec<KindSize> {
     let folder = Path::new(&found.folder);
     holdings
         .iter()
@@ -404,7 +419,7 @@ mod tests {
             write(&game.join("mods").join(jar), "jar");
         }
 
-        let held = holdings(&found(&game, Launcher::Curseforge, true)).unwrap();
+        let held = count_held(&found(&game, Launcher::Curseforge, true)).unwrap();
         let mods = held
             .iter()
             .find(|holding| holding.kind == Kind::Mods)
@@ -415,14 +430,14 @@ mod tests {
 
         let mut ours = found(&game, Launcher::Curseforge, false);
         ours.createrington = Some("createrington".into());
-        let held = holdings(&ours).unwrap();
+        let held = count_held(&ours).unwrap();
         let mods = held
             .iter()
             .find(|holding| holding.kind == Kind::Mods)
             .unwrap();
         assert_eq!(mods.entries, ["mods/iris.jar.disabled", "mods/sodium.jar"]);
 
-        let held = holdings(&found(&game, Launcher::Curseforge, false)).unwrap();
+        let held = count_held(&found(&game, Launcher::Curseforge, false)).unwrap();
         let mods = held
             .iter()
             .find(|holding| holding.kind == Kind::Mods)
@@ -440,7 +455,7 @@ mod tests {
         std::fs::create_dir_all(game.join("resourcepacks")).unwrap();
         write(&game.join("config").join("deep").join("a.toml"), "a = 1");
 
-        let held = holdings(&found(&game, Launcher::Curseforge, false)).unwrap();
+        let held = count_held(&found(&game, Launcher::Curseforge, false)).unwrap();
         let of = |kind: Kind| held.iter().find(|holding| holding.kind == kind).unwrap();
         for kind in [
             Kind::Schematics,
@@ -482,7 +497,7 @@ mod tests {
         write(&game.join("logs").join("latest.log"), "log");
 
         let custom = found(&game, Launcher::Modrinth, false);
-        let held = holdings(&custom).unwrap();
+        let held = count_held(&custom).unwrap();
         let of = |kind: Kind| held.iter().find(|holding| holding.kind == kind).unwrap();
         assert_eq!(held.len(), Kind::ALL.len());
         assert_eq!(of(Kind::Worlds).count, Some(2));
@@ -495,11 +510,15 @@ mod tests {
         assert_eq!(of(Kind::Packs).second, 2);
         assert_eq!(of(Kind::Mods).count, Some(2));
         assert_eq!(of(Kind::Mods).off, 1);
-        assert_eq!(of(Kind::Memory).count, Some(8192));
+        assert_eq!(of(Kind::Memory).memory_mb, Some(8192));
+        assert_eq!(of(Kind::Memory).count, Some(0));
+        assert!(held
+            .iter()
+            .all(|holding| holding.kind == Kind::Memory || holding.memory_mb.is_none()));
         assert_eq!(of(Kind::Other).entries, vec!["emi.json"]);
 
         let linked = found(&game, Launcher::Modrinth, true);
-        let held = holdings(&linked).unwrap();
+        let held = count_held(&linked).unwrap();
         let mods = held
             .iter()
             .find(|holding| holding.kind == Kind::Mods)
@@ -507,10 +526,36 @@ mod tests {
         assert_eq!(mods.count, None);
         assert_eq!(mods.entries, vec!["mods"]);
 
-        let sized = sizes(&custom, &holdings(&custom).unwrap());
+        let sized = measure(&custom, &count_held(&custom).unwrap());
         let size = |kind: Kind| sized.iter().find(|size| size.kind == kind).unwrap().bytes;
         assert_eq!(size(Kind::Worlds), 10);
         assert_eq!(size(Kind::Packs), 7);
         assert!(sized.iter().all(|size| size.kind != Kind::Mods));
+    }
+
+    #[tokio::test]
+    async fn holdings_and_sizes_are_read_off_the_runtime_and_a_folder_that_is_gone_is_unreadable() {
+        let game = Scratch::new("holdings-async");
+        world(&game, "world");
+        let here = found(&game, Launcher::Prism, false);
+
+        let held = holdings(&here).await.unwrap();
+        assert_eq!(held, count_held(&here).unwrap());
+        let sized = sizes(&here).await.unwrap();
+        assert_eq!(sized, measure(&here, &held));
+
+        let gone = found(&game.join("gone"), Launcher::Prism, false);
+        for refused in [
+            holdings(&gone).await.map(drop),
+            sizes(&gone).await.map(drop),
+        ] {
+            assert!(matches!(
+                refused,
+                Err(ImportError::Unreadable {
+                    launcher: Launcher::Prism,
+                    ..
+                })
+            ));
+        }
     }
 }

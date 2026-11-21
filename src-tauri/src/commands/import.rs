@@ -44,12 +44,7 @@ pub(crate) async fn import_holdings(
     auth: State<'_, Auth>,
 ) -> Result<Vec<Holding>, ImportFailure> {
     let found = found(launcher, &folder, &auth).await?;
-    let held = tokio::task::spawn_blocking(move || launcher_import::holdings(&found))
-        .await
-        .map_err(io::Error::other)
-        .and_then(|held| held)
-        .map_err(|source| ImportError::Unreadable { launcher, source })?;
-    Ok(held)
+    Ok(launcher_import::holdings(&found).await?)
 }
 
 #[tauri::command]
@@ -59,14 +54,7 @@ pub(crate) async fn import_sizes(
     auth: State<'_, Auth>,
 ) -> Result<Vec<KindSize>, ImportFailure> {
     let found = found(launcher, &folder, &auth).await?;
-    let sizes = tokio::task::spawn_blocking(move || {
-        launcher_import::holdings(&found).map(|held| launcher_import::sizes(&found, &held))
-    })
-    .await
-    .map_err(io::Error::other)
-    .and_then(|sizes| sizes)
-    .map_err(|source| ImportError::Unreadable { launcher, source })?;
-    Ok(sizes)
+    Ok(launcher_import::sizes(&found).await?)
 }
 
 #[tauri::command]

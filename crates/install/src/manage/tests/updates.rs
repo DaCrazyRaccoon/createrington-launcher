@@ -200,7 +200,7 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
     let added = added_record(&instance).await;
     assert!(added.files.is_empty());
     let choice = added
-        .choice_for(Some(&(ProjectSource::Curseforge, "1011".into())), 11)
+        .choice_for(Some(&ProjectKey::curseforge(1011)), 11)
         .unwrap();
     assert_eq!(choice.enabled, Some(false));
     let replacement = choice.replaced_by.as_ref().unwrap();
@@ -296,7 +296,7 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
     assert_eq!(names(&mods), ["create.jar", "optional.jar.disabled"]);
     let added = added_record(&instance).await;
     let choice = added
-        .choice_for(Some(&(ProjectSource::Curseforge, "1011".into())), 11)
+        .choice_for(Some(&ProjectKey::curseforge(1011)), 11)
         .unwrap();
     assert_eq!(choice.replaced_by, None);
     assert_eq!(choice.enabled, Some(true));
@@ -365,7 +365,7 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
     );
     let added = added_record(&instance).await;
     let choice = added
-        .choice_for(Some(&(ProjectSource::Curseforge, "1011".into())), 8000)
+        .choice_for(Some(&ProjectKey::curseforge(1011)), 8000)
         .unwrap();
     assert_eq!(choice.replaced_by, None);
 }

@@ -93,9 +93,7 @@ export function carryImport(instance: string): Promise<void> {
 }
 
 export function isPresent(holding: ImportHolding): boolean {
-  return holding.kind === "memory"
-    ? holding.count !== null
-    : holding.entries.length > 0;
+  return holding.memoryMb !== null || holding.entries.length > 0;
 }
 
 export function tickedAtFirst(holdings: ImportHolding[]): Set<ImportKind> {
@@ -144,7 +142,7 @@ export function holdingLine(
         ? `Mods you added, ${holding.off} switched off`
         : "Mods you added";
     case "memory":
-      return `${gigabytes(count)} of memory`;
+      return `${gigabytes(holding.memoryMb ?? 0)} of memory`;
     case "other":
     case "maps":
       return namesLine(holding.names, holding.entries.length);

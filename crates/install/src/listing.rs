@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use launcher_api::{PackSource, Project, ProjectSource};
+use launcher_api::{PackSource, Project};
 use launcher_content::ContentSource;
 use launcher_core::causes::with_causes;
 use serde::Serialize;
@@ -13,6 +13,7 @@ use crate::{
     identify::{self, Matched},
     installer::{seconds_now, Installer, DETAILS_TIMEOUT, PROJECTS_FRESH_FOR_SECS},
     instance::Origin,
+    project_key::ProjectKey,
 };
 
 /// What an instance holds, as `ContentsListing::contents` lists it.
@@ -61,10 +62,10 @@ impl<'a> ContentsListing<'a> {
             .iter()
             .filter_map(|file| file.project.clone())
             .collect();
-        let mut projects: HashMap<(ProjectSource, String), Project> = HashMap::new();
-        let mut project_seen_at: HashMap<(ProjectSource, String), u64> = HashMap::new();
+        let mut projects: HashMap<ProjectKey, Project> = HashMap::new();
+        let mut project_seen_at: HashMap<ProjectKey, u64> = HashMap::new();
         for cached in cache.lookup(pack_keys).await {
-            let key = (cached.project.source.clone(), cached.project.id.clone());
+            let key = ProjectKey::of(&cached.project);
             project_seen_at.insert(key.clone(), cached.seen_at);
             projects.insert(key, cached.project);
         }
@@ -135,14 +136,14 @@ impl<'a> ContentsListing<'a> {
         if identification.app_failed {
             installer.fingerprints_failed();
         }
-        let mut pack_projects: HashSet<(ProjectSource, String)> = files
+        let mut pack_projects: HashSet<ProjectKey> = files
             .iter()
             .filter_map(|file| file.project.clone())
             .collect();
         if let Some(Ok(Ok(answer))) = &asked {
             for file in &answer.files {
                 if let Some(project) = &file.project {
-                    pack_projects.insert((project.source.clone(), project.id.clone()));
+                    pack_projects.insert(ProjectKey::of(project));
                 }
             }
         }
@@ -160,8 +161,7 @@ impl<'a> ContentsListing<'a> {
             .filter(|key| !projects.contains_key(key))
             .collect();
         for cached in cache.lookup(keys).await {
-            let key = (cached.project.source.clone(), cached.project.id.clone());
-            projects.insert(key, cached.project);
+            projects.insert(ProjectKey::of(&cached.project), cached.project);
         }
         let mut by_file_id: HashMap<u64, Project> = files
             .iter()
@@ -171,8 +171,7 @@ impl<'a> ContentsListing<'a> {
             })
             .collect();
         for project in identification.projects {
-            let key = (project.source.clone(), project.id.clone());
-            projects.insert(key, project);
+            projects.insert(ProjectKey::of(&project), project);
         }
 
         match asked {
@@ -181,8 +180,7 @@ impl<'a> ContentsListing<'a> {
                 cache.remember_files(&answer).await;
                 for file in answer.files {
                     if let Some(project) = file.project {
-                        let key = (project.source.clone(), project.id.clone());
-                        projects.insert(key, project.clone());
+                        projects.insert(ProjectKey::of(&project), project.clone());
                         by_file_id.insert(file.file_id, project);
                     }
                 }
@@ -210,7 +208,7 @@ impl<'a> ContentsListing<'a> {
         self,
         entries: &mut [ContentEntry],
         matched: Vec<Matched>,
-        pack_projects: &HashSet<(ProjectSource, String)>,
+        pack_projects: &HashSet<ProjectKey>,
     ) {
         if matched.is_empty() {
             return;
@@ -227,7 +225,7 @@ impl<'a> ContentsListing<'a> {
                 return;
             }
         };
-        let mut held: HashSet<(ProjectSource, String)> = entries
+        let mut held: HashSet<ProjectKey> = entries
             .iter()
             .filter_map(ContentEntry::project_key)
             .collect();
@@ -240,16 +238,13 @@ impl<'a> ContentsListing<'a> {
             if added.files.iter().any(|file| file.is_at(&entry.path)) {
                 continue;
             }
-            let key = (
-                found.identified.source.clone(),
-                found.identified.project_id.clone(),
-            );
+            let key = found.identified.project_key();
             if held.contains(&key) {
                 log::info!(
                     "{} was put there by hand and is a file of {} on {}, which the modpack holds already: left as it is",
                     entry.path,
-                    key.1,
-                    key.0.name()
+                    key.id,
+                    key.source.name()
                 );
                 continue;
             }
@@ -262,22 +257,13 @@ impl<'a> ContentsListing<'a> {
                 );
                 continue;
             }
-            let identified = found.identified;
-            let source = match identified.source {
-                ProjectSource::Curseforge => {
-                    match (identified.project_id.parse(), identified.file_id.parse()) {
-                        (Ok(project_id), Ok(file_id)) => AddedSource::Curseforge {
-                            project_id,
-                            file_id,
-                        },
-                        _ => continue,
-                    }
-                }
-                ProjectSource::Modrinth => AddedSource::Modrinth {
-                    project_id: identified.project_id,
-                    version_id: identified.file_id,
-                },
-                ProjectSource::Other(_) => continue,
+            let identified = &found.identified;
+            let Some(source) = AddedSource::of(
+                &identified.source,
+                &identified.project_id,
+                &identified.file_id,
+            ) else {
+                continue;
             };
             log::info!(
                 "{} was put there by hand and is a file of {:?}, recorded as added",
