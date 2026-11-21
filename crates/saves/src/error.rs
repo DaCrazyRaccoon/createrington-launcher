@@ -1,5 +1,6 @@
 use std::io;
 
+use launcher_core::{causes::log_causes, files};
 use launcher_install::{InstallError, InstallFailureKind};
 use launcher_nbt::NbtError;
 use serde::Serialize;
@@ -37,6 +38,9 @@ pub enum SavesError {
     Write(#[source] io::Error),
     #[error("It could not be moved to the recycle bin.")]
     Delete(#[source] io::Error),
+    /// Work off the async runtime never answered: it panicked, or the launcher is closing.
+    #[error("Working on the worlds stopped unexpectedly. Try again.")]
+    Stopped(#[source] io::Error),
     #[error(transparent)]
     Install(#[from] InstallError),
 }
@@ -60,6 +64,7 @@ pub enum SavesFailureKind {
     Copy,
     Write,
     Delete,
+    Stopped,
     #[serde(untagged)]
     Install(InstallFailureKind),
 }
@@ -81,9 +86,16 @@ impl SavesError {
             Self::Copy(_) => SavesFailureKind::Copy,
             Self::Write(_) => SavesFailureKind::Write,
             Self::Delete(_) => SavesFailureKind::Delete,
+            Self::Stopped(_) => SavesFailureKind::Stopped,
             Self::Install(error) => SavesFailureKind::Install(error.kind()),
         }
     }
+}
+
+pub(crate) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, SavesError> + Send + 'static,
+) -> Result<T, SavesError> {
+    files::blocking(SavesError::Stopped, work).await
 }
 
 /// What the UI receives when a request about worlds or backups fails. Carries no path.
@@ -96,6 +108,7 @@ pub struct SavesFailure {
 
 impl From<SavesError> for SavesFailure {
     fn from(error: SavesError) -> Self {
+        log_causes(&error);
         Self {
             kind: error.kind(),
             message: error.to_string(),
@@ -111,6 +124,8 @@ impl From<InstallError> for SavesFailure {
 
 #[cfg(test)]
 mod tests {
+    use launcher_core::causes::with_causes;
+
     use super::*;
 
     #[test]
@@ -131,5 +146,20 @@ mod tests {
             SavesError::Name.to_string(),
             "A world name needs 1 to 32 characters."
         );
+    }
+
+    #[tokio::test]
+    async fn lost_work_is_stopped_and_keeps_why_for_the_log() {
+        let lost = blocking(|| -> Result<(), SavesError> { panic!("the work fell over") }).await;
+        let error = lost.unwrap_err();
+        assert!(matches!(error, SavesError::Stopped(_)));
+        assert!(with_causes(&error).contains("panicked"));
+        let failure = SavesFailure::from(error);
+        assert_eq!(failure.kind, SavesFailureKind::Stopped);
+        assert_eq!(
+            failure.message,
+            "Working on the worlds stopped unexpectedly. Try again."
+        );
+        assert_eq!(serde_json::to_value(failure).unwrap()["kind"], "stopped");
     }
 }
