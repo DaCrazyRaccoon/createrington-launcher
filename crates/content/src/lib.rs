@@ -5,6 +5,7 @@ mod curseforge;
 mod error;
 mod key;
 mod modrinth;
+mod requests;
 mod searches;
 mod site;
 mod source;

@@ -1,27 +1,22 @@
-use std::{
-    collections::HashMap,
-    sync::Mutex,
-    time::{Duration, Instant},
-};
+use std::{collections::HashMap, sync::Mutex, time::Duration};
 
 use launcher_api::{
     ContentCategory, ContentFile, ContentFiles, ContentKind, ContentLoader, ContentPage,
     ContentQuery, ContentSearch, ContentTarget, Pagination, Project, ProjectSource, ReleaseLevel,
 };
 use launcher_core::http::client_builder;
-use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
 use self::versions::{file_of, listed_of, page_of, primary_file, Listing, Version, VERSIONS_BATCH};
 use crate::{
     error::ContentError,
+    requests::{if_found, Requests, Rules},
     source::{
         ContentSource, HashedFile, IdentifiedFile, InstalledContent, ModrinthPack, NewestFile,
         PackFit, ProjectDetails, ProjectLinks,
     },
 };
 
-mod requests;
 mod search;
 mod versions;
 
@@ -36,9 +31,7 @@ const SHA1_LENGTH: usize = 40;
 
 /// Modrinth, asked directly: it needs no key. The rate limit headers of every answer are respected, so a burst of requests waits for the window instead of being refused.
 pub struct Modrinth {
-    http: Client,
-    base_url: String,
-    not_before: Mutex<Option<Instant>>,
+    requests: Requests,
     listing: Mutex<Option<Listing>>,
 }
 
@@ -220,10 +213,15 @@ impl Modrinth {
     /// Asks a Modrinth API at `base_url`, for a stand-in in tests.
     pub fn at(base_url: &str) -> Result<Self, reqwest::Error> {
         let http = client_builder().timeout(REQUEST_TIMEOUT).build()?;
+        let rules = Rules {
+            site: ProjectSource::Modrinth,
+            name: "Modrinth",
+            unreachable_hold: None,
+            names_its_window: true,
+            has_key: false,
+        };
         Ok(Self {
-            http,
-            base_url: base_url.trim_end_matches('/').to_owned(),
-            not_before: Mutex::new(None),
+            requests: Requests::new(http, base_url, rules),
             listing: Mutex::new(None),
         })
     }
@@ -235,27 +233,22 @@ impl Modrinth {
             return Ok(None);
         }
         let query = [("algorithm", "sha1".to_owned())];
-        let version: Version = match self.get(&format!("/version_file/{sha1}"), &query).await {
-            Ok(version) => version,
-            Err(ContentError::NotFound { .. }) => return Ok(None),
-            Err(error) => return Err(error),
+        let path = format!("/version_file/{sha1}");
+        let Some(version): Option<Version> = if_found(self.requests.get(&path, &query).await)?
+        else {
+            return Ok(None);
         };
         if !is_well_formed(&version.project_id) {
             return Ok(None);
         }
-        let project: ProjectAnswer = match self
-            .get(&format!("/project/{}", version.project_id), &[])
-            .await
-        {
-            Ok(project) => project,
-            Err(ContentError::NotFound { .. }) => {
-                log::info!(
-                    "the pack file is a version of {}, which is gone from Modrinth",
-                    version.project_id
-                );
-                return Ok(None);
-            }
-            Err(error) => return Err(error),
+        let path = format!("/project/{}", version.project_id);
+        let Some(project): Option<ProjectAnswer> = if_found(self.requests.get(&path, &[]).await)?
+        else {
+            log::info!(
+                "the pack file is a version of {}, which is gone from Modrinth",
+                version.project_id
+            );
+            return Ok(None);
         };
         if project.project_type != MODPACK_TYPE {
             log::info!(
@@ -341,7 +334,7 @@ impl ContentSource for Modrinth {
 
     /// Only the tags Modrinth heads "categories": the features, resolutions and performance tags of packs and shaders are left out.
     async fn categories(&self, kind: &ContentKind) -> Result<Vec<ContentCategory>, ContentError> {
-        let tags: Vec<CategoryTag> = self.get("/tag/category", &[]).await?;
+        let tags: Vec<CategoryTag> = self.requests.get("/tag/category", &[]).await?;
         Ok(tags
             .into_iter()
             .filter(|tag| tag.project_type == kind.name() && tag.header == "categories")
@@ -372,6 +365,7 @@ impl ContentSource for Modrinth {
                 continue;
             }
             let answers: Vec<ProjectAnswer> = self
+                .requests
                 .get("/projects", &[("ids", json_list(&missing))])
                 .await?;
             for answer in answers {
@@ -387,7 +381,7 @@ impl ContentSource for Modrinth {
         if !is_well_formed(id) {
             return Err(not_found());
         }
-        let answer: ProjectAnswer = self.get(&format!("/project/{id}"), &[]).await?;
+        let answer: ProjectAnswer = self.requests.get(&format!("/project/{id}"), &[]).await?;
         let author = self
             .listed(&[&answer.id])
             .await?
@@ -439,7 +433,10 @@ impl ContentSource for Modrinth {
         if let Some(files) = self.remembered_listing(project_id, target) {
             return Ok(page_of(&files, page));
         }
-        let project: ProjectAnswer = self.get(&format!("/project/{project_id}"), &[]).await?;
+        let project: ProjectAnswer = self
+            .requests
+            .get(&format!("/project/{project_id}"), &[])
+            .await?;
         let kind = ContentKind::named(&project.project_type);
         if site_path(&kind).is_none() {
             return Err(not_found());
@@ -458,6 +455,7 @@ impl ContentSource for Modrinth {
             }
         }
         let versions: Vec<Version> = self
+            .requests
             .get(&format!("/project/{}/version", project.id), &query)
             .await?;
         let listed = versions.into_iter().filter_map(file_of).collect();
@@ -470,7 +468,7 @@ impl ContentSource for Modrinth {
         if !is_well_formed(id) {
             return Err(not_found());
         }
-        let version: Version = self.get(&format!("/version/{id}"), &[]).await?;
+        let version: Version = self.requests.get(&format!("/version/{id}"), &[]).await?;
         let listed = file_of(version).ok_or_else(not_found)?;
         self.with_dependencies(vec![listed])
             .await?
@@ -488,8 +486,10 @@ impl ContentSource for Modrinth {
         }
         let mut listed = Vec::new();
         for chunk in asked.chunks(VERSIONS_BATCH) {
-            let versions: Vec<Version> =
-                self.get("/versions", &[("ids", json_list(chunk))]).await?;
+            let versions: Vec<Version> = self
+                .requests
+                .get("/versions", &[("ids", json_list(chunk))])
+                .await?;
             listed.extend(versions.into_iter().filter_map(file_of));
         }
         let mut files = self.with_dependencies(listed).await?;
@@ -511,7 +511,10 @@ impl ContentSource for Modrinth {
         if !is_well_formed(project_id) || !is_well_formed(file_id) {
             return Err(not_found());
         }
-        let version: Version = self.get(&format!("/version/{file_id}"), &[]).await?;
+        let version: Version = self
+            .requests
+            .get(&format!("/version/{file_id}"), &[])
+            .await?;
         if version.project_id != project_id {
             return Err(not_found());
         }
@@ -552,8 +555,10 @@ impl ContentSource for Modrinth {
                     .unwrap_or_default(),
                 version_types: level.names(),
             };
-            let answer: HashMap<String, Version> =
-                self.post("/version_files/update", &question).await?;
+            let answer: HashMap<String, Version> = self
+                .requests
+                .post("/version_files/update", &question)
+                .await?;
             let known: HashMap<String, Version> = if level == ReleaseLevel::Alpha {
                 HashMap::new()
             } else {
@@ -561,7 +566,7 @@ impl ContentSource for Modrinth {
                     hashes: group.iter().map(|file| file.sha1.as_str()).collect(),
                     algorithm: "sha1",
                 };
-                self.post("/version_files", &hashes).await?
+                self.requests.post("/version_files", &hashes).await?
             };
             for file in group {
                 let Some(version) = answer.get(&file.sha1) else {
@@ -609,7 +614,8 @@ impl ContentSource for Modrinth {
             hashes,
             algorithm: "sha1",
         };
-        let answer: HashMap<String, Version> = self.post("/version_files", &question).await?;
+        let answer: HashMap<String, Version> =
+            self.requests.post("/version_files", &question).await?;
         let mut versions: Vec<(String, Option<String>)> = Vec::new();
         let mut listed = Vec::new();
         for (sha1, version) in answer {

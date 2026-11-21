@@ -6,10 +6,8 @@ use launcher_api::{
     CONTENT_CATEGORIES_MAX, CONTENT_FINGERPRINTS_MAX,
 };
 use launcher_core::http::client_builder;
-use reqwest::{
-    header::{HeaderMap, HeaderValue, ACCEPT},
-    Client,
-};
+use reqwest::header::{HeaderMap, HeaderValue, ACCEPT};
+use serde::{de::DeserializeOwned, Serialize};
 
 use self::{
     projects::Remembered,
@@ -17,13 +15,13 @@ use self::{
         class_of, file_of, loader_type, project_of, sort_field, Data, FileIds, Fingerprints, Page,
         RawCategoryEntry, RawFile, RawMatches, RawProject,
     },
-    requests::Hold,
 };
 use crate::{
     curseforge::{id_of, identified_of, newest_of, nothing_found, Matched},
     error::ContentError,
     key::KeyError,
     modrinth::pagination,
+    requests::{if_found, Requests, Rules},
     source::{
         ContentSource, HashedFile, IdentifiedFile, InstalledContent, NewestFile, PackFit,
         ProjectDetails, ProjectLinks,
@@ -32,21 +30,19 @@ use crate::{
 
 mod projects;
 mod raw;
-mod requests;
 
 /// CurseForge's public API, which answers only with a key.
 pub const CURSEFORGE_API: &str = "https://api.curseforge.com/v1";
 const MINECRAFT: u32 = 432;
 const KEY_HEADER: &str = "x-api-key";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+const UNREACHABLE_HOLD: Duration = Duration::from_secs(30);
 const MOST_RESULTS: u64 = 10_000;
 const BATCH: usize = 100;
 
 /// CurseForge, asked directly with the player's own key. Answers in the same shape as through the app, with the same rules: only mods, resource packs, shaders and modpacks of Minecraft, a file the author blocks is manual, and a project is remembered for an hour.
 pub struct CurseforgeApi {
-    http: Client,
-    base_url: String,
-    hold: Mutex<Option<Hold>>,
+    requests: Requests,
     projects: Mutex<HashMap<u64, Remembered>>,
 }
 
@@ -94,10 +90,15 @@ impl CurseforgeApi {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(KeyError::Client)?;
+        let rules = Rules {
+            site: ProjectSource::Curseforge,
+            name: "CurseForge",
+            unreachable_hold: Some(UNREACHABLE_HOLD),
+            names_its_window: false,
+            has_key: true,
+        };
         Ok(Self {
-            http,
-            base_url: base_url.trim_end_matches('/').to_owned(),
-            hold: Mutex::new(None),
+            requests: Requests::new(http, base_url, rules),
             projects: Mutex::new(HashMap::new()),
         })
     }
@@ -107,6 +108,22 @@ impl CurseforgeApi {
         self.get::<Data<serde::de::IgnoredAny>>(&format!("/games/{MINECRAFT}"), &[])
             .await?;
         Ok(())
+    }
+
+    async fn get<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+    ) -> Result<Option<T>, ContentError> {
+        if_found(self.requests.get(path, query).await)
+    }
+
+    async fn post<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &impl Serialize,
+    ) -> Result<Option<T>, ContentError> {
+        if_found(self.requests.post(path, body).await)
     }
 }
 

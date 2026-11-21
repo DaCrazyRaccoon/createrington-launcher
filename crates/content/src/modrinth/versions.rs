@@ -11,7 +11,7 @@ use launcher_api::{
 use serde::Deserialize;
 
 use super::{is_well_formed, json_list, non_empty, pagination, Modrinth, SITE};
-use crate::error::ContentError;
+use crate::{error::ContentError, requests::if_found};
 
 const LISTING_FRESH_FOR: Duration = Duration::from_secs(5 * 60);
 /// How many versions are asked for by ID at once: Modrinth takes them in the query string, which stays short this way.
@@ -175,12 +175,9 @@ impl Modrinth {
             .collect();
         let mut projects: HashMap<String, String> = HashMap::new();
         for chunk in asked.chunks(VERSIONS_BATCH) {
+            let ids = [("ids", json_list(chunk))];
             let versions: Vec<Version> =
-                match self.get("/versions", &[("ids", json_list(chunk))]).await {
-                    Ok(versions) => versions,
-                    Err(ContentError::NotFound { .. }) => Vec::new(),
-                    Err(error) => return Err(error),
-                };
+                if_found(self.requests.get("/versions", &ids).await)?.unwrap_or_default();
             projects.extend(
                 versions
                     .into_iter()

@@ -100,7 +100,7 @@ impl Modrinth {
             ("offset", page.offset().to_string()),
             ("limit", page.limit.to_string()),
         ];
-        let answer: SearchAnswer = self.get("/search", &parameters).await?;
+        let answer: SearchAnswer = self.requests.get("/search", &parameters).await?;
         Ok(ContentSearch {
             projects: answer
                 .hits
@@ -122,7 +122,7 @@ impl Modrinth {
             ("facets", format!("[{}]", json_list(&facet))),
             ("limit", ids.len().to_string()),
         ];
-        let answer: SearchAnswer = self.get("/search", &query).await?;
+        let answer: SearchAnswer = self.requests.get("/search", &query).await?;
         Ok(answer
             .hits
             .into_iter()
