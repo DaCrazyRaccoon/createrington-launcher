@@ -139,7 +139,6 @@ impl Vault for MemoryVault {
     }
 }
 
-/// The list of accounts kept in memory.
 #[derive(Clone, Default)]
 pub(crate) struct MemoryAccounts(Arc<StdMutex<Accounts>>);
 
@@ -296,8 +295,7 @@ pub(crate) fn session_of(profile: Profile, access_token: &str) -> Session {
     }
 }
 
-/// What the `Auth` of a test starts from. `nobody()` has a client id, an empty vault, no account
-/// and no session, and its app is `UNREACHABLE_APP`; each method changes one of these.
+/// What the `Auth` of a test starts from: each method changes one thing.
 pub(crate) struct Setup {
     client_id: Option<&'static str>,
     app_url: String,
@@ -309,6 +307,7 @@ pub(crate) struct Setup {
 }
 
 impl Setup {
+    /// A client id, an empty vault, no account, no session, and the app at `UNREACHABLE_APP`.
     pub(crate) fn nobody() -> Self {
         Self {
             client_id: Some("client"),
@@ -331,7 +330,6 @@ impl Setup {
         self
     }
 
-    /// The main app answers at `url`.
     pub(crate) fn app(mut self, url: &str) -> Self {
         self.app_url = url.into();
         self
@@ -353,7 +351,6 @@ impl Setup {
         self
     }
 
-    /// Steve's Microsoft refresh token is kept in `store`, his app refresh token in `app_store`.
     pub(crate) fn tokens(self, store: MemoryStore, app_store: MemoryStore) -> Self {
         self.vault(MemoryVault::holding(store, app_store))
     }
@@ -418,7 +415,6 @@ impl Setup {
 }
 
 /// Steve's launcher the morning after: his Minecraft token ran out and his app session is about to.
-/// The app and every service answer at `server`.
 pub(crate) fn left_open_overnight(
     server: &str,
     store: MemoryStore,
@@ -469,7 +465,6 @@ pub(crate) fn lines_of(site: &Site) -> Vec<String> {
         .collect()
 }
 
-/// The method and path of each request the site got.
 pub(crate) fn paths(site: &Site) -> Vec<String> {
     lines_of(site)
         .iter()
