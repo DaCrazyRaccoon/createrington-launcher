@@ -127,6 +127,8 @@ async fn an_installed_modpack_keeps_its_content_and_takes_the_players_settings()
     );
     let other = other_instance("carry-installed-other");
     write(&other.join("mods/jei-0.9.jar"), &jar("jei"));
+    #[cfg(unix)]
+    write(&other.join("mods/jei:fork.jar"), &jar("jei"));
     let carrying = installer.carrying();
     let entries = ["saves", "options.txt", "config", "resourcepacks", "mods"];
     carrying.prepare(carry_of(&other, &entries)).await.unwrap();
@@ -152,7 +154,49 @@ async fn an_installed_modpack_keeps_its_content_and_takes_the_players_settings()
     );
     assert!(instance.join("mods/sodium.jar").is_file());
     assert!(!instance.join("mods/jei-0.9.jar").exists());
+    #[cfg(unix)]
+    assert!(!instance.join("mods/jei:fork.jar").exists());
     assert!(!instance.join(CARRY_FILE).exists());
+}
+
+#[test]
+fn every_jar_found_in_the_mods_folder_is_checked_for_a_mod_the_instance_carries() {
+    let other = Scratch::new("carry-planned-other");
+    let instance = Scratch::new("carry-planned");
+    write(&other.join("mods/sodium.jar"), &jar("sodium"));
+    write(&other.join("mods/iris.jar.disabled"), &jar("iris"));
+    write(&other.join("mods/readme.txt"), b"notes");
+    write(&other.join("mods/sub/nested.jar"), &jar("nested"));
+    write(&other.join("resourcepacks/faithful.zip"), b"textures");
+    let with_colon = cfg!(unix).then_some("sodium:fork.jar");
+    if let Some(name) = with_colon {
+        write(&other.join("mods").join(name), &jar("sodium"));
+    }
+    let expected: Vec<&str> = ["iris.jar.disabled", "sodium.jar"]
+        .into_iter()
+        .chain(with_colon)
+        .collect();
+
+    let carry = carry_of(&other, &["mods", "resourcepacks"]);
+    let planned = planned_of(&carry, &instance).unwrap();
+
+    let mut jars: Vec<String> = planned
+        .copies
+        .iter()
+        .filter(|copy| copy.jar)
+        .map(|copy| copy.to.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    jars.sort();
+    assert_eq!(jars, expected);
+    assert_eq!(planned.copies.len(), expected.len() + 3);
+
+    let carry = carry_of(
+        &other,
+        &["mods/iris.jar.disabled", "resourcepacks/faithful.zip"],
+    );
+    let planned = planned_of(&carry, &instance).unwrap();
+    let jars: Vec<bool> = planned.copies.iter().map(|copy| copy.jar).collect();
+    assert_eq!(jars, [true, false]);
 }
 
 #[tokio::test]
@@ -303,8 +347,16 @@ fn a_worlds_files_go_under_its_staging_name_and_nothing_else_does() {
     );
     assert!(is_mod_jar(Path::new("mods/a.jar")));
     assert!(is_mod_jar(Path::new("mods/a.JAR.disabled")));
+    assert!(is_mod_jar(&Path::new("mods").join("a.jar")));
+    assert!(is_mod_jar(Path::new("mods/sodium:fork.jar")));
     assert!(!is_mod_jar(Path::new("mods/sub/a.jar")));
     assert!(!is_mod_jar(Path::new("resourcepacks/a.jar")));
+    assert!(!is_mod_jar(Path::new("mods")));
+    assert_eq!(
+        content_folder_of(&Path::new("resourcepacks").join("pack").join("pack.png")),
+        Some(PackFolder::Resourcepacks)
+    );
+    assert_eq!(content_folder_of(Path::new("config/mods/a.jar")), None);
     assert!(is_entry("options.txt"));
     assert!(!is_entry("instance.json"));
     assert!(!is_entry("saves/world"));
@@ -314,4 +366,7 @@ fn a_worlds_files_go_under_its_staging_name_and_nothing_else_does() {
     assert!(!is_entry("mods/readme.txt"));
     assert!(!is_entry("config/create.toml"));
     assert!(!is_entry("mods/../pack.json"));
+    assert!(!is_entry("mods\\sodium.jar"));
+    assert!(!is_entry("mods/sodium.jar:stream"));
+    assert!(!is_entry("saves/"));
 }

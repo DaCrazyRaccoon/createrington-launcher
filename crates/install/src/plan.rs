@@ -1,5 +1,5 @@
 use std::{
-    collections::HashSet,
+    collections::{hash_map::Entry, HashMap, HashSet},
     io,
     path::{Path, PathBuf},
     time::Instant,
@@ -15,11 +15,12 @@ use crate::{
     download::{is_in_place, move_into_place, write_in_place, Batch, Download, Downloader, Hosts},
     error::{InstallError, ManualFile},
     hash::Sha1,
+    layout::safe_relative,
     marker::{self, InstalledFile},
     pack::{
-        key, mod_id_of, record, toggled, InstallOutcome, Manifest, PackFileRecord, PackRecord,
-        Replaced, Swap, APP_PROJECT_SOURCE, MANIFEST_FILE, PLAYER_FILES, RECORD_FILE, STAGING_DIR,
-        SWAP_FILE, ZIP_FILE,
+        is_launcher_file, key, mod_id_of, record, toggled, InstallOutcome, Manifest,
+        PackFileRecord, PackRecord, Replaced, Swap, APP_PROJECT_SOURCE, MANIFEST_FILE,
+        PLAYER_FILES, RECORD_FILE, STAGING_DIR, SWAP_FILE, ZIP_FILE,
     },
     progress::Progress,
 };
@@ -232,12 +233,33 @@ fn placed_at(folder: &Path, path: &str, file: &InstalledFile) -> Download {
     }
 }
 
-async fn is_there(live: &Download, known: bool, repair: bool) -> bool {
-    if known && !repair {
-        has_size(&live.path, live.size).await
-    } else {
-        is_in_place(live).await
+fn expect_checks<'a>(repair: Option<&Progress>, targets: impl Iterator<Item = &'a InstalledFile>) {
+    let Some(checked) = repair else {
+        return;
+    };
+    let (files, bytes) = targets.fold((0, 0), |(files, bytes), target| {
+        (files + 1, bytes + target.size)
+    });
+    checked.expect(bytes);
+    checked.expect_files(files);
+}
+
+async fn is_placed(
+    instance: &Path,
+    target: &InstalledFile,
+    known: bool,
+    repair: Option<&Progress>,
+) -> bool {
+    let live = placed_at(instance, &target.path, target);
+    let there = match repair {
+        None if known => has_size(&live.path, live.size).await,
+        _ => is_in_place(&live).await,
+    };
+    if let Some(checked) = repair {
+        checked.advance(target.size);
+        checked.advance_file();
     }
+    there
 }
 
 /// What the instance holds of releases before `version`: the installed one, and what an interrupted install left. `is_release` says whether a record is of the release that is now installed.
@@ -309,6 +331,23 @@ fn overrides_of(
         });
     }
     (overrides, recorded)
+}
+
+fn unlisted<T>(
+    overrides: Vec<T>,
+    path_of: impl Fn(&T) -> &str,
+    paths: &mut HashSet<String>,
+) -> Vec<T> {
+    let mut free = Vec::with_capacity(overrides.len());
+    for file in overrides {
+        let path = path_of(&file);
+        if !paths.insert(key(path)) {
+            log::warn!("skipping {path} of the pack's overrides: the pack lists that file already");
+            continue;
+        }
+        free.push(file);
+    }
+    free
 }
 
 fn removals_of(
@@ -472,6 +511,44 @@ pub(crate) async fn plan_release(
         resolving.as_secs_f64()
     );
     Ok(planned)
+}
+
+/// The files the pack file at `archive` ships below `folders`, each named with its closing slash, as `(path, entry)`: where the file goes in the instance and the entry that holds it, in the order the pack file has them. A file below a later folder takes the place of the one at the same path below an earlier folder. A path that leaves the instance fails the walk as `UnsafePath`, and a file the launcher keeps for itself is left out.
+pub(crate) async fn override_entries(
+    archive: &Path,
+    folders: &[&str],
+) -> Result<Vec<(String, String)>, InstallError> {
+    let mut shipped: Vec<(String, String, usize)> = Vec::new();
+    let mut places: HashMap<String, usize> = HashMap::new();
+    for entry in archive::entries(archive).await? {
+        let below = folders
+            .iter()
+            .enumerate()
+            .find_map(|(rank, folder)| Some((rank, entry.strip_prefix(folder)?)));
+        let Some((rank, path)) = below.filter(|(_, path)| !path.is_empty()) else {
+            continue;
+        };
+        safe_relative(path).ok_or(InstallError::UnsafePath)?;
+        if is_launcher_file(path) {
+            log::warn!("skipping {path} of the pack: the launcher keeps its own file there");
+            continue;
+        }
+        let path = path.to_owned();
+        match places.entry(key(&path)) {
+            Entry::Vacant(free) => {
+                free.insert(shipped.len());
+                shipped.push((path, entry, rank));
+            }
+            Entry::Occupied(taken) if rank > shipped[*taken.get()].2 => {
+                shipped[*taken.get()] = (path, entry, rank);
+            }
+            Entry::Occupied(_) => {}
+        }
+    }
+    Ok(shipped
+        .into_iter()
+        .map(|(path, entry, _)| (path, entry))
+        .collect())
 }
 
 /// Measures the overrides of the pack `name` in the pack file at `archive`, each given as `(path, entry)`, without keeping any of them: they are hashed as they stream out of the file. Together they may hold `budget` bytes as they decompress, whatever the file claims, and the one that takes them past it fails the plan as `OversizedPack`.

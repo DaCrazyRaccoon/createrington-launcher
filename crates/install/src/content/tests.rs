@@ -380,6 +380,9 @@ async fn logo_is_served_only_from_a_content_folder_of_the_instance() {
         ("mods/", "logo.png"),
         ("handmade.jar", "logo.png"),
         ("mods/sub/handmade.jar", "logo.png"),
+        ("mods/handmade.jar:stream", "logo.png"),
+        (r"mods\handmade.jar", "logo.png"),
+        ("mods/handmade.jar", r"assets\logo.png"),
     ] {
         assert!(
             logo(&instance, path, entry).await.is_err(),
@@ -581,4 +584,59 @@ fn an_entry_is_told_to_the_ui_with_its_origin_flat() {
         serde_json::to_value(ContentOrigin::ByHand).unwrap(),
         json!({"origin": "by-hand"})
     );
+}
+
+#[test]
+fn content_path_is_a_content_folder_and_one_plain_name_in_it() {
+    let jar = ContentPath::parse("mods/create.jar").unwrap();
+    assert_eq!((jar.folder, jar.name), (PackFolder::Mods, "create.jar"));
+    assert!(jar.is_mod_jar());
+    assert!(ContentPath::parse("mods/create.JAR.disabled")
+        .unwrap()
+        .is_mod_jar());
+    let pack = ContentPath::parse("resourcepacks/faithful.zip").unwrap();
+    assert_eq!(pack.folder, PackFolder::Resourcepacks);
+    assert!(!pack.is_mod_jar());
+    assert!(!ContentPath::parse("resourcepacks/a.jar")
+        .unwrap()
+        .is_mod_jar());
+    assert!(!ContentPath::parse("mods/readme.txt").unwrap().is_mod_jar());
+    assert_eq!(
+        ContentPath::parse("shaderpacks/unpacked").map(|path| path.folder),
+        Some(PackFolder::Shaderpacks)
+    );
+
+    for path in [
+        "",
+        "mods",
+        "mods/",
+        "create.jar",
+        "config/create.toml",
+        "Mods/create.jar",
+        "mods/sub/create.jar",
+        "mods/.",
+        "mods/..",
+        "mods/../pack.json",
+        "mods//create.jar",
+        "/mods/create.jar",
+        r"mods\create.jar",
+        r"mods/sub\create.jar",
+        r"mods/..\pack.json",
+        "mods/create.jar:stream",
+        "mods/C:create.jar",
+    ] {
+        assert_eq!(ContentPath::parse(path), None, "{path}");
+    }
+    assert_eq!(ContentPath::named(PackFolder::Mods, "a/b.jar"), None);
+    assert_eq!(ContentPath::named(PackFolder::Mods, "a:b.jar"), None);
+
+    assert_eq!(folder_of("mods/create.jar"), Some(PackFolder::Mods));
+    assert_eq!(
+        folder_of("resourcepacks/unpacked/assets/a.png"),
+        Some(PackFolder::Resourcepacks)
+    );
+    assert_eq!(folder_of("mods"), Some(PackFolder::Mods));
+    assert_eq!(folder_of("config/mods/a.jar"), None);
+    assert_eq!(folder_of("modsx/a.jar"), None);
+    assert_eq!(folder_of(""), None);
 }

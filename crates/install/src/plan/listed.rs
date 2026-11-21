@@ -9,8 +9,8 @@ use crate::{
 };
 
 use super::{
-    before, has_size, is_there, overrides_of, placed_at, removals_of, Before, Custom, ListedFile,
-    Listing, Moves, PackPlan, Placed, Rename, Shipped,
+    before, expect_checks, has_size, is_placed, overrides_of, placed_at, removals_of, unlisted,
+    Before, Custom, ListedFile, Listing, Moves, PackPlan, Placed, Rename,
 };
 
 /// Compares a release that names its files by path and hash with what the launcher put into the instance before, as `plan_release` does for a release the app announces: a file in place with its hash stays, a new one is downloaded, and one that is gone is removed. Nothing in the instance changes yet. A file the player switched off stays off, also when the release changes it, unless `repair` is set, which also hashes every file and counts it into the progress and puts every override back. A file of the player's at a listed path makes way for the pack's and is told in the outcome.
@@ -37,7 +37,7 @@ pub(crate) async fn plan_listed(
     let placed = place_files(instance, wanted, &before, repair, &mut paths).await;
     record.files.extend(placed.files);
 
-    let shipped = listed_overrides(overrides, &mut paths);
+    let shipped = unlisted(overrides, |file| file.path.as_str(), &mut paths);
     let (overrides, recorded) = overrides_of(shipped, &before, repair.is_some());
     record.overrides.extend(recorded);
 
@@ -111,24 +111,15 @@ async fn place_files(
     paths: &mut HashSet<String>,
 ) -> Placed {
     let staging = instance.join(STAGING_DIR);
-    if let Some(checked) = repair {
-        checked.expect(wanted.iter().map(|file| file.file.size).sum());
-        checked.expect_files(wanted.len());
-    }
+    expect_checks(repair, wanted.iter().map(|file| &file.file));
     let mut placed = Placed::default();
     for ListedFile { file, url, hosts } in wanted {
         let mut target = file;
-        let live = placed_at(instance, &target.path, &target);
         let known = before
             .bases
             .iter()
             .any(|base| base.holds(&target.path, target.sha1));
-        let there = is_there(&live, known, repair.is_some()).await;
-        if let Some(checked) = repair {
-            checked.advance(target.size);
-            checked.advance_file();
-        }
-        if !there {
+        if !is_placed(instance, &target, known, repair).await {
             let off = toggled(&target.path);
             let off_free = !paths.contains(&key(&off));
             let was_off = off_free
@@ -176,19 +167,4 @@ async fn place_files(
         });
     }
     placed
-}
-
-fn listed_overrides(overrides: Vec<Shipped>, paths: &mut HashSet<String>) -> Vec<Shipped> {
-    let mut shipped = Vec::new();
-    for file in overrides {
-        if !paths.insert(key(&file.path)) {
-            log::warn!(
-                "skipping {} of the pack's overrides: the pack lists that file already",
-                file.path
-            );
-            continue;
-        }
-        shipped.push(file);
-    }
-    shipped
 }

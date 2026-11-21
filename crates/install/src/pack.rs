@@ -13,13 +13,13 @@ use crate::{
     archive,
     cache::ProjectCache,
     carry::CARRY_FILE,
-    content::{EntryKind, ADDED_FILE, CONTENT_STAGING_DIR, FOLDERS},
+    content::{folder_of, ContentPath, EntryKind, ADDED_FILE, CONTENT_STAGING_DIR},
     download::write_in_place,
     error::InstallError,
     hash::Sha1,
     inspect,
     instance::INSTANCE_FILE,
-    layout::{safe_relative, single_name},
+    layout::safe_relative,
     loader::{GameVersion, Loader},
     marker::{self, InstalledFile, Versioned},
     mrpack::PACK_FILE,
@@ -65,6 +65,35 @@ pub(crate) fn incoming_pack_file(kept: &Path) -> PathBuf {
     let mut name = kept.file_name().unwrap_or_default().to_os_string();
     name.push(INCOMING_SUFFIX);
     kept.with_file_name(name)
+}
+
+/// Opens the pack file at `path` and reads the first of `entries` it has: which one that is, and what it holds. `NotAPack` for what is no file, no zip, or a zip with none of them; `Disk` for a file that cannot be read.
+pub(crate) async fn open_pack<'a>(
+    path: &Path,
+    entries: &[&'a str],
+) -> Result<(&'a str, Vec<u8>), InstallError> {
+    match fs::metadata(path).await {
+        Ok(found) if found.is_file() => {}
+        Ok(_) => return Err(InstallError::NotAPack),
+        Err(error) => return Err(InstallError::Disk(error)),
+    }
+    let held = match archive::entries(path).await {
+        Ok(held) => held,
+        Err(InstallError::Archive(error)) => {
+            log::warn!("{} is not a zip file: {error}", path.display());
+            return Err(InstallError::NotAPack);
+        }
+        Err(error) => return Err(error),
+    };
+    let Some(entry) = entries
+        .iter()
+        .find(|entry| held.iter().any(|name| name == *entry))
+    else {
+        log::warn!("{} has no {}", path.display(), entries.join(" and no "));
+        return Err(InstallError::NotAPack);
+    };
+    let contents = archive::read(path, &[entry]).await?.remove(0);
+    Ok((entry, contents))
 }
 
 /// Content of the player's that a pack install replaced with the pack's own copy, for the player to be told.
@@ -482,10 +511,7 @@ pub(crate) fn key(path: &str) -> String {
 
 /// Whether a path of the instance is a listed file of a pack: in one of the content folders.
 pub(crate) fn is_pack_file(path: &str) -> bool {
-    safe_relative(path).is_some()
-        && FOLDERS
-            .iter()
-            .any(|folder| path.split('/').next() == Some(folder.name()))
+    safe_relative(path).is_some() && folder_of(path).is_some()
 }
 
 /// Whether a path of the instance is one the launcher keeps for itself, which no pack writes.
@@ -515,9 +541,9 @@ pub(crate) fn content_path(
     file_name: &str,
     enabled: bool,
 ) -> Result<String, InstallError> {
-    single_name(file_name).ok_or(InstallError::UnsafePath)?;
+    let entry = ContentPath::named(folder, file_name).ok_or(InstallError::UnsafePath)?;
     let suffix = if enabled { "" } else { DISABLED_SUFFIX };
-    Ok(format!("{}/{file_name}{suffix}", folder.name()))
+    Ok(format!("{}/{}{suffix}", entry.folder.name(), entry.name))
 }
 
 /// The last part of a path with forward slashes.

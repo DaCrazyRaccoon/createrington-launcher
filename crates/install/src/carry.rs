@@ -4,16 +4,18 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+use launcher_api::PackFolder;
 use launcher_core::files::blocking_or_none;
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
 use crate::{
+    content::{folder_of, is_jar_name, ContentPath},
     download::{move_into_place, part_path},
     error::{blocking, InstallError},
     history::{DownloadAction, DownloadItem, DownloadKind},
     installer::{Installer, Step, Stop},
-    layout::safe_relative,
+    layout::single_name,
     manage::is_gone,
     marker::{self, Versioned},
     pack::{self, DISABLED_SUFFIX},
@@ -25,9 +27,6 @@ use crate::{
 /// Notes, in the instance, the files of another launcher's instance that wait to be copied in.
 pub(crate) const CARRY_FILE: &str = "import.json";
 const SAVES: &str = "saves";
-const MODS: &str = "mods";
-const CONTENT_FOLDERS: [&str; 3] = [MODS, "resourcepacks", "shaderpacks"];
-const JAR: &str = ".jar";
 const STAGING_PREFIX: &str = ".";
 const STAGING_SUFFIX: &str = ".importing";
 
@@ -223,13 +222,9 @@ impl<'a> Carrying<'a> {
 }
 
 fn is_entry(entry: &str) -> bool {
-    let Some(path) = safe_relative(entry) else {
-        return false;
-    };
-    match path.components().count() {
-        1 => !pack::is_launcher_file(entry),
-        2 => is_mod_jar(&path),
-        _ => false,
+    match single_name(entry) {
+        Some(name) => !pack::is_launcher_file(name),
+        None => ContentPath::parse(entry).is_some_and(ContentPath::is_mod_jar),
     }
 }
 
@@ -307,12 +302,11 @@ fn planned_of(carry: &Carry, instance: &Path) -> io::Result<Planned> {
         if metadata.is_file() {
             let relative = Path::new(entry);
             let to = instance.join(entry);
-            let content = is_in_content_folder(relative);
-            if content && is_held_already(&to) {
+            if content_folder_of(relative).is_some() && is_held_already(&to) {
                 continue;
             }
             planned.copies.push(Copy {
-                jar: content && is_mod_jar(relative),
+                jar: is_mod_jar(relative),
                 to,
                 from,
                 size: metadata.len(),
@@ -330,15 +324,14 @@ fn planned_of(carry: &Carry, instance: &Path) -> io::Result<Planned> {
                     } else if kind.is_file() && name != SESSION_LOCK {
                         let (placed, world) = placed(&relative);
                         let to = instance.join(placed);
-                        let content = is_in_content_folder(&relative);
-                        if content && is_held_already(&to) {
+                        if content_folder_of(&relative).is_some() && is_held_already(&to) {
                             continue;
                         }
                         if let Some(world) = world.filter(|world| worlds.insert(world.clone())) {
                             planned.worlds.push(world);
                         }
                         planned.copies.push(Copy {
-                            jar: content && is_mod_jar(&relative),
+                            jar: is_mod_jar(&relative),
                             from: child.path(),
                             to,
                             size: child.metadata()?.len(),
@@ -367,17 +360,20 @@ fn placed(relative: &Path) -> (PathBuf, Option<String>) {
     (placed, Some(world))
 }
 
-fn is_in_content_folder(relative: &Path) -> bool {
-    let first = relative.components().next();
-    matches!(first, Some(Component::Normal(name)) if CONTENT_FOLDERS.iter().any(|folder| name == *folder))
+fn content_folder_of(relative: &Path) -> Option<PackFolder> {
+    let Some(Component::Normal(first)) = relative.components().next() else {
+        return None;
+    };
+    folder_of(&first.to_string_lossy())
 }
 
 fn is_mod_jar(relative: &Path) -> bool {
     let mut parts = relative.components();
-    let in_mods = matches!(parts.next(), Some(Component::Normal(name)) if name == MODS);
-    let name = relative.to_string_lossy().to_lowercase();
-    let name = name.strip_suffix(DISABLED_SUFFIX).unwrap_or(&name);
-    in_mods && parts.count() == 1 && name.ends_with(JAR)
+    let (Some(_), Some(Component::Normal(name)), None) = (parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    content_folder_of(relative) == Some(PackFolder::Mods) && is_jar_name(&name.to_string_lossy())
 }
 
 fn is_held_already(to: &Path) -> bool {

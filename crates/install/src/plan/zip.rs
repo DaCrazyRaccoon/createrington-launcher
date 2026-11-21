@@ -6,23 +6,22 @@ use std::{
 use launcher_api::{PackFile, PackFiles, ProjectSource};
 
 use crate::{
-    archive,
     cache::ProjectCache,
     content::{AddedFile, AddedSource},
     download::{is_in_place, Batch, Download},
     error::{InstallError, ManualFile},
-    layout::safe_relative,
     marker::InstalledFile,
     pack::{
-        content_path, is_launcher_file, is_pack_file, is_pack_override, key, toggled, Manifest,
-        PackFileRecord, PackRecord, Swap, DEFAULT_OVERRIDES, MAX_OVERRIDES_BYTES, STAGING_DIR,
+        content_path, is_pack_file, is_pack_override, key, toggled, Manifest, PackFileRecord,
+        PackRecord, Swap, DEFAULT_OVERRIDES, MAX_OVERRIDES_BYTES, STAGING_DIR,
     },
     progress::Progress,
 };
 
 use super::{
-    before, is_there, measure_overrides, named, overrides_of, placed_at, removals_of, served, sha1,
-    Before, Custom, Moves, PackPlan, Placed, Rename, Suspected, Wanted,
+    before, expect_checks, is_placed, measure_overrides, named, override_entries, overrides_of,
+    placed_at, removals_of, served, sha1, unlisted, Before, Custom, Moves, PackPlan, Placed,
+    Rename, Suspected, Wanted,
 };
 
 /// Compares a release in a zip of CurseForge's export format with what the launcher put into the instance before: a file with the same CurseForge ID stays, a new one is downloaded, one that is gone is removed. Nothing in the instance changes yet. `release` is the record of the release without its files and overrides, `resolved` says where each listed file comes from: a required file nobody resolved fails the plan, one that ships disabled is skipped, and one no source serves is manual. `repair` is set for a full check: every file is hashed and counted into it, and every override goes back to what the pack ships. What the sources say about the projects of the files goes into `cache`.
@@ -303,10 +302,7 @@ async fn place_files(
     paths: &HashSet<String>,
 ) -> Placed {
     let staging = instance.join(STAGING_DIR);
-    if let Some(checked) = repair {
-        checked.expect(wanted.iter().map(|file| file.target.size).sum());
-        checked.expect_files(wanted.len());
-    }
+    expect_checks(repair, wanted.iter().map(|file| &file.target));
     let mut placed = Placed::default();
     for Wanted {
         file,
@@ -314,17 +310,11 @@ async fn place_files(
         target,
     } in wanted
     {
-        let live = placed_at(instance, &target.path, &target);
         let known = before
             .bases
             .iter()
             .any(|base| base.lists(file.file_id, &target.path));
-        let there = is_there(&live, known, repair.is_some()).await;
-        if let Some(checked) = repair {
-            checked.advance(target.size);
-            checked.advance_file();
-        }
-        if !there {
+        if !is_placed(instance, &target, known, repair).await {
             let renamed = toggled(&target.path);
             let staged = placed_at(&staging, &target.path, &target);
             if !paths.contains(&key(&renamed))
@@ -370,22 +360,7 @@ async fn shipped_overrides(
 ) -> Result<Vec<super::Shipped>, InstallError> {
     let folder = manifest.overrides.as_deref().unwrap_or(DEFAULT_OVERRIDES);
     let prefix = format!("{}/", folder.trim_end_matches('/'));
-    let mut shipped = Vec::new();
-    for entry in archive::entries(zip).await? {
-        let Some(path) = entry.strip_prefix(&prefix).filter(|path| !path.is_empty()) else {
-            continue;
-        };
-        safe_relative(path).ok_or(InstallError::UnsafePath)?;
-        if is_launcher_file(path) {
-            log::warn!("skipping {path} of the pack: the launcher keeps its own file there");
-            continue;
-        }
-        if !paths.insert(key(path)) {
-            log::warn!("skipping {path} of the pack's overrides: the pack lists that file already");
-            continue;
-        }
-        let path = path.to_owned();
-        shipped.push((path, entry));
-    }
+    let shipped = override_entries(zip, &[&prefix]).await?;
+    let shipped = unlisted(shipped, |(path, _)| path.as_str(), paths);
     measure_overrides(zip, &manifest.name, shipped, MAX_OVERRIDES_BYTES).await
 }

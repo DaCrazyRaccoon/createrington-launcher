@@ -10,7 +10,7 @@ use serde::Serialize;
 use tokio::fs;
 
 use crate::{
-    content::{self, Added, AddedFile, ContentEntry, ContentOrigin, EntryKind, FOLDERS},
+    content::{self, Added, AddedFile, ContentEntry, ContentOrigin, ContentPath, EntryKind},
     download::move_into_place,
     error::InstallError,
     hash::Sha1,
@@ -154,18 +154,6 @@ pub(crate) fn target_key(target: &ContentTarget) -> String {
     )
 }
 
-fn is_content_path(path: &str) -> bool {
-    let mut parts = path.split('/');
-    let folder = parts.next().unwrap_or_default();
-    let name = parts.next().unwrap_or_default();
-    parts.next().is_none()
-        && FOLDERS.iter().any(|known| known.name() == folder)
-        && !name.is_empty()
-        && !name.contains(['\\', ':'])
-        && name != "."
-        && name != ".."
-}
-
 pub(crate) fn is_gone(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::NotFound
 }
@@ -265,7 +253,7 @@ impl<'a> ContentManager<'a> {
     /// Switches the file at `path` off or on by renaming it. A `path` from before an earlier switch of the same file still names it. A jar is not switched on while another switched on jar carries its mod. For a file the pack ships, the choice goes into the instance's record so the check before the game and a pack update keep to it. Refused while the instance is busy.
     pub async fn content_switch(self, path: &str, enabled: bool) -> Result<(), InstallError> {
         let _running = self.installer.claim()?;
-        if !is_content_path(path) {
+        if ContentPath::parse(path).is_none() {
             return Err(InstallError::ContentMissing);
         }
         let (record, mut added) = self.record_and_added().await?;

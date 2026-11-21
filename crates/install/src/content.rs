@@ -27,6 +27,47 @@ pub(crate) const FOLDERS: [PackFolder; 3] = [
     PackFolder::Resourcepacks,
     PackFolder::Shaderpacks,
 ];
+const JAR: &str = ".jar";
+
+/// One entry of a content folder as a path of the instance names it: the folder, and one name in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ContentPath<'a> {
+    pub folder: PackFolder,
+    pub name: &'a str,
+}
+
+impl<'a> ContentPath<'a> {
+    /// The entry `path` names: a content folder, one forward slash, and a name `named` takes. `None` for any other path, like one that goes deeper.
+    pub(crate) fn parse(path: &'a str) -> Option<Self> {
+        let (folder, name) = path.split_once('/')?;
+        let folder = FOLDERS.into_iter().find(|known| known.name() == folder)?;
+        Self::named(folder, name)
+    }
+
+    /// The entry called `name` in `folder`, when `name` is one plain name. A colon is refused like a slash, on every system: Windows reads what follows it as a stream of the file named before it.
+    pub(crate) fn named(folder: PackFolder, name: &'a str) -> Option<Self> {
+        let name = single_name(name).filter(|name| !name.contains(':'))?;
+        Some(Self { folder, name })
+    }
+
+    /// Whether the entry is a jar of the mods folder, switched on or off.
+    pub(crate) fn is_mod_jar(self) -> bool {
+        self.folder == PackFolder::Mods && is_jar_name(self.name)
+    }
+}
+
+/// Whether a file called `name` is a jar, switched on or off.
+pub(crate) fn is_jar_name(name: &str) -> bool {
+    let name = name.to_lowercase();
+    let name = name.strip_suffix(DISABLED_SUFFIX).unwrap_or(&name);
+    name.ends_with(JAR)
+}
+
+/// The content folder a path of the instance lies in, however deep.
+pub(crate) fn folder_of(path: &str) -> Option<PackFolder> {
+    let first = path.split('/').next()?;
+    FOLDERS.into_iter().find(|folder| folder.name() == first)
+}
 
 /// Where content a player added through the launcher comes from, with the IDs to look it up again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -349,15 +390,10 @@ pub async fn logo(
     path: &str,
     entry: &str,
 ) -> io::Result<Option<(Vec<u8>, &'static str)>> {
-    let (folder, name) = path
-        .split_once('/')
-        .ok_or_else(|| io::Error::other("no folder"))?;
-    let known_folder = FOLDERS.iter().any(|known| known.name() == folder);
-    let plain_name = single_name(name).is_some();
-    if !known_folder || !plain_name || safe_relative(entry).is_none() {
-        return Err(io::Error::other("not a logo of this instance"));
-    }
-    let on_disk = instance.join(folder).join(name);
+    let found = ContentPath::parse(path)
+        .filter(|_| safe_relative(entry).is_some())
+        .ok_or_else(|| io::Error::other("not a logo of this instance"))?;
+    let on_disk = instance.join(found.folder.name()).join(found.name);
     let entry = entry.to_owned();
     tokio::task::spawn_blocking(move || {
         let kind = match std::fs::symlink_metadata(&on_disk) {
@@ -389,7 +425,7 @@ fn is_content(folder: PackFolder, kind: EntryKind, name: &str) -> bool {
     }
     let lower = name.to_lowercase();
     match (folder, kind) {
-        (PackFolder::Mods, EntryKind::File) => lower.ends_with(".jar"),
+        (PackFolder::Mods, EntryKind::File) => lower.ends_with(JAR),
         (PackFolder::Mods, EntryKind::Folder) => false,
         (_, EntryKind::File) => lower.ends_with(".zip"),
         (_, EntryKind::Folder) => true,
