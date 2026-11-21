@@ -1,6 +1,7 @@
 use std::io;
 
 use launcher_auth::{AuthFailureKind, PlayerError};
+use launcher_core::causes::log_causes;
 use launcher_install::{InstallError, InstallFailureKind};
 use serde::Serialize;
 
@@ -141,6 +142,7 @@ pub struct GameFailure {
 
 impl From<GameError> for GameFailure {
     fn from(error: GameError) -> Self {
+        log_causes(&error);
         let kind = error.kind();
         let message = error.to_string();
         let hook = match error {
@@ -157,6 +159,7 @@ impl From<GameError> for GameFailure {
 
 impl From<PlayerError> for GameFailure {
     fn from(error: PlayerError) -> Self {
+        log_causes(&error);
         let kind = match &error {
             PlayerError::SignedOut | PlayerError::Lost(_) => GameFailureKind::SignedOut,
             PlayerError::Renewal(error) => GameFailureKind::Auth(error.kind()),

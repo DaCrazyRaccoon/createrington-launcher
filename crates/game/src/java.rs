@@ -97,10 +97,24 @@ async fn run(path: &Path) -> Result<JavaInfo, JavaProblem> {
         .stderr(Stdio::piped());
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
-    let output = tokio::time::timeout(PROBE_WAIT, command.output())
-        .await
-        .map_err(|_| JavaProblem::Unrunnable)?
-        .map_err(|_| JavaProblem::Unrunnable)?;
+    let output = match tokio::time::timeout(PROBE_WAIT, command.output()).await {
+        Ok(Ok(output)) => output,
+        Ok(Err(error)) => {
+            log::warn!(
+                "{} could not be started to ask what Java it is: {error}",
+                path.display()
+            );
+            return Err(JavaProblem::Unrunnable);
+        }
+        Err(_) => {
+            log::warn!(
+                "{} did not say what Java it is within {} seconds",
+                path.display(),
+                PROBE_WAIT.as_secs()
+            );
+            return Err(JavaProblem::Unrunnable);
+        }
+    };
     if !output.status.success() {
         return Err(JavaProblem::NotJava);
     }

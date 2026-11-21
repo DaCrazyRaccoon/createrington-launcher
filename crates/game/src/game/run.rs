@@ -1,5 +1,6 @@
 use std::{future::Future, process::Stdio, sync::Arc, time::Duration};
 
+use launcher_core::files::blocking_or_none;
 use launcher_install::{Instance, LaunchProfile};
 use tokio::{
     fs,
@@ -206,7 +207,9 @@ impl Game {
                 _ = poll.tick(), if on_window.is_some() => {
                     let (has_window, looked_in) = (self.has_window, tree.clone());
                     let look = move || has_window(&looked_in.processes());
-                    let shown = tokio::task::spawn_blocking(look).await.unwrap_or(false);
+                    let shown = blocking_or_none("the look for the game's window", look)
+                        .await
+                        .unwrap_or(false);
                     if shown || Instant::now() > give_up {
                         if let Some(on_window) = on_window.take().filter(|_| shown) {
                             counted = Some(Counted::now());
