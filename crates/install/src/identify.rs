@@ -69,22 +69,28 @@ impl Asking {
     fn may_ask(&self, site: &ProjectSource) -> bool {
         self.needs(site) && (*site != ProjectSource::Curseforge || self.by_hand)
     }
+
+    fn has_word_of_modrinth(&self, answered: &[ProjectSource]) -> bool {
+        !self.needs(&ProjectSource::Modrinth) || answered.contains(&ProjectSource::Modrinth)
+    }
 }
 
-/// Which project and file each file put there by hand is, by its hashes: from the cache for a hash matched before, else from Modrinth first, since it answers for everyone, and CurseForge through the app only for what Modrinth said it does not know, now or within the day, each site only when `ask_modrinth` or `ask_app` allows and both within `IDENTIFY_TIMEOUT` together. The files of a pack that lists them by path and hash alone are matched the same way by the SHA-1 in `record`, on Modrinth only, without reading them. A match is kept by hash for good; a site's answer that it does not know a hash is kept for a day, and only that site is spared the question meanwhile. A site that fails or takes too long is logged and nothing is believed about the hashes it was asked about: while Modrinth is not answering, CurseForge is not asked either, so a file Modrinth publishes is never recorded as CurseForge's because of one outage. The hashes themselves are kept per file, so a file is read once until it changes. The entries are left as they are: the caller records the matches.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the two sites and the two switches are what the callers vary, a struct would be built for one call"
-)]
+/// Whom a hash is asked of: the cache first, then Modrinth and CurseForge, each site only while its switch allows.
+pub(crate) struct Sites<'a, M, C> {
+    pub cache: &'a ProjectCache,
+    pub modrinth: &'a M,
+    pub curseforge: &'a C,
+    pub ask_modrinth: bool,
+    /// Whether CurseForge may be asked, which goes through the app.
+    pub ask_app: bool,
+}
+
+/// Which project and file each file put there by hand is, by its hashes: from the cache for a hash matched before, else from Modrinth first, since it answers for everyone, and CurseForge through the app only for what Modrinth said it does not know, now or within the day, each site only while `sites` allows and both within `IDENTIFY_TIMEOUT` together. The files of a pack that lists them by path and hash alone are matched the same way by the SHA-1 in `record`, on Modrinth only, without reading them. A match is kept by hash for good; a site's answer that it does not know a hash is kept for a day, and only that site is spared the question meanwhile. A site that fails or takes too long is logged and nothing is believed about the hashes it was asked about: while Modrinth is not answering, CurseForge is not asked either, so a file Modrinth publishes is never recorded as CurseForge's because of one outage. The hashes themselves are kept per file, so a file is read once until it changes. The entries are left as they are: the caller records the matches.
 pub(crate) async fn identify_entries(
     instance: &Path,
     entries: &[ContentEntry],
     record: Option<&PackRecord>,
-    cache: &ProjectCache,
-    modrinth: &impl ContentSource,
-    curseforge: &impl ContentSource,
-    ask_modrinth: bool,
-    ask_app: bool,
+    sites: &Sites<'_, impl ContentSource, impl ContentSource>,
 ) -> Identification {
     let mut identification = Identification::default();
     let candidates: Vec<usize> = entries
@@ -99,7 +105,7 @@ pub(crate) async fn identify_entries(
     }
     let hashed = match candidates.is_empty() {
         true => HashMap::new(),
-        false => hash_entries(instance, entries, &candidates, cache).await,
+        false => hash_entries(instance, entries, &candidates, sites.cache).await,
     };
     let mut sha1s: Vec<String> = Vec::new();
     let pack_sha1s = pack_files.iter().map(|(_, sha1)| sha1);
@@ -112,16 +118,7 @@ pub(crate) async fn identify_entries(
         .values()
         .map(|hashes| (hashes.sha1.clone(), hashes.fingerprint))
         .collect();
-    let matches = match_hashes(
-        &sha1s,
-        &read,
-        cache,
-        modrinth,
-        curseforge,
-        ask_modrinth,
-        ask_app,
-    )
-    .await;
+    let matches = match_hashes(&sha1s, &read, sites).await;
     identification.projects = matches.projects;
     identification.modrinth_failed = matches.modrinth_failed;
     identification.app_failed = matches.app_failed;
@@ -158,15 +155,31 @@ pub(crate) async fn identify_entries(
 pub(crate) async fn match_hashes(
     sha1s: &[String],
     read: &HashMap<String, u32>,
-    cache: &ProjectCache,
-    modrinth: &impl ContentSource,
-    curseforge: &impl ContentSource,
-    ask_modrinth: bool,
-    ask_app: bool,
+    sites: &Sites<'_, impl ContentSource, impl ContentSource>,
 ) -> HashMatches {
     let mut matches = HashMatches::default();
-    if sha1s.is_empty() {
+    let cache = sites.cache;
+    let to_ask = known_or_asked(sha1s, read, cache, &mut matches.found).await;
+    if to_ask.is_empty() {
         return matches;
+    }
+    let (answered, files) = ask_sites(&to_ask, sites, &mut matches).await;
+    let remembered = answers_of(&to_ask, &matches.found, &answered);
+    cache.remember_identities(remembered).await;
+    cache.remember_dependencies(&files).await;
+    cache.remember(matches.projects.clone()).await;
+    matches
+}
+
+async fn known_or_asked(
+    sha1s: &[String],
+    read: &HashMap<String, u32>,
+    cache: &ProjectCache,
+    found: &mut HashMap<String, (Identified, Vec<ContentDependency>)>,
+) -> Vec<Asking> {
+    let mut to_ask: Vec<Asking> = Vec::new();
+    if sha1s.is_empty() {
+        return to_ask;
     }
     let known: HashMap<String, CachedIdentity> = cache
         .lookup_identities(sha1s.to_vec())
@@ -175,8 +188,6 @@ pub(crate) async fn match_hashes(
         .map(|found| (found.sha1.clone(), found))
         .collect();
     let now = crate::installer::seconds_now();
-    let found = &mut matches.found;
-    let mut to_ask: Vec<Asking> = Vec::new();
     for sha1 in sha1s {
         match known.get(sha1) {
             Some(CachedIdentity {
@@ -217,79 +228,96 @@ pub(crate) async fn match_hashes(
             }
         }
     }
+    to_ask
+}
 
-    if !to_ask.is_empty() {
-        let deadline = Instant::now() + IDENTIFY_TIMEOUT;
-        let mut answered: Vec<ProjectSource> = Vec::new();
-        let mut files: Vec<launcher_api::ContentFile> = Vec::new();
-        let on_modrinth: Vec<HashedFile> = to_ask
-            .iter()
-            .filter(|asking| asking.needs(&ProjectSource::Modrinth))
-            .map(|asking| asking.file.clone())
-            .collect();
-        if ask_modrinth && !on_modrinth.is_empty() {
-            match ask_site(modrinth, &on_modrinth, deadline).await {
-                Some(answers) => {
-                    answered.push(ProjectSource::Modrinth);
-                    learned(found, &mut matches.projects, &mut files, answers);
-                }
-                None => matches.modrinth_failed = true,
+async fn ask_sites(
+    to_ask: &[Asking],
+    sites: &Sites<'_, impl ContentSource, impl ContentSource>,
+    matches: &mut HashMatches,
+) -> (Vec<ProjectSource>, Vec<launcher_api::ContentFile>) {
+    let deadline = Instant::now() + IDENTIFY_TIMEOUT;
+    let mut answered: Vec<ProjectSource> = Vec::new();
+    let mut files: Vec<launcher_api::ContentFile> = Vec::new();
+    let on_modrinth: Vec<HashedFile> = to_ask
+        .iter()
+        .filter(|asking| asking.needs(&ProjectSource::Modrinth))
+        .map(|asking| asking.file.clone())
+        .collect();
+    if sites.ask_modrinth && !on_modrinth.is_empty() {
+        match ask_site(sites.modrinth, &on_modrinth, deadline).await {
+            Some(answers) => {
+                answered.push(ProjectSource::Modrinth);
+                learned(
+                    &mut matches.found,
+                    &mut matches.projects,
+                    &mut files,
+                    answers,
+                );
             }
+            None => matches.modrinth_failed = true,
         }
-        let modrinth_answered = answered.contains(&ProjectSource::Modrinth);
-        let modrinth_said =
-            |asking: &Asking| !asking.needs(&ProjectSource::Modrinth) || modrinth_answered;
-        let on_curseforge: Vec<HashedFile> = to_ask
-            .iter()
-            .filter(|asking| {
-                asking.may_ask(&ProjectSource::Curseforge)
-                    && !found.contains_key(&asking.file.sha1)
-                    && modrinth_said(asking)
-            })
-            .map(|asking| asking.file.clone())
-            .collect();
-        if ask_app && !on_curseforge.is_empty() {
-            match ask_site(curseforge, &on_curseforge, deadline).await {
-                Some(answers) => {
-                    answered.push(ProjectSource::Curseforge);
-                    learned(found, &mut matches.projects, &mut files, answers);
-                }
-                None => matches.app_failed = true,
-            }
-        }
-        let mut remembered = Vec::new();
-        for asking in &to_ask {
-            let sha1 = asking.file.sha1.clone();
-            if let Some((identified, _)) = found.get(&sha1) {
-                remembered.push(IdentityAnswer {
-                    sha1,
-                    identified: Some(identified.clone()),
-                    unknown_on: Vec::new(),
-                    since: None,
-                });
-                continue;
-            }
-            let mut unknown_on = asking.unknown_on.clone();
-            for site in &answered {
-                let asked = *site != ProjectSource::Curseforge || modrinth_said(asking);
-                if asked && asking.may_ask(site) {
-                    unknown_on.push(site.clone());
-                }
-            }
-            if unknown_on.len() != asking.unknown_on.len() {
-                remembered.push(IdentityAnswer {
-                    sha1,
-                    identified: None,
-                    unknown_on,
-                    since: asking.since,
-                });
-            }
-        }
-        cache.remember_identities(remembered).await;
-        cache.remember_dependencies(&files).await;
-        cache.remember(matches.projects.clone()).await;
     }
-    matches
+    let on_curseforge: Vec<HashedFile> = to_ask
+        .iter()
+        .filter(|asking| {
+            asking.may_ask(&ProjectSource::Curseforge)
+                && !matches.found.contains_key(&asking.file.sha1)
+                && asking.has_word_of_modrinth(&answered)
+        })
+        .map(|asking| asking.file.clone())
+        .collect();
+    if sites.ask_app && !on_curseforge.is_empty() {
+        match ask_site(sites.curseforge, &on_curseforge, deadline).await {
+            Some(answers) => {
+                answered.push(ProjectSource::Curseforge);
+                learned(
+                    &mut matches.found,
+                    &mut matches.projects,
+                    &mut files,
+                    answers,
+                );
+            }
+            None => matches.app_failed = true,
+        }
+    }
+    (answered, files)
+}
+
+fn answers_of(
+    to_ask: &[Asking],
+    found: &HashMap<String, (Identified, Vec<ContentDependency>)>,
+    answered: &[ProjectSource],
+) -> Vec<IdentityAnswer> {
+    let mut remembered = Vec::new();
+    for asking in to_ask {
+        let sha1 = asking.file.sha1.clone();
+        if let Some((identified, _)) = found.get(&sha1) {
+            remembered.push(IdentityAnswer {
+                sha1,
+                identified: Some(identified.clone()),
+                unknown_on: Vec::new(),
+                since: None,
+            });
+            continue;
+        }
+        let mut unknown_on = asking.unknown_on.clone();
+        for site in answered {
+            let asked = *site != ProjectSource::Curseforge || asking.has_word_of_modrinth(answered);
+            if asked && asking.may_ask(site) {
+                unknown_on.push(site.clone());
+            }
+        }
+        if unknown_on.len() != asking.unknown_on.len() {
+            remembered.push(IdentityAnswer {
+                sha1,
+                identified: None,
+                unknown_on,
+                since: asking.since,
+            });
+        }
+    }
+    remembered
 }
 
 fn pack_files_by_hash(

@@ -25,6 +25,7 @@ use crate::{
     disk,
     error::InstallError,
     history::{DownloadItem, Ending},
+    identify::Sites,
     installers::Shared,
     instance::{Instance, InstanceId, Named, Origin},
     listing::ContentsListing,
@@ -300,6 +301,17 @@ impl Installer {
 
     pub(crate) fn fingerprints_failed(&self) {
         self.backoffs().fingerprints_failed_at = Some(Instant::now());
+    }
+
+    /// The cache and the two sites as hashes are asked of them, each site only while it is not left alone after a failure.
+    pub(crate) fn sites<'a, M, C>(&'a self, modrinth: &'a M, curseforge: &'a C) -> Sites<'a, M, C> {
+        Sites {
+            cache: &self.shared.cache,
+            modrinth,
+            curseforge,
+            ask_modrinth: self.may_ask_modrinth(),
+            ask_app: self.may_ask_fingerprints(),
+        }
     }
 
     pub(crate) fn has_asked_about(&self, version: &str) -> bool {
