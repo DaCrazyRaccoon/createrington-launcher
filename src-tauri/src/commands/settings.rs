@@ -3,12 +3,13 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
+use launcher_core::causes::with_causes;
 use launcher_game::{
-    Game, GameFailure, InstanceOptions, InterfaceScale, JvmContext, LastView, LauncherChange,
-    LauncherValues, Opening, OptionsChange, Overrides,
+    Game, GameError, GameFailure, InstanceOptions, InterfaceScale, JvmContext, LastView,
+    LauncherChange, LauncherValues, Opening, OptionsChange, Overrides,
 };
 use launcher_install::{
-    Installers, Instance, InstanceId, Instances, LaunchProfile, ParallelDownloads,
+    InstallError, Installers, Instance, InstanceId, Instances, LaunchProfile, ParallelDownloads,
 };
 use launcher_presence::Presence;
 use tauri::{State, WebviewWindow};
@@ -22,10 +23,25 @@ struct Context {
 }
 
 impl Context {
-    async fn of(instance: &Instance, instances: &Instances, installers: &Installers) -> Self {
-        let profile = installers.of(instance).profile().await.ok();
-        let others = instances.list().await.unwrap_or_default();
-        Self { profile, others }
+    async fn of(
+        instance: &Instance,
+        instances: &Instances,
+        installers: &Installers,
+    ) -> Result<Self, GameError> {
+        let profile = match installers.of(instance).profile().await {
+            Ok(profile) => Some(profile),
+            Err(InstallError::NotInstalled) => None,
+            Err(error) => {
+                log::warn!(
+                    "how {} starts is not known, its options are shown without it: {}",
+                    instance.name,
+                    with_causes(&error)
+                );
+                None
+            }
+        };
+        let others = instances.list().await?;
+        Ok(Self { profile, others })
     }
 
     fn as_ref(&self) -> JvmContext<'_> {
@@ -144,7 +160,7 @@ pub(crate) async fn launcher_overrides_get(
     instances: State<'_, Instances>,
     game: State<'_, Game>,
 ) -> Result<Overrides, GameFailure> {
-    let all = instances.list().await.unwrap_or_default();
+    let all = instances.list().await.map_err(GameError::from)?;
     Ok(game.overrides(&all).await)
 }
 
@@ -156,7 +172,7 @@ pub(crate) async fn options_get(
     game: State<'_, Game>,
 ) -> Result<InstanceOptions, GameFailure> {
     let instance = usable_instance(&instance, &instances).await?;
-    let context = Context::of(&instance, &instances, &installers).await;
+    let context = Context::of(&instance, &instances, &installers).await?;
     Ok(game.options(&instance, context.as_ref()).await)
 }
 
@@ -169,7 +185,7 @@ pub(crate) async fn options_save(
     game: State<'_, Game>,
 ) -> Result<InstanceOptions, GameFailure> {
     let instance = usable_instance(&instance, &instances).await?;
-    let context = Context::of(&instance, &instances, &installers).await;
+    let context = Context::of(&instance, &instances, &installers).await?;
     Ok(game
         .save_options(&instance, context.as_ref(), change)
         .await?)
