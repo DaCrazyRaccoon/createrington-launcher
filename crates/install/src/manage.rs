@@ -2,7 +2,7 @@ use std::{collections::HashMap, io, path::PathBuf};
 
 use launcher_api::{
     ContentFile, ContentFilters, ContentKind, ContentLoader, ContentPage, ContentQuery,
-    ContentTarget, PackFolder, Pagination, Project, ProjectHit, ReleaseLevel,
+    ContentTarget, PackFolder, Pagination, Project, ProjectHit, ProjectSource, ReleaseLevel,
 };
 use launcher_content::{ContentSource, InstalledContent, NewestFile, ProjectDetails};
 use launcher_core::{causes::with_causes, files::blocking_or_none};
@@ -653,59 +653,7 @@ impl<'a> ContentManager<'a> {
         let target_key = format!("{}/{}", target_key(&target), level.name());
         let site = source.site();
         let entries = self.entries(record.as_ref(), &added).await?;
-        let hashes: HashMap<String, Sha1> = record
-            .iter()
-            .flat_map(|record| record.files.iter())
-            .map(|file| (key(&file.file.path), file.file.sha1))
-            .collect();
-        let mut installed: Vec<(String, InstalledContent)> = Vec::new();
-        for entry in &entries {
-            let Some(ProjectKey {
-                source: entry_site,
-                id: project_id,
-            }) = entry.project_key()
-            else {
-                continue;
-            };
-            if entry_site != site {
-                continue;
-            }
-            let (file_id, sha1) = match &entry.origin {
-                ContentOrigin::Pack {
-                    file_id,
-                    replaced_by,
-                    ..
-                } => {
-                    let sha1 = hashes
-                        .get(&key(&entry.path))
-                        .or_else(|| hashes.get(&key(&toggled(&entry.path))))
-                        .map(|sha1| sha1.to_string());
-                    let Some(id) = replaced_by
-                        .clone()
-                        .or_else(|| file_id.map(|id| id.to_string()))
-                    else {
-                        continue;
-                    };
-                    (id, sha1.unwrap_or_default())
-                }
-                ContentOrigin::Added { .. } => {
-                    let Some(file) = added.files.iter().find(|file| file.is_at(&entry.path)) else {
-                        continue;
-                    };
-                    (file.file_id(), file.sha1.to_string())
-                }
-                ContentOrigin::ByHand => continue,
-            };
-            installed.push((
-                entry.path.clone(),
-                InstalledContent {
-                    project_id,
-                    file_id,
-                    sha1,
-                    kind: kind_of(entry.folder),
-                },
-            ));
-        }
+        let installed = installed_on(&site, &entries, record.as_ref(), &added);
         if installed.is_empty() {
             return Ok(ContentUpdates::default());
         }
@@ -744,22 +692,7 @@ impl<'a> ContentManager<'a> {
         if !wanted.is_empty() {
             match source.newest(&wanted, &target, level).await {
                 Ok(newest) => {
-                    let mut by_installed: HashMap<(String, String), NewestFile> = newest
-                        .into_iter()
-                        .map(|newest| {
-                            let key = (newest.project_id.clone(), newest.installed_id.clone());
-                            (key, newest)
-                        })
-                        .collect();
-                    let mut learned = Vec::new();
-                    for file in wanted {
-                        let key = (file.project_id.clone(), file.file_id.clone());
-                        let newest = by_installed
-                            .remove(&key)
-                            .filter(|newest| newest.file_id != file.file_id);
-                        answers.insert(key, newest.clone());
-                        learned.push((file, newest));
-                    }
+                    let learned = learn(wanted, newest, &mut answers);
                     cache.remember_updates(site, &target_key, learned).await;
                     if refresh {
                         stale = false;
@@ -786,6 +719,92 @@ impl<'a> ContentManager<'a> {
             .collect();
         Ok(ContentUpdates { updates, stale })
     }
+}
+
+fn installed_on(
+    site: &ProjectSource,
+    entries: &[ContentEntry],
+    record: Option<&PackRecord>,
+    added: &Added,
+) -> Vec<(String, InstalledContent)> {
+    let hashes: HashMap<String, Sha1> = record
+        .into_iter()
+        .flat_map(|record| record.files.iter())
+        .map(|file| (key(&file.file.path), file.file.sha1))
+        .collect();
+    let mut installed: Vec<(String, InstalledContent)> = Vec::new();
+    for entry in entries {
+        let Some(ProjectKey {
+            source: entry_site,
+            id: project_id,
+        }) = entry.project_key()
+        else {
+            continue;
+        };
+        if entry_site != *site {
+            continue;
+        }
+        let (file_id, sha1) = match &entry.origin {
+            ContentOrigin::Pack {
+                file_id,
+                replaced_by,
+                ..
+            } => {
+                let sha1 = hashes
+                    .get(&key(&entry.path))
+                    .or_else(|| hashes.get(&key(&toggled(&entry.path))))
+                    .map(|sha1| sha1.to_string());
+                let Some(id) = replaced_by
+                    .clone()
+                    .or_else(|| file_id.map(|id| id.to_string()))
+                else {
+                    continue;
+                };
+                (id, sha1.unwrap_or_default())
+            }
+            ContentOrigin::Added { .. } => {
+                let Some(file) = added.files.iter().find(|file| file.is_at(&entry.path)) else {
+                    continue;
+                };
+                (file.file_id(), file.sha1.to_string())
+            }
+            ContentOrigin::ByHand => continue,
+        };
+        installed.push((
+            entry.path.clone(),
+            InstalledContent {
+                project_id,
+                file_id,
+                sha1,
+                kind: kind_of(entry.folder),
+            },
+        ));
+    }
+    installed
+}
+
+fn learn(
+    wanted: Vec<InstalledContent>,
+    newest: Vec<NewestFile>,
+    answers: &mut HashMap<(String, String), Option<NewestFile>>,
+) -> Vec<(InstalledContent, Option<NewestFile>)> {
+    let mut by_installed: HashMap<(String, String), NewestFile> = newest
+        .into_iter()
+        .map(|newest| {
+            let key = (newest.project_id.clone(), newest.installed_id.clone());
+            (key, newest)
+        })
+        .collect();
+    let mut learned = Vec::new();
+    for file in wanted {
+        let key = (file.project_id.clone(), file.file_id.clone());
+        let newest = by_installed
+            .remove(&key)
+            .filter(|newest| newest.file_id != file.file_id);
+        answers.insert(key, newest.clone());
+        learned.push((file, newest));
+    }
+    learned
 }
 
 #[cfg(test)]
