@@ -15,4 +15,5 @@ export type ScreenshotsFailureKind =
   | "save"
   | "video"
   | "video-save"
+  | "stopped"
   | InstallFailureKind;

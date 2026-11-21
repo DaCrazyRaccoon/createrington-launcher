@@ -13,12 +13,12 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use image::ImageReader;
 use jiff::{tz::TimeZone, Timestamp};
 use launcher_core::files::{
-    blocking, file_stem_from, is_plain_name, modified_at, write_numbered, Key, Numbering,
+    file_stem_from, is_plain_name, modified_at, write_numbered, Key, Numbering,
 };
 use launcher_install::{Instance, Layout};
 use serde::Serialize;
 
-use crate::thumbs::Thumbnails;
+use crate::{error::blocking, thumbs::Thumbnails};
 
 pub use error::{ScreenshotsError, ScreenshotsFailure, ScreenshotsFailureKind};
 pub use name::Taken;
@@ -181,10 +181,7 @@ impl Screenshots {
     pub async fn delete(&self, instance: &Instance, name: &str) -> Result<(), ScreenshotsError> {
         let (path, _) = file(instance, name).await?;
         let discard = self.discard;
-        blocking(ScreenshotsError::Read, move || {
-            discard(&path).map_err(ScreenshotsError::Delete)
-        })
-        .await
+        blocking(move || discard(&path).map_err(ScreenshotsError::Delete)).await
     }
 
     /// Writes a PNG the window drew into the screenshots folder as `<stem>.png`, or `<stem>_1.png` and on when that name is taken, and answers the name. A character the file system refuses in `stem` becomes `_`. `png` is the picture's bytes in base64.
@@ -196,7 +193,7 @@ impl Screenshots {
     ) -> Result<String, ScreenshotsError> {
         let folder = Self::folder_made(instance).await?;
         let stem = file_stem_from(stem, UNNAMED);
-        blocking(ScreenshotsError::Read, move || {
+        blocking(move || {
             let bytes = BASE64.decode(png).map_err(|_| ScreenshotsError::Picture)?;
             if !bytes.starts_with(PNG_SIGNATURE) {
                 return Err(ScreenshotsError::Picture);
@@ -210,7 +207,7 @@ impl Screenshots {
     pub async fn copy(&self, instance: &Instance, name: &str) -> Result<(), ScreenshotsError> {
         let (path, _) = file(instance, name).await?;
         let clipboard = Arc::clone(&self.clipboard);
-        blocking(ScreenshotsError::Read, move || {
+        blocking(move || {
             let picture = ImageReader::open(&path)
                 .map_err(ScreenshotsError::Read)?
                 .with_guessed_format()
@@ -268,7 +265,7 @@ pub async fn save_video(
     bytes: Vec<u8>,
 ) -> Result<String, ScreenshotsError> {
     let stem = file_stem_from(stem, UNNAMED);
-    blocking(ScreenshotsError::Read, move || {
+    blocking(move || {
         if !bytes.starts_with(WEBM_SIGNATURE) {
             return Err(ScreenshotsError::Video);
         }
