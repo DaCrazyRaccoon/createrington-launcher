@@ -9,8 +9,8 @@ use std::{
 };
 
 use launcher_api::{
-    ContentFilters, ContentKind, ContentLoader, ContentPage, ErrorCode, PackFile, PackFileSource,
-    PackFolder, Project, ProjectSource,
+    ContentKind, ContentPage, ErrorCode, PackFile, PackFileSource, PackFolder, Project,
+    ProjectSource,
 };
 use launcher_content::{ContentSource, Modrinth};
 use launcher_core::config::Channel;
@@ -22,7 +22,6 @@ use tokio::sync::Notify;
 use super::*;
 use crate::{
     cache::ProjectCache,
-    catalog::PackFilePreview,
     content::{self, AddedFile, AddedSource, ContentOrigin},
     download::Downloader,
     error::{manual_names, InstallFailureKind},
@@ -33,7 +32,7 @@ use crate::{
     installers::{Installers, PackSites, Shared, LATEST_FRESH_FOR},
     instance::{
         tests::{another_instance, first_instance, write_instance_file},
-        InstanceProject, Instances,
+        Instances,
     },
     java::{
         self,

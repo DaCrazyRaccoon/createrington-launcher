@@ -334,3 +334,12 @@ pub(crate) fn files_in(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     files.sort();
     files
 }
+
+pub(crate) fn write_pack_zip(folder: &Path, version: &str, files: &[Listed]) -> Vec<u8> {
+    let mut manifest = pack::tests::manifest_of("1.21.1", &format!("neoforge-{VERSION}"), files);
+    manifest["version"] = json!(version);
+    let zip = pack::tests::zip_of(&manifest, OVERRIDES);
+    std::fs::create_dir_all(folder).unwrap();
+    std::fs::write(folder.join("pack.zip"), &zip).unwrap();
+    zip
+}

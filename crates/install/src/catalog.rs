@@ -460,3 +460,6 @@ impl<'a> PackCatalog<'a> {
         Ok(instance)
     }
 }
+
+#[cfg(test)]
+mod tests;
