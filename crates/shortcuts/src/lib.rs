@@ -7,7 +7,9 @@ mod windows;
 
 use std::path::{Path, PathBuf};
 
-use launcher_core::files::{blocking, is_device_name, is_refused_in_names};
+use launcher_core::files::{is_device_name, is_refused_in_names};
+
+use error::blocking;
 
 pub use error::{ShortcutError, ShortcutFailure, ShortcutFailureKind};
 pub use icon::{IconError, Icons};
@@ -79,10 +81,7 @@ pub fn place(path: &Path) -> Result<PathBuf, ShortcutError> {
 /// Writes the shortcut at the `place` of `path`, replacing a file there. Answers where it was written.
 pub async fn write(shortcut: Shortcut, path: PathBuf) -> Result<PathBuf, ShortcutError> {
     let path = place(&path)?;
-    blocking(ShortcutError::Write, move || {
-        write_now(&shortcut, &path).map(|()| path)
-    })
-    .await
+    blocking(move || write_now(&shortcut, &path).map(|()| path)).await
 }
 
 #[cfg(windows)]

@@ -12,4 +12,5 @@ export type ShortcutFailureKind =
   | "server-and-world"
   | "program"
   | "write"
+  | "stopped"
   | InstallFailureKind;

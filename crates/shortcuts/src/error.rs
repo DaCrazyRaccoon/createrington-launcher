@@ -1,5 +1,6 @@
 use std::io;
 
+use launcher_core::{causes::with_causes, files};
 use launcher_install::{InstallError, InstallFailureKind};
 use serde::Serialize;
 
@@ -20,6 +21,9 @@ pub enum ShortcutError {
     Program(#[source] io::Error),
     #[error("The shortcut could not be saved.")]
     Write(#[source] io::Error),
+    /// Work off the async runtime never answered: it panicked, or the launcher is closing.
+    #[error("Making the shortcut stopped unexpectedly. Try again.")]
+    Stopped(#[source] io::Error),
     #[error(transparent)]
     Install(#[from] InstallError),
 }
@@ -36,6 +40,7 @@ pub enum ShortcutFailureKind {
     ServerAndWorld,
     Program,
     Write,
+    Stopped,
     #[serde(untagged)]
     Install(InstallFailureKind),
 }
@@ -50,9 +55,16 @@ impl ShortcutError {
             Self::ServerAndWorld => ShortcutFailureKind::ServerAndWorld,
             Self::Program(_) => ShortcutFailureKind::Program,
             Self::Write(_) => ShortcutFailureKind::Write,
+            Self::Stopped(_) => ShortcutFailureKind::Stopped,
             Self::Install(error) => ShortcutFailureKind::Install(error.kind()),
         }
     }
+}
+
+pub(crate) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, ShortcutError> + Send + 'static,
+) -> Result<T, ShortcutError> {
+    files::blocking(ShortcutError::Stopped, work).await
 }
 
 /// What the UI receives when a shortcut could not be made. Carries no path.
@@ -65,10 +77,7 @@ pub struct ShortcutFailure {
 
 impl From<ShortcutError> for ShortcutFailure {
     fn from(error: ShortcutError) -> Self {
-        match std::error::Error::source(&error) {
-            Some(cause) => log::warn!("{error} ({cause})"),
-            None => log::warn!("{error}"),
-        }
+        log::warn!("{}", with_causes(&error));
         Self {
             kind: error.kind(),
             message: error.to_string(),
@@ -96,5 +105,20 @@ mod tests {
         );
         let value = serde_json::to_value(failure).unwrap();
         assert_eq!(value["kind"], "place");
+    }
+
+    #[tokio::test]
+    async fn lost_work_is_stopped_and_keeps_why_for_the_log() {
+        let lost = blocking(|| -> Result<(), ShortcutError> { panic!("the work fell over") }).await;
+        let error = lost.unwrap_err();
+        assert!(matches!(error, ShortcutError::Stopped(_)));
+        assert!(with_causes(&error).contains("panicked"));
+        let failure = ShortcutFailure::from(error);
+        assert_eq!(failure.kind, ShortcutFailureKind::Stopped);
+        assert_eq!(
+            failure.message,
+            "Making the shortcut stopped unexpectedly. Try again."
+        );
+        assert_eq!(serde_json::to_value(failure).unwrap()["kind"], "stopped");
     }
 }
