@@ -2,10 +2,12 @@ use std::time::{Duration, Instant};
 
 use launcher_api::{ApiError, ErrorCode, SessionData};
 
-use crate::{error::AuthError, membership::Membership, uuid::plain_uuid};
-
-const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
-const LONGEST_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
+use crate::{
+    error::AuthError,
+    lifetime::{EXPIRY_MARGIN, LONGEST_SESSION},
+    membership::Membership,
+    uuid::plain_uuid,
+};
 
 pub(crate) enum AppAnswer {
     Member(SessionData),
@@ -59,7 +61,7 @@ impl From<SessionData> for AppAccess {
             access_token: session.access_token,
             refresh_token: session.refresh_token,
             expires_at: Instant::now()
-                + Duration::from_secs(session.expires_in).min(LONGEST_LIFETIME),
+                + Duration::from_secs(session.expires_in).min(LONGEST_SESSION),
         }
     }
 }
@@ -160,7 +162,7 @@ mod tests {
         let access = AppAccess::from(session(u64::MAX));
 
         assert!(access.is_valid());
-        assert!(access.expires_at <= Instant::now() + LONGEST_LIFETIME);
+        assert!(access.expires_at <= Instant::now() + LONGEST_SESSION);
     }
 
     #[test]

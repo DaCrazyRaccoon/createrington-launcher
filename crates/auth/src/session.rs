@@ -20,6 +20,7 @@ use crate::{
     app::{self, AppAccess},
     error::{AuthError, PlayerError, StoreError},
     kept,
+    lifetime::EXPIRY_MARGIN,
     loopback::Loopback,
     membership::{Membership, MembershipStore},
     microsoft,
@@ -36,7 +37,6 @@ mod chain;
 
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
 const RENEWAL_HOLD: Duration = Duration::from_secs(30);
 const RENEWAL_HOLD_CAP: Duration = Duration::from_secs(5 * 60);
 

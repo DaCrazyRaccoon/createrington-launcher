@@ -2,6 +2,7 @@ mod accounts;
 mod app;
 mod error;
 mod kept;
+mod lifetime;
 mod loopback;
 mod membership;
 mod microsoft;
