@@ -35,6 +35,32 @@ async fn file_outside_the_instance_is_refused_before_a_mod_is_downloaded() {
 }
 
 #[tokio::test]
+async fn override_with_a_backslash_in_its_path_is_refused_on_every_system() {
+    let root = Scratch::new("pack-backslash");
+    let instance = root.join("instance");
+    std::fs::create_dir(&instance).unwrap();
+    let site = Site::open().await;
+
+    let shipped: [Overrides; 3] = [
+        &[("pack.json\\x", b"evil")],
+        &[("config\\create.toml", b"evil")],
+        &[("config/sub\\..\\..\\evil.txt", b"evil")],
+    ];
+    for overrides in shipped {
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, overrides);
+        let result = install(&instance, &source, &Progress::new()).await;
+        assert!(
+            matches!(result, Err(InstallError::UnsafePath)),
+            "{}: {result:?}",
+            overrides[0].0
+        );
+    }
+
+    assert_eq!(site.asked_for("/files/11"), 0);
+    assert_eq!(names(&instance), ["pack.zip"]);
+}
+
+#[tokio::test]
 async fn record_that_names_a_file_outside_the_instance_removes_nothing_there() {
     let root = Scratch::new("pack-record-escape");
     let instance = root.join("instance");

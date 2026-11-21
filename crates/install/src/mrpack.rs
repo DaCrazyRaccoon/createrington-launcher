@@ -164,7 +164,7 @@ fn index_of(index: Index) -> Result<PackIndex, InstallError> {
             );
             continue;
         }
-        checked(&file.path)?;
+        safe_relative(&file.path).ok_or(InstallError::UnsafePath)?;
         if pack::is_launcher_file(&file.path) {
             log::warn!(
                 "skipping {} of the pack: the launcher keeps its own file there",
@@ -196,14 +196,6 @@ fn index_of(index: Index) -> Result<PackIndex, InstallError> {
         game,
         files,
     })
-}
-
-fn checked(path: &str) -> Result<(), InstallError> {
-    if path.contains('\\') {
-        return Err(InstallError::UnsafePath);
-    }
-    safe_relative(path).ok_or(InstallError::UnsafePath)?;
-    Ok(())
 }
 
 /// The release as the pack file at `path` holds it, for `pack::plan_listed`: every listed file with the first of its addresses that `downloader` takes, and the overrides read from the file, the client's over the common ones and the server's left out. A file without an address on a host the format allows is refused before anything is downloaded.
@@ -253,7 +245,7 @@ pub(crate) async fn listing(
         if relative.is_empty() {
             continue;
         }
-        checked(relative)?;
+        safe_relative(relative).ok_or(InstallError::UnsafePath)?;
         if pack::is_launcher_file(relative) {
             log::warn!("skipping {relative} of the pack: the launcher keeps its own file there");
             continue;

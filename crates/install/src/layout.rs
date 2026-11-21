@@ -66,7 +66,11 @@ impl Layout {
     }
 }
 
+/// `path` when it stays below the folder it is joined to: plain names with forward slashes between them. A backslash is refused wherever it stands and on every system: Windows reads it as a slash, so a check that splits the text at `/` does not see the folders it makes.
 pub(crate) fn safe_relative(path: &str) -> Option<PathBuf> {
+    if path.contains('\\') {
+        return None;
+    }
     let path = Path::new(path);
     let mut parts = path.components().peekable();
     parts.peek()?;
@@ -77,7 +81,7 @@ pub(crate) fn safe_relative(path: &str) -> Option<PathBuf> {
 
 /// `name` when it is one plain name, which stays in the folder it is put in and names nothing below it. A slash of either kind is refused wherever it stands and on every system: `a/` has one part too, and a marker named after it would land inside the folder it belongs next to.
 pub(crate) fn single_name(name: &str) -> Option<&str> {
-    let plain = !name.contains(['/', '\\']) && safe_relative(name).is_some();
+    let plain = !name.contains('/') && safe_relative(name).is_some();
     plain.then_some(name)
 }
 
@@ -93,6 +97,9 @@ mod tests {
             Some("java-runtime-delta".into())
         );
         for path in ["", "..", "../x", "bin/../../x", "/x", "bin/../x"] {
+            assert_eq!(safe_relative(path), None, "{path}");
+        }
+        for path in [r"bin\java.exe", r"pack.json\x", r"bin/..\x", r"a\"] {
             assert_eq!(safe_relative(path), None, "{path}");
         }
     }
