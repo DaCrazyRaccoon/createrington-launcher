@@ -1,3 +1,4 @@
+use launcher_core::causes::causes_of;
 use serde::Serialize;
 
 /// Everything that can stop a sign-in. The display text is written for the player.
@@ -133,19 +134,7 @@ impl AuthError {
                 None => error.clone(),
             },
             Self::Redirect(error) => error.to_string(),
-            other => {
-                let mut causes = Vec::new();
-                let mut source = std::error::Error::source(other);
-                while let Some(cause) = source {
-                    causes.push(cause.to_string());
-                    source = cause.source();
-                }
-                if causes.is_empty() {
-                    other.to_string()
-                } else {
-                    causes.join(": ")
-                }
-            }
+            other => causes_of(other).unwrap_or_else(|| other.to_string()),
         }
     }
 
