@@ -1,13 +1,23 @@
 use super::*;
 
-#[tokio::test]
-async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the_players_files() {
+struct NewerVersion {
+    installer: Installer,
+    site: Site,
+    source: FakeSource,
+    instance: PathBuf,
+    old: Vec<u8>,
+    newer: Vec<u8>,
+    fabric: serde_json::Value,
+    _root: Scratch,
+}
+
+async fn pack_file_instance_with_a_newer_version(test: &str) -> NewerVersion {
     let InstallerSetup {
         installer,
         site,
-        root: _root,
+        root,
         ..
-    } = pack_file_installer("installer-pack-file-newest", "1.0.0").await;
+    } = pack_file_installer(test, "1.0.0").await;
     publish_versions(
         &site,
         &[
@@ -58,10 +68,97 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
     );
     site.page("/version/newVers0", serde_json::to_vec(&newest).unwrap());
     site.page("/version/packVers", serde_json::to_vec(&held).unwrap());
-    let expected = |action: PackAction, installed: &str, behind: bool| PackState {
+    NewerVersion {
+        installer,
+        site,
+        source,
+        instance,
+        old,
+        newer,
+        fabric,
+        _root: root,
+    }
+}
+
+fn expected(action: PackAction, installed: &str, behind: bool) -> PackState {
+    PackState {
         behind,
         ..pack_file_state(action, Some(installed), Some("newVers0"))
-    };
+    }
+}
+
+fn held_now(id: &str) -> Origin {
+    Origin::Modrinth {
+        project_id: Some("1KVo5zza".into()),
+        version_id: Some(id.into()),
+    }
+}
+
+async fn install_as_made_and_add_a_file(setup: &NewerVersion) {
+    setup
+        .installer
+        .modpack()
+        .install(&setup.source)
+        .await
+        .unwrap();
+    std::fs::write(setup.instance.join("mods/own.jar"), b"the player's own").unwrap();
+}
+
+async fn install_the_newest(setup: &NewerVersion) {
+    install_as_made_and_add_a_file(setup).await;
+    let installer = &setup.installer;
+    installer
+        .modpack()
+        .install_newest(&setup.source)
+        .await
+        .unwrap();
+}
+
+async fn swap_in_a_pack_of_the_same_version(setup: &NewerVersion) -> Vec<u8> {
+    install_the_newest(setup).await;
+    let site = &setup.site;
+    let same_files = vec![
+        mrpack::tests::file_entry(site, &mrpack::tests::FILES[0], None),
+        mrpack::tests::file_entry(site, &mrpack::tests::FILES[1], None),
+    ];
+    let dependencies = mrpack::tests::dependencies("1.21.1", Some(("neoforge", "21.1.249")));
+    let same = mrpack::tests::pack_file(
+        &mrpack::tests::index_json("1.1.0", dependencies, same_files),
+        &[],
+    );
+    site.page("/files/fo-same.mrpack", &same);
+    let same_version = pack_version_at(
+        site,
+        "sameVers",
+        "neoforge",
+        "1.21.1",
+        "/files/fo-same.mrpack",
+        &same,
+    );
+    site.page(
+        "/version/sameVers",
+        serde_json::to_vec(&same_version).unwrap(),
+    );
+    setup
+        .installer
+        .modpack()
+        .install_release(&setup.source, "sameVers")
+        .await
+        .unwrap();
+    same
+}
+
+#[tokio::test]
+async fn a_pack_file_instance_installs_the_version_it_was_made_with_and_then_sees_the_newer_one() {
+    let setup = pack_file_instance_with_a_newer_version("installer-pack-file-first").await;
+    let NewerVersion {
+        installer,
+        site: _site,
+        source,
+        instance,
+        _root,
+        ..
+    } = setup;
 
     assert_eq!(
         installer.versions().pack_state(&source).await.unwrap(),
@@ -77,6 +174,22 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
         expected(PackAction::Play, "1.0.0", true),
         "the Fabric version is not for this instance, the NeoForge one is the newer version"
     );
+}
+
+#[tokio::test]
+async fn an_install_keeps_the_version_the_instance_holds_and_asks_nobody() {
+    let setup = pack_file_instance_with_a_newer_version("installer-pack-file-held").await;
+    install_as_made_and_add_a_file(&setup).await;
+    let NewerVersion {
+        installer,
+        site,
+        source,
+        instance,
+        old,
+        _root,
+        ..
+    } = setup;
+    let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
     let requests = site.targets().len();
 
     installer.modpack().install(&source).await.unwrap();
@@ -88,6 +201,22 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
     );
     assert_eq!(read("mods/lithium.jar"), b"lithium mod");
     assert_eq!(read("pack.mrpack"), old);
+}
+
+#[tokio::test]
+async fn the_newest_version_on_modrinth_takes_the_place_of_the_pack_and_keeps_the_players_files() {
+    let setup = pack_file_instance_with_a_newer_version("installer-pack-file-newest").await;
+    install_as_made_and_add_a_file(&setup).await;
+    let NewerVersion {
+        installer,
+        site: _site,
+        source,
+        instance,
+        newer,
+        _root,
+        ..
+    } = setup;
+    let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
 
     installer.modpack().install_newest(&source).await.unwrap();
 
@@ -134,6 +263,22 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
     let history = installer.shared.history.entries().await.unwrap();
     assert_eq!(history[0].item.action, DownloadAction::Update);
     assert_eq!(history[0].item.file, "fo-new.mrpack");
+}
+
+#[tokio::test]
+async fn a_version_picked_over_the_newest_is_kept_until_the_newest_is_asked_for() {
+    let setup = pack_file_instance_with_a_newer_version("installer-pack-file-kept").await;
+    install_the_newest(&setup).await;
+    let NewerVersion {
+        installer,
+        site,
+        source,
+        instance,
+        old,
+        _root,
+        ..
+    } = setup;
+    let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
 
     installer
         .modpack()
@@ -188,40 +333,20 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
         installer.versions().pack_state(&source).await.unwrap(),
         expected(PackAction::Play, "1.1.0", false)
     );
-    assert!(matches!(
-        installer
-            .modpack()
-            .install_release(&source, "notPack0")
-            .await,
-        Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
-    ));
+}
 
-    let same_files = vec![
-        mrpack::tests::file_entry(&site, &mrpack::tests::FILES[0], None),
-        mrpack::tests::file_entry(&site, &mrpack::tests::FILES[1], None),
-    ];
-    let same = mrpack::tests::pack_file(
-        &mrpack::tests::index_json("1.1.0", dependencies(), same_files),
-        &[],
-    );
-    site.page("/files/fo-same.mrpack", &same);
-    let same_version = pack_version_at(
-        &site,
-        "sameVers",
-        "neoforge",
-        "1.21.1",
-        "/files/fo-same.mrpack",
-        &same,
-    );
-    site.page(
-        "/version/sameVers",
-        serde_json::to_vec(&same_version).unwrap(),
-    );
-    installer
-        .modpack()
-        .install_release(&source, "sameVers")
-        .await
-        .unwrap();
+#[tokio::test]
+async fn a_swapped_pack_is_installed_although_it_names_the_version_the_instance_holds() {
+    let setup = pack_file_instance_with_a_newer_version("installer-pack-file-same").await;
+    swap_in_a_pack_of_the_same_version(&setup).await;
+    let NewerVersion {
+        installer,
+        site: _site,
+        instance,
+        _root,
+        ..
+    } = setup;
+    let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
     assert_eq!(
         read("mods/lithium.jar"),
         b"lithium mod",
@@ -238,6 +363,23 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
         .await
         .unwrap();
     assert_eq!(found.origin, held_now("sameVers"));
+}
+
+#[tokio::test]
+async fn a_version_that_is_no_pack_does_not_fit_or_is_unknown_is_refused_and_the_kept_file_stays() {
+    let setup = pack_file_instance_with_a_newer_version("installer-pack-file-refused").await;
+    let same = swap_in_a_pack_of_the_same_version(&setup).await;
+    let NewerVersion {
+        installer,
+        site,
+        source,
+        instance,
+        old,
+        fabric,
+        _root,
+        ..
+    } = setup;
+    let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
 
     site.page("/files/not-a-pack.mrpack", b"not a zip");
     let broken = pack_version_at(
@@ -291,6 +433,30 @@ async fn pack_file_instance_follows_the_newest_version_on_modrinth_and_keeps_the
         Err(InstallError::PackForAnotherGame)
     ));
     assert_eq!(read("pack.mrpack"), same);
+
+    assert!(matches!(
+        installer
+            .modpack()
+            .install_release(&source, "notPack0")
+            .await,
+        Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
+    ));
+}
+
+#[tokio::test]
+async fn a_pack_file_left_by_an_earlier_run_is_taken_and_the_app_is_never_asked() {
+    let setup = pack_file_instance_with_a_newer_version("installer-pack-file-left").await;
+    swap_in_a_pack_of_the_same_version(&setup).await;
+    let NewerVersion {
+        installer,
+        site: _site,
+        source,
+        instance,
+        newer,
+        _root,
+        ..
+    } = setup;
+    let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
 
     std::fs::write(instance.join("pack.mrpack.new"), &newer).unwrap();
     installer.modpack().install(&source).await.unwrap();
@@ -379,15 +545,22 @@ async fn pack_swap_stops_before_the_rename_when_the_instance_file_cannot_be_read
     assert_eq!(found.origin.pack_version_id(), Some("newVers0"));
 }
 
-#[tokio::test]
-async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_from_its_downloaded_file(
-) {
+struct PackSearch {
+    installers: Installers,
+    site: Site,
+    root: Scratch,
+    picked: PathBuf,
+    pack: Vec<u8>,
+    modrinth: Modrinth,
+}
+
+async fn packs_to_search(test: &str) -> PackSearch {
     let InstallersSetup {
         installers,
         site,
         root,
         ..
-    } = installers("installer-add-pack").await;
+    } = installers(test).await;
     publish_versions(
         &site,
         &[
@@ -410,6 +583,25 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
     site.page("/version/packVers", serde_json::to_vec(&fitting).unwrap());
     site.page("/version/oldVers0", serde_json::to_vec(&old).unwrap());
     let modrinth = Modrinth::at(&site.url("")).unwrap();
+    PackSearch {
+        installers,
+        site,
+        root,
+        picked,
+        pack,
+        modrinth,
+    }
+}
+
+#[tokio::test]
+async fn packs_are_searched_and_counted_within_the_fit() {
+    let PackSearch {
+        installers,
+        site,
+        root: _root,
+        modrinth,
+        ..
+    } = packs_to_search("installer-pack-search").await;
 
     let found = installers
         .catalog()
@@ -443,6 +635,17 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
         2
     );
     assert_eq!(searches(), 2);
+}
+
+#[tokio::test]
+async fn the_details_of_a_pack_are_read_and_a_project_that_is_no_pack_is_not_found() {
+    let PackSearch {
+        installers,
+        site,
+        root: _root,
+        modrinth,
+        ..
+    } = packs_to_search("installer-pack-details").await;
 
     let details = installers
         .catalog()
@@ -465,6 +668,17 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
             .await,
         Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
     ));
+}
+
+#[tokio::test]
+async fn the_versions_of_a_pack_say_which_of_them_fit() {
+    let PackSearch {
+        installers,
+        site: _site,
+        root: _root,
+        modrinth,
+        ..
+    } = packs_to_search("installer-pack-versions").await;
 
     let versions = installers
         .catalog()
@@ -478,6 +692,17 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
     assert!(!versions.files[1].fits, "Quilt on 1.18.2 is not installed");
     assert!(versions.files[2].fits);
     assert_eq!(versions.held, None);
+}
+
+#[tokio::test]
+async fn the_newest_version_of_a_pack_is_picked_for_a_loader_and_a_game() {
+    let PackSearch {
+        installers,
+        site: _site,
+        root: _root,
+        modrinth,
+        ..
+    } = packs_to_search("installer-pack-newest").await;
 
     let newest = |loader, version: Option<&str>| {
         installers
@@ -498,6 +723,18 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
         newest(Some(ContentLoader::Quilt), None).await,
         Err(InstallError::PackUnfit)
     ));
+}
+
+#[tokio::test]
+async fn a_version_becomes_an_instance_from_its_downloaded_file() {
+    let PackSearch {
+        installers,
+        site,
+        root,
+        pack,
+        modrinth,
+        ..
+    } = packs_to_search("installer-add-pack").await;
 
     assert!(matches!(
         installers
@@ -545,6 +782,22 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
         !asked.iter().any(|page| page.starts_with("/version_file/")),
         "the version is known, the file's hash is not looked up: {asked:?}"
     );
+}
+
+#[tokio::test]
+async fn a_pack_that_became_an_instance_is_marked_in_the_search_and_its_version_as_held() {
+    let PackSearch {
+        installers,
+        site: _site,
+        root: _root,
+        modrinth,
+        ..
+    } = packs_to_search("installer-add-pack-marked").await;
+    let added = installers
+        .catalog()
+        .add_pack_version(&modrinth, "packVers")
+        .await
+        .unwrap();
 
     let found = installers
         .catalog()
@@ -563,6 +816,17 @@ async fn packs_are_searched_within_the_fit_and_a_version_becomes_an_instance_fro
         .await
         .unwrap();
     assert_eq!(versions.held.as_deref(), Some("packVers"));
+}
+
+#[tokio::test]
+async fn a_pack_file_is_previewed_before_it_becomes_an_instance() {
+    let PackSearch {
+        installers,
+        site: _site,
+        root: _root,
+        picked,
+        ..
+    } = packs_to_search("installer-pack-preview").await;
 
     let preview = installers
         .catalog()
