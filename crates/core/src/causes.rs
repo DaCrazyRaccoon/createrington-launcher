@@ -1,33 +1,47 @@
-use std::error::Error;
+use std::{error::Error, fmt::Display};
 
 /// The error's own text and, after it, what every error underneath says: the line for the log, never for the window.
-pub fn with_causes(error: &dyn Error) -> String {
-    match causes_of(error) {
-        Some(causes) => format!("{error}: {causes}"),
+pub fn with_causes<E: Error>(error: &E) -> String {
+    match error.source() {
+        Some(cause) => joined(error, cause),
         None => error.to_string(),
     }
 }
 
 /// What every error underneath this one says, the nearest first. `None` for an error with nothing underneath.
-pub fn causes_of(error: &dyn Error) -> Option<String> {
-    let mut causes = Vec::new();
-    let mut cause = error.source();
-    while let Some(error) = cause {
-        causes.push(error.to_string());
-        cause = error.source();
-    }
-    (!causes.is_empty()).then(|| causes.join(": "))
+pub fn causes_of<E: Error>(error: &E) -> Option<String> {
+    error.source().map(chain_from)
 }
 
 /// Writes a failure the window is about to be told into the log, with its causes. One without a cause says everything in the sentence the player reads, so it is left out.
-pub fn log_causes(error: &dyn Error) {
+pub fn log_causes<E: Error>(error: &E) {
     if let Some(line) = line_for_log(error) {
-        log::warn!("{line}");
+        warn(&line);
     }
 }
 
-fn line_for_log(error: &dyn Error) -> Option<String> {
-    causes_of(error).map(|causes| format!("{error}: {causes}"))
+fn line_for_log<E: Error>(error: &E) -> Option<String> {
+    error.source().map(|cause| joined(error, cause))
+}
+
+fn joined(sentence: &dyn Display, cause: &dyn Error) -> String {
+    format!("{sentence}: {}", chain_from(cause))
+}
+
+fn chain_from(first: &dyn Error) -> String {
+    let mut causes = first.to_string();
+    let mut cause = first.source();
+    while let Some(error) = cause {
+        causes.push_str(": ");
+        causes.push_str(&error.to_string());
+        cause = error.source();
+    }
+    causes
+}
+
+#[inline(never)]
+fn warn(line: &str) {
+    log::warn!("{line}");
 }
 
 #[cfg(test)]

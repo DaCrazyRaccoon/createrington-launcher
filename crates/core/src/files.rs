@@ -86,10 +86,16 @@ pub async fn blocking_or_none<T: Send + 'static>(
     match tokio::task::spawn_blocking(work).await {
         Ok(done) => Some(done),
         Err(error) => {
-            log::error!("{what} never answered: {error}");
+            log_lost(what, &error);
             None
         }
     }
+}
+
+#[cold]
+#[inline(never)]
+fn log_lost(what: &str, error: &tokio::task::JoinError) {
+    log::error!("{what} never answered: {error}");
 }
 
 /// Moves a finished file into its place, trying again for a second when the move is refused: on Windows a scanner may hold either file for a moment. A file that is not there is not waited for. Blocks.
