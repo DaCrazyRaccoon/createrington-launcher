@@ -137,15 +137,23 @@ async fn two_installed_files_of_one_project_each_get_their_own_answer() {
     assert_eq!(curseforge.asked().len(), 1);
 }
 
-#[tokio::test]
-async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_release_ships_one_as_new(
-) {
+struct PackUpdate {
+    installer: Installer,
+    site: Site,
+    source: crate::pack::tests::FakeSource,
+    instance: PathBuf,
+    mods: PathBuf,
+    curseforge: FakeContent,
+    _root: launcher_testing::Scratch,
+}
+
+async fn create_seven_for_a_pack(test: &str) -> PackUpdate {
     let InstallerSetup {
         installer,
         site,
         root,
         ..
-    } = installer("manage-pack-update").await;
+    } = installer(test).await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -160,6 +168,55 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
             Some(b"create seven"),
             &[],
         );
+    PackUpdate {
+        installer,
+        site,
+        source,
+        instance,
+        mods,
+        curseforge,
+        _root: root,
+    }
+}
+
+async fn replace_create_while_it_is_switched_off(installer: &Installer, curseforge: &FakeContent) {
+    installer
+        .manage()
+        .content_switch("mods/create.jar", false)
+        .await
+        .unwrap();
+    installer
+        .adding()
+        .content_install(curseforge, "7000", &[])
+        .await
+        .unwrap();
+}
+
+async fn replace_create_and_switch_it_on(
+    installer: &Installer,
+    curseforge: &FakeContent,
+    source: &crate::pack::tests::FakeSource,
+) {
+    replace_create_while_it_is_switched_off(installer, curseforge).await;
+    installer
+        .manage()
+        .content_switch("mods/create-7.jar.disabled", true)
+        .await
+        .unwrap();
+    installer.modpack().install(source).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_newer_file_of_a_pack_project_takes_the_place_of_the_packs_file_as_a_choice() {
+    let PackUpdate {
+        installer,
+        site: _site,
+        instance,
+        mods,
+        curseforge,
+        _root,
+        ..
+    } = create_seven_for_a_pack("manage-pack-update").await;
 
     let plan = installer
         .adding()
@@ -212,6 +269,22 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
         false,
         "pack replaced by 7000".into()
     )));
+}
+
+#[tokio::test]
+async fn a_choice_and_its_switch_are_kept_by_the_installs_that_follow() {
+    let PackUpdate {
+        installer,
+        site,
+        source,
+        instance,
+        mods,
+        curseforge,
+        _root,
+        ..
+    } = create_seven_for_a_pack("manage-pack-update-kept").await;
+    replace_create_while_it_is_switched_off(&installer, &curseforge).await;
+    let record = pack::record(&instance).await.unwrap().unwrap();
 
     let before = site.targets().len();
     installer.modpack().install(&source).await.unwrap();
@@ -233,6 +306,19 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
         .unwrap();
     installer.modpack().install(&source).await.unwrap();
     assert_eq!(names(&mods), ["create-7.jar", "optional.jar.disabled"]);
+}
+
+#[tokio::test]
+async fn the_check_for_updates_finds_a_file_newer_than_a_choice_and_keeps_its_answer() {
+    let PackUpdate {
+        installer,
+        site,
+        source,
+        curseforge,
+        _root,
+        ..
+    } = create_seven_for_a_pack("manage-pack-update-check").await;
+    replace_create_and_switch_it_on(&installer, &curseforge, &source).await;
 
     let newer_still = FakeContent::new(ProjectSource::Curseforge)
         .project("1011", "create", ContentKind::Mod)
@@ -290,6 +376,21 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
         .unwrap();
     assert!(!refreshed.stale);
     assert_eq!(newer_still.asked().len(), 2);
+}
+
+#[tokio::test]
+async fn a_replacing_file_removed_by_hand_gives_way_to_the_packs_file_until_it_is_chosen_again() {
+    let PackUpdate {
+        installer,
+        site: _site,
+        source,
+        instance,
+        mods,
+        curseforge,
+        _root,
+        ..
+    } = create_seven_for_a_pack("manage-pack-update-removed").await;
+    replace_create_and_switch_it_on(&installer, &curseforge, &source).await;
 
     std::fs::remove_file(mods.join("create-7.jar")).unwrap();
     installer.modpack().install(&source).await.unwrap();
@@ -307,6 +408,21 @@ async fn a_newer_file_of_a_pack_project_is_a_choice_the_check_keeps_until_a_rele
         .await
         .unwrap();
     assert_eq!(names(&mods), ["create-7.jar", "optional.jar.disabled"]);
+}
+
+#[tokio::test]
+async fn a_downgrade_holds_until_a_release_ships_a_newer_file_which_replaces_it_and_says_so() {
+    let PackUpdate {
+        installer,
+        site,
+        source,
+        instance,
+        mods,
+        curseforge,
+        _root,
+        ..
+    } = create_seven_for_a_pack("manage-pack-update-downgrade").await;
+    replace_create_and_switch_it_on(&installer, &curseforge, &source).await;
 
     let older = FakeContent::new(ProjectSource::Curseforge)
         .project("1011", "create", ContentKind::Mod)
