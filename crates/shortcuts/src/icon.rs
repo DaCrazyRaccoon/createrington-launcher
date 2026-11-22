@@ -51,7 +51,7 @@ impl Icons {
     }
 
     /// Downloads the picture at `url` and writes it as the icon named `key`, replacing the one written before. Answers the icon's path.
-    pub async fn icon(&self, key: &str, url: &str) -> Result<PathBuf, IconError> {
+    pub(crate) async fn icon(&self, key: &str, url: &str) -> Result<PathBuf, IconError> {
         let mut response = self.http.get(url).send().await?.error_for_status()?;
         if response
             .content_length()
@@ -102,7 +102,7 @@ impl Icons {
     }
 
     /// Writes the launcher's own PNG icon into the folder, for a shortcut whose modpack has no picture where the desktop needs an icon file. Answers its path.
-    pub async fn bundled(&self, png: &[u8]) -> Result<PathBuf, IconError> {
+    pub(crate) async fn bundled(&self, png: &[u8]) -> Result<PathBuf, IconError> {
         let path = self.dir.join(BUNDLED_ICON);
         write_replacing(&path, png).await?;
         Ok(path)

@@ -44,7 +44,7 @@ pub enum ShortcutFailureKind {
 }
 
 impl ShortcutError {
-    pub fn kind(&self) -> ShortcutFailureKind {
+    pub(crate) fn kind(&self) -> ShortcutFailureKind {
         match self {
             Self::Unsupported => ShortcutFailureKind::Unsupported,
             Self::Place(_) => ShortcutFailureKind::Place,
