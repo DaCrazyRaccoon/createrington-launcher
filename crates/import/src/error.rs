@@ -33,7 +33,7 @@ pub enum ImportFailureKind {
 }
 
 impl ImportError {
-    pub fn kind(&self) -> ImportFailureKind {
+    pub(crate) fn kind(&self) -> ImportFailureKind {
         match self {
             Self::Unreadable { .. } => ImportFailureKind::Unreadable,
             Self::Gone => ImportFailureKind::Gone,

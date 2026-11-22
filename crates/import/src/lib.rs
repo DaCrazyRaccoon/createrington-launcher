@@ -34,7 +34,7 @@ pub enum Launcher {
 
 impl Launcher {
     /// What the player calls it.
-    pub fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Curseforge => "CurseForge app",
             Self::Modrinth => "Modrinth App",
@@ -125,7 +125,7 @@ pub struct Found {
 
 impl Found {
     /// Whether the import installs a modpack for the instance: the pack the app offers, or a pack its site knows.
-    pub fn has_pack(&self) -> bool {
+    pub(crate) fn has_pack(&self) -> bool {
         self.createrington.is_some() || self.pack.is_some()
     }
 }
