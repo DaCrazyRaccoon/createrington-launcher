@@ -22,7 +22,7 @@ const MAX_SAMPLE: usize = 12;
 
 /// What a server says about itself when asked without a login, as its multiplayer screen shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Status {
+pub(crate) struct Status {
     pub online: u32,
     pub max: u32,
     /// Some of the players online, as far as the server tells.
@@ -35,13 +35,13 @@ pub struct Status {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SampledPlayer {
+pub(crate) struct SampledPlayer {
     pub name: String,
     pub uuid: String,
 }
 
 #[derive(Debug, thiserror::Error)]
-pub enum PingError {
+pub(crate) enum PingError {
     #[error("the server did not answer in time")]
     Timeout,
     #[error("the server could not be reached: {0}")]

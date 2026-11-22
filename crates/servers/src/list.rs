@@ -5,12 +5,12 @@ use tokio::io::AsyncReadExt;
 use crate::nbt::{self, FormatError, Tag};
 
 /// The file the game keeps its server list in, inside the game folder.
-pub const SERVERS_FILE: &str = "servers.dat";
+pub(crate) const SERVERS_FILE: &str = "servers.dat";
 const MAX_FILE_SIZE: u64 = 8 * 1024 * 1024;
 
 /// One entry of the game's server list.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ListedServer {
+pub(crate) struct ListedServer {
     pub name: String,
     /// The address as the game stores it.
     pub address: String,
@@ -19,7 +19,7 @@ pub struct ListedServer {
 }
 
 /// The servers the game shows in its multiplayer screen: the entries of its list, without the ones it hides because they were reached through Direct Connect.
-pub fn read_server_list(bytes: &[u8]) -> Result<Vec<ListedServer>, FormatError> {
+pub(crate) fn read_server_list(bytes: &[u8]) -> Result<Vec<ListedServer>, FormatError> {
     let (_, root) = nbt::read(bytes)?;
     let entries = root
         .as_compound()

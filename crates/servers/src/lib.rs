@@ -20,15 +20,14 @@ use serde::Serialize;
 
 use crate::{
     cache::{CachedStatus, Kept},
+    ping::SampledPlayer,
     resolve::Resolver,
     store::Store,
 };
 
-pub use address::{InvalidAddress, ServerAddress, DEFAULT_PORT};
+pub use address::{InvalidAddress, ServerAddress};
 pub use error::{ServersError, ServersFailure, ServersFailureKind};
-pub use list::{read_server_list, ListedServer, SERVERS_FILE};
 pub use motd::StyledText;
-pub use ping::{PingError, SampledPlayer, Status};
 
 const STORE_FILE: &str = "servers.sqlite";
 const CACHE_FILE: &str = "servers.sqlite";
@@ -316,7 +315,7 @@ mod tests {
     use launcher_testing::Scratch;
 
     use super::*;
-    use crate::list::tests::file;
+    use crate::list::{tests::file, SERVERS_FILE};
 
     fn servers_in(dir: &Path) -> Servers {
         Servers::new(&Layout::new(dir)).unwrap()

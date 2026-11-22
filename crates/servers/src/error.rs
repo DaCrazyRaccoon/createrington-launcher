@@ -33,7 +33,7 @@ pub enum ServersFailureKind {
 }
 
 impl ServersError {
-    pub fn kind(&self) -> ServersFailureKind {
+    pub(crate) fn kind(&self) -> ServersFailureKind {
         match self {
             Self::Store(_) => ServersFailureKind::Store,
             Self::Client(_) => ServersFailureKind::Client,
