@@ -8,6 +8,11 @@ use crate::{
     testing::{has_part_files, instance_in, other_instance_in, settings_in},
 };
 
+const NO_CONTEXT: JvmContext<'static> = JvmContext {
+    profile: None,
+    others: &[],
+};
+
 async fn set_launcher_memory(settings: &Settings, memory_mb: u64) -> Result<(), SettingsError> {
     settings
         .save_launcher_settings(LauncherChange {
@@ -109,6 +114,48 @@ async fn settings_this_launcher_does_not_know_keep_the_instance_file() {
 }
 
 #[tokio::test]
+async fn memory_an_instance_held_before_the_launcher_had_settings_is_not_applied_and_stays_in_its_file(
+) {
+    let dir = Scratch::new("settings-older-memory");
+    let settings = settings_in(&dir);
+    let instance = instance_in(&dir).await;
+    let instance_file = instance.folder().join("launcher.json");
+    let launcher_file = dir.join("settings.json");
+    let older = br#"{"memoryMb":4096}"#;
+    std::fs::write(&instance_file, older).unwrap();
+
+    let memory = settings.memory(&instance).await;
+    let shown = settings.options(&instance, NO_CONTEXT).await;
+    let _ = settings.auto_backups(&instance).await;
+
+    assert_eq!(memory.custom_mb, None);
+    assert_eq!(shown.memory, memory);
+    assert_eq!(std::fs::read(&instance_file).unwrap(), older);
+    assert!(!launcher_file.exists());
+
+    let saved = settings
+        .save_options(
+            &instance,
+            NO_CONTEXT,
+            OptionsChange {
+                content_management: Some(true),
+                ..OptionsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(saved.memory, memory);
+    let written: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&instance_file).unwrap()).unwrap();
+    assert_eq!(
+        written,
+        serde_json::json!({"format": 1, "contentManagement": true, "memoryMb": 4096})
+    );
+    assert!(!launcher_file.exists());
+}
+
+#[tokio::test]
 async fn a_setting_is_not_stored_over_settings_that_cannot_be_read() {
     let dir = Scratch::new("settings-unreadable");
     let settings = settings_in(&dir);
@@ -143,10 +190,7 @@ async fn a_setting_is_not_stored_over_settings_that_cannot_be_read() {
         settings
             .save_options(
                 &instance,
-                JvmContext {
-                    profile: None,
-                    others: &[],
-                },
+                NO_CONTEXT,
                 OptionsChange {
                     content_management: Some(true),
                     ..OptionsChange::default()
