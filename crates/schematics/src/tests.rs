@@ -7,7 +7,7 @@ use crate::{
     assets::tests::jar,
     atlas::tests::png,
     structure::tests::{code_drawn_structure_nbt, moving_structure_nbt, structure_nbt},
-    view::{drawn_as_items, pack_meshes, pack_meshes_within},
+    view::{drawn_as_items, pack_meshes, pack_meshes_within, Entry},
 };
 
 fn shared(dir: &Path) -> PathBuf {
@@ -748,9 +748,20 @@ fn a_block_whose_parts_are_drawn_in_code_never_draws_its_item_model() {
         model: "create:block/package_frogport/head".to_owned(),
         transform: Vec::new(),
     };
-    let parts = vec![Vec::new(), Vec::new(), Vec::new(), vec![head], Vec::new()];
+    let entry = |parts: Vec<Part>| {
+        let mut entry = Entry::default();
+        entry.parts = parts;
+        entry
+    };
+    let entries = [
+        entry(Vec::new()),
+        entry(Vec::new()),
+        entry(Vec::new()),
+        entry(vec![head]),
+        entry(Vec::new()),
+    ];
     assert_eq!(
-        drawn_as_items(&structure, &parts)
+        drawn_as_items(&structure, &entries)
             .iter()
             .collect::<Vec<_>>(),
         ["create:millstone"]
