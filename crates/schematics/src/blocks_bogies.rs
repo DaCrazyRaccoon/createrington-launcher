@@ -13,10 +13,36 @@ macro_rules! bb {
 macro_rules! rod {
     ($kind:ident, $folder:literal, $name:literal) => {
         (
-            Rod::$kind,
+            $crate::blocks_bogies::Rod::$kind,
             concat!("create_bb:block/bogie/", $folder, "/right_", $name),
             concat!("create_bb:block/bogie/", $folder, "/left_", $name),
         )
+    };
+}
+
+macro_rules! drive_rods {
+    ($connecting:literal, $main:literal, $shared:literal) => {
+        &[
+            rod!(Connecting, $connecting, "c_rod"),
+            rod!(Main, $main, "m_rod"),
+            rod!(Piston, $shared, "p_rod_g"),
+        ]
+    };
+}
+
+macro_rules! walschaerts_rods {
+    ($connecting:literal, $own:literal, $shared:literal) => {
+        &[
+            rod!(Connecting, $connecting, "c_rod"),
+            rod!(Main, $own, "m_rod"),
+            rod!(Piston, $shared, "p_rod_w"),
+            rod!(Radius, $own, "r_rod"),
+            rod!(ExpansionLink, $shared, "e_link"),
+            rod!(Eccentric, $own, "e_rod"),
+            rod!(CombinationLever, $shared, "c_lever"),
+            rod!(UnionLink, $shared, "u_link"),
+            rod!(ValveStem, $shared, "v_stem"),
+        ]
     };
 }
 
@@ -141,7 +167,21 @@ struct Renderer {
     style: &'static str,
     size: Size,
     pieces: &'static [Piece],
+    shafts: &'static [Piece],
     gear: Option<Gear>,
+}
+
+impl Renderer {
+    fn place(&self, forwards: bool) -> Vec<(&'static str, Pose)> {
+        let mut parts = Vec::new();
+        for piece in self.pieces.iter().chain(self.shafts) {
+            piece.place(forwards, &mut parts);
+        }
+        if let Some(gear) = &self.gear {
+            gear.place(forwards, &mut parts);
+        }
+        parts
+    }
 }
 
 struct Gear {
@@ -488,14 +528,7 @@ pub(crate) fn parts(block: &str, style: Option<&str>, forwards: bool) -> Option<
         Ok(renderer) => renderer,
         Err(standard) => return Some(Drawn::CreateStandard(standard)),
     };
-    let mut parts = Vec::new();
-    for piece in renderer.pieces {
-        piece.place(forwards, &mut parts);
-    }
-    if let Some(gear) = &renderer.gear {
-        gear.place(forwards, &mut parts);
-    }
-    Some(Drawn::Parts(parts))
+    Some(Drawn::Parts(renderer.place(forwards)))
 }
 
 #[cfg(test)]
@@ -520,17 +553,6 @@ mod tests {
         "/src/blocks_bogies/golden.jsonl"
     );
     const SHAFT_ALONG: &str = "block create:shaft#axis=";
-
-    fn drawn_by(renderer: &Renderer, forwards: bool) -> Vec<(&'static str, Pose)> {
-        let mut parts = Vec::new();
-        for piece in renderer.pieces {
-            piece.place(forwards, &mut parts);
-        }
-        if let Some(gear) = &renderer.gear {
-            gear.place(forwards, &mut parts);
-        }
-        parts
-    }
 
     fn size_named(name: &str) -> Size {
         match name {
@@ -566,7 +588,7 @@ mod tests {
                 continue;
             };
             let forwards = row["forwards"].as_bool().unwrap();
-            let ours = drawn_by(renderer, forwards);
+            let ours = renderer.place(forwards);
             let theirs = row["parts"].as_array().unwrap();
             assert_eq!(ours.len(), theirs.len(), "{style} {size:?} {forwards}");
             let mut used = vec![false; ours.len()];
@@ -608,7 +630,7 @@ mod tests {
             checked.push((style.to_owned(), size, forwards));
         }
         for renderer in RENDERERS.into_iter().flatten() {
-            let turned_too = drawn_by(renderer, true) != drawn_by(renderer, false);
+            let turned_too = renderer.place(true) != renderer.place(false);
             for forwards in [true, false] {
                 let wanted = forwards || turned_too;
                 let row = (renderer.style.to_owned(), renderer.size, forwards);
@@ -629,12 +651,13 @@ mod tests {
         };
         let mut text = String::new();
         for renderer in RENDERERS.into_iter().flatten() {
-            let turned_too = drawn_by(renderer, true) != drawn_by(renderer, false);
+            let turned_too = renderer.place(true) != renderer.place(false);
             for forwards in [true, false] {
                 if !forwards && !turned_too {
                     continue;
                 }
-                let parts: Vec<String> = drawn_by(renderer, forwards)
+                let parts: Vec<String> = renderer
+                    .place(forwards)
                     .into_iter()
                     .map(|(model, pose)| {
                         let (name, columns) = if model == SHAFT_MODEL {

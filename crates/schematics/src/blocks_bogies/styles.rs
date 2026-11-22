@@ -66,6 +66,81 @@ const LARGE_12S: Params = Params::sixteenths([
     53, 9, 3, 53, 9, 3, 4, 88, 41, 16, 3, 13, 6, 6, 7, 88, 16, 14,
 ]);
 
+mod shafts {
+    use crate::blocks_bogies::{shaft_x, shaft_z, Piece};
+
+    pub(super) const SINGLE_AXLE: &[Piece] =
+        &[shaft_z(0, 12, 8).mirrored(), shaft_x(0, 12, -16).mirrored()];
+    pub(super) const DOUBLE_AXLE_LARGE: &[Piece] = &[
+        shaft_z(0, 12, 9).mirrored(),
+        shaft_z(0, 12, 28).mirrored(),
+        shaft_x(0, 12, 34).mirrored(),
+    ];
+    pub(super) const DOUBLE_AXLE_SMALL: &[Piece] =
+        &[shaft_z(0, 12, 24).mirrored(), shaft_x(0, 12, 30).mirrored()];
+    pub(super) const TRIPLE_AXLE_LARGE: &[Piece] = &[
+        shaft_x(0, 12, 52).mirrored(),
+        shaft_z(0, 12, -45).mirrored(),
+        shaft_z(0, 12, -27).mirrored(),
+        shaft_z(0, 12, -9).mirrored(),
+    ];
+    pub(super) const TRIPLE_AXLE_SMALL: &[Piece] = &[
+        shaft_z(0, 12, 37).mirrored(),
+        shaft_z(0, 12, 14).mirrored(),
+        shaft_x(0, 12, 43).mirrored(),
+    ];
+    pub(super) const TRIPLE_AXLE_EXTENDED_LARGE: &[Piece] = &[
+        shaft_x(0, 12, 71).back(0, 12, 52),
+        shaft_x(0, 12, -52).back(0, 12, -71),
+        shaft_z(0, 12, -45).mirrored(),
+        shaft_z(0, 12, -27).mirrored(),
+        shaft_z(0, 12, -9).mirrored(),
+        shaft_z(0, 12, 65).back(0, 12, -65),
+    ];
+    pub(super) const TRIPLE_AXLE_EXTENDED_SMALL: &[Piece] = &[
+        shaft_z(0, 12, 48).back(0, 12, 37),
+        shaft_z(0, 12, 14).mirrored(),
+        shaft_x(0, 12, 54).back(0, 12, 43),
+        shaft_z(0, 12, -37).back(0, 12, -48),
+        shaft_x(0, 12, -43).back(0, 12, -54),
+        shaft_z(0, 12, 28).back(0, 12, -28),
+    ];
+    pub(super) const QUADRUPLE_AXLE_LARGE: &[Piece] = &[
+        shaft_x(0, 12, 70).mirrored(),
+        shaft_z(0, 12, -63).mirrored(),
+        shaft_z(0, 12, -45).mirrored(),
+        shaft_z(0, 12, -27).mirrored(),
+        shaft_z(0, 12, -9).mirrored(),
+    ];
+    pub(super) const QUADRUPLE_AXLE_SMALL: &[Piece] = &[
+        shaft_z(0, 12, 28).mirrored(),
+        shaft_z(0, 12, 52).mirrored(),
+        shaft_x(0, 12, 58).mirrored(),
+    ];
+    pub(super) const QUINTUPLE_AXLE_LARGE: &[Piece] = &[
+        shaft_x(0, 12, 88).mirrored(),
+        shaft_z(0, 12, -81).mirrored(),
+        shaft_z(0, 12, -63).mirrored(),
+        shaft_z(0, 12, -45).mirrored(),
+        shaft_z(0, 12, -27).mirrored(),
+        shaft_z(0, 12, -9).mirrored(),
+    ];
+    pub(super) const QUINTUPLE_AXLE_SMALL: &[Piece] = &[
+        shaft_z(0, 12, 64).mirrored(),
+        shaft_x(0, 12, 70).mirrored(),
+        shaft_z(0, 12, -41),
+        shaft_z(0, 12, -14),
+        shaft_z(0, 12, 13),
+        shaft_z(0, 12, 40),
+    ];
+    pub(super) const SEXTUPLE_AXLE_SMALL: &[Piece] = &[
+        shaft_z(0, 12, 80).mirrored(),
+        shaft_x(0, 12, 86).mirrored(),
+        shaft_z(0, 12, 56).mirrored(),
+        shaft_z(0, 12, 28).mirrored(),
+    ];
+}
+
 /// Every bogey block by its path: its size and the style it has when its data names none.
 pub(super) const BLOCKS: [(&str, Size, &str); 31] = [
     ("l_020_rot", Size::Small, "single_axle_long"),
