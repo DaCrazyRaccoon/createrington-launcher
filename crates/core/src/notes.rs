@@ -71,9 +71,7 @@ impl Versioned for Seen {
     }
 }
 
-/// Release notes bundled into this build, as a JSON array with the newest entry first.
-/// Staging builds carry the tester notes, production builds the player notes, development builds none.
-pub fn bundled() -> &'static str {
+fn bundled() -> &'static str {
     include_str!(concat!(env!("OUT_DIR"), "/release-notes.json"))
 }
 

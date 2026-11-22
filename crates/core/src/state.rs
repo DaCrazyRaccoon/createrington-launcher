@@ -127,7 +127,7 @@ pub fn write<T: Versioned>(path: &Path, record: &T) -> io::Result<()> {
 }
 
 /// Writes the record as `to_compact` makes it, whole or not at all. Blocks.
-pub fn write_compact<T: Versioned>(path: &Path, record: &T) -> io::Result<()> {
+pub(crate) fn write_compact<T: Versioned>(path: &Path, record: &T) -> io::Result<()> {
     write_whole(path, &to_compact(record)?)
 }
 
@@ -138,8 +138,7 @@ fn stamped<T: Versioned>(record: &T) -> Stamped<'_, T> {
     }
 }
 
-/// Where `set_aside` keeps a file that holds nothing valid: next to it, as `<name>.broken`.
-pub fn broken_of(path: &Path) -> PathBuf {
+fn broken_of(path: &Path) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(BROKEN_SUFFIX);
     path.with_file_name(name)

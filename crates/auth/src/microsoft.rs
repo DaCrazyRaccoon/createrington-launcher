@@ -1,10 +1,11 @@
-use launcher_core::config::{MSA_AUTHORITY, MSA_SCOPE};
 use reqwest::Client;
 use serde::Deserialize;
 
 use crate::error::{log_service_failure, AuthError};
 
 const SERVICE: &str = "Microsoft";
+const MSA_AUTHORITY: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
+const MSA_SCOPE: &str = "XboxLive.signin offline_access";
 
 #[derive(Deserialize)]
 pub(crate) struct Tokens {

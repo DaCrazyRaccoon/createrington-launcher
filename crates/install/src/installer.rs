@@ -11,15 +11,13 @@ use std::{
 
 use launcher_api::{AppContent, Pack};
 use launcher_content::Curseforge;
-use launcher_core::{
-    busy::{Busy, Claimed},
-    causes::with_causes,
-};
+use launcher_core::causes::with_causes;
 use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::{
     adding::ContentAdding,
+    busy::{Busy, Claimed},
     carry::Carrying,
     content_import::ContentImport,
     disk,
