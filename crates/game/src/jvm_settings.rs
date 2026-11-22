@@ -71,8 +71,6 @@ pub struct JvmSettings {
     /// The instance's own environment variables, `NAME=value` pairs as typed.
     pub environment: String,
     pub environment_on: bool,
-    /// The major Java version the Minecraft version asks for, once it is installed.
-    pub needed_major: Option<u32>,
 }
 
 /// How Java runs the game of every instance without a setting of its own, as the Settings window shows it.
@@ -102,7 +100,8 @@ pub(crate) struct Jvm {
 
 impl Settings {
     /// How Java runs the game of this instance and what else it could run with.
-    pub async fn jvm(&self, instance: &Instance, context: JvmContext<'_>) -> JvmSettings {
+    #[cfg(test)]
+    pub(crate) async fn jvm(&self, instance: &Instance, context: JvmContext<'_>) -> JvmSettings {
         let (launcher, own) = self.read(instance).await;
         self.jvm_settings(instance, &launcher, &own, context).await
     }
@@ -230,7 +229,6 @@ impl Settings {
             extra_flags_on: flags.on,
             environment: environment.text.to_owned(),
             environment_on: environment.on,
-            needed_major: context.profile.map(|profile| profile.java_major),
         }
     }
 
@@ -331,7 +329,6 @@ mod tests {
             extra_flags_on: true,
             environment: String::new(),
             environment_on: false,
-            needed_major: Some(21),
         };
         let value = serde_json::to_value(&settings).unwrap();
         assert_eq!(
@@ -347,7 +344,6 @@ mod tests {
         assert_eq!(value["launcherFlags"], "-XX:+UseZGC");
         assert_eq!(value["extraFlagsOn"], true);
         assert_eq!(value["environmentOn"], false);
-        assert_eq!(value["neededMajor"], 21);
         let launcher = serde_json::to_value(JavaSetting::Launcher {
             java: None,
             problem: None,

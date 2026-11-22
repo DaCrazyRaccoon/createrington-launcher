@@ -37,7 +37,7 @@ pub struct Notifications {
 
 impl Notifications {
     /// Whether `notice` is wanted at all.
-    pub fn wants(&self, notice: Notice) -> bool {
+    pub(crate) fn wants(&self, notice: Notice) -> bool {
         match notice {
             Notice::Finished => self.finished,
             Notice::Update => self.updates,

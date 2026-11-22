@@ -11,8 +11,8 @@ use crate::{
 };
 
 impl Game {
-    /// Starts the game of this instance and returns when it has ended. With a `target`, the game goes there instead of showing its title screen, when its version can. `on_window` is called once, when the game shows its window.
-    pub async fn play(
+    #[cfg(test)]
+    pub(crate) async fn play(
         &self,
         instance: &Instance,
         profile: &LaunchProfile,
@@ -35,7 +35,7 @@ impl Game {
         .await
     }
 
-    /// Starts the game as `play` does, once `allowed` lets it. `allowed` is asked after the game counts as running, so whatever it asks about and that checks `is_any_running` before it starts cannot start next to this game. The steps of `around` run while the game still counts as running: `before` once the pre-launch command has run, `after` once the game has ended and before the post-exit command.
+    /// Starts the game of this instance, once `allowed` lets it, and returns when it has ended. With a `target`, the game goes there instead of showing its title screen, when its version can. `on_window` is called once, when the game shows its window. `allowed` is asked after the game counts as running, so whatever it asks about and that checks `is_any_running` before it starts cannot start next to this game. The steps of `around` run while the game still counts as running: `before` once the pre-launch command has run, `after` once the game has ended and before the post-exit command.
     #[expect(
         clippy::too_many_arguments,
         reason = "the caller hands in each step of the launch where it happens, a struct would only rename them"

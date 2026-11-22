@@ -37,12 +37,12 @@ pub struct WindowSizeRefused;
 
 impl WindowSize {
     /// The smallest width and height a player can choose.
-    pub const LEAST: u32 = 320;
+    pub(crate) const LEAST: u32 = 320;
     /// The largest width and height a player can choose.
-    pub const MOST: u32 = 16384;
+    pub(crate) const MOST: u32 = 16384;
 
     /// The size, once both sides are within the range a player can choose.
-    pub fn checked(width: u32, height: u32) -> Result<Self, WindowSizeRefused> {
+    pub(crate) fn checked(width: u32, height: u32) -> Result<Self, WindowSizeRefused> {
         let size = Self { width, height };
         match size.is_within_range() {
             true => Ok(size),

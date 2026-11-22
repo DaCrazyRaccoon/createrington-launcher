@@ -167,13 +167,13 @@ pub struct InterfaceScale(u32);
 
 impl InterfaceScale {
     /// The scale a launcher starts with.
-    pub const DEFAULT: u32 = 100;
+    pub(crate) const DEFAULT: u32 = 100;
     /// The smallest scale a player can choose.
-    pub const LEAST: u32 = 80;
+    pub(crate) const LEAST: u32 = 80;
     /// The largest scale a player can choose.
-    pub const MOST: u32 = 150;
+    pub(crate) const MOST: u32 = 150;
     /// The steps between the scales a player can choose.
-    pub const STEP: u32 = 10;
+    pub(crate) const STEP: u32 = 10;
 
     /// The scale within the range and on a step nearest to `wanted`.
     pub fn nearest(wanted: f64) -> Self {
@@ -185,7 +185,7 @@ impl InterfaceScale {
         Self(stepped.clamp(f64::from(Self::LEAST), f64::from(Self::MOST)) as u32)
     }
 
-    pub fn percent(self) -> u32 {
+    pub(crate) fn percent(self) -> u32 {
         self.0
     }
 

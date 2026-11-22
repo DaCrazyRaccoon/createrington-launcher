@@ -79,7 +79,7 @@ pub enum JavaProblem {
 
 impl JavaProblem {
     /// The Java that answered, when the problem is that it does not fit the game.
-    pub fn java(&self) -> Option<&JavaInfo> {
+    pub(crate) fn java(&self) -> Option<&JavaInfo> {
         match self {
             Self::Missing | Self::Unrunnable | Self::NotJava => None,
             Self::TooOld { java, .. } | Self::Java8Only { java } => Some(java),
