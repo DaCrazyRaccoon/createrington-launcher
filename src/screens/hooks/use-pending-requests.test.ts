@@ -99,6 +99,7 @@ describe("usePendingRequests", () => {
     change({ action: {} });
 
     expect(onDone).toHaveBeenCalledOnce();
+    expect(onDone.mock.calls[0][0]).toBe(RUN);
     expect(run).toHaveBeenCalledOnce();
   });
 
@@ -140,6 +141,7 @@ describe("usePendingRequests", () => {
     change({ action: { checked: false } });
 
     expect(onDone).toHaveBeenCalledOnce();
+    expect(onDone.mock.calls[0][0]).toBe(JOIN);
     expect(join).toHaveBeenCalledWith("play.example");
   });
 
@@ -147,6 +149,7 @@ describe("usePendingRequests", () => {
     const { launch, go, onDone, backend } = start({ pending: LAUNCH });
 
     expect(onDone).toHaveBeenCalledOnce();
+    expect(onDone.mock.calls[0][0]).toBe(LAUNCH);
     expect(go).toHaveBeenCalledWith("overview");
     expect(launch).toHaveBeenCalledWith("play.example", null);
     expect(backend.argsOf("window_show")).toHaveLength(0);
@@ -196,6 +199,7 @@ describe("usePendingRequests", () => {
     });
 
     expect(onDone).toHaveBeenCalledOnce();
+    expect(onDone.mock.calls[0][0]).toBe(LAUNCH);
     expect(go).toHaveBeenCalledWith("overview");
     expect(launch).not.toHaveBeenCalled();
     await waitFor(() => expect(backend.argsOf("window_show")).toHaveLength(1));

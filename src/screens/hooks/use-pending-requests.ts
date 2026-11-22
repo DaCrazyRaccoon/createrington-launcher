@@ -22,7 +22,7 @@ interface PendingRequestsInput {
   state: OwnedInstanceState;
   go: (page: Page) => void;
   pending: Pending | null;
-  onPendingDone: () => void;
+  onPendingDone: (done: Pending) => void;
   onReady: (ready: boolean) => void;
 }
 
@@ -47,9 +47,9 @@ export function usePendingRequests({
   const runsNow = runHere && runsAtOnce(run.intent, action.action);
   useEffect(() => {
     if (!runHere) return;
-    onPendingDone();
+    onPendingDone(run);
     if (runsNow) latest.current?.run();
-  }, [runHere, runsNow, onPendingDone, latest]);
+  }, [runHere, runsNow, run, onPendingDone, latest]);
 
   useLayoutEffect(() => {
     if (!action.ready) return;
@@ -57,13 +57,12 @@ export function usePendingRequests({
     return () => onReady(false);
   }, [action.ready, onReady]);
 
-  const joinHere =
-    join !== null && action.settled && !action.busy ? join.server : null;
+  const joinHere = join !== null && action.settled && !action.busy;
   useEffect(() => {
-    if (joinHere === null) return;
-    onPendingDone();
-    latest.current?.join(joinHere);
-  }, [joinHere, onPendingDone, latest]);
+    if (!joinHere) return;
+    onPendingDone(join);
+    latest.current?.join(join.server);
+  }, [joinHere, join, onPendingDone, latest]);
 
   const launchHere =
     launch !== null &&
@@ -72,8 +71,6 @@ export function usePendingRequests({
     (action.playing || !action.busy);
   const launchStarts = launchHere && !action.playing && playing === null;
   const launchBlocked = launchHere && !action.playing && playing !== null;
-  const launchServer = launch?.server ?? null;
-  const launchWorld = launch?.world ?? null;
   const launchCheckFailed =
     launch !== null &&
     action.settled &&
@@ -83,10 +80,10 @@ export function usePendingRequests({
 
   useEffect(() => {
     if (!launchCheckFailed) return;
-    onPendingDone();
+    onPendingDone(launch);
     go("overview");
     showWindow().catch(() => undefined);
-  }, [launchCheckFailed, onPendingDone, go]);
+  }, [launchCheckFailed, launch, onPendingDone, go]);
 
   useEffect(() => {
     const stage = quietLaunch.current;
@@ -106,11 +103,11 @@ export function usePendingRequests({
 
   useEffect(() => {
     if (!launchHere) return;
-    onPendingDone();
+    onPendingDone(launch);
     go("overview");
     if (launchStarts) {
       quietLaunch.current = "starting";
-      latest.current?.launch(launchServer, launchWorld);
+      latest.current?.launch(launch.server, launch.world);
     } else if (launchBlocked) {
       showFailure(ANOTHER_GAME);
       showWindow().catch(() => undefined);
@@ -119,8 +116,7 @@ export function usePendingRequests({
     launchHere,
     launchStarts,
     launchBlocked,
-    launchServer,
-    launchWorld,
+    launch,
     onPendingDone,
     go,
     latest,

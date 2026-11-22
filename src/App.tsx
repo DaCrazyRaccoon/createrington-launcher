@@ -34,12 +34,15 @@ function App() {
     if (ready) markMainRendered();
     setMainReady(ready);
   }, []);
-  const clearPending = useCallback(() => setPending(null), []);
+  const forget = useCallback(
+    (done: Pending) => setPending((now) => (now === done ? null : now)),
+    [],
+  );
 
   function openFor(request: Pending | null, instance: string) {
     setPending(request);
     return instances.pick(instance).then((found) => {
-      if (!found) setPending((now) => (now === request ? null : now));
+      if (!found && request) forget(request);
       return found !== null;
     });
   }
@@ -103,7 +106,7 @@ function App() {
           onInstanceDescribed={instances.refresh}
           onReady={markReady}
           pending={pending}
-          onPendingDone={clearPending}
+          onPendingDone={forget}
           onOpenElsewhere={(instance, intent) =>
             openFor(
               intent === "open" ? null : { kind: "run", instance, intent },

@@ -38,7 +38,7 @@ interface MainScreenProps {
   info: LauncherInfo | null;
   update: LauncherUpdate;
   pending: Pending | null;
-  onPendingDone: () => void;
+  onPendingDone: (done: Pending) => void;
   onInstanceRemoved: () => Promise<void>;
   onInstanceDescribed: () => void;
   onReady: (ready: boolean) => void;
