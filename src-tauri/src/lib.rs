@@ -8,20 +8,20 @@ mod plugins;
 mod schemes;
 mod window;
 
-use std::{convert::Infallible, sync::Arc};
+use std::{convert::Infallible, path::PathBuf, sync::Arc};
 
 use launcher_auth::{system_vault, AccountsFile, Auth, Build, KeyringStore, MembershipFile};
 use launcher_content::{Categories, Changelogs, CurseforgeKey, Modrinth, Searches};
 use launcher_core::{config, crash::CrashNote, launch::LaunchRequest, startup::Startup};
 use launcher_game::{Game, LogShare, Mask, Settings, StartSettings, WindowSettings};
-use launcher_install::{AppHost, Installers, Instances, Layout, PackSites};
+use launcher_install::{AppHost, Installers, Instances, Layout, PackSites, ParallelDownloads};
 use launcher_presence::Presence;
 use launcher_saves::Saves;
 use launcher_schematics::Schematics;
 use launcher_screenshots::Screenshots;
 use launcher_servers::Servers;
 use launcher_shortcuts::Icons;
-use tauri::{Manager, WebviewWindowBuilder};
+use tauri::{App, Manager, WebviewWindowBuilder};
 
 use crate::{
     adapters::{recycle, Keyring, ManagedSession},
@@ -38,6 +38,167 @@ const MEMBERSHIP_FILE: &str = "membership.json";
 const ACCOUNTS_FILE: &str = "accounts.json";
 const TOKENS_DIR: &str = "tokens";
 const SHORTCUT_ICONS: &str = "shortcuts";
+
+type SetupResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+fn manage_accounts_and_settings(
+    app: &App,
+    build: &Build,
+    layout: &Layout,
+) -> SetupResult<StartSettings> {
+    let downloads = app.handle().clone();
+    let auth = Auth::new(
+        config::msa_client_id(),
+        config::api_base_url(),
+        build,
+        system_vault(config::channel(), layout.data().join(TOKENS_DIR)),
+        AccountsFile::at(layout.data().join(ACCOUNTS_FILE)),
+        MembershipFile::at(layout.data().join(MEMBERSHIP_FILE)),
+    )?
+    .keeping_the_account_while(move || {
+        downloads
+            .try_state::<Installers>()
+            .is_some_and(|installers| !installers.running().is_empty())
+    });
+    tauri::async_runtime::spawn(events::forward_known(
+        app.handle().clone(),
+        EventName::Membership,
+        auth.membership_changes(),
+    ));
+    app.manage(auth);
+    let settings = Arc::new(Settings::new(layout.settings()));
+    app.manage(settings.clone());
+    app.manage(Game::new(settings.clone(), app.path().app_log_dir()?));
+    let start = tauri::async_runtime::block_on(settings.start_settings());
+    plugins::set_verbose(start.verbose_logging);
+    app.manage(PendingSetAside::new(start.set_aside.as_deref()));
+    let note = CrashNote::in_folder(&layout.data());
+    let crashed = note.take().unwrap_or_else(|error| {
+        log::warn!("could not read whether the launcher crashed: {error}");
+        None
+    });
+    if let Some(crash) = &crashed {
+        log::warn!(
+            "the launcher crashed {} time(s) since the last start, the last one: {}",
+            crash.count,
+            crash.message
+        );
+    }
+    app.manage(PendingCrash::new(crashed));
+    plugins::note_crashes(note);
+    Ok(start)
+}
+
+fn manage_instances_and_pages(
+    app: &App,
+    build: Build,
+    root: PathBuf,
+    layout: &Layout,
+    parallel: ParallelDownloads,
+) -> SetupResult<()> {
+    let instances = Instances::new(&root, config::channel());
+    app.manage(instances.clone());
+    let app_host = AppHost {
+        base_url: config::api_base_url().to_owned(),
+        build,
+        session: Arc::new(ManagedSession(app.handle().clone())),
+    };
+    let modrinth = Arc::new(Modrinth::new()?);
+    let curseforge_key = Arc::new(CurseforgeKey::new(Arc::new(Keyring(
+        KeyringStore::curseforge_key(),
+    ))));
+    let sites = PackSites {
+        modrinth: Arc::clone(&modrinth),
+        curseforge_key: Some(Arc::clone(&curseforge_key)),
+    };
+    let installers = Installers::new(root, instances, app_host, sites)?;
+    installers.set_parallel_downloads(parallel);
+    app.manage(installers);
+    events::start(app.handle());
+    app.manage(Servers::new(layout)?);
+    app.manage(Screenshots::new(layout, recycle));
+    app.manage(Saves::new(recycle));
+    app.manage(Schematics::new(layout.shared(), layout.cache(), recycle));
+    app.manage(Icons::new(layout.data().join(SHORTCUT_ICONS))?);
+    app.manage(modrinth);
+    app.manage(Changelogs::new());
+    app.manage(Categories::new());
+    app.manage(Searches::new());
+    app.manage(curseforge_key);
+    let mask = Mask::of_this_user();
+    app.manage(LogShare::new(mask.clone())?);
+    app.manage(mask);
+    let (presence, showing) = Presence::new(config::discord_client_id());
+    app.manage(presence);
+    tauri::async_runtime::spawn(showing);
+    let handle = app.handle().clone();
+    tauri::async_runtime::spawn(async move {
+        let settings = handle.state::<Arc<Settings>>();
+        let stored = async { Ok::<_, Infallible>(settings.launcher_settings().await) };
+        let _ = handle
+            .state::<Presence>()
+            .switch_after(stored, commands::presence::presence_setting)
+            .await;
+    });
+    Ok(())
+}
+
+fn open_windows(
+    app: &App,
+    layout: &Layout,
+    settings: WindowSettings,
+    started_by_shortcut: bool,
+) -> SetupResult<()> {
+    let WindowSettings {
+        interface_scale: scale,
+        theme,
+        system_window_frame: frame,
+    } = settings;
+    match launcher_install::clear_marked_webview(layout) {
+        Ok(true) => log::info!("the web cache was cleared"),
+        Ok(false) => {}
+        Err(error) => log::warn!("the web cache could not be cleared: {error}"),
+    }
+    let windows = &app.config().app.windows;
+    for window in windows.iter().filter(|window| !window.create) {
+        let built = WebviewWindowBuilder::from_config(app.handle(), window)?
+            .data_directory(layout.webview())
+            .initialization_script(window::theme_script(theme, frame))
+            .decorations(frame)
+            .visible(false)
+            .focused(!started_by_shortcut)
+            .build()?;
+        if let Err(error) = window::paint_theme(&built, theme) {
+            log::warn!("could not colour the window: {error}");
+        }
+        let repaint = app.handle().clone();
+        built.on_window_event(move |event| {
+            if !matches!(event, tauri::WindowEvent::ThemeChanged(_)) {
+                return;
+            }
+            let handle = repaint.clone();
+            tauri::async_runtime::spawn(async move {
+                let theme = handle.state::<Arc<Settings>>().theme().await;
+                let Some(window) = window::main(&handle) else {
+                    return;
+                };
+                if let Err(error) = window::paint_theme(&window, theme) {
+                    log::warn!("could not colour the window: {error}");
+                }
+            });
+        });
+        match window::fit_scale(&built, scale) {
+            Ok(true) => built.center()?,
+            Ok(false) => {}
+            Err(error) => log::warn!("could not scale the window: {error}"),
+        }
+        if started_by_shortcut {
+            built.minimize()?;
+        }
+        built.show()?;
+    }
+    Ok(())
+}
 
 #[expect(
     clippy::expect_used,
@@ -84,143 +245,10 @@ pub fn run() {
         .setup(move |app| {
             let root = app.path().app_local_data_dir()?;
             let layout = Layout::new(&root);
-            let downloads = app.handle().clone();
-            let auth = Auth::new(
-                config::msa_client_id(),
-                config::api_base_url(),
-                &build,
-                system_vault(config::channel(), layout.data().join(TOKENS_DIR)),
-                AccountsFile::at(layout.data().join(ACCOUNTS_FILE)),
-                MembershipFile::at(layout.data().join(MEMBERSHIP_FILE)),
-            )?
-            .keeping_the_account_while(move || {
-                downloads
-                    .try_state::<Installers>()
-                    .is_some_and(|installers| !installers.running().is_empty())
-            });
-            tauri::async_runtime::spawn(events::forward_known(
-                app.handle().clone(),
-                EventName::Membership,
-                auth.membership_changes(),
-            ));
-            app.manage(auth);
-            let settings = Arc::new(Settings::new(layout.settings()));
-            app.manage(settings.clone());
-            app.manage(Game::new(settings.clone(), app.path().app_log_dir()?));
-            let StartSettings {
-                window: window_settings,
-                verbose_logging: verbose,
-                parallel_downloads: parallel,
-                set_aside,
-            } = tauri::async_runtime::block_on(settings.start_settings());
-            plugins::set_verbose(verbose);
-            app.manage(PendingSetAside::new(set_aside.as_deref()));
-            let note = CrashNote::in_folder(&layout.data());
-            let crashed = note.take().unwrap_or_else(|error| {
-                log::warn!("could not read whether the launcher crashed: {error}");
-                None
-            });
-            if let Some(crash) = &crashed {
-                log::warn!(
-                    "the launcher crashed {} time(s) since the last start, the last one: {}",
-                    crash.count,
-                    crash.message
-                );
-            }
-            app.manage(PendingCrash::new(crashed));
-            plugins::note_crashes(note);
-            let instances = Instances::new(&root, config::channel());
-            app.manage(instances.clone());
-            let app_host = AppHost {
-                base_url: config::api_base_url().to_owned(),
-                build,
-                session: Arc::new(ManagedSession(app.handle().clone())),
-            };
-            let modrinth = Arc::new(Modrinth::new()?);
-            let curseforge_key = Arc::new(CurseforgeKey::new(Arc::new(Keyring(
-                KeyringStore::curseforge_key(),
-            ))));
-            let sites = PackSites {
-                modrinth: Arc::clone(&modrinth),
-                curseforge_key: Some(Arc::clone(&curseforge_key)),
-            };
-            let installers = Installers::new(root, instances, app_host, sites)?;
-            installers.set_parallel_downloads(parallel);
-            app.manage(installers);
-            events::start(app.handle());
-            app.manage(Servers::new(&layout)?);
-            app.manage(Screenshots::new(&layout, recycle));
-            app.manage(Saves::new(recycle));
-            app.manage(Schematics::new(layout.shared(), layout.cache(), recycle));
-            app.manage(Icons::new(layout.data().join(SHORTCUT_ICONS))?);
-            app.manage(modrinth);
-            app.manage(Changelogs::new());
-            app.manage(Categories::new());
-            app.manage(Searches::new());
-            app.manage(curseforge_key);
-            let mask = Mask::of_this_user();
-            app.manage(LogShare::new(mask.clone())?);
-            app.manage(mask);
-            let (presence, showing) = Presence::new(config::discord_client_id());
-            app.manage(presence);
-            tauri::async_runtime::spawn(showing);
-            let handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                let settings = handle.state::<Arc<Settings>>();
-                let stored = async { Ok::<_, Infallible>(settings.launcher_settings().await) };
-                let _ = handle
-                    .state::<Presence>()
-                    .switch_after(stored, commands::presence::presence_setting)
-                    .await;
-            });
-            let WindowSettings {
-                interface_scale: scale,
-                theme,
-                system_window_frame: frame,
-            } = window_settings;
-            match launcher_install::clear_marked_webview(&layout) {
-                Ok(true) => log::info!("the web cache was cleared"),
-                Ok(false) => {}
-                Err(error) => log::warn!("the web cache could not be cleared: {error}"),
-            }
-            let windows = &app.config().app.windows;
-            for window in windows.iter().filter(|window| !window.create) {
-                let built = WebviewWindowBuilder::from_config(app.handle(), window)?
-                    .data_directory(layout.webview())
-                    .initialization_script(window::theme_script(theme, frame))
-                    .decorations(frame)
-                    .visible(false)
-                    .focused(launched.is_none())
-                    .build()?;
-                if let Err(error) = window::paint_theme(&built, theme) {
-                    log::warn!("could not colour the window: {error}");
-                }
-                let repaint = app.handle().clone();
-                built.on_window_event(move |event| {
-                    if !matches!(event, tauri::WindowEvent::ThemeChanged(_)) {
-                        return;
-                    }
-                    let handle = repaint.clone();
-                    tauri::async_runtime::spawn(async move {
-                        let theme = handle.state::<Arc<Settings>>().theme().await;
-                        let Some(window) = window::main(&handle) else {
-                            return;
-                        };
-                        if let Err(error) = window::paint_theme(&window, theme) {
-                            log::warn!("could not colour the window: {error}");
-                        }
-                    });
-                });
-                match window::fit_scale(&built, scale) {
-                    Ok(true) => built.center()?,
-                    Ok(false) => {}
-                    Err(error) => log::warn!("could not scale the window: {error}"),
-                }
-                if launched.is_some() {
-                    built.minimize()?;
-                }
-                built.show()?;
-            }
+            let start = manage_accounts_and_settings(app, &build, &layout)?;
+            let verbose = start.verbose_logging;
+            manage_instances_and_pages(app, build, root, &layout, start.parallel_downloads)?;
+            open_windows(app, &layout, start.window, launched.is_some())?;
             app.state::<Startup>().window_shown();
             let info = config::launcher_info();
             log::info!(
