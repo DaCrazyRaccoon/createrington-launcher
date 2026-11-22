@@ -1,4 +1,3 @@
-import { parseInline } from "../markdown";
 import { isWebLink } from "../webLink";
 import { hasContent, trimmed, type RichBlock, type RichInline } from "./nodes";
 import { pictureUrl } from "./urls";
@@ -89,6 +88,49 @@ const BULLET = /^\s*[-*+]\s+(.+)$/;
 const NUMBERED = /^\s*\d+[.)]\s+(.+)$/;
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
 const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+const INLINE =
+  /`([^`\n]+)`|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)|\*\*(?=\S)([\s\S]+?)(?<=\S)\*\*|\*(?=\S)([^*\n]+?)(?<=\S)\*|(?<![A-Za-z0-9])_(?=\S)([^_\n]+?)(?<=\S)_(?![A-Za-z0-9])|(https:\/\/[^\s<>()]*[^\s<>().,;:!?])/g;
+
+function parseInline(text: string): RichInline[] {
+  const nodes: RichInline[] = [];
+  let read = 0;
+  for (const match of text.matchAll(INLINE)) {
+    const [whole, code, linkText, linkUrl, strong, starred, underscored, bare] =
+      match;
+    if (match.index > read) {
+      nodes.push({ kind: "text", text: text.slice(read, match.index) });
+    }
+    const address = linkUrl ?? bare;
+    if (address !== undefined && !isWebLink(address)) {
+      nodes.push({ kind: "text", text: whole });
+    } else if (code !== undefined) {
+      nodes.push({ kind: "code", text: code });
+    } else if (linkUrl !== undefined) {
+      nodes.push({
+        kind: "link",
+        url: linkUrl,
+        children: parseInline(linkText),
+      });
+    } else if (strong !== undefined) {
+      nodes.push({ kind: "strong", children: parseInline(strong) });
+    } else if (bare !== undefined) {
+      nodes.push({
+        kind: "link",
+        url: bare,
+        children: [{ kind: "text", text: bare }],
+      });
+    } else {
+      nodes.push({
+        kind: "emphasis",
+        children: parseInline(starred ?? underscored),
+      });
+    }
+    read = match.index + whole.length;
+  }
+  if (read < text.length) nodes.push({ kind: "text", text: text.slice(read) });
+  return nodes;
+}
 
 function markdownInline(source: string): RichInline[] {
   const text = source

@@ -23,7 +23,7 @@ import type { PackChange, PackRelease } from "@/lib/releases";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { isWebLink } from "@/lib/webLink";
 import { Hint } from "@/components/ui/hint";
-import { Markdown } from "@/components/markdown";
+import { RichText } from "@/components/rich-text";
 import { VersionBadges } from "@/pages/modpack/versions/components/VersionBadges";
 
 interface ChangelogDialogProps {
@@ -192,8 +192,10 @@ export function ChangelogDialog({
         </DialogTop>
         <div className="flex min-h-0 flex-col gap-3.5 overflow-y-auto px-5 pt-4 pb-5">
           {changelog.notes && (
-            <Markdown
+            <RichText
               source={changelog.notes}
+              format="markdown"
+              site="createrington"
               className="text-foreground/85 max-w-[70ch]"
             />
           )}
