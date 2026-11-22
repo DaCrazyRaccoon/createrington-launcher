@@ -59,7 +59,7 @@ pub enum DownloadKind {
 }
 
 impl DownloadKind {
-    pub fn of_content(kind: &ContentKind) -> Self {
+    pub(crate) fn of_content(kind: &ContentKind) -> Self {
         match kind {
             ContentKind::Mod => Self::Mod,
             ContentKind::Resourcepack => Self::Resourcepack,
@@ -189,12 +189,13 @@ pub struct DownloadHistory {
 
 impl DownloadHistory {
     /// Opens the history at `path`, making it when it is missing, and marks every run that never ended as interrupted. Only a file that is no database, or a damaged one, is set aside (`.damaged` after its name) and made again. A file that cannot be opened for any other reason, or that a newer launcher wrote, is left as it is: this run of the launcher then keeps its history in memory.
-    pub fn open(path: &Path) -> Result<Self, DbError> {
+    pub(crate) fn open(path: &Path) -> Result<Self, DbError> {
         Ok(Self::over(Db::open(path, WHAT, prepare)?))
     }
 
     /// A history that forgets everything when the launcher closes.
-    pub fn in_memory() -> Result<Self, DbError> {
+    #[cfg(test)]
+    pub(crate) fn in_memory() -> Result<Self, DbError> {
         Ok(Self::over(Db::in_memory(prepare)?))
     }
 
@@ -206,7 +207,7 @@ impl DownloadHistory {
     }
 
     /// A number that changes whenever the list of ended downloads does, so a reader knows when to read it again.
-    pub fn revision(&self) -> u64 {
+    pub(crate) fn revision(&self) -> u64 {
         *self.revision.borrow()
     }
 

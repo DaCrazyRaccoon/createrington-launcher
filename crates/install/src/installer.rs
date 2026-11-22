@@ -326,7 +326,7 @@ impl Installer {
         state.repair && self.running.is_claimed()
     }
 
-    pub fn status(&self) -> InstallStatus {
+    pub(crate) fn status(&self) -> InstallStatus {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let running = self.running.is_claimed();
         InstallStatus {
@@ -339,7 +339,7 @@ impl Installer {
     }
 
     /// What the run that is on downloads. `None` while nothing runs, and while a run has not said yet what it brings: it is still asking, or it found everything in place.
-    pub fn download(&self) -> Option<RunningDownload> {
+    pub(crate) fn download(&self) -> Option<RunningDownload> {
         let status = self.status();
         if !status.running {
             return None;
@@ -356,7 +356,7 @@ impl Installer {
     }
 
     /// Stops the running install or repair, which then ends with `InstallError::Cancelled`. What it has downloaded stays, and the next run continues from there. `false` when nothing is running or when the run is already replacing the installed release, which it finishes.
-    pub fn cancel(&self) -> bool {
+    pub(crate) fn cancel(&self) -> bool {
         if !self.running.is_claimed() {
             return false;
         }
@@ -516,9 +516,9 @@ impl Installer {
         Ok((running, progress))
     }
 
-    /// Marks the run that is on as a repair, which `Installers::repairing` counts, or takes the mark away.
-    pub(crate) fn mark_repair(&self, repair: bool) {
-        self.update(|state| state.repair = repair);
+    /// Marks the run that is on as a repair, which `Installers::repairing` counts. `end` takes the mark away.
+    pub(crate) fn mark_repair(&self) {
+        self.update(|state| state.repair = true);
     }
 
     /// Says what this run downloads. From here on the run is listed as in progress, and when it ends its downloads enter the history. A run that finds everything in place says nothing and leaves no trace.

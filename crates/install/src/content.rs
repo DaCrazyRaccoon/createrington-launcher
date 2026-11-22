@@ -119,7 +119,7 @@ impl AddedSource {
 /// One mod, resource pack or shader the player added through the launcher, as the instance records it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AddedFile {
+pub(crate) struct AddedFile {
     #[serde(flatten)]
     pub source: AddedSource,
     /// Relative to the instance, with forward slashes, as the launcher put the file there.
@@ -382,7 +382,7 @@ pub struct ContentItem {
 
 impl ContentEntry {
     /// The project the entry belongs to, when a record names one.
-    pub fn project_key(&self) -> Option<ProjectKey> {
+    pub(crate) fn project_key(&self) -> Option<ProjectKey> {
         match &self.origin {
             ContentOrigin::Pack {
                 project_id: Some(id),
@@ -398,7 +398,7 @@ impl ContentEntry {
     }
 
     /// The CurseForge file ID of a pack file.
-    pub fn pack_file_id(&self) -> Option<u64> {
+    pub(crate) fn pack_file_id(&self) -> Option<u64> {
         match self.origin {
             ContentOrigin::Pack { file_id, .. } => file_id,
             _ => None,

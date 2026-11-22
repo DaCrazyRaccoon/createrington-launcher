@@ -137,7 +137,7 @@ impl Db {
     }
 
     /// Runs `work` in one transaction: what it wrote is kept when it succeeds and undone when it fails.
-    pub async fn transaction<T: Send + 'static>(
+    pub(crate) async fn transaction<T: Send + 'static>(
         &self,
         work: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<T> + Send + 'static,
     ) -> Result<T, DbError> {
@@ -152,7 +152,7 @@ impl Db {
 }
 
 /// Brings the tables of a file up to the last of `steps`, each step in its own transaction, and keeps how far the file is in its `user_version`. A file that is further than `steps` go is `DbError::Newer` and stays untouched.
-pub fn migrate(connection: &mut Connection, steps: &[&str]) -> Result<(), DbError> {
+pub(crate) fn migrate(connection: &mut Connection, steps: &[&str]) -> Result<(), DbError> {
     let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let done = usize::try_from(version).unwrap_or(usize::MAX);
     if done > steps.len() {

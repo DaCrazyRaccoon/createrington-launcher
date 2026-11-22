@@ -20,7 +20,7 @@ use crate::{
 
 mod fetch;
 
-pub use fetch::Downloader;
+pub(crate) use fetch::Downloader;
 
 const FAILED_FILES_LIMIT: usize = 8;
 const MISMATCH_RETRIES: u32 = 1;
@@ -50,7 +50,7 @@ pub struct ParallelDownloads(u32);
 
 impl ParallelDownloads {
     /// The count a launcher starts with.
-    pub const DEFAULT: u32 = 16;
+    pub(crate) const DEFAULT: u32 = 16;
     /// The fewest files in flight a player can choose.
     pub const LEAST: u32 = 1;
     /// The most files in flight a player can choose.
@@ -93,7 +93,7 @@ pub enum Hosts {
 
 impl Hosts {
     /// The hosts of the source that the app, or a content site, says serves a file.
-    pub fn of(source: Option<&PackFileSource>) -> Self {
+    pub(crate) fn of(source: Option<&PackFileSource>) -> Self {
         match source {
             None => Self::Listed,
             Some(PackFileSource::Curseforge | PackFileSource::CurseforgeCdn) => Self::Curseforge,
@@ -235,7 +235,10 @@ pub enum ContentDownloadError {
 
 impl Download {
     /// The download of a content file into `folder`, under the name its site gives it and checked against the SHA-1 its site publishes, whichever site that is. A file without an address is manual, and so is one of a source this launcher has no hosts for.
-    pub fn of_content(file: &ContentFile, folder: &Path) -> Result<Self, ContentDownloadError> {
+    pub(crate) fn of_content(
+        file: &ContentFile,
+        folder: &Path,
+    ) -> Result<Self, ContentDownloadError> {
         let hosts = Hosts::of(Some(&file.download.served_by));
         let url = file
             .download

@@ -13,7 +13,7 @@ use crate::{
 
 mod files;
 
-pub use files::CachedInspection;
+pub(crate) use files::CachedInspection;
 pub(crate) use files::{CachedHashes, CachedIdentity, IdentityAnswer};
 use files::{SWEEP_HASHES, SWEEP_IDENTITIES, SWEEP_INSPECTIONS};
 
@@ -119,14 +119,14 @@ const LOOKUP_FILE: &str = "SELECT source, project_id, seen_at FROM pack_files WH
 
 /// A project as the cache holds it, with when the app last confirmed it, in seconds since 1970.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CachedProject {
+pub(crate) struct CachedProject {
     pub project: Project,
     pub seen_at: u64,
 }
 
 /// What the app last said about one pack file: the project it belongs to, or `None` when the app knows no project for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CachedFile {
+pub(crate) struct CachedFile {
     pub file_id: u64,
     pub project: Option<ProjectKey>,
     pub seen_at: u64,
@@ -134,7 +134,7 @@ pub struct CachedFile {
 
 /// What a site last answered about the newest file of a project, for one installed file: `None` when nothing newer fits.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CachedUpdate {
+pub(crate) struct CachedUpdate {
     pub project_id: String,
     pub installed_id: String,
     pub newest: Option<NewestFile>,
@@ -143,27 +143,28 @@ pub struct CachedUpdate {
 
 /// What the app said about projects, kept across starts so the Contents page can name a file without waiting for an answer. Everything in it can be asked for again, so a damaged cache is set aside and made anew.
 #[derive(Clone)]
-pub struct ProjectCache {
+pub(crate) struct ProjectCache {
     db: Db,
 }
 
 impl ProjectCache {
     /// Opens the cache at `path`, making it when it is missing. Only a file that is no database, or a damaged one, is set aside and made again. A file that cannot be opened for any other reason, a busy one for instance, is left as it is: the cache then lives in memory for this run.
-    pub fn open(path: &Path) -> Result<Self, DbError> {
+    pub(crate) fn open(path: &Path) -> Result<Self, DbError> {
         Ok(Self {
             db: Db::open(path, WHAT, prepare)?,
         })
     }
 
     /// A cache that forgets everything when the launcher closes.
-    pub fn in_memory() -> Result<Self, DbError> {
+    #[cfg(test)]
+    pub(crate) fn in_memory() -> Result<Self, DbError> {
         Ok(Self {
             db: Db::in_memory(prepare)?,
         })
     }
 
     /// Forgets everything, so the app and the sites are asked anew. The file stays open and keeps its shape.
-    pub async fn clear(&self) -> Result<(), DbError> {
+    pub(crate) async fn clear(&self) -> Result<(), DbError> {
         self.db
             .blocking(|connection| {
                 connection.execute_batch(RESET)?;
@@ -174,7 +175,7 @@ impl ProjectCache {
     }
 
     /// Keeps what the app just said about these projects, in place of what it said before. A cache that fails is logged.
-    pub async fn remember(&self, projects: Vec<Project>) {
+    pub(crate) async fn remember(&self, projects: Vec<Project>) {
         if projects.is_empty() {
             return;
         }
@@ -186,7 +187,7 @@ impl ProjectCache {
     }
 
     /// Keeps an answer of the app about pack files: the projects it named, and for every file asked about which project it belongs to, or that the app knows none, so the file is not asked about again for a while. A cache that fails is logged, nothing else depends on it.
-    pub async fn remember_files(&self, answer: &PackFiles) {
+    pub(crate) async fn remember_files(&self, answer: &PackFiles) {
         let projects: Vec<Project> = answer
             .files
             .iter()
@@ -220,7 +221,7 @@ impl ProjectCache {
     }
 
     /// What the app last said about these pack files. A file it was never asked about is left out. A cache that fails is logged and answers with nothing.
-    pub async fn lookup_files(&self, file_ids: Vec<u64>) -> Vec<CachedFile> {
+    pub(crate) async fn lookup_files(&self, file_ids: Vec<u64>) -> Vec<CachedFile> {
         if file_ids.is_empty() {
             return Vec::new();
         }
@@ -251,7 +252,7 @@ impl ProjectCache {
     }
 
     /// What the cache holds about these projects. A project it does not hold is left out. A cache that fails is logged and answers with nothing.
-    pub async fn lookup(&self, keys: Vec<ProjectKey>) -> Vec<CachedProject> {
+    pub(crate) async fn lookup(&self, keys: Vec<ProjectKey>) -> Vec<CachedProject> {
         if keys.is_empty() {
             return Vec::new();
         }
@@ -289,7 +290,7 @@ impl ProjectCache {
     }
 
     /// Keeps what a site said each of these files needs or works with, in place of what it said before. A cache that fails is logged.
-    pub async fn remember_dependencies(&self, files: &[ContentFile]) {
+    pub(crate) async fn remember_dependencies(&self, files: &[ContentFile]) {
         if files.is_empty() {
             return;
         }
@@ -326,7 +327,7 @@ impl ProjectCache {
     }
 
     /// What a site last said one file needs or works with. Empty for a file never asked about, or without dependencies. A cache that fails is logged and answers with nothing.
-    pub async fn lookup_dependencies(
+    pub(crate) async fn lookup_dependencies(
         &self,
         source: ProjectSource,
         file_id: &str,
@@ -348,7 +349,7 @@ impl ProjectCache {
     }
 
     /// Keeps what a site said about the newest file of each installed file for one target (Minecraft version and loader), nothing newer included. A cache that fails is logged.
-    pub async fn remember_updates(
+    pub(crate) async fn remember_updates(
         &self,
         source: ProjectSource,
         target: &str,
@@ -379,7 +380,7 @@ impl ProjectCache {
     }
 
     /// What a site last said about the newest file of these installed files for one target. One never asked about is left out. A cache that fails is logged and answers with nothing.
-    pub async fn lookup_updates(
+    pub(crate) async fn lookup_updates(
         &self,
         source: ProjectSource,
         target: &str,

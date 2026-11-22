@@ -658,7 +658,7 @@ impl<'a> ContentManager<'a> {
     }
 
     /// For every entry whose project lives on `source`'s site, the newer file finished enough for `level` when there is one: from the cache first, asked of the site for entries the cache has never answered for at this level or, with `refresh`, answered more than a day ago. A site that does not answer leaves the cached answers and marks them stale.
-    pub async fn content_updates(
+    pub(crate) async fn content_updates(
         self,
         source: &impl ContentSource,
         refresh: bool,

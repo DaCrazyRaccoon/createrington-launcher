@@ -7,7 +7,7 @@ use serde::Serialize;
 
 /// Bytes done and bytes expected, counted across every download that is handed the same `Progress`, and the files of the step that is on.
 #[derive(Clone, Default)]
-pub struct Progress(Arc<Counters>);
+pub(crate) struct Progress(Arc<Counters>);
 
 #[derive(Default)]
 struct Counters {
@@ -30,11 +30,11 @@ pub struct ProgressSnapshot {
 }
 
 impl Progress {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    pub fn snapshot(&self) -> ProgressSnapshot {
+    pub(crate) fn snapshot(&self) -> ProgressSnapshot {
         ProgressSnapshot {
             done: self.0.done.load(Ordering::Relaxed),
             total: self.0.total.load(Ordering::Relaxed),

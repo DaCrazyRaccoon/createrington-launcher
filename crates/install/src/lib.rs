@@ -32,7 +32,7 @@ mod listing;
 mod loader;
 mod lock;
 mod manage;
-pub mod marker;
+mod marker;
 mod maven;
 mod metadata;
 mod minecraft;
@@ -61,24 +61,21 @@ mod world_lock;
 pub use adding::{
     ContentAdding, ContentInstalled, ContentPlan, DependencyState, PlannedDependency,
 };
-pub use cache::{CachedFile, CachedInspection, CachedProject, CachedUpdate, ProjectCache};
 pub use carry::{Carry, Carrying};
 pub use catalog::{PackCatalog, PackFilePreview, PackHit, PackHits};
 pub use content::{
-    logo, AddedFile, AddedSource, Choice, ChoiceOf, ContentEntry, ContentItem, ContentOrigin,
-    EntryKind, Replacement,
+    logo, AddedSource, Choice, ChoiceOf, ContentEntry, ContentItem, ContentOrigin, EntryKind,
+    Replacement,
 };
 pub use content_import::{ContentImport, ImportFile, ImportVerdict};
 pub use download::{
-    AppHost, ContentDownloadError, Download, DownloadError, Downloader, Hosts, ParallelDownloads,
+    AppHost, ContentDownloadError, Download, DownloadError, Hosts, ParallelDownloads,
 };
 pub use error::{InstallError, InstallFailure, InstallFailureKind, ManualFile};
-pub use hash::curseforge_fingerprint;
 pub use hash::{InvalidSha1, Sha1};
 pub use history::{
     DownloadAction, DownloadEntry, DownloadHistory, DownloadItem, DownloadKind, DownloadStatus,
 };
-pub use inspect::{FileInfo, MAX_LOGO_BYTES};
 pub use installer::{InstallStatus, Installer, RunningDownload, Step, Waiting};
 pub use installers::{Installers, PackSites, SetupError};
 pub use instance::{Instance, InstanceId, InstanceProject, Instances, Origin};
@@ -86,7 +83,6 @@ pub use java::JavaRuntime;
 pub use layout::Layout;
 pub use listing::{Contents, ContentsListing};
 pub use loader::{Loader, LoaderKind, LoaderVersion};
-pub use lock::SharedLock;
 pub use manage::{
     ContentHit, ContentHits, ContentManager, ContentUpdate, ContentUpdateRow, ContentUpdateRows,
     ContentUpdates, ContentVersions, InstalledProject, RemovePlan,
@@ -96,7 +92,7 @@ pub use minecraft::client_jar_path;
 pub use modpack::Modpack;
 pub use pack::{InstallOutcome, Replaced};
 pub use profile::LaunchProfile;
-pub use progress::{Progress, ProgressSnapshot};
+pub use progress::ProgressSnapshot;
 pub use project_key::ProjectKey;
 pub use runs::{InstanceStatus, RunningDownloads, RunsChange};
 pub use storage::{InstanceUsage, StorageUsage};

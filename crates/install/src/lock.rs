@@ -10,13 +10,13 @@ const WAIT_INTERVAL: Duration = Duration::from_millis(500);
 
 /// Held while an install puts Java, Minecraft or the loader into the shared folder. Dropping it lets the next install in, of this launcher or of another.
 #[derive(Debug)]
-pub struct SharedLock {
+pub(crate) struct SharedLock {
     _file: File,
 }
 
 impl SharedLock {
     /// `None` while the lock is held, by a launcher of another channel or by an earlier claim in this process.
-    pub fn try_claim(shared: &Path) -> io::Result<Option<Self>> {
+    pub(crate) fn try_claim(shared: &Path) -> io::Result<Option<Self>> {
         fs::create_dir_all(shared)?;
         let file = File::create(shared.join(LOCK_FILE))?;
         match file.try_lock() {
@@ -27,7 +27,7 @@ impl SharedLock {
     }
 
     /// Waits until no other install holds the lock. `on_wait` is called on every try that finds it held, so the one who holds it can be asked again each time.
-    pub async fn claim(shared: &Path, mut on_wait: impl FnMut()) -> io::Result<Self> {
+    pub(crate) async fn claim(shared: &Path, mut on_wait: impl FnMut()) -> io::Result<Self> {
         let mut waited = false;
         loop {
             let dir = shared.to_owned();
