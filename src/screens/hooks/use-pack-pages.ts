@@ -44,13 +44,13 @@ export function usePackPages({
   );
   const contents = useContents(instance.id, page === "contents", action);
   const updatesOnStart = stored?.contentUpdatesOnStart === true;
-  const updates = useContentUpdates(
-    instance.id,
-    options.stored?.contentManagement === true,
-    page === "contents" || updatesOnStart,
+  const updates = useContentUpdates({
+    instance: instance.id,
+    managed: options.stored?.contentManagement === true,
+    wanted: page === "contents" || updatesOnStart,
     contents,
-    updatesOnStart,
-  );
+    eager: updatesOnStart,
+  });
   const content = useMemo(() => contentPreferences(stored), [stored]);
   const contentActions = useContentActions(
     instance.id,

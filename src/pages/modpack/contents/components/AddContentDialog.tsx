@@ -86,7 +86,12 @@ function AddContentBody({
 }: Omit<AddContentDialogProps, "open">) {
   const noCurseforge = curseforge === "none";
   const blockedSite = noCurseforge ? "curseforge" : null;
-  const importing = useContentImport(instance, track, onReload, onClose);
+  const importing = useContentImport({
+    instance,
+    track,
+    onReload,
+    onAdded: onClose,
+  });
   const [importOpen, setImportOpen] = useState(dropped !== null);
   const handled = useRef<number | null>(null);
 
