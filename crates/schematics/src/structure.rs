@@ -232,9 +232,7 @@ pub(crate) fn read(bytes: &[u8]) -> Result<Structure, StructureError> {
 }
 
 fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), StructureError> {
-    let mut reader = Reader(launcher_nbt::Reader::at_root(bytes)?);
-    reader.skip_string()?;
-    let mut root = reader.template(keep_blocks, false)?;
+    let mut root = Reader::at_root(bytes)?.template(keep_blocks, false)?;
     let moving = std::mem::take(&mut root.sub_levels);
     let listed = std::mem::take(&mut root.entities);
     let mut placing = Placing {

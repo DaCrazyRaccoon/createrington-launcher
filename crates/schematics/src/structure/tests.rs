@@ -1426,3 +1426,89 @@ fn a_copycat_of_more_girder_and_a_bracket_keep_what_they_copy_and_how_it_is_turn
         [(&"create:metal_bracket".to_owned(), &1)]
     );
 }
+
+#[test]
+fn a_tag_is_held_to_the_nesting_limit_wherever_it_lies() {
+    let unknown = |lists: usize| {
+        let mut nested = [LIST, 0, 0, 0, 1].repeat(lists - 1);
+        nested.extend([END, 0, 0, 0, 0]);
+        entry(LIST, "unknown", &nested)
+    };
+    let stone = || list_of_compounds(&[state("minecraft:stone", &[])]);
+    let carrying_a_block_with = |data: &[u8]| {
+        let mut block = entry(INT, "State", &0i32.to_be_bytes());
+        block.extend(entry(4, "Pos", &0i64.to_be_bytes()));
+        block.extend(entry(COMPOUND, "Data", data));
+        block.push(END);
+        let blocks = compound(&[
+            entry(LIST, "Palette", &stone()),
+            entry(LIST, "BlockList", &list_of_compounds(&[block])),
+        ]);
+        let contraption = compound(&[entry(COMPOUND, "Blocks", &blocks)]);
+        entity(
+            [0.0; 3],
+            1,
+            STATIONARY,
+            entry(COMPOUND, "Contraption", &contraption),
+        )
+    };
+    let template = |tags: &[u8], data: &[u8], entities: &[Vec<u8>]| {
+        let blocks = list_of_compounds(&[copycat([0, 0, 0], 0, data)]);
+        let mut bytes = entry(LIST, "size", &ints(&[1, 1, 1]));
+        bytes.extend(entry(LIST, "palette", &stone()));
+        bytes.extend(entry(LIST, "blocks", &blocks));
+        bytes.extend(entry(LIST, "entities", &entity_list(entities)));
+        bytes.extend_from_slice(tags);
+        bytes.push(END);
+        bytes
+    };
+    let no_data = [END];
+    let in_the_structure = |tag: &[u8]| template(tag, &no_data, &[]);
+    let in_a_block = |tag: &[u8]| template(&[], &compound(&[tag.to_vec()]), &[]);
+    let in_an_entity = |tag: &[u8]| {
+        template(
+            &[],
+            &no_data,
+            &[entity([0.0; 3], 1, "minecraft:pig", tag.to_vec())],
+        )
+    };
+    let in_a_carried_block = |tag: &[u8]| {
+        let carrier = carrying_a_block_with(&compound(&[tag.to_vec()]));
+        template(&[], &no_data, &[carrier])
+    };
+    type With<'a> = &'a dyn Fn(&[u8]) -> Vec<u8>;
+    let places: [(&str, usize, With); 4] = [
+        ("the structure", 1, &in_the_structure),
+        ("a block's data", 4, &in_a_block),
+        ("an entity's data", 4, &in_an_entity),
+        (
+            "the data of a block a contraption carries",
+            9,
+            &in_a_carried_block,
+        ),
+    ];
+    for (place, depth, with) in places {
+        let rooted = |lists: usize| [vec![COMPOUND, 0, 0], with(&unknown(lists))].concat();
+        let in_a_sub_level = |lists: usize| {
+            let sub_levels = list_of_compounds(&[with(&unknown(lists))]);
+            let tag = entry(LIST, "sub_levels", &sub_levels);
+            [vec![COMPOUND, 0, 0], in_the_structure(&tag)].concat()
+        };
+        let most = launcher_nbt::MAX_DEPTH - depth;
+        assert!(read(&rooted(most)).is_ok(), "{place}");
+        assert_eq!(
+            read(&rooted(most + 1)),
+            Err(NbtError::TooDeep.into()),
+            "{place}"
+        );
+        assert!(
+            read(&in_a_sub_level(most - 2)).is_ok(),
+            "{place} of a sub-level"
+        );
+        assert_eq!(
+            read(&in_a_sub_level(most - 1)),
+            Err(NbtError::TooDeep.into()),
+            "{place} of a sub-level"
+        );
+    }
+}
