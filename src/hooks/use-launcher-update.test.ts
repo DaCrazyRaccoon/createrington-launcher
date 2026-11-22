@@ -5,7 +5,7 @@ import { invoke } from "@/lib/invoke";
 import type { UpdateOffer } from "@/lib/update";
 import { deferred, fails, type Commands } from "@/test/backend";
 import { renderHookWith } from "@/test/render";
-import { useLauncherUpdate, type LauncherUpdate } from "./use-launcher-update";
+import { useLauncherUpdate } from "./use-launcher-update";
 
 const OFFER: UpdateOffer = {
   version: "0.5.1",
@@ -16,13 +16,6 @@ const OFFER: UpdateOffer = {
 };
 
 const NO_SPACE = { kind: "disk", message: "No space left." };
-
-function statusOf(update: LauncherUpdate) {
-  const available = update.available;
-  if (!available) return null;
-  if (available.installing) return "installing";
-  return available.error === null ? "offered" : "failed";
-}
 
 function start(commands: Commands) {
   return renderHookWith(() => useLauncherUpdate(), {
@@ -44,7 +37,7 @@ describe("useLauncherUpdate", () => {
       downloadUrl: OFFER.downloadUrl,
       manual: false,
     });
-    expect(statusOf(result.current)).toBe("offered");
+    expect(result.current.available?.state.status).toBe("offered");
     expect(result.current.required).toBe(false);
     expect(result.current.holding).toBe(false);
   });
@@ -71,7 +64,7 @@ describe("useLauncherUpdate", () => {
     await act(async () => check.resolve(OFFER));
 
     await waitFor(() => expect(result.current.holding).toBe(false));
-    expect(statusOf(result.current)).toBe("offered");
+    expect(result.current.available?.state.status).toBe("offered");
   });
 
   test("installs an automatic update at once and follows its download", async () => {
@@ -82,20 +75,22 @@ describe("useLauncherUpdate", () => {
       update_install: () => install.promise,
     });
 
-    await waitFor(() => expect(statusOf(result.current)).toBe("installing"));
+    await waitFor(() =>
+      expect(result.current.available?.state.status).toBe("installing"),
+    );
     expect(result.current.holding).toBe(true);
     await waitFor(() =>
       expect(backend.argsOf("update_progress")).toHaveLength(1),
     );
     await act(() => emit("update-progress", { downloaded: 5, total: 10 }));
 
-    expect(result.current.available).toMatchObject({
+    const downloading = {
+      status: "installing",
       progress: { downloaded: 5, total: 10 },
-    });
+    };
+    expect(result.current.available?.state).toEqual(downloading);
     await act(() => emit("update-progress", null));
-    expect(result.current.available).toMatchObject({
-      progress: { downloaded: 5, total: 10 },
-    });
+    expect(result.current.available?.state).toEqual(downloading);
     expect(backend.argsOf("update_install")).toHaveLength(1);
   });
 
@@ -104,17 +99,19 @@ describe("useLauncherUpdate", () => {
       update_check: OFFER,
       update_install: fails({ kind: "update-running", message: "x" }),
     });
-    await waitFor(() => expect(statusOf(result.current)).toBe("offered"));
+    await waitFor(() =>
+      expect(result.current.available?.state.status).toBe("offered"),
+    );
 
     act(() => result.current.install());
     act(() => result.current.install());
 
-    expect(statusOf(result.current)).toBe("installing");
+    expect(result.current.available?.state.status).toBe("installing");
     await waitFor(() =>
       expect(backend.argsOf("update_install")).toHaveLength(1),
     );
     await act(() => new Promise<void>((done) => setTimeout(done, 20)));
-    expect(statusOf(result.current)).toBe("installing");
+    expect(result.current.available?.state.status).toBe("installing");
   });
 
   test("says why an update could not be installed and lets it be tried again", async () => {
@@ -124,15 +121,20 @@ describe("useLauncherUpdate", () => {
       update_install: fails(NO_SPACE),
     });
 
-    await waitFor(() => expect(statusOf(result.current)).toBe("failed"));
-    expect(result.current.available).toMatchObject({ error: "No space left." });
+    await waitFor(() =>
+      expect(result.current.available?.state.status).toBe("failed"),
+    );
+    expect(result.current.available?.state).toEqual({
+      status: "failed",
+      error: "No space left.",
+    });
     expect(result.current.holding).toBe(false);
     const install = deferred<void>();
     backend.answer("update_install", () => install.promise);
 
     act(() => result.current.install());
 
-    expect(statusOf(result.current)).toBe("installing");
+    expect(result.current.available?.state.status).toBe("installing");
     await waitFor(() =>
       expect(backend.argsOf("update_install")).toHaveLength(2),
     );
@@ -144,7 +146,9 @@ describe("useLauncherUpdate", () => {
       update_check: OFFER,
       update_install: () => install.promise,
     });
-    await waitFor(() => expect(statusOf(result.current)).toBe("offered"));
+    await waitFor(() =>
+      expect(result.current.available?.state.status).toBe("offered"),
+    );
     act(() => result.current.install());
     backend.answer("update_check", null);
 
@@ -152,7 +156,7 @@ describe("useLauncherUpdate", () => {
 
     expect(result.current.checking).toBe(true);
     await waitFor(() => expect(result.current.checking).toBe(false));
-    expect(statusOf(result.current)).toBe("installing");
+    expect(result.current.available?.state.status).toBe("installing");
   });
 
   test("opens the download page of an update this launcher cannot install itself", async () => {
@@ -160,14 +164,16 @@ describe("useLauncherUpdate", () => {
       update_check: { ...OFFER, manual: true },
       link_open: null,
     });
-    await waitFor(() => expect(statusOf(result.current)).toBe("offered"));
+    await waitFor(() =>
+      expect(result.current.available?.state.status).toBe("offered"),
+    );
 
     act(() => result.current.install());
     act(() => result.current.download());
 
     await waitFor(() => expect(backend.argsOf("link_open")).toHaveLength(2));
     expect(backend.argsOf("link_open")[0]).toEqual({ url: OFFER.downloadUrl });
-    expect(statusOf(result.current)).toBe("offered");
+    expect(result.current.available?.state.status).toBe("offered");
     expect(backend.argsOf("update_install")).toHaveLength(0);
   });
 
@@ -175,7 +181,7 @@ describe("useLauncherUpdate", () => {
     const { result } = start({ update_check: { ...OFFER, required: true } });
 
     await waitFor(() => expect(result.current.required).toBe(true));
-    expect(statusOf(result.current)).toBe("offered");
+    expect(result.current.available?.state.status).toBe("offered");
   });
 
   test("requires an update and looks for it when a command is refused for an old launcher", async () => {

@@ -7,6 +7,60 @@ import { megabytes } from "./mainAction";
 
 export type { ShellFailure, UpdateDownload, UpdateOffer };
 
+export type UpdateState =
+  | { status: "offered" }
+  | { status: "installing"; progress: UpdateDownload | null }
+  | { status: "failed"; error: string };
+
+export interface AvailableUpdate {
+  version: string;
+  downloadUrl: string;
+  manual: boolean;
+  state: UpdateState;
+}
+
+export interface UpdateStanding {
+  available: AvailableUpdate | null;
+  required: boolean;
+  holding: boolean;
+}
+
+export type UpdateScreen =
+  | { kind: "required" }
+  | { kind: "updating"; version: string; progress: UpdateDownload | null }
+  | { kind: "start" };
+
+export function isInstalling(update: AvailableUpdate | null): boolean {
+  return update?.state.status === "installing";
+}
+
+export function progressOf(
+  update: AvailableUpdate | null,
+): UpdateDownload | null {
+  return update?.state.status === "installing" ? update.state.progress : null;
+}
+
+export function failureOf(update: AvailableUpdate | null): string | null {
+  return update?.state.status === "failed" ? update.state.error : null;
+}
+
+export function offerOf(update: UpdateStanding): AvailableUpdate | null {
+  return update.required || update.holding ? null : update.available;
+}
+
+export function screenOf(update: UpdateStanding): UpdateScreen | null {
+  if (update.required) return { kind: "required" };
+  if (!update.holding) return null;
+  const { available } = update;
+  return available?.state.status === "installing"
+    ? {
+        kind: "updating",
+        version: available.version,
+        progress: available.state.progress,
+      }
+    : { kind: "start" };
+}
+
 export function checkForUpdate(): Promise<UpdateOffer | null> {
   return invoke<UpdateOffer | null>("update_check");
 }

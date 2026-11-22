@@ -17,6 +17,7 @@ import { isGameRunning } from "@/lib/game";
 import { markMainRendered } from "@/lib/perf";
 import type { LaunchRequest } from "@/lib/shortcuts";
 import { showFailure } from "@/lib/toasts";
+import { screenOf } from "@/lib/update";
 import { showWindow } from "@/lib/window";
 
 const SHORTCUT_GONE = {
@@ -63,7 +64,8 @@ function App() {
     },
   });
 
-  if (update.required) {
+  const screen = screenOf(update);
+  if (screen?.kind === "required") {
     return <RequiredUpdateScreen info={info} update={update} />;
   }
   if (instances.failure) {
@@ -76,15 +78,18 @@ function App() {
       />
     );
   }
-  const updating =
-    update.holding && update.available?.installing ? update.available : null;
 
   return (
     <>
-      {updating ? (
-        <UpdatingScreen info={info} update={update} available={updating} />
+      {screen?.kind === "updating" ? (
+        <UpdatingScreen
+          info={info}
+          update={update}
+          version={screen.version}
+          progress={screen.progress}
+        />
       ) : (
-        (!(profile && mainReady) || update.holding) && (
+        (!(profile && mainReady) || screen !== null) && (
           <SignInScreen session={session} info={info} update={update} />
         )
       )}

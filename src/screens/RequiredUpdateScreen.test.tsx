@@ -1,9 +1,7 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
-import type {
-  AvailableUpdate,
-  LauncherUpdate,
-} from "@/hooks/use-launcher-update";
+import type { LauncherUpdate } from "@/hooks/use-launcher-update";
+import type { AvailableUpdate } from "@/lib/update";
 import { renderWith } from "@/test/render";
 import { RequiredUpdateScreen } from "./RequiredUpdateScreen";
 
@@ -11,18 +9,21 @@ const OFFERED: AvailableUpdate = {
   version: "0.5.1",
   downloadUrl: "https://maven.example/launcher.exe",
   manual: false,
-  installing: false,
-  progress: null,
-  error: null,
+  state: { status: "offered" },
 };
 
 const INSTALLING: AvailableUpdate = {
   ...OFFERED,
-  installing: true,
-  progress: { downloaded: 5_000_000, total: 10_000_000 },
+  state: {
+    status: "installing",
+    progress: { downloaded: 5_000_000, total: 10_000_000 },
+  },
 };
 
-const FAILED: AvailableUpdate = { ...OFFERED, error: "No space left." };
+const FAILED: AvailableUpdate = {
+  ...OFFERED,
+  state: { status: "failed", error: "No space left." },
+};
 
 const NOT_FOUND =
   "The update could not be found. Check your connection and try again.";

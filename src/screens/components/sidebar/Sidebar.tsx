@@ -17,6 +17,7 @@ import {
 import { useInstance } from "@/hooks/use-instance";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import type { Navigation, Page } from "@/hooks/use-navigation";
+import { failureOf, isInstalling, offerOf } from "@/lib/update";
 import { useSidebar } from "@/screens/hooks/use-sidebar";
 import { AccountMenu } from "@/screens/components/sidebar/AccountMenu";
 import { SidebarAction } from "@/screens/components/sidebar/SidebarAction";
@@ -67,7 +68,8 @@ export function Sidebar({
   const { collapsed, toggle } = useSidebar();
   const instance = state.instance.id;
   const contentUpdates = state.updates.size;
-  const offer = update.available;
+  const offer = offerOf(update);
+  const updateFailure = failureOf(offer);
   const inLibrary = navigation.inLibrary;
   const blocked =
     library.playing !== null &&
@@ -186,18 +188,18 @@ export function Sidebar({
             <CircleArrowUp
               className={cn(
                 "size-[18px]",
-                offer.error ? "text-destructive" : "text-primary",
+                updateFailure === null ? "text-primary" : "text-destructive",
               )}
             />
           }
           label={offer.manual ? "Download the update" : "Update the launcher"}
           hint={
-            offer.error ??
-            (offer.installing ? "Updating" : `${offer.version} is available`)
+            updateFailure ??
+            (isInstalling(offer) ? "Updating" : `${offer.version} is available`)
           }
-          failed={offer.error !== null}
+          failed={updateFailure !== null}
           collapsed={collapsed}
-          disabled={offer.installing}
+          disabled={isInstalling(offer)}
           onClick={update.install}
         />
       )}
