@@ -6,8 +6,6 @@ import { megabytes } from "./mainAction";
 
 export type { UpdateDownload, UpdateOffer };
 
-const UPDATE_PROGRESS_EVENT = "update-progress";
-
 export function checkForUpdate(): Promise<UpdateOffer | null> {
   return invoke<UpdateOffer | null>("update_check");
 }
@@ -28,7 +26,7 @@ export function onUpdateProgress(
   listener: (progress: UpdateDownload | null) => void,
 ): () => void {
   return follow<UpdateDownload | null>(
-    UPDATE_PROGRESS_EVENT,
+    "update-progress",
     getUpdateProgress,
     listener,
   );

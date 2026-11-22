@@ -1,4 +1,4 @@
-use launcher_game::{InterfaceScale, Theme};
+use launcher_game::{AfterGame, InterfaceScale, Theme, WhilePlaying};
 use launcher_install::Layout;
 use tauri::{window::Color, AppHandle, LogicalSize, Manager, WebviewWindow};
 
@@ -112,15 +112,26 @@ pub(crate) fn show_main(app: &AppHandle) {
     let _ = window.set_focus();
 }
 
-pub(crate) fn minimize_main(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-        let _ = window.minimize();
-    }
+pub(crate) fn put_away(app: &AppHandle, how: WhilePlaying) -> bool {
+    let Some(window) = main(app) else {
+        return false;
+    };
+    let _ = match how {
+        WhilePlaying::Open => return false,
+        WhilePlaying::Minimised => window.minimize(),
+        WhilePlaying::Closed => window.hide(),
+    };
+    true
 }
 
-pub(crate) fn hide_main(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-        let _ = window.hide();
+pub(crate) fn settle_after_game(app: &AppHandle, after: AfterGame) {
+    match after {
+        AfterGame::Stay => {}
+        AfterGame::Show => show_main(app),
+        AfterGame::Quit => {
+            log::info!("the launcher closes with the game");
+            app.exit(0);
+        }
     }
 }
 

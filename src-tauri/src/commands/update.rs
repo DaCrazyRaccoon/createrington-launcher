@@ -11,7 +11,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::{
     error::{ShellError, ShellFailure},
-    events,
+    events::{self, EventName},
 };
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -92,7 +92,7 @@ struct Claimed<'a>(&'a AppHandle);
 impl Drop for Claimed<'_> {
     fn drop(&mut self) {
         set_progress(self.0, None);
-        events::tell(self.0, events::UPDATE_PROGRESS, None::<UpdateDownload>);
+        events::tell(self.0, EventName::UpdateProgress, None::<UpdateDownload>);
     }
 }
 
@@ -179,7 +179,7 @@ pub(crate) async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
         set_progress(&app, progress);
         let complete = total.is_some_and(|total| *downloaded >= total);
         if complete || pace.is_due(Instant::now()) {
-            events::tell(&app, events::UPDATE_PROGRESS, progress);
+            events::tell(&app, EventName::UpdateProgress, progress);
         }
     };
     update

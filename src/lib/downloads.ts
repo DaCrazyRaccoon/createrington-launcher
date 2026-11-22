@@ -112,7 +112,6 @@ const FAILURE_REASONS: Partial<Record<InstallFailureKind, string>> = {
   "content-site": "Site unreachable",
 };
 
-const DOWNLOADS_RUNNING_EVENT = "downloads-running";
 const INTERRUPTED_REASON = "Launcher was closed";
 const PREPARING: InstallProgress = labelOnly("Preparing...");
 const QUEUED: InstallProgress = labelOnly("Queued");
@@ -125,7 +124,7 @@ export function onRunningDownloads(
   listener: (now: RunningDownloads) => void,
 ): () => void {
   return follow<RunningDownloads>(
-    DOWNLOADS_RUNNING_EVENT,
+    "downloads-running",
     getRunningDownloads,
     listener,
   );

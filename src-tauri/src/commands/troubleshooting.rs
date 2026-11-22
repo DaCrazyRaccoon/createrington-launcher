@@ -6,7 +6,6 @@ use launcher_install::{CacheUsage, InstallFailure, Installers, Instances};
 use launcher_presence::Presence;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_opener::OpenerExt;
 use tokio::sync::oneshot;
 
 use super::{
@@ -15,16 +14,13 @@ use super::{
 };
 use crate::{
     error::{ShellError, ShellFailure},
-    window,
+    open, window,
 };
 
 #[tauri::command]
 pub(crate) fn data_open(app: AppHandle) -> Result<(), ShellFailure> {
     let folder = app.path().app_local_data_dir().map_err(ShellError::from)?;
-    app.opener()
-        .open_path(folder.to_string_lossy(), None::<&str>)
-        .map_err(|error| ShellError::folder(folder.clone(), error))?;
-    Ok(())
+    Ok(open::folder(&app, folder)?)
 }
 
 #[tauri::command]

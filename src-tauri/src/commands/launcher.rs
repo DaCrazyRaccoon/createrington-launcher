@@ -12,7 +12,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::{
     error::{ShellError, ShellFailure},
-    window,
+    open, window,
 };
 
 pub(crate) struct PendingCrash(Mutex<Option<LastCrash>>);
@@ -90,8 +90,5 @@ pub(crate) fn log_frontend(mask: State<'_, Mask>, report: UiReport) {
 #[tauri::command]
 pub(crate) fn logs_open(app: AppHandle) -> Result<(), ShellFailure> {
     let folder = app.path().app_log_dir().map_err(ShellError::from)?;
-    app.opener()
-        .open_path(folder.to_string_lossy(), None::<&str>)
-        .map_err(|error| ShellError::folder(folder.clone(), error))?;
-    Ok(())
+    Ok(open::folder(&app, folder)?)
 }

@@ -20,6 +20,7 @@ mod settings;
 mod share;
 mod sources;
 mod stored;
+mod target;
 mod texts;
 mod ui_log;
 mod window;
@@ -28,9 +29,9 @@ pub use backups::{AutoBackupSettings, AutoBackups, BackupsKept, BackupsKeptSetti
 pub use changes::{InstanceOptions, LauncherChange, LauncherValues, OptionsChange};
 pub use crash::CrashCause;
 pub use error::{GameError, GameFailure, GameFailureKind, SettingsError};
-pub use game::{Around, Game, GameEnd, GameExit, Player, QuickPlay};
+pub use game::{Around, Game, GameEnd, GameExit, Player};
 pub use game_window::{
-    DuringGame, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeRefused,
+    AfterGame, DuringGame, GameWindowSettings, RunOver, WhilePlaying, WindowSize, WindowSizeRefused,
 };
 pub use hooks::{Hook, HookFailure, HookRefused, HookSettings, LauncherHooks};
 pub use java::{JavaInfo, JavaProblem};
@@ -50,6 +51,7 @@ pub use settings::{Playtime, Settings, StartSettings, WindowSettings};
 pub use share::{LogShare, ShareError};
 pub use sources::{ContentSite, SitesHidden};
 pub use stored::{LastView, ParallelDownloadsSetting};
+pub use target::{Target, TargetRefused};
 pub use texts::TextsChange;
 pub use ui_log::{UiLevel, UiReport, UiSource};
 

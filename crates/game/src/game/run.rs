@@ -2,28 +2,29 @@ use std::future::Future;
 
 use launcher_install::{Instance, LaunchProfile};
 
-use super::{launch::Launch, Around, Game, GameEnd, GameExit, Player, QuickPlay};
+use super::{launch::Launch, Around, Game, GameEnd, GameExit, Player};
 use crate::{
     backups::BackupsMade,
     error::GameError,
     hooks::{Hook, Ran},
+    target::Target,
 };
 
 impl Game {
-    /// Starts the game of this instance and returns when it has ended. With `quick_play`, the game joins that server or opens that world instead of showing its title screen, when its version can. `on_window` is called once, when the game shows its window.
+    /// Starts the game of this instance and returns when it has ended. With a `target`, the game goes there instead of showing its title screen, when its version can. `on_window` is called once, when the game shows its window.
     pub async fn play(
         &self,
         instance: &Instance,
         profile: &LaunchProfile,
         player: Player,
-        quick_play: Option<QuickPlay<'_>>,
+        target: Option<&Target>,
         on_window: impl FnOnce(),
     ) -> Result<GameExit, GameError> {
         self.play_when(
             instance,
             profile,
             player,
-            quick_play,
+            target,
             || Ok(()),
             on_window,
             Around {
@@ -44,7 +45,7 @@ impl Game {
         instance: &Instance,
         profile: &LaunchProfile,
         player: Player,
-        quick_play: Option<QuickPlay<'_>>,
+        target: Option<&Target>,
         allowed: impl FnOnce() -> Result<(), GameError>,
         on_window: impl FnOnce(),
         around: Around<impl FnOnce() -> Before, impl FnOnce(Noted, bool) -> After>,
@@ -60,7 +61,7 @@ impl Game {
             return Ok(GameExit::stopped_early());
         }
         let noted = (around.before)().await;
-        let started = launch.spawn(player, quick_play).await?;
+        let started = launch.spawn(player, target).await?;
         let end = launch.follow(started, on_window).await?;
         let after = (around.after)(noted, end != GameEnd::Closed);
         tokio::pin!(after);

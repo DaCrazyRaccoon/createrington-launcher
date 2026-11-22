@@ -8,10 +8,9 @@ use launcher_install::{
     LoaderVersion, PackFilePreview,
 };
 use tauri::{AppHandle, State};
-use tauri_plugin_opener::OpenerExt;
 
 use super::site_of;
-use crate::error::{OpenFailure, ShellError};
+use crate::{error::OpenFailure, open};
 
 #[tauri::command]
 pub(crate) async fn instances_list(
@@ -31,10 +30,7 @@ pub(crate) async fn instance_folder_open(
 ) -> Result<(), OpenFailure> {
     let instance = instances.find(&instance).await?;
     let folder = instance.folder();
-    app.opener()
-        .open_path(folder.to_string_lossy(), None::<&str>)
-        .map_err(|error| ShellError::folder(folder.to_path_buf(), error))?;
-    Ok(())
+    Ok(open::folder(&app, folder.to_path_buf())?)
 }
 
 #[tauri::command]

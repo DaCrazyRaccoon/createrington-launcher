@@ -83,6 +83,26 @@ pub struct ContentUpdates {
     pub stale: bool,
 }
 
+/// A newer file of an installed entry's project, and the site it is on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct ContentUpdateRow {
+    pub source: ProjectSource,
+    #[serde(flatten)]
+    pub update: ContentUpdate,
+}
+
+/// What `content_updates_of_both` answers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct ContentUpdateRows {
+    pub updates: Vec<ContentUpdateRow>,
+    /// The answers of one site or of both are older than a day, or it did not answer.
+    pub stale: bool,
+}
+
 /// One page of a project's files that fit the instance's modpack, newest first, for the Versions tab of its detail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -718,6 +738,30 @@ impl<'a> ContentManager<'a> {
             })
             .collect();
         Ok(ContentUpdates { updates, stale })
+    }
+
+    /// `content_updates` of two sites, asked at the same time: the updates of `first` and then of `second`, each with its site.
+    pub async fn content_updates_of_both(
+        self,
+        first: &impl ContentSource,
+        second: &impl ContentSource,
+        refresh: bool,
+        level: ReleaseLevel,
+    ) -> Result<ContentUpdateRows, InstallError> {
+        let (from_first, from_second) = tokio::join!(
+            self.content_updates(first, refresh, level),
+            self.content_updates(second, refresh, level),
+        );
+        let mut rows = ContentUpdateRows::default();
+        for (source, answer) in [(first.site(), from_first?), (second.site(), from_second?)] {
+            rows.stale |= answer.stale;
+            let updates = answer.updates.into_iter();
+            rows.updates.extend(updates.map(|update| ContentUpdateRow {
+                source: source.clone(),
+                update,
+            }));
+        }
+        Ok(rows)
     }
 }
 

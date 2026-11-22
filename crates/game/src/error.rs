@@ -12,6 +12,7 @@ use crate::{
     jvm::{EnvironmentRefused, FlagRefused},
     share::ShareError,
     sources::SitesHidden,
+    target::TargetRefused,
 };
 
 /// Why the game did not start or could not be followed. The text is what the player reads.
@@ -37,6 +38,8 @@ pub enum GameError {
     Wait(#[source] io::Error),
     #[error("A world of this instance is still being changed. Play once it is done.")]
     WorldInUse,
+    #[error(transparent)]
+    Target(#[from] TargetRefused),
 }
 
 /// Why a setting was refused, was not stored or cannot be used. The text is what the player reads.
@@ -138,6 +141,8 @@ impl GameError {
             Self::Start(_) => GameFailureKind::Start,
             Self::Wait(_) => GameFailureKind::Wait,
             Self::WorldInUse => GameFailureKind::WorldInUse,
+            Self::Target(TargetRefused::Address(_)) => GameFailureKind::Address,
+            Self::Target(TargetRefused::World(_) | TargetRefused::Both) => GameFailureKind::World,
         }
     }
 }
@@ -283,6 +288,21 @@ mod tests {
                 "Java 17.0.15 is too old for this version of Minecraft, which asks for Java 21. Pick another in Options.",
             ]
         );
+    }
+
+    #[test]
+    fn a_refused_target_is_an_address_or_a_world_to_the_window() {
+        let both = GameFailure::from(GameError::from(TargetRefused::Both));
+        assert_eq!(both.kind, GameFailureKind::World);
+        assert_eq!(
+            both.message,
+            "The game joins a server or opens a world, not both."
+        );
+        let address = launcher_servers::ServerAddress::parse("a b").unwrap_err();
+        let address = GameFailure::from(GameError::from(TargetRefused::Address(address)));
+        assert_eq!(address.kind, GameFailureKind::Address);
+        assert_eq!(address.message, "This server address cannot be joined.");
+        assert_eq!(serde_json::to_value(address).unwrap()["kind"], "address");
     }
 
     #[test]

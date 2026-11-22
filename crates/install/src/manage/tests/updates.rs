@@ -137,6 +137,67 @@ async fn two_installed_files_of_one_project_each_get_their_own_answer() {
     assert_eq!(curseforge.asked().len(), 1);
 }
 
+#[tokio::test]
+async fn the_updates_of_both_sites_come_together_each_with_its_site() {
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("manage-updates-both").await;
+    let source = pack(&site);
+    installer.modpack().install(&source).await.unwrap();
+    let curseforge = FakeContent::new(ProjectSource::Curseforge)
+        .project("1011", "create", ContentKind::Mod)
+        .file(
+            &site,
+            "1011",
+            "7000",
+            "create-7.jar",
+            Some(b"create seven"),
+            &[],
+        );
+    let modrinth = FakeContent::new(ProjectSource::Modrinth);
+
+    let rows = installer
+        .manage()
+        .content_updates_of_both(&curseforge, &modrinth, false, ReleaseLevel::Release)
+        .await
+        .unwrap();
+    let offered: Vec<(&ProjectSource, &str, &str)> = rows
+        .updates
+        .iter()
+        .map(|row| {
+            (
+                &row.source,
+                row.update.path.as_str(),
+                row.update.newest.file_id.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        offered,
+        [(&ProjectSource::Curseforge, "mods/create.jar", "7000")]
+    );
+    assert!(!rows.stale);
+    let row = serde_json::to_value(&rows.updates[0]).unwrap();
+    assert_eq!(row["source"], "curseforge");
+    assert_eq!(row["path"], "mods/create.jar");
+    assert_eq!(row["fileId"], "7000");
+
+    let down = FakeContent::new(ProjectSource::Curseforge).down();
+    let rows = installer
+        .manage()
+        .content_updates_of_both(&modrinth, &down, false, ReleaseLevel::Beta)
+        .await
+        .unwrap();
+    assert!(
+        rows.stale,
+        "one site that does not answer makes the whole answer stale"
+    );
+    assert!(rows.updates.is_empty());
+}
+
 struct PackUpdate {
     installer: Installer,
     site: Site,

@@ -17,7 +17,7 @@ use tokio::{
 use super::{
     command_line::{arguments, java_args},
     log_files::open_log,
-    Game, GameEnd, Player, QuickPlay,
+    Game, GameEnd, Player,
 };
 use crate::{
     crash,
@@ -27,6 +27,7 @@ use crate::{
     jvm_settings::Jvm,
     memory,
     process_tree::ProcessTree,
+    target::Target,
 };
 
 const WINDOW_POLL: Duration = Duration::from_millis(500);
@@ -137,11 +138,11 @@ impl<'a> Launch<'a> {
     pub(super) async fn spawn(
         &self,
         player: Player,
-        quick_play: Option<QuickPlay<'_>>,
+        target: Option<&Target>,
     ) -> Result<Started, GameError> {
         let folder = self.instance.folder();
         let wrapper = hooks::words(Hook::Wrapper, &self.hooks.wrapper, &self.variables);
-        let headline = self.headline(&player, quick_play, &wrapper);
+        let headline = self.headline(&player, target, &wrapper);
         let (output, errors) = open_log(&self.log, &headline).await;
         let mut command = match wrapper.split_first() {
             Some((program, rest)) => {
@@ -158,7 +159,7 @@ impl<'a> Launch<'a> {
                 folder,
                 self.memory_mb,
                 &self.jvm.flags,
-                quick_play,
+                target,
                 &self.window,
             ))
             .envs(
@@ -246,15 +247,10 @@ impl<'a> Launch<'a> {
         Ok(self.read_end(status, stopped).await)
     }
 
-    fn headline(
-        &self,
-        player: &Player,
-        quick_play: Option<QuickPlay<'_>>,
-        wrapper: &[String],
-    ) -> String {
+    fn headline(&self, player: &Player, target: Option<&Target>, wrapper: &[String]) -> String {
         let values = &self.profile.values;
         let version = values.get("version_name").map_or("", String::as_str);
-        let joining = quick_play.map_or_else(String::new, |quick_play| format!(" {quick_play}"));
+        let joining = target.map_or_else(String::new, |target| format!(" {target}"));
         let through = match wrapper.is_empty() {
             true => String::new(),
             false => format!(" through {}", wrapper.join(" ")),

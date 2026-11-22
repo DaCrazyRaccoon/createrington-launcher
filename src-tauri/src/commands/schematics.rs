@@ -10,12 +10,8 @@ use launcher_schematics::{
 };
 use serde::Serialize;
 use tauri::{AppHandle, State};
-use tauri_plugin_opener::OpenerExt;
 
-use crate::{
-    error::{OpenFailure, ShellError},
-    schemes::schematic,
-};
+use crate::{error::OpenFailure, open, schemes::schematic};
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -234,10 +230,7 @@ pub(crate) async fn schematic_reveal(
 ) -> Result<(), OpenFailure> {
     let found = instances.find(&instance).await?;
     let path = schematics.file(&found, &file).await?;
-    app.opener()
-        .reveal_item_in_dir(&path)
-        .map_err(|error| ShellError::folder(path, error))?;
-    Ok(())
+    Ok(open::reveal(&app, path)?)
 }
 
 #[tauri::command]
@@ -248,8 +241,5 @@ pub(crate) async fn schematics_folder_open(
 ) -> Result<(), OpenFailure> {
     let found = instances.find(&instance).await?;
     let folder = Schematics::folder_made(&found).await?;
-    app.opener()
-        .open_path(folder.to_string_lossy(), None::<&str>)
-        .map_err(|error| ShellError::folder(folder, error))?;
-    Ok(())
+    Ok(open::folder(&app, folder)?)
 }

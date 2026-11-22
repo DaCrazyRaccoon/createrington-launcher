@@ -1,73 +1,65 @@
-use launcher_install::{InstanceId, Instances};
+use launcher_install::InstanceId;
 use launcher_saves::{Saves, SavesFailureKind};
-use tauri::{
-    http::{header, Response, StatusCode, Uri},
-    AppHandle, Manager, UriSchemeResponder, Url,
-};
+use tauri::{http::StatusCode, AppHandle, Manager};
 
-use super::{answer, SchemeRequest};
+use super::{instance_of, url, Params, Picture, PNG};
 
 pub(crate) const SCHEME: &str = "world";
-const BASE_URL: &str = if cfg!(windows) {
-    "http://world.localhost/"
-} else {
-    "world://localhost/"
-};
-const CACHE_CONTROL: &str = "private, max-age=31536000, immutable";
+const FOLDER: &str = "folder";
+const AT: &str = "at";
+
+#[derive(Debug, PartialEq, Eq)]
+struct Asked {
+    instance: InstanceId,
+    folder: String,
+}
+
+impl Asked {
+    fn read(mut params: Params) -> Result<Self, StatusCode> {
+        Ok(Self {
+            instance: params.instance()?,
+            folder: params.take(FOLDER)?,
+        })
+    }
+}
 
 pub(crate) fn icon_url(instance: &InstanceId, folder: &str, at: u64) -> String {
-    let params = [
-        ("instance", instance.to_string()),
-        ("folder", folder.to_owned()),
-        ("at", at.to_string()),
-    ];
-    Url::parse_with_params(BASE_URL, &params)
-        .map(String::from)
-        .unwrap_or_default()
+    url(SCHEME, instance, &[(FOLDER, folder), (AT, &at.to_string())])
 }
 
-pub(crate) fn serve(app: AppHandle, request: SchemeRequest, responder: UriSchemeResponder) {
-    tauri::async_runtime::spawn(async move {
-        let response = match bytes(&app, request.uri()).await {
-            Ok(bytes) => Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, "image/png")
-                .header(header::CACHE_CONTROL, CACHE_CONTROL)
-                .body(bytes),
-            Err(status) => Response::builder().status(status).body(Vec::new()),
-        };
-        answer(responder, response, "world icon");
-    });
-}
-
-async fn bytes(app: &AppHandle, uri: &Uri) -> Result<Vec<u8>, StatusCode> {
-    let url = Url::parse(&uri.to_string()).map_err(|_| StatusCode::BAD_REQUEST)?;
-    let mut instance = None;
-    let mut folder = None;
-    for (key, value) in url.query_pairs() {
-        match &*key {
-            "instance" => instance = Some(value.into_owned()),
-            "folder" => folder = Some(value.into_owned()),
-            _ => {}
-        }
-    }
-    let (Some(instance), Some(folder)) = (instance, folder) else {
-        return Err(StatusCode::BAD_REQUEST);
-    };
-    let id: InstanceId = instance.parse().map_err(|_| StatusCode::BAD_REQUEST)?;
-    let found = app
-        .state::<Instances>()
-        .find(&id)
-        .await
-        .map_err(|_| StatusCode::NOT_FOUND)?;
-    app.state::<Saves>()
-        .icon(&found, &folder)
-        .await
-        .map_err(|error| {
+pub(crate) async fn picture(app: AppHandle, params: Params) -> Result<Picture, StatusCode> {
+    let Asked { instance, folder } = Asked::read(params)?;
+    let found = instance_of(&app, &instance).await?;
+    let saves = app.state::<Saves>();
+    match saves.icon(&found, &folder).await {
+        Ok(icon) => Ok(Picture::new(icon, PNG)),
+        Err(error) => {
             log::debug!("no icon of the world {folder}: {error}");
-            match error.kind() {
+            Err(match error.kind() {
                 SavesFailureKind::UnknownWorld => StatusCode::NOT_FOUND,
                 _ => StatusCode::INTERNAL_SERVER_ERROR,
-            }
-        })
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::schemes::asked;
+
+    #[test]
+    fn the_url_of_an_icon_is_read_back_as_the_world_it_was_made_for() {
+        let instance: InstanceId = "rails".parse().unwrap();
+        let built = icon_url(&instance, "New World (1) & more?", 1_700_000_000);
+        assert_eq!(
+            Asked::read(asked(&built)),
+            Ok(Asked {
+                instance,
+                folder: "New World (1) & more?".to_owned(),
+            })
+        );
+        let folderless = asked(&url(SCHEME, &"rails".parse().unwrap(), &[]));
+        assert_eq!(Asked::read(folderless), Err(StatusCode::BAD_REQUEST));
+    }
 }

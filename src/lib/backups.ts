@@ -6,8 +6,6 @@ import type { LauncherValues } from "./generated/LauncherValues";
 
 export type { AutoBackupSettings, BackupsMade };
 
-const BACKING_UP_EVENT = "backing-up";
-
 export const BACKUPS_NAME = "Back up worlds when the game closes";
 export const BACKUPS_HINT =
   "Zips every world you played into the instance's backups folder";
@@ -55,7 +53,7 @@ export function onBackingUp(
   instance: string,
   listener: (worlds: number) => void,
 ): () => void {
-  return onEvent<BackingUp>(BACKING_UP_EVENT, (told) => {
+  return onEvent<BackingUp>("backing-up", (told) => {
     if (told.instance === instance) listener(told.worlds);
   });
 }

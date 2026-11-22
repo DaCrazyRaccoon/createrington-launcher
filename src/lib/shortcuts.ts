@@ -5,8 +5,6 @@ import { invoke } from "./invoke";
 
 export type { LaunchRequest };
 
-const LAUNCH_EVENT = "launch-request";
-
 export interface ShortcutTarget {
   server?: string;
   world?: string;
@@ -29,5 +27,5 @@ export function takeLaunchRequest(): Promise<LaunchRequest | null> {
 }
 
 export function onLaunchRequest(listener: () => void): () => void {
-  return onEvent<null>(LAUNCH_EVENT, () => listener());
+  return onEvent<null>("launch-request", () => listener());
 }
