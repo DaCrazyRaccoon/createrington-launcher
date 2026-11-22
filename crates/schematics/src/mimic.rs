@@ -4,9 +4,9 @@ use serde_json::Value;
 
 use crate::{
     assets::{self, Flattened},
-    obj,
+    facing::{quarter_turns, Facing},
+    mesh, obj,
     structure::Material,
-    struts::{self, mesh, Facing},
 };
 
 const MORE_GIRDER: &str = "createmoregirder";
@@ -127,7 +127,7 @@ pub(crate) fn painted(
 ) -> Vec<obj::Group> {
     let mut groups: Vec<obj::Group> = Vec::new();
     for piece in pieces {
-        let Some(boxes) = struts::boxes_of(&piece.model, models, piece.every_face) else {
+        let Some(boxes) = mesh::boxes_of(&piece.model, models, piece.every_face) else {
             continue;
         };
         for quad in &boxes.quads {
@@ -163,10 +163,10 @@ pub(crate) fn painted(
 
 fn turned_about_the_middle(at: [f32; 3], x: f32, y: f32) -> [f32; 3] {
     let [mut px, mut py, mut pz] = at.map(|value| value - 0.5);
-    for _ in 0..struts::quarter_turns(x) {
+    for _ in 0..quarter_turns(x) {
         (py, pz) = (pz, -py);
     }
-    for _ in 0..struts::quarter_turns(y) {
+    for _ in 0..quarter_turns(y) {
         (px, pz) = (-pz, px);
     }
     [px + 0.5, py + 0.5, pz + 0.5]

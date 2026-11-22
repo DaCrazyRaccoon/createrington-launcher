@@ -1,4 +1,4 @@
-use super::mesh::{
+use crate::mesh::{
     self, cross, dot, is_same_place, is_within, minus, ring_normal, unit, Corner, EPSILON,
 };
 

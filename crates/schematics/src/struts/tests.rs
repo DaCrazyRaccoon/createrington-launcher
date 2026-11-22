@@ -1,6 +1,7 @@
 use serde_json::json;
 
 use super::*;
+use crate::mesh::boxes_of;
 
 const TRUSS_STRUT: &str = "createmoregirder:andesite_truss_strut";
 const SEGMENT: &str = "createmoregirder:block/andesite_truss_strut/strut";

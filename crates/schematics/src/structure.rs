@@ -9,8 +9,9 @@ use launcher_nbt::{NbtError, BYTE, COMPOUND, DOUBLE, FLOAT, INT, INT_ARRAY, LIST
 use serde::Serialize;
 
 use crate::{
+    facing::Facing,
     girders::Girder,
-    struts::{self, Beam, Facing, Peer, Strut},
+    struts::{self, Beam, Peer, Strut},
 };
 
 mod entities;

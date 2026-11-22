@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::{
+    facing::Facing,
     pose::Pose,
     structure::{State, Structure, MATERIAL},
-    struts::Facing,
 };
 
 const MORE_GIRDER: &str = "createmoregirder";
