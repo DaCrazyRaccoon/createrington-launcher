@@ -77,17 +77,17 @@ function start({
   const onGone = vi.fn(() => Promise.resolve());
   const rendered = renderHookWith(
     () =>
-      useMainAction(
-        instance(),
+      useMainAction({
+        instance: instance(),
         ours,
         membership,
-        true,
-        () => undefined,
+        askApp: true,
+        onRefused: () => undefined,
         onGone,
         onFinished,
-        () => undefined,
-        () => undefined,
-      ),
+        onBackedUp: () => undefined,
+        onDescribed: () => undefined,
+      }),
     {
       install_status: IDLE_STATUS,
       game_status: false,

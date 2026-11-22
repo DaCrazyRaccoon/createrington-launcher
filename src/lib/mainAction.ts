@@ -1,8 +1,17 @@
-import { isMember, type Membership, type Profile } from "./auth";
+import {
+  isMember,
+  type AuthFailure,
+  type Membership,
+  type Profile,
+} from "./auth";
 import type { Crash } from "./crash";
 import type { CurseforgeAccess } from "./curseforge";
+import { isFailure, retryAtOf } from "./failure";
+import type { GameFailure } from "./game";
 import type { HookFailure } from "./hooks";
 import type {
+  InstallFailure,
+  InstallOutcome,
   InstallStatus,
   ManualFile,
   PackAction,
@@ -28,6 +37,20 @@ export type Activity =
     }
   | { status: "playing"; joined: boolean; backingUp: boolean };
 
+export const IDLE: Activity = { status: "idle" };
+
+export function installing(
+  purpose: Purpose | null,
+  joined: boolean,
+  current: InstallStatus | null = null,
+): Activity {
+  return { status: "installing", purpose, current, joined, watchedMs: 0 };
+}
+
+export function playing(joined: boolean): Activity {
+  return { status: "playing", joined, backingUp: false };
+}
+
 export type Retry = "action" | "release" | "repair" | "remove" | "check";
 
 export type OpenIntent = "open" | "run" | "install";
@@ -52,6 +75,93 @@ export type Outcome =
       manual: ManualFile[];
       retryAt: number | null;
     };
+
+export type Ran = Exclude<Finished["purpose"], "check">;
+
+export function replacedNames(outcome: InstallOutcome): string[] {
+  return outcome.replaced.map((replaced) => replaced.name);
+}
+
+export function finishedOf(
+  purpose: Ran,
+  outcome: InstallOutcome | null,
+  state: PackState | null,
+): Finished | null {
+  if (outcome === null) return { purpose, version: null, replaced: [] };
+  if (state === null) return null;
+  return {
+    purpose,
+    version: state.installed,
+    replaced: replacedNames(outcome),
+  };
+}
+
+export interface AfterFailure {
+  activity: Activity | null;
+  outcome: Outcome | null;
+  refused: AuthFailure | null;
+}
+
+const UNKNOWN_FAILURES: Record<Retry, string> = {
+  action: "The game could not be started.",
+  release: "The release could not be installed.",
+  repair: "The game files could not be checked.",
+  remove: "The instance could not be removed.",
+  check: "The instance could not be checked.",
+};
+
+function manualFilesOf(error: unknown): ManualFile[] {
+  return isFailure<InstallFailure>(error) && error.kind === "manual-files"
+    ? (error.manual ?? [])
+    : [];
+}
+
+export function afterFailure(
+  error: unknown,
+  retry: Retry,
+  now = Date.now(),
+): AfterFailure {
+  const started = retry !== "check";
+  const rests: AfterFailure = {
+    activity: started ? IDLE : null,
+    outcome: null,
+    refused: null,
+  };
+  const known = isFailure<GameFailure>(error) ? error : null;
+  if (known?.kind === "unknown-instance") return rests;
+  if (started && known?.kind === "cancelled") return rests;
+  if (started && known?.kind === "in-progress") {
+    return { ...rests, activity: installing(null, true) };
+  }
+  if (started && known?.kind === "already-running") {
+    return { ...rests, activity: playing(true) };
+  }
+  if (known?.kind === "signed-out") {
+    return {
+      ...rests,
+      refused: { kind: "session-expired", message: known.message },
+    };
+  }
+  if (known?.kind === "hook" && known.hook) {
+    return { ...rests, outcome: { kind: "hook", failure: known.hook } };
+  }
+  const removedInPart = known?.kind === "remove";
+  return {
+    ...rests,
+    outcome: {
+      kind: "failed",
+      message: known?.message ?? UNKNOWN_FAILURES[retry],
+      retry: retry === "remove" && !removedInPart ? "check" : retry,
+      manual: manualFilesOf(error),
+      retryAt: retryAtOf(error, now),
+    },
+  };
+}
+
+export function retryOf(outcome: Outcome | null): Retry | null {
+  if (outcome?.kind === "hook") return "action";
+  return outcome?.kind === "failed" ? outcome.retry : null;
+}
 
 export interface InstallProgress extends ProgressSnapshot {
   label: string;
