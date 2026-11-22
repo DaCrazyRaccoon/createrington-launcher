@@ -20,7 +20,7 @@ pub struct InstalledContent {
 
 /// The newest file of a project that fits a target, when it is not the installed one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct NewestFile {
     pub project_id: String,

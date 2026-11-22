@@ -72,7 +72,7 @@ pub(crate) fn folder_of(path: &str) -> Option<PackFolder> {
 
 /// Where content a player added through the launcher comes from, with the IDs to look it up again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(
     tag = "source",
     rename_all = "lowercase",
@@ -346,7 +346,7 @@ pub enum EntryKind {
 
 /// One mod, resource pack or shader an instance holds, as its folder has it right now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentEntry {
     pub folder: PackFolder,
@@ -363,7 +363,7 @@ pub struct ContentEntry {
 
 /// One entry of the instance as the window shows it: the entry itself, and what the app, the cache and the file say about it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentItem {
     #[serde(flatten)]

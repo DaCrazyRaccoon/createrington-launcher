@@ -199,7 +199,7 @@ pub(crate) fn text_in_effect<'a>(
 
 /// The typed settings the player changed, in the launcher's settings or in an instance's: each text as typed, and whether a game gets it. A field left out keeps what is stored.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct TextsChange {
     /// JVM flags, refused when one of them is the launcher's to set.

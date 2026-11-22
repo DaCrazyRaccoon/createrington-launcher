@@ -30,7 +30,6 @@ bindings = [
   "launcher-schematics/bindings",
   "launcher-screenshots/bindings",
   "launcher-servers/bindings",
-  "launcher-shortcuts/bindings",
 ]
 
 [build-dependencies]

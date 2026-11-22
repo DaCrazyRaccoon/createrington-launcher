@@ -66,7 +66,7 @@ pub struct RemovePlan {
 
 /// A newer file of an installed entry's project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentUpdate {
     pub path: String,

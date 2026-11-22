@@ -77,7 +77,6 @@ pub enum KeyError {
 
 /// What a `KeyError` is to the window, which branches on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum KeyFailureKind {
     Malformed,
@@ -101,7 +100,6 @@ impl KeyError {
 
 /// What the UI receives when a key command fails. Carries no key and no raw response.
 #[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct KeyFailure {
     pub kind: KeyFailureKind,
     pub message: String,

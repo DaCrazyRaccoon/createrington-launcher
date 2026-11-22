@@ -13,7 +13,7 @@ macro_rules! plain_settings {
     )*) => {
         /// The launcher settings the window shows exactly as they are stored, each declared once in `plain_settings!` with its type and its default. The file holds the ones the player chose, the window gets them all.
         #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-        #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+        #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
         #[serde(rename_all = "camelCase", default)]
         pub struct Preferences {
             $(
@@ -32,7 +32,7 @@ macro_rules! plain_settings {
 
         /// The ones of `Preferences` the player changed. A field left out keeps what is stored.
         #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-        #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+        #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
         #[serde(rename_all = "camelCase")]
         pub struct PreferencesChange {
             $(

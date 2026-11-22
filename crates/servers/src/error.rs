@@ -21,7 +21,6 @@ pub enum ServersError {
 
 /// What a `ServersError` is to the window, which branches on it: its own reasons, or the kind of the install trouble underneath.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum ServersFailureKind {
     Store,
@@ -46,7 +45,6 @@ impl ServersError {
 
 /// What the UI receives when a request about servers fails. Carries no path.
 #[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct ServersFailure {
     pub kind: ServersFailureKind,
     pub message: String,

@@ -33,7 +33,7 @@ const UNNAMED: &str = "screenshot";
 
 /// One screenshot of an instance, as the page lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Screenshot {
     /// The file name, which tells the screenshots of one instance apart.

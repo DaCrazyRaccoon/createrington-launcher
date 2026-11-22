@@ -108,7 +108,7 @@ pub struct PlannedDependency {
 
 /// What a plan does about one dependency.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(
     tag = "state",
     rename_all = "kebab-case",

@@ -59,7 +59,7 @@ impl GameMode {
 
 /// One world of an instance, as the page lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct World {
     /// The folder under `saves`, which tells the worlds of one instance apart and which the game opens it by.
