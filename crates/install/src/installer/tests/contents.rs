@@ -42,14 +42,31 @@ logoFile = "logo.png"
 displayURL = "https://example.com/handmade"
 "#;
 
-#[tokio::test]
-async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
+struct Named {
+    installers: Installers,
+    root: Scratch,
+    source: FakeSource,
+    instance: Instance,
+    sodium: Project,
+    asked_before: usize,
+}
+
+async fn listed(installers: &Installers, named: &Named, refresh: bool) -> crate::Contents {
+    installers
+        .of(&named.instance)
+        .listing()
+        .contents(&named.source, &no_site(), &no_site(), refresh)
+        .await
+        .unwrap()
+}
+
+async fn pack_with_a_handmade_mod_and_an_added_one(test: &str) -> Named {
     let InstallersSetup {
         installers,
         site,
         root,
         ..
-    } = installers("installer-contents-named").await;
+    } = installers(test).await;
     let source = pack(&site);
     let instance = first_instance(&root).await;
     installers
@@ -69,16 +86,17 @@ async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
     .unwrap();
     std::fs::write(folder.join("mods/sodium.jar"), b"sodium").unwrap();
     let sodium = Project {
-        source: ProjectSource::Modrinth,
-        id: "AANobbMI".into(),
-        slug: "sodium".into(),
-        kind: ContentKind::Mod,
         name: "Sodium".into(),
         summary: Some("Fast".into()),
         author: Some("jellysquid3".into()),
         icon_url: Some("https://cdn.modrinth.com/sodium.png".into()),
         url: "https://modrinth.com/mod/sodium".into(),
-        latest_files: Vec::new(),
+        ..project(
+            ProjectSource::Modrinth,
+            "AANobbMI",
+            "sodium",
+            ContentKind::Mod,
+        )
     };
     content::write_added(
         folder,
@@ -100,17 +118,24 @@ async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
     .await
     .unwrap();
     installers.shared.cache.remember(vec![sodium.clone()]).await;
-    let before = asked(&source);
+    let asked_before = asked(&source);
+    Named {
+        installers,
+        root,
+        source,
+        instance,
+        sodium,
+        asked_before,
+    }
+}
 
-    let contents = installers
-        .of(&instance)
-        .listing()
-        .contents(&source, &no_site(), &no_site(), false)
-        .await
-        .unwrap()
-        .items;
+#[tokio::test]
+async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
+    let named = pack_with_a_handmade_mod_and_an_added_one("installer-contents-named").await;
 
-    assert_eq!(asked(&source), before);
+    let contents = listed(&named.installers, &named, false).await.items;
+
+    assert_eq!(asked(&named.source), named.asked_before);
     let titles: Vec<_> = contents
         .iter()
         .map(|item| (item.entry.path.as_str(), item.title.as_str()))
@@ -150,87 +175,73 @@ async fn contents_are_named_by_the_cache_the_app_and_the_files_themselves() {
     let sodium_item = &contents[3];
     assert_eq!(sodium_item.author.as_deref(), Some("jellysquid3"));
     assert_eq!(sodium_item.summary.as_deref(), Some("Fast"));
-    assert_eq!(sodium_item.icon_url, sodium.icon_url);
+    assert_eq!(sodium_item.icon_url, named.sodium.icon_url);
     assert!(matches!(
         sodium_item.entry.origin,
         ContentOrigin::Added { .. }
     ));
+}
 
+#[tokio::test]
+async fn contents_an_empty_cache_cannot_name_are_asked_for_once() {
+    let named = pack_with_a_handmade_mod_and_an_added_one("installer-contents-empty-cache").await;
     let fresh = Installers::with(fresh_shared(
-        &root,
-        Instances::new(&root, Channel::Dev),
+        &named.root,
+        Instances::new(&named.root, Channel::Dev),
         ProjectCache::in_memory().unwrap(),
     ));
-    let contents = fresh
-        .of(&instance)
-        .listing()
-        .contents(&source, &no_site(), &no_site(), false)
-        .await
-        .unwrap();
-    assert_eq!(asked(&source), before + 1);
+
+    let contents = listed(&fresh, &named, false).await;
+
+    assert_eq!(asked(&named.source), named.asked_before + 1);
     assert!(!contents.stale);
     assert_eq!(contents.items[0].title, "Project create.jar");
     assert_eq!(contents.items[3].title, "sodium");
-    fresh
-        .of(&instance)
-        .listing()
-        .contents(&source, &no_site(), &no_site(), false)
-        .await
-        .unwrap();
-    assert_eq!(asked(&source), before + 1);
+    listed(&fresh, &named, false).await;
+    assert_eq!(asked(&named.source), named.asked_before + 1);
+}
 
+#[tokio::test]
+async fn contents_named_too_long_ago_say_so_until_a_refresh_asks_the_app() {
+    let named = pack_with_a_handmade_mod_and_an_added_one("installer-contents-stale").await;
+    let installers = &named.installers;
     installers
         .shared
         .cache
         .backdate(PROJECTS_FRESH_FOR_SECS + 1)
         .await;
-    let contents = installers
-        .of(&instance)
-        .listing()
-        .contents(&source, &no_site(), &no_site(), false)
-        .await
-        .unwrap();
-    assert_eq!(asked(&source), before + 1);
+
+    let contents = listed(installers, &named, false).await;
+    assert_eq!(asked(&named.source), named.asked_before);
     assert!(contents.stale);
     assert_eq!(contents.items[0].title, "Project create.jar");
-    let contents = installers
-        .of(&instance)
-        .listing()
-        .contents(&source, &no_site(), &no_site(), true)
-        .await
-        .unwrap();
-    assert_eq!(asked(&source), before + 2);
-    assert!(!contents.stale);
-    let contents = installers
-        .of(&instance)
-        .listing()
-        .contents(&source, &no_site(), &no_site(), false)
-        .await
-        .unwrap();
-    assert_eq!(asked(&source), before + 2);
+
+    let contents = listed(installers, &named, true).await;
+    assert_eq!(asked(&named.source), named.asked_before + 1);
     assert!(!contents.stale);
 
-    unreachable(&source, true);
-    installers
+    let contents = listed(installers, &named, false).await;
+    assert_eq!(asked(&named.source), named.asked_before + 1);
+    assert!(!contents.stale);
+}
+
+#[tokio::test]
+async fn a_refresh_the_app_does_not_answer_keeps_the_names_and_is_not_tried_again_at_once() {
+    let named = pack_with_a_handmade_mod_and_an_added_one("installer-contents-unanswered").await;
+    unreachable(&named.source, true);
+    named
+        .installers
         .shared
         .cache
         .backdate(PROJECTS_FRESH_FOR_SECS + 1)
         .await;
-    let next_run = another_run(&installers, &root);
-    let contents = next_run
-        .of(&instance)
-        .listing()
-        .contents(&source, &no_site(), &no_site(), true)
-        .await
-        .unwrap();
-    assert_eq!(asked(&source), before + 3);
+    let next_run = another_run(&named.installers, &named.root);
+
+    let contents = listed(&next_run, &named, true).await;
+
+    assert_eq!(asked(&named.source), named.asked_before + 1);
     assert!(!contents.stale);
     assert_eq!(contents.items[0].title, "Project create.jar");
-    next_run
-        .of(&instance)
-        .listing()
-        .contents(&source, &no_site(), &no_site(), true)
-        .await
-        .unwrap();
-    assert_eq!(asked(&source), before + 3);
+    listed(&next_run, &named, true).await;
+    assert_eq!(asked(&named.source), named.asked_before + 1);
 }

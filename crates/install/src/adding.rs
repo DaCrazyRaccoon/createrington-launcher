@@ -769,3 +769,6 @@ async fn latest_fitting_files(
     }
     Ok(found)
 }
+
+#[cfg(test)]
+mod tests;

@@ -4,35 +4,35 @@ use super::*;
 use crate::{
     content::Identified,
     inspect::{FileInfo, INSPECTOR_VERSION},
+    testing::{self, dependencies_on, project},
 };
 
 fn create() -> Project {
     Project {
-        source: ProjectSource::Curseforge,
-        id: "328085".into(),
-        slug: "create".into(),
-        kind: ContentKind::Mod,
         name: "Create".into(),
         summary: Some("Building Tools and Aesthetic Technology".into()),
         author: Some("simibubi".into()),
         icon_url: Some("https://media.forgecdn.net/avatars/create.png".into()),
         url: "https://www.curseforge.com/minecraft/mc-mods/create".into(),
-        latest_files: Vec::new(),
+        ..project(
+            ProjectSource::Curseforge,
+            "328085",
+            "create",
+            ContentKind::Mod,
+        )
     }
 }
 
 fn sodium() -> Project {
     Project {
-        source: ProjectSource::Modrinth,
-        id: "AANobbMI".into(),
-        slug: "sodium".into(),
-        kind: ContentKind::Mod,
         name: "Sodium".into(),
-        summary: None,
-        author: None,
-        icon_url: None,
         url: "https://modrinth.com/mod/sodium".into(),
-        latest_files: Vec::new(),
+        ..project(
+            ProjectSource::Modrinth,
+            "AANobbMI",
+            "sodium",
+            ContentKind::Mod,
+        )
     }
 }
 
@@ -446,33 +446,19 @@ async fn what_the_app_said_about_each_pack_file_is_kept_with_or_without_a_projec
 
 fn content_file(id: &str, dependencies: Vec<(&str, bool)>) -> ContentFile {
     ContentFile {
-        source: ProjectSource::Modrinth,
-        project_id: "AANobbMI".into(),
-        id: id.into(),
-        file_name: format!("{id}.jar"),
         size: 1,
-        sha1: String::new(),
-        page_url: String::new(),
         download: launcher_api::ContentDownload {
             served_by: launcher_api::PackFileSource::Modrinth,
             url: None,
         },
         display_name: id.into(),
-        version: None,
-        release_type: launcher_api::ReleaseType::Release,
-        published_at: None,
-        game_versions: Vec::new(),
-        loaders: Vec::new(),
-        dependencies: dependencies
-            .into_iter()
-            .map(|(project_id, required)| ContentDependency {
-                source: ProjectSource::Modrinth,
-                project_id: project_id.into(),
-                required,
-            })
-            .collect(),
-        downloads: None,
-        changelog: None,
+        dependencies: dependencies_on(&ProjectSource::Modrinth, &dependencies),
+        ..testing::content_file(
+            ProjectSource::Modrinth,
+            "AANobbMI",
+            id,
+            &format!("{id}.jar"),
+        )
     }
 }
 

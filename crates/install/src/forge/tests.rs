@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use launcher_testing::Scratch;
+use launcher_testing::{until, Scratch};
 use serde_json::{json, Value};
 
 use super::*;
@@ -540,6 +540,26 @@ async fn processors_count_as_files_while_they_run() {
     assert_eq!(files(), (2, 2));
 }
 
+#[cfg(windows)]
+fn is_any_process_in(folder: &Path) -> bool {
+    let aside = folder.with_extension("aside");
+    if std::fs::rename(folder, &aside).is_err() {
+        return true;
+    }
+    std::fs::rename(&aside, folder).unwrap();
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn is_any_process_in(folder: &Path) -> bool {
+    let folder = folder.canonicalize().unwrap();
+    std::fs::read_dir("/proc")
+        .unwrap()
+        .flatten()
+        .any(|process| std::fs::read_link(process.path().join("cwd")).is_ok_and(|at| at == folder))
+}
+
+#[cfg(any(windows, target_os = "linux"))]
 #[tokio::test]
 async fn processor_is_ended_when_the_install_is_dropped() {
     let waits = json!([{"jar": TOOL, "classpath": [TOOL], "args": [
@@ -553,12 +573,20 @@ async fn processor_is_ended_when_the_install_is_dropped() {
         }
     });
 
+    let work = setup.shared.join("neoforge").join(VERSION).join(WORK_DIR);
+    let mut install = Box::pin(setup.install(&progress));
+
     tokio::select! {
-        result = setup.install(&progress) => panic!("the processor must wait: {result:?}"),
+        result = &mut install => panic!("the processor must wait: {result:?}"),
         started = started => started.expect("the processor must start"),
     }
+    assert!(
+        is_any_process_in(&work),
+        "a processor that waits is seen in its folder"
+    );
+    drop(install);
+    until("the processor ended", || !is_any_process_in(&work)).await;
     std::fs::write(setup.shared.join("go"), b"").unwrap();
-    tokio::time::sleep(Duration::from_millis(500)).await;
 
     assert!(!setup.shared.join(PATCHED).exists());
     assert!(!setup.marker().exists());

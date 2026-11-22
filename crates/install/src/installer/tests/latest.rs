@@ -162,14 +162,14 @@ async fn a_release_prepared_meanwhile_shows_once_the_last_answer_is_old() {
         site,
         root,
         ..
-    } = installers_remembering("installer-latest-renewed", Duration::from_millis(500)).await;
+    } = installers_remembering("installer-latest-renewed", Duration::from_secs(60)).await;
     let installer = installers.new_for(&first_instance(&root).await);
     let source = pack(&site);
     let before = installer.versions().pack_state(&source).await.unwrap();
     let source = released_as(source, "9.9.9", 9_099_999);
 
     let meanwhile = installer.versions().pack_state(&source).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    installers.shared.latest.age(Duration::from_secs(60));
     let after = installer.versions().pack_state(&source).await.unwrap();
 
     assert_eq!(meanwhile.latest, before.latest);

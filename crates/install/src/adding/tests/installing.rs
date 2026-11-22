@@ -1,144 +1,13 @@
 use super::*;
 
 #[tokio::test]
-async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_fitting_file() {
-    let InstallerSetup {
+async fn a_project_plans_its_newest_fitting_file() {
+    let Search {
         installer,
-        site,
-        root: _root,
-        ..
-    } = installer("manage-search").await;
-    let source = pack(&site);
-    installer.modpack().install(&source).await.unwrap();
-    let modrinth = FakeContent::new(ProjectSource::Modrinth)
-        .project("sodium", "sodium", ContentKind::Mod)
-        .project("create-m", "create", ContentKind::Mod)
-        .project("lithium", "lithium", ContentKind::Mod)
-        .project("nofile", "nofile", ContentKind::Mod)
-        .project("textures", "textures", ContentKind::Resourcepack)
-        .project("prickle", "prickle", ContentKind::Mod)
-        .project("iris", "iris", ContentKind::Mod)
-        .file(
-            &site,
-            "sodium",
-            "sodium-v2",
-            "sodium-2.jar",
-            Some(&jar("sodium")),
-            &[("lithium", true), ("prickle", true), ("iris", false)],
-        )
-        .file(
-            &site,
-            "prickle",
-            "prickle-v1",
-            "prickle.jar",
-            Some(&jar("prickle")),
-            &[],
-        )
-        .file(
-            &site,
-            "iris",
-            "iris-v1",
-            "iris.jar",
-            Some(&jar("iris")),
-            &[],
-        )
-        .file(
-            &site,
-            "sodium",
-            "sodium-v1",
-            "sodium-1.jar",
-            Some(&jar("sodium")),
-            &[],
-        )
-        .file(
-            &site,
-            "lithium",
-            "lithium-v1",
-            "lithium.jar",
-            Some(&jar("lithium")),
-            &[],
-        )
-        .beta("prickle-v1");
-    installer
-        .adding()
-        .content_install(&modrinth, "lithium-v1", &[])
-        .await
-        .unwrap();
-
-    let page = ContentPage { page: 0, limit: 20 };
-    let mods = installer
-        .manage()
-        .content_search(
-            &modrinth,
-            ContentKind::Mod,
-            "",
-            ContentFilters::default(),
-            page,
-        )
-        .await
-        .unwrap();
-
-    let marks: Vec<(String, Option<(String, bool)>)> = mods
-        .projects
-        .iter()
-        .map(|hit| {
-            (
-                hit.hit.project.id.clone(),
-                hit.installed
-                    .as_ref()
-                    .map(|installed| (installed.path.clone(), installed.custom)),
-            )
-        })
-        .collect();
-    assert_eq!(
-        marks,
-        [
-            ("sodium".to_owned(), None),
-            (
-                "create-m".to_owned(),
-                Some(("mods/create.jar".to_owned(), false))
-            ),
-            (
-                "lithium".to_owned(),
-                Some(("mods/lithium.jar".to_owned(), true))
-            ),
-            ("nofile".to_owned(), None),
-            ("prickle".to_owned(), None),
-            ("iris".to_owned(), None),
-        ]
-    );
-    assert_eq!(mods.pagination.total, 6);
-    assert_eq!(
-        installer
-            .manage()
-            .content_count(&modrinth, ContentKind::Mod, "", ContentFilters::default())
-            .await
-            .unwrap(),
-        6
-    );
-    assert_eq!(mods.target.minecraft_version.as_deref(), Some("1.21.1"));
-    assert_eq!(mods.target.loader, Some(ContentLoader::Neoforge));
-
-    let packs = installer
-        .manage()
-        .content_search(
-            &modrinth,
-            ContentKind::Resourcepack,
-            "faith",
-            ContentFilters {
-                categories: vec!["vanilla-like".into()],
-                ..ContentFilters::default()
-            },
-            page,
-        )
-        .await
-        .unwrap();
-    assert_eq!(packs.projects.len(), 1);
-    assert_eq!(packs.target.loader, None, "only a mod needs the loader");
-    assert_eq!(
-        modrinth.asked().last().unwrap(),
-        "search \"faith\" resourcepack for Some(\"1.21.1\") None page 0 in [\"vanilla-like\"]"
-    );
+        modrinth,
+        _site,
+        _root,
+    } = mods_to_search("manage-plan-newest").await;
 
     let plan = installer
         .adding()
@@ -169,6 +38,16 @@ async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_f
         missing,
         Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
     ));
+}
+
+#[tokio::test]
+async fn an_update_brings_the_required_dependency_that_is_missing() {
+    let Search {
+        installer,
+        modrinth,
+        _site,
+        _root,
+    } = mods_to_search("manage-update-dependency").await;
 
     let updated = installer
         .adding()
@@ -184,78 +63,14 @@ async fn a_search_marks_what_the_instance_holds_and_a_project_plans_its_newest_f
 }
 
 #[tokio::test]
-async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependencies_and_their_records(
-) {
-    let InstallerSetup {
+async fn a_plan_tells_what_is_present_what_installs_and_what_cannot() {
+    let Adding {
         installer,
-        site,
-        root,
+        modrinth,
+        _site,
+        _root,
         ..
-    } = installer("manage-add").await;
-    let source = pack(&site);
-    installer.modpack().install(&source).await.unwrap();
-    let instance = root.join("instances/dev");
-    let modrinth = FakeContent::new(ProjectSource::Modrinth)
-        .project("sodium", "sodium", ContentKind::Mod)
-        .project("lithium", "lithium", ContentKind::Mod)
-        .project("iris", "iris", ContentKind::Mod)
-        .project("create-m", "create", ContentKind::Mod)
-        .project("blocked", "blocked", ContentKind::Mod)
-        .project("unfit", "unfit", ContentKind::Mod)
-        .project("twin", "twin", ContentKind::Mod)
-        .project(
-            "pack-kind",
-            "a-modpack",
-            ContentKind::Other("modpack".into()),
-        )
-        .file(
-            &site,
-            "sodium",
-            "sodium-v1",
-            "sodium.jar",
-            Some(&jar("sodium")),
-            &[
-                ("lithium", true),
-                ("iris", false),
-                ("create-m", true),
-                ("blocked", true),
-                ("unfit", true),
-                ("nowhere", true),
-            ],
-        )
-        .file(
-            &site,
-            "lithium",
-            "lithium-v1",
-            "lithium.jar",
-            Some(&jar("lithium")),
-            &[("iris", true)],
-        )
-        .file(
-            &site,
-            "iris",
-            "iris-v1",
-            "iris.jar",
-            Some(&jar("iris")),
-            &[],
-        )
-        .file(&site, "blocked", "blocked-v1", "blocked.jar", None, &[])
-        .file(
-            &site,
-            "twin",
-            "twin-v1",
-            "twin.jar",
-            Some(&jar("lithium")),
-            &[],
-        )
-        .file(
-            &site,
-            "pack-kind",
-            "pack-v1",
-            "pack.mrpack",
-            Some(b"zip"),
-            &[],
-        );
+    } = mods_to_add("manage-add-plan").await;
 
     let plan = installer
         .adding()
@@ -305,12 +120,19 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
         missing,
         Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
     ));
+}
 
-    let installed = installer
-        .adding()
-        .content_install(&modrinth, "sodium-v1", &["lithium".to_owned()])
-        .await
-        .unwrap();
+#[tokio::test]
+async fn an_install_brings_the_chosen_dependencies_and_their_records() {
+    let Adding {
+        installer,
+        modrinth,
+        instance,
+        _site,
+        _root,
+    } = mods_to_add("manage-add").await;
+
+    let installed = sodium_with_lithium(&installer, &modrinth).await;
 
     assert_eq!(installed.installed, ["mods/sodium.jar", "mods/lithium.jar"]);
     assert!(installed.skipped.is_empty());
@@ -371,6 +193,18 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
         }])
         .await;
     assert_eq!(cached.len(), 1);
+}
+
+#[tokio::test]
+async fn a_plan_for_a_file_that_is_installed_says_what_it_replaces() {
+    let Adding {
+        installer,
+        modrinth,
+        _site,
+        _root,
+        ..
+    } = mods_to_add("manage-add-again").await;
+    sodium_with_lithium(&installer, &modrinth).await;
 
     let again = installer
         .adding()
@@ -382,6 +216,18 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
         &again.dependencies[0].state,
         DependencyState::Present { path } if path == "mods/lithium.jar"
     ));
+}
+
+#[tokio::test]
+async fn a_file_the_instance_holds_under_another_name_is_left_out_and_is_no_download() {
+    let Adding {
+        installer,
+        modrinth,
+        instance,
+        _site,
+        _root,
+    } = mods_to_add("manage-add-twin").await;
+    sodium_with_lithium(&installer, &modrinth).await;
 
     let installed = installer
         .adding()
@@ -397,6 +243,17 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
         !downloaded.iter().any(|entry| entry.item.file == "twin.jar"),
         "a file that was left out is no download"
     );
+}
+
+#[tokio::test]
+async fn a_file_nobody_serves_is_refused_with_its_name_and_page() {
+    let Adding {
+        installer,
+        modrinth,
+        _site,
+        _root,
+        ..
+    } = mods_to_add("manage-add-blocked").await;
 
     let refused = installer
         .adding()
@@ -406,69 +263,6 @@ async fn a_plan_tells_what_is_present_and_the_install_brings_the_chosen_dependen
         refused,
         Err(InstallError::ContentManual { name, page_url }) if name == "blocked.jar" && page_url.ends_with("/blocked-v1")
     ));
-
-    installer
-        .adding()
-        .content_install(&modrinth, "iris-v1", &[])
-        .await
-        .unwrap();
-    let remove = installer
-        .manage()
-        .content_remove_plan("mods/lithium.jar")
-        .await
-        .unwrap();
-    assert_eq!(remove.needed_by, ["mods/sodium.jar"]);
-    assert_eq!(remove.only_needed, ["mods/iris.jar"]);
-    let remove = installer
-        .manage()
-        .content_remove_plan("mods/sodium.jar")
-        .await
-        .unwrap();
-    assert!(remove.needed_by.is_empty());
-    assert_eq!(remove.only_needed, ["mods/lithium.jar"]);
-    let remove = installer
-        .manage()
-        .content_remove_plan("mods/iris.jar")
-        .await
-        .unwrap();
-    assert_eq!(
-        remove.needed_by,
-        ["mods/lithium.jar"],
-        "sodium only works with iris, it does not need it"
-    );
-    assert!(remove.only_needed.is_empty());
-    assert_eq!(
-        installer
-            .manage()
-            .content_remove_plan("mods/create.jar")
-            .await
-            .unwrap(),
-        RemovePlan::default()
-    );
-    let missing = installer
-        .manage()
-        .content_remove(&["mods/sodium.jar".to_owned(), "mods/gone.jar".to_owned()])
-        .await;
-    assert!(matches!(missing, Err(InstallError::ContentMissing)));
-    assert!(instance.join("mods/sodium.jar").exists());
-
-    installer
-        .manage()
-        .content_switch("mods/lithium.jar", false)
-        .await
-        .unwrap();
-    installer
-        .manage()
-        .content_remove(&[
-            "mods/sodium.jar".to_owned(),
-            "mods/lithium.jar.disabled".to_owned(),
-            "mods/iris.jar".to_owned(),
-        ])
-        .await
-        .unwrap();
-    assert!(!instance.join("mods/sodium.jar").exists());
-    assert!(!instance.join("mods/lithium.jar.disabled").exists());
-    assert!(!instance.join("added.json").exists());
 }
 
 #[tokio::test]
@@ -666,53 +460,6 @@ async fn a_switched_off_jar_does_not_hide_a_chosen_dependency() {
     assert!(installed.skipped.is_empty());
     assert!(instance.join("mods/lithium.jar").exists());
     assert!(instance.join("mods/lithium-by-hand.jar.disabled").exists());
-}
-
-#[tokio::test]
-async fn a_jar_is_not_switched_on_while_a_switched_on_jar_carries_its_mod() {
-    let InstallerSetup {
-        installer,
-        site,
-        root,
-        ..
-    } = installer("manage-switch-twin").await;
-    let source = pack(&site);
-    installer.modpack().install(&source).await.unwrap();
-    let instance = root.join("instances/dev");
-    let mods = instance.join("mods");
-    std::fs::write(mods.join("lithium.jar"), jar("lithium")).unwrap();
-    std::fs::write(mods.join("lithium-twin.jar.disabled"), jar("lithium")).unwrap();
-
-    let refused = installer
-        .manage()
-        .content_switch("mods/lithium-twin.jar.disabled", true)
-        .await;
-    assert!(matches!(
-        refused,
-        Err(InstallError::ContentDuplicateMod { mod_id, path })
-            if mod_id == "lithium" && path == "mods/lithium.jar"
-    ));
-    assert!(mods.join("lithium-twin.jar.disabled").exists());
-    assert!(!mods.join("lithium-twin.jar").exists());
-    assert!(mods.join("lithium.jar").exists());
-
-    installer
-        .manage()
-        .content_switch("mods/lithium.jar", false)
-        .await
-        .unwrap();
-    installer
-        .manage()
-        .content_switch("mods/lithium-twin.jar.disabled", true)
-        .await
-        .unwrap();
-    assert!(mods.join("lithium-twin.jar").exists());
-    assert!(mods.join("lithium.jar.disabled").exists());
-    installer
-        .manage()
-        .content_switch("mods/lithium-twin.jar", false)
-        .await
-        .unwrap();
 }
 
 #[tokio::test]

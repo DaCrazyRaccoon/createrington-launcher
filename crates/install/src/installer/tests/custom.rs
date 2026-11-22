@@ -294,20 +294,13 @@ async fn custom_instance_made_for_a_loader_this_launcher_does_not_install_is_rep
         ..
     } = installers("installer-custom-unsupported").await;
     let folder = root.join("instances").join("LiteLoader");
-    std::fs::create_dir_all(&folder).unwrap();
-    let stored = json!({
-        "format": 1,
-        "id": "liteloader-by-hand",
-        "name": "LiteLoader",
-        "channel": "dev",
-        "origin": { "source": "custom", "minecraftVersion": "1.21.1", "loader": "liteloader-1.12.2" },
-        "createdAt": 1_790_000_000,
-    });
-    std::fs::write(
-        folder.join("instance.json"),
-        serde_json::to_vec(&stored).unwrap(),
-    )
-    .unwrap();
+    write_instance_file(
+        &folder,
+        json!({
+            "id": "liteloader-by-hand",
+            "origin": { "source": "custom", "minecraftVersion": "1.21.1", "loader": "liteloader-1.12.2" },
+        }),
+    );
     let instance = Instances::new(&root, Channel::Dev)
         .list()
         .await

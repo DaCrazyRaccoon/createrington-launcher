@@ -318,3 +318,50 @@ async fn a_switch_finds_its_file_by_the_name_from_before_an_earlier_switch() {
         .await;
     assert!(matches!(missing, Err(InstallError::ContentMissing)));
 }
+
+#[tokio::test]
+async fn a_jar_is_not_switched_on_while_a_switched_on_jar_carries_its_mod() {
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-switch-twin").await;
+    let source = pack(&site);
+    installer.modpack().install(&source).await.unwrap();
+    let instance = root.join("instances/dev");
+    let mods = instance.join("mods");
+    std::fs::write(mods.join("lithium.jar"), jar("lithium")).unwrap();
+    std::fs::write(mods.join("lithium-twin.jar.disabled"), jar("lithium")).unwrap();
+
+    let refused = installer
+        .manage()
+        .content_switch("mods/lithium-twin.jar.disabled", true)
+        .await;
+    assert!(matches!(
+        refused,
+        Err(InstallError::ContentDuplicateMod { mod_id, path })
+            if mod_id == "lithium" && path == "mods/lithium.jar"
+    ));
+    assert!(mods.join("lithium-twin.jar.disabled").exists());
+    assert!(!mods.join("lithium-twin.jar").exists());
+    assert!(mods.join("lithium.jar").exists());
+
+    installer
+        .manage()
+        .content_switch("mods/lithium.jar", false)
+        .await
+        .unwrap();
+    installer
+        .manage()
+        .content_switch("mods/lithium-twin.jar.disabled", true)
+        .await
+        .unwrap();
+    assert!(mods.join("lithium-twin.jar").exists());
+    assert!(mods.join("lithium.jar.disabled").exists());
+    installer
+        .manage()
+        .content_switch("mods/lithium-twin.jar", false)
+        .await
+        .unwrap();
+}
