@@ -6,13 +6,13 @@ use serde::{Deserialize, Serialize};
 use crate::{
     backups::{AutoBackupSettings, BackupsKept, BackupsKeptSetting},
     error::GameError,
-    game::Game,
     game_window::{GameWindowSettings, WindowSize, WindowSizeRefused},
     hooks::{HookSettings, LauncherHooks},
     jvm_settings::{JvmContext, JvmSettings, LauncherJvm},
     memory::{self, MemorySettings},
     overridable::Choice,
     preferences::{InterfaceScale, InterfaceScaleSetting, Preferences, PreferencesChange},
+    settings::Settings,
     sources::SitesHidden,
     stored::{InstanceSettings, LauncherSettings, ParallelDownloadsSetting, Write},
     texts::TextsChange,
@@ -162,7 +162,7 @@ fn checked(size: WindowSize) -> Result<WindowSize, WindowSizeRefused> {
     WindowSize::checked(size.width, size.height)
 }
 
-impl Game {
+impl Settings {
     /// The launcher settings the Settings window shows.
     pub async fn launcher_settings(&self) -> LauncherValues {
         let launcher = self.read_launcher().await;

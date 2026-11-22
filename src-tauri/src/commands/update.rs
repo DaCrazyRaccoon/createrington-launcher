@@ -1,10 +1,10 @@
 use std::{
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
 
 use launcher_core::{config, update::Pace};
-use launcher_game::{Game, LauncherUpdates};
+use launcher_game::{Game, LauncherUpdates, Settings};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -72,7 +72,7 @@ fn download_url(update: &Update, manual: bool) -> String {
 
 async fn installs_at_start(app: &AppHandle) -> bool {
     !app.state::<ShortcutStart>().0
-        && app.state::<Game>().launcher_updates().await == LauncherUpdates::Automatic
+        && app.state::<Arc<Settings>>().launcher_updates().await == LauncherUpdates::Automatic
 }
 
 fn installs_itself(installs_at_start: bool, required: bool, manual: bool, playing: bool) -> bool {

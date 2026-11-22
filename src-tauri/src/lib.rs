@@ -12,7 +12,7 @@ use std::{convert::Infallible, sync::Arc};
 use launcher_auth::{system_vault, AccountsFile, Auth, Build, KeyringStore, MembershipFile};
 use launcher_content::{Categories, Changelogs, CurseforgeKey, Modrinth, Searches};
 use launcher_core::{config, crash::CrashNote, launch::LaunchRequest, startup::Startup};
-use launcher_game::{Game, LogShare, StartSettings, WindowSettings};
+use launcher_game::{Game, LogShare, Settings, StartSettings, WindowSettings};
 use launcher_install::{AppHost, Installers, Instances, Layout, PackSites};
 use launcher_presence::Presence;
 use launcher_saves::Saves;
@@ -101,13 +101,15 @@ pub fn run() {
                 auth.membership_changes(),
             ));
             app.manage(auth);
-            app.manage(Game::new(layout.settings(), app.path().app_log_dir()?));
+            let settings = Arc::new(Settings::new(layout.settings()));
+            app.manage(settings.clone());
+            app.manage(Game::new(settings.clone(), app.path().app_log_dir()?));
             let StartSettings {
                 window: window_settings,
                 verbose_logging: verbose,
                 parallel_downloads: parallel,
                 set_aside,
-            } = tauri::async_runtime::block_on(app.state::<Game>().start_settings());
+            } = tauri::async_runtime::block_on(settings.start_settings());
             plugins::set_verbose(verbose);
             app.manage(PendingSetAside::new(set_aside.as_deref()));
             let note = CrashNote::in_folder(&layout.data());
@@ -159,8 +161,8 @@ pub fn run() {
             tauri::async_runtime::spawn(showing);
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                let game = handle.state::<Game>();
-                let stored = async { Ok::<_, Infallible>(game.launcher_settings().await) };
+                let settings = handle.state::<Arc<Settings>>();
+                let stored = async { Ok::<_, Infallible>(settings.launcher_settings().await) };
                 let _ = handle
                     .state::<Presence>()
                     .switch_after(stored, commands::presence::presence_setting)
@@ -195,7 +197,7 @@ pub fn run() {
                     }
                     let handle = repaint.clone();
                     tauri::async_runtime::spawn(async move {
-                        let theme = handle.state::<Game>().theme().await;
+                        let theme = handle.state::<Arc<Settings>>().theme().await;
                         let Some(window) = window::main(&handle) else {
                             return;
                         };

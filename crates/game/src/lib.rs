@@ -15,6 +15,7 @@ mod overridable;
 mod overrides;
 mod preferences;
 mod process_tree;
+mod settings;
 mod share;
 mod sources;
 mod stored;
@@ -26,9 +27,7 @@ pub use backups::{AutoBackupSettings, AutoBackups, BackupsKept, BackupsKeptSetti
 pub use changes::{InstanceOptions, LauncherChange, LauncherValues, OptionsChange};
 pub use crash::CrashCause;
 pub use error::{GameError, GameFailure, GameFailureKind};
-pub use game::{
-    Around, Game, GameExit, Player, Playtime, QuickPlay, StartSettings, WindowSettings,
-};
+pub use game::{Around, Game, GameExit, Player, QuickPlay};
 pub use game_window::{
     DuringGame, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeRefused,
 };
@@ -45,6 +44,7 @@ pub use preferences::{
     InterfaceScale, InterfaceScaleSetting, Opening, Preferences, PreferencesChange, ReduceMotion,
     StartPage, Theme,
 };
+pub use settings::{Playtime, Settings, StartSettings, WindowSettings};
 pub use share::{LogShare, ShareError};
 pub use sources::{ContentSite, SitesHidden};
 pub use stored::{LastView, ParallelDownloadsSetting};
@@ -53,16 +53,44 @@ pub use ui_log::{UiLevel, UiReport, UiSource};
 
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::path::Path;
+    use std::{
+        path::{Path, PathBuf},
+        sync::Arc,
+    };
 
     use launcher_core::config::Channel;
     use launcher_install::{Instance, Instances};
     pub(crate) use launcher_testing::instance_in;
 
-    use crate::Game;
+    use crate::{Game, Settings};
+
+    pub(crate) fn settings_in(dir: &Path) -> Settings {
+        Settings::new(dir.join("settings.json"))
+    }
 
     pub(crate) fn game_in(dir: &Path) -> Game {
-        Game::new(dir.join("settings.json"), dir.join("logs"))
+        Game::new(Arc::new(settings_in(dir)), dir.join("logs"))
+    }
+
+    pub(crate) fn has_part_files(dir: &Path) -> bool {
+        walkdir(dir).any(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "part")
+        })
+    }
+
+    fn walkdir(dir: &Path) -> Box<dyn Iterator<Item = PathBuf>> {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Box::new(std::iter::empty());
+        };
+        Box::new(entries.flatten().flat_map(|entry| {
+            let path = entry.path();
+            if path.is_dir() {
+                walkdir(&path)
+            } else {
+                Box::new(std::iter::once(path))
+            }
+        }))
     }
 
     pub(crate) async fn other_instance_in(dir: &Path) -> Instance {

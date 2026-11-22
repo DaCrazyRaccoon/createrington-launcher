@@ -1,7 +1,7 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 use launcher_core::{diagnostics, time::seconds_now};
-use launcher_game::{Game, GameFailure, LauncherValues, LogShare};
+use launcher_game::{Game, GameFailure, LauncherValues, LogShare, Settings};
 use launcher_install::{CacheUsage, InstallFailure, Installers, Instances};
 use launcher_presence::Presence;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
@@ -114,11 +114,11 @@ pub(crate) async fn launcher_log_share(
 #[tauri::command]
 pub(crate) async fn launcher_settings_reset(
     window: WebviewWindow,
-    game: State<'_, Game>,
+    settings: State<'_, Arc<Settings>>,
     presence: State<'_, Presence>,
     installers: State<'_, Installers>,
 ) -> Result<LauncherValues, GameFailure> {
-    let resetting = game.reset_launcher_settings();
+    let resetting = settings.reset_launcher_settings();
     let reset = presence.switch_after(resetting, presence_setting).await?;
     apply(&reset, Applied::ALL, &window, &installers);
     Ok(reset)

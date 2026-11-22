@@ -1,8 +1,8 @@
-use std::io;
+use std::{io, sync::Arc};
 
 use launcher_api::PackOffer;
 use launcher_auth::Auth;
-use launcher_game::Game;
+use launcher_game::{Game, Settings};
 use launcher_import::{
     Found, Holding, ImportError, ImportFailure, Kind, KindSize, Launcher, Roots, Scan, Started,
 };
@@ -78,7 +78,8 @@ pub(crate) async fn import_start(
         })
         .await?;
     if let Some(memory_mb) = found.memory_mb.filter(|_| kinds.contains(&Kind::Memory)) {
-        if let Err(error) = game
+        if let Err(error) = app
+            .state::<Arc<Settings>>()
             .set_custom_memory(&started.instance, Some(memory_mb))
             .await
         {

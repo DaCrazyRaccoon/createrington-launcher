@@ -5,7 +5,7 @@ use launcher_auth::Auth;
 use launcher_content::{
     Categories, Changelogs, Curseforge, CurseforgeKey, Modrinth, ProjectDetails,
 };
-use launcher_game::Game;
+use launcher_game::{Game, Settings};
 use launcher_install::{
     ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, ContentVersions,
     ImportFile, InstallError, InstallFailure, Installers, InstanceId, Instances, RemovePlan,
@@ -116,7 +116,7 @@ pub(crate) async fn content_updates(
     let installer = app.state::<Installers>().of(&instance);
     let key = app.state::<Arc<CurseforgeKey>>().inner().clone();
     let curseforge = Curseforge::with_key(app.state::<Auth>().inner(), key);
-    let level = app.state::<Game>().release_level().await;
+    let level = app.state::<Arc<Settings>>().release_level().await;
     let modrinth = app.state::<Arc<Modrinth>>().inner().clone();
     let manager = installer.manage();
     let (from_curseforge, from_modrinth) = tokio::join!(
@@ -201,7 +201,7 @@ pub(crate) async fn content_plan_newest(
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
-    let level = app.state::<Game>().release_level().await;
+    let level = app.state::<Arc<Settings>>().release_level().await;
     let mut plan = installer
         .adding()
         .content_plan_newest(&site, &project_id, level)

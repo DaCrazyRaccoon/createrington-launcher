@@ -5,9 +5,9 @@ use serde::Serialize;
 
 use crate::{
     error::GameError,
-    game::Game,
     java::{self, JavaInfo},
     jvm,
+    settings::Settings,
     stored::{InstanceSettings, LauncherSettings},
     texts::{text_in_effect, Text},
 };
@@ -101,7 +101,7 @@ pub(crate) struct Jvm {
     pub note: String,
 }
 
-impl Game {
+impl Settings {
     /// How Java runs the game of this instance and what else it could run with.
     pub async fn jvm(&self, instance: &Instance, context: JvmContext<'_>) -> JvmSettings {
         let (launcher, own) = self.read(instance).await;

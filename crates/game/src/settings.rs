@@ -1,14 +1,18 @@
-use std::path::{Path, PathBuf};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 use launcher_api::ReleaseLevel;
 use launcher_core::{causes::with_causes, time::seconds_now};
-use launcher_install::Instance;
+use launcher_install::{Instance, ParallelDownloads};
+use serde::Serialize;
 
-use super::{Game, Playtime, StartSettings, WindowSettings};
 use crate::{
     backups::AutoBackups,
     error::GameError,
     game_window::DuringGame,
+    java::JavaProbe,
     memory::{self, MemorySettings},
     notices::{LauncherUpdates, Notifications},
     preferences::{InterfaceScale, Opening, Theme},
@@ -16,8 +20,55 @@ use crate::{
 };
 
 const SETTINGS_FILE: &str = "launcher.json";
+const NO_SETTINGS: &str = "none saved, every setting is at its default";
+const NOT_SETTINGS: &str = "the file is not valid settings";
 
-impl Game {
+/// How much an instance has been played.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Playtime {
+    /// When the game was last started, in seconds since 1970. `None` until it has been.
+    pub last_played_at: Option<u64>,
+    /// How long it has been played in all, in seconds, from the window of each run to its end.
+    pub played_seconds: u64,
+}
+
+/// What the window needs before it is built: its scale, its colours and whose frame it wears.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowSettings {
+    pub interface_scale: InterfaceScale,
+    pub theme: Theme,
+    pub system_window_frame: bool,
+}
+
+/// What the launcher takes from its settings before its window is built, from one read of the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartSettings {
+    pub window: WindowSettings,
+    pub verbose_logging: bool,
+    pub parallel_downloads: ParallelDownloads,
+    /// Where the settings file was moved because it held no valid settings, so the player can be told once. The defaults apply.
+    pub set_aside: Option<PathBuf>,
+}
+
+/// The settings of the launcher and of each instance, as their files hold them: one file for the launcher, one in the folder of every instance that has a setting of its own. Every read and every change of those files goes through here.
+pub struct Settings {
+    path: PathBuf,
+    saving: tokio::sync::Mutex<()>,
+    pub(crate) java: JavaProbe,
+}
+
+impl Settings {
+    /// `path` is the file of the launcher's own settings.
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            saving: tokio::sync::Mutex::new(()),
+            java: JavaProbe::default(),
+        }
+    }
+
     /// What the window opens on: what it showed when the launcher last closed (the Library until an instance was opened), with the Library in front when the player starts there.
     pub async fn opening(&self) -> Opening {
         let launcher = self.read_launcher().await;
@@ -83,14 +134,14 @@ impl Game {
         }
     }
 
-    pub(super) async fn note_played(&self, instance: &Instance) {
+    pub(crate) async fn note_played(&self, instance: &Instance) {
         self.note(instance, "when it was played", |own| {
             own.last_played_at = Some(seconds_now());
         })
         .await;
     }
 
-    pub(super) async fn note_time_played(&self, instance: &Instance, seconds: u64) {
+    pub(crate) async fn note_time_played(&self, instance: &Instance, seconds: u64) {
         if seconds == 0 {
             return;
         }
@@ -110,8 +161,8 @@ impl Game {
         let noted = {
             let _saving = self.saving.lock().await;
             match stored::load_for(Write::Unasked, &path).await {
-                Ok(stored) => {
-                    let noting = changed(&path, stored, |own| {
+                Ok(before) => {
+                    let noting = changed(&path, before, |own| {
                         change(own);
                         Ok(())
                     });
@@ -165,8 +216,7 @@ impl Game {
     /// What the launcher needs from its settings at start, in one read. A file that holds no valid settings is set aside first, so the next save does not replace what the player wrote in it.
     pub async fn start_settings(&self) -> StartSettings {
         let _saving = self.saving.lock().await;
-        let (launcher, set_aside): (LauncherSettings, _) =
-            stored::load_at_start(&self.settings).await;
+        let (launcher, set_aside): (LauncherSettings, _) = stored::load_at_start(&self.path).await;
         StartSettings {
             window: WindowSettings {
                 interface_scale: launcher.interface_scale,
@@ -182,7 +232,7 @@ impl Game {
     /// The launcher's settings as stored, the defaults where the file gives none. Writes nothing.
     pub(crate) async fn read_launcher(&self) -> LauncherSettings {
         let _saving = self.saving.lock().await;
-        stored::load(&self.settings).await
+        stored::load(&self.path).await
     }
 
     /// The settings of this instance as stored, the defaults where its file gives none. Writes nothing.
@@ -194,7 +244,7 @@ impl Game {
     /// `read_launcher` and `read_own` in one go, so no change lands between the two.
     pub(crate) async fn read(&self, instance: &Instance) -> (LauncherSettings, InstanceSettings) {
         let _saving = self.saving.lock().await;
-        let launcher = stored::load(&self.settings).await;
+        let launcher = stored::load(&self.path).await;
         let own = stored::load(&settings_of(instance)).await;
         (launcher, own)
     }
@@ -206,16 +256,26 @@ impl Game {
         change: impl FnOnce(&mut LauncherSettings) -> Result<(), GameError>,
     ) -> Result<LauncherSettings, GameError> {
         let _saving = self.saving.lock().await;
-        let stored = stored::load_for(write, &self.settings)
+        let before = stored::load_for(write, &self.path)
             .await
             .map_err(GameError::UnreadableSettings)?;
-        changed(&self.settings, stored, change).await
+        changed(&self.path, before, change).await
+    }
+
+    /// The launcher's settings file as a bug report shows it, with what the player typed in free form left out. Says so when none were saved or the file is not valid settings, and `None` when it cannot be read.
+    pub(crate) async fn shown_in_report(&self) -> Option<String> {
+        let _saving = self.saving.lock().await;
+        match tokio::fs::read_to_string(&self.path).await {
+            Ok(text) => Some(stored::redacted(&text).unwrap_or_else(|| NOT_SETTINGS.to_owned())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Some(NO_SETTINGS.to_owned()),
+            Err(_) => None,
+        }
     }
 
     /// Removes the file of the launcher's settings, so the defaults serve.
     pub(crate) async fn forget_launcher(&self) -> Result<(), GameError> {
         let _saving = self.saving.lock().await;
-        stored::remove(&self.settings)
+        stored::remove(&self.path)
             .await
             .map_err(GameError::Settings)
     }
@@ -228,13 +288,13 @@ impl Game {
     ) -> Result<(LauncherSettings, InstanceSettings), GameError> {
         let path = settings_of(instance);
         let _saving = self.saving.lock().await;
-        let stored = stored::load_for(Write::Asked, &path)
+        let before = stored::load_for(Write::Asked, &path)
             .await
             .map_err(GameError::UnreadableSettings)?;
-        let launcher: LauncherSettings = stored::load_for(Write::Asked, &self.settings)
+        let launcher: LauncherSettings = stored::load_for(Write::Asked, &self.path)
             .await
             .map_err(GameError::UnreadableSettings)?;
-        let own = changed(&path, stored, |own| {
+        let own = changed(&path, before, |own| {
             change(&launcher, own);
             Ok(())
         })
@@ -245,12 +305,12 @@ impl Game {
 
 async fn changed<S: Stored>(
     path: &Path,
-    stored: S,
+    before: S,
     change: impl FnOnce(&mut S) -> Result<(), GameError>,
 ) -> Result<S, GameError> {
-    let mut settings = stored.clone();
+    let mut settings = before.clone();
     change(&mut settings)?;
-    if settings != stored {
+    if settings != before {
         stored::store(path, &settings)
             .await
             .map_err(GameError::Settings)?;
@@ -258,6 +318,9 @@ async fn changed<S: Stored>(
     Ok(settings)
 }
 
-pub(crate) fn settings_of(instance: &Instance) -> PathBuf {
+fn settings_of(instance: &Instance) -> PathBuf {
     instance.folder().join(SETTINGS_FILE)
 }
+
+#[cfg(test)]
+mod tests;
