@@ -7,7 +7,6 @@ interface PackStatusProps {
   text: string;
   progress?: number | null;
   highlight?: boolean;
-  failed?: boolean;
   className?: string;
 }
 
@@ -16,7 +15,6 @@ export function PackStatus({
   text,
   progress = null,
   highlight = false,
-  failed = false,
   className,
 }: PackStatusProps) {
   return (
@@ -29,13 +27,7 @@ export function PackStatus({
       {progress === null ? (
         <>
           <StatusDot tone={tone} />
-          <span
-            className={cn(
-              "truncate",
-              highlight && "text-primary",
-              failed && "text-destructive",
-            )}
-          >
+          <span className={cn("truncate", highlight && "text-primary")}>
             {text}
           </span>
         </>

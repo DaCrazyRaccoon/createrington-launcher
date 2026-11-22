@@ -10,19 +10,16 @@ interface ShelfProps {
   title: string;
   items: PackItem[];
   view: LibraryView;
-  failure: string | null;
 }
 
-export function Shelf({ title, items, view, failure }: ShelfProps) {
+export function Shelf({ title, items, view }: ShelfProps) {
   return (
     <section aria-label={title} className="pt-1.5 pb-5">
       <h2 className="flex h-8 items-center gap-2 px-6 text-[13px] font-semibold whitespace-nowrap">
         {title}
-        {failure === null && <Count>{items.length}</Count>}
+        <Count>{items.length}</Count>
       </h2>
-      {failure !== null ? (
-        <p className="text-muted-foreground px-6 py-2">{failure}</p>
-      ) : view === "grid" ? (
+      {view === "grid" ? (
         <div
           className="grid gap-x-2 gap-y-0.5 px-4"
           style={tileColumns(TILE_WIDTH)}

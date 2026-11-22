@@ -52,13 +52,9 @@ export interface LibraryEntry {
   known: boolean;
 }
 
-export interface FeaturedEntry extends FeaturedPack {
-  entry: LibraryEntry | null;
-}
-
 export interface Library {
   entries: LibraryEntry[] | null;
-  featured: FeaturedEntry[] | null;
+  featured: FeaturedPack[] | null;
   featuredFailed: boolean;
   playing: string | null;
   refresh: () => void;
@@ -250,19 +246,16 @@ export function useLibrary(
 
   const entries = buildEntries();
 
-  function featuredEntries(): FeaturedEntry[] | null {
+  function featuredPacks(): FeaturedPack[] | null {
     if (listed === null) return null;
     if (!offered) return [];
     if (offers === null) return null;
-    return featuredOf(offers, listed).map((pack) => ({
-      ...pack,
-      entry: entries?.find((entry) => entry.id === pack.instance?.id) ?? null,
-    }));
+    return featuredOf(offers, listed);
   }
 
   return {
     entries,
-    featured: featuredEntries(),
+    featured: featuredPacks(),
     featuredFailed: offered && offersFailed && offers === null,
     playing,
     refresh,

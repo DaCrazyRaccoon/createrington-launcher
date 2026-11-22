@@ -20,10 +20,6 @@ export function lookOf(choice: Theme, systemDark: boolean): Look {
   return "light";
 }
 
-export function isDark(choice: Theme, systemDark: boolean): boolean {
-  return lookOf(choice, systemDark) !== "light";
-}
-
 function apply() {
   const next = lookOf(chosen, system?.matches ?? true);
   const classes = document.documentElement.classList;
