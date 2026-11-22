@@ -4,7 +4,7 @@ use thiserror::Error;
 
 /// Why Discord does not show the presence.
 #[derive(Debug, Error)]
-pub enum PresenceError {
+pub(crate) enum PresenceError {
     #[error("no Discord client is running")]
     NotRunning,
     #[error("the connection to Discord failed: {0}")]
