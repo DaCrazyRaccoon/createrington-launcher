@@ -1,52 +1,46 @@
 import type { ReactNode } from "react";
 import { Skeleton } from "@createrington/ui";
-import { Check, LoaderCircle } from "lucide-react";
+import { Download } from "lucide-react";
+import { formatCount } from "@/lib/contents";
 import { ContentIcon } from "@/components/content-tiles";
 import { ListRow } from "@/components/ui/list-row";
-import { Muted } from "@/components/ui/muted";
 
-const LOADING_ROWS = 7;
-const ROW = "grid-cols-[minmax(0,1fr)_7.5rem_8.5rem]";
-
-export function InLibrary() {
-  return (
-    <Muted>
-      <Check className="text-success size-3.5" />
-      In library
-    </Muted>
-  );
+interface Hit {
+  iconUrl: string | null;
+  name: string;
+  author: string | null;
+  summary: string | null;
+  downloads: number;
 }
 
-export function Installing() {
-  return (
-    <Muted>
-      <LoaderCircle className="size-3.5 animate-spin" />
-      Installing
-    </Muted>
-  );
-}
+const NARROW = "grid-cols-[minmax(0,1fr)_5.5rem_8.5rem]";
+const WIDE = "grid-cols-[minmax(0,1fr)_7.5rem_8.5rem]";
 
-export function PackRow({
+export function ProjectRow({
   iconUrl,
   name,
   author,
   summary,
+  failure = null,
   middle,
   action,
+  wide = false,
   onOpen,
 }: {
   iconUrl: string | null;
   name: string;
   author: string | null;
-  summary: ReactNode;
+  summary: string | null;
+  failure?: string | null;
   middle: ReactNode;
   action: ReactNode;
+  wide?: boolean;
   onOpen?: () => void;
 }) {
   return (
     <ListRow
       label={`Open the detail of ${name}`}
-      className={ROW}
+      className={wide ? WIDE : NARROW}
       onOpen={onOpen}
     >
       <div className="flex min-w-0 items-center gap-3 pr-3 pl-5">
@@ -65,7 +59,11 @@ export function PackRow({
             )}
           </span>
           <span className="text-muted-foreground h-4 truncate text-xs leading-4">
-            {summary}
+            {failure ? (
+              <span className="text-destructive">{failure}</span>
+            ) : (
+              summary
+            )}
           </span>
         </div>
       </div>
@@ -77,11 +75,50 @@ export function PackRow({
   );
 }
 
-export function LoadingRows() {
+export function HitRow({
+  hit,
+  failure,
+  action,
+  wide,
+  onOpen,
+}: {
+  hit: Hit;
+  failure?: string | null;
+  action: ReactNode;
+  wide?: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <ProjectRow
+      iconUrl={hit.iconUrl}
+      name={hit.name}
+      author={hit.author}
+      summary={hit.summary}
+      failure={failure}
+      middle={
+        <>
+          <Download className="size-3.5 shrink-0" />
+          {formatCount(hit.downloads)}
+        </>
+      }
+      action={action}
+      wide={wide}
+      onOpen={onOpen}
+    />
+  );
+}
+
+export function LoadingRows({
+  rows,
+  wide = false,
+}: {
+  rows: number;
+  wide?: boolean;
+}) {
   return (
     <div aria-busy="true">
-      {Array.from({ length: LOADING_ROWS }, (_, index) => (
-        <ListRow key={index} className={ROW}>
+      {Array.from({ length: rows }, (_, index) => (
+        <ListRow key={index} className={wide ? WIDE : NARROW}>
           <div className="flex items-center gap-3 pr-3 pl-5">
             <Skeleton className="size-9 rounded-md" />
             <div className="flex flex-col gap-1.5">

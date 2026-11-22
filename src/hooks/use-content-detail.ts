@@ -12,7 +12,7 @@ import { isFailure } from "@/lib/failure";
 import {
   useVersionChangelog,
   type Changelog,
-} from "@/pages/modpack/hooks/use-version-changelog";
+} from "@/hooks/use-version-changelog";
 
 export type DetailTab = "overview" | "versions";
 

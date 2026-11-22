@@ -1,6 +1,5 @@
 import { Button, Skeleton } from "@createrington/ui";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import type { ContentDetail as Detail } from "@/pages/modpack/contents/hooks/use-content-detail";
+import type { ContentDetail as Detail } from "@/hooks/use-content-detail";
 import {
   fileVersion,
   formatCount,
@@ -14,18 +13,15 @@ import {
   type DetailProject,
   type ReleaseType,
 } from "@/lib/contents";
-import { DialogBottom } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ListRow } from "@/components/ui/list-row";
 import { Muted } from "@/components/ui/muted";
 import { Notice } from "@/components/ui/notice";
 import { Pill } from "@/components/ui/pill";
-import type { DetailWording } from "@/pages/modpack/contents/components/ContentDetail";
-import {
-  FailureStrip,
-  Installed,
-  Installing,
-} from "@/pages/modpack/contents/components/detail/DetailStatus";
+import type { DetailWording } from "@/components/content-detail/content-detail";
+import { FailureStrip } from "@/components/content-detail/failure-strip";
+import { Installed, Installing } from "@/components/install-status";
+import { PagingFooter } from "@/components/paging-footer";
 
 const LOADING_ROWS = 6;
 const VERSION_ROW = "grid-cols-[minmax(0,1fr)_auto_5.75rem] gap-3 px-5";
@@ -166,10 +162,6 @@ export function DetailVersions({
   onDismissFailure: () => void;
 }) {
   const versions = detail.versions;
-  const pagination = versions?.pagination ?? null;
-  const isFirst = detail.page === 0;
-  const isLast =
-    pagination === null || detail.page >= pagination.totalPages - 1;
   return (
     <>
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -205,29 +197,13 @@ export function DetailVersions({
         )}
       </div>
       <FailureStrip failure={failure} onDismiss={onDismissFailure} />
-      <DialogBottom>
-        <p className="text-muted-foreground mr-auto text-xs">
-          {versions ? versionsFooter(versions.target) : ""}
-        </p>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={isFirst || detail.versionsLoading}
-          onClick={() => detail.goTo(detail.page - 1)}
-        >
-          <ChevronLeft />
-          Previous
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={isLast || detail.versionsLoading}
-          onClick={() => detail.goTo(detail.page + 1)}
-        >
-          Next
-          <ChevronRight />
-        </Button>
-      </DialogBottom>
+      <PagingFooter
+        note={versions ? versionsFooter(versions.target) : ""}
+        page={detail.page}
+        pages={versions?.pagination.totalPages ?? null}
+        disabled={detail.versionsLoading}
+        onGoTo={detail.goTo}
+      />
     </>
   );
 }

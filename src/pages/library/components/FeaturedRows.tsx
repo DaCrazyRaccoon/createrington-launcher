@@ -5,18 +5,15 @@ import { openApplyPage } from "@/lib/launcher";
 import { gameLine } from "@/lib/library";
 import type { FeaturedPack } from "@/lib/packs";
 import { EmptyState } from "@/components/ui/empty-state";
-import {
-  InLibrary,
-  Installing,
-  LoadingRows,
-  PackRow,
-} from "@/pages/library/components/PackRow";
+import { Installed, Installing } from "@/components/install-status";
+import { LoadingRows, ProjectRow } from "@/components/site-search/project-row";
 
 export interface FeaturedFailure {
   slug: string;
   message: string;
 }
 
+const LOADING_ROWS = 7;
 const UNAVAILABLE = "The Createrington modpacks cannot be loaded right now";
 const MEMBERS_ONLY = "The Createrington modpacks are for members.";
 const BANNED = "This player is banned from Createrington.";
@@ -66,7 +63,7 @@ export function FeaturedRows({
   if (failed) {
     return <EmptyState>{UNAVAILABLE}</EmptyState>;
   }
-  if (featured === null) return <LoadingRows />;
+  if (featured === null) return <LoadingRows rows={LOADING_ROWS} wide />;
   const wanted = search.trim().toLocaleLowerCase();
   const shown = featured.filter(
     (pack) => wanted === "" || pack.name.toLocaleLowerCase().includes(wanted),
@@ -77,22 +74,18 @@ export function FeaturedRows({
   return (
     <>
       {shown.map((pack) => (
-        <PackRow
+        <ProjectRow
           key={pack.slug}
           iconUrl={pack.iconUrl}
           name={pack.name}
           author={null}
-          summary={
-            failure?.slug === pack.slug ? (
-              <span className="text-destructive">{failure.message}</span>
-            ) : (
-              pack.summary
-            )
-          }
+          summary={pack.summary}
+          failure={failure?.slug === pack.slug ? failure.message : null}
           middle={gameLine(pack.game)}
+          wide
           action={
             pack.instance ? (
-              <InLibrary />
+              <Installed>In library</Installed>
             ) : creating === pack.slug ? (
               <Installing />
             ) : (

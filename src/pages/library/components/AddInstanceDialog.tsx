@@ -25,7 +25,7 @@ import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import {
   ContentDetail,
   type DetailWording,
-} from "@/pages/modpack/contents/components/ContentDetail";
+} from "@/components/content-detail/content-detail";
 import { CustomTab } from "@/pages/library/components/CustomTab";
 import { ImportPickStep } from "@/pages/library/components/ImportPickStep";
 import { ImportTab } from "@/pages/library/components/ImportTab";

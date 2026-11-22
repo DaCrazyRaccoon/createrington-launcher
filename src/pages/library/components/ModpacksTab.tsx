@@ -1,36 +1,28 @@
-import { useEffect, useRef } from "react";
 import { Button, cn, Tabs, TabsList } from "@createrington/ui";
-import { ChevronLeft, ChevronRight, Download } from "lucide-react";
 import type { Membership } from "@/lib/auth";
 import {
   offeredSites,
   type ContentPreferences,
   type ContentSite,
 } from "@/lib/settings";
-import { formatCount, projectKey, SITE_LABELS } from "@/lib/contents";
+import { projectKey, SITE_LABELS } from "@/lib/contents";
 import type { PackHit } from "@/lib/modpacks";
 import type { FeaturedPack } from "@/lib/packs";
 import { SiteDot } from "@/components/content-tiles";
-import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
-import { DialogBottom as Footer } from "@/components/ui/dialog";
-import { EmptyState } from "@/components/ui/empty-state";
-import { Notice } from "@/components/ui/notice";
+import { Installed, Installing } from "@/components/install-status";
+import { PagingFooter } from "@/components/paging-footer";
+import { HitRow } from "@/components/site-search/project-row";
 import { SearchField } from "@/components/ui/search-field";
 import { SegmentTab } from "@/components/ui/tabs";
 import {
   FiltersButton,
   SortMenu,
-} from "@/pages/modpack/contents/components/SearchFilters";
+} from "@/components/site-search/search-filters";
+import { SearchResults } from "@/components/site-search/search-results";
 import {
   FeaturedRows,
   type FeaturedFailure,
 } from "@/pages/library/components/FeaturedRows";
-import {
-  InLibrary,
-  Installing,
-  LoadingRows,
-  PackRow,
-} from "@/pages/library/components/PackRow";
 import type {
   AddInstance,
   PackSite,
@@ -41,6 +33,8 @@ const SITES: { id: PackSite; label: string }[] = [
   { id: "modrinth", label: SITE_LABELS.modrinth },
   { id: "createrington", label: "Createrington" },
 ];
+
+const LOADING_ROWS = 7;
 
 const NOTE =
   "NeoForge, Forge, Fabric and Quilt modpacks, Minecraft 1.19 and newer";
@@ -86,8 +80,6 @@ export function ModpacksTab({
   onOpen: (hit: PackHit) => void;
   onOpenSettings: () => void;
 }) {
-  const list = useRef<HTMLDivElement>(null);
-  const resultsKey = add.resultsKey;
   const blockedSite: ContentSite | null = noCurseforge ? "curseforge" : null;
   const offered = offeredSites(content, blockedSite);
   const sites = SITES.filter((site) =>
@@ -96,16 +88,8 @@ export function ModpacksTab({
       : offered.includes(site.id),
   );
 
-  useEffect(() => {
-    list.current?.scrollTo({ top: 0 });
-  }, [resultsKey]);
-
   const unavailable = noCurseforge && add.packSite === "curseforge";
   const searching = add.packSite !== "createrington" && !unavailable;
-  const pagination = add.results?.pagination ?? null;
-  const isFirst = add.page === 0;
-  const isLast =
-    !searching || pagination === null || add.page >= pagination.totalPages - 1;
   const label = siteLabel(add.packSite);
 
   return (
@@ -131,8 +115,8 @@ export function ModpacksTab({
         <div
           className={cn("flex items-center gap-3", !searching && "invisible")}
         >
-          <SortMenu add={add} />
-          <FiltersButton add={add} />
+          <SortMenu search={add} />
+          <FiltersButton search={add} />
         </div>
       </div>
       <div className="shrink-0 px-5 py-3">
@@ -146,15 +130,8 @@ export function ModpacksTab({
           onSubmit={add.submit}
         />
       </div>
-      <div
-        ref={list}
-        className="border-border min-h-0 flex-1 overflow-y-auto border-t"
-      >
-        {unavailable ? (
-          <div className="flex justify-center px-4 py-8">
-            <CurseforgeUnavailable onOpenSettings={onOpenSettings} />
-          </div>
-        ) : !searching ? (
+      {add.packSite === "createrington" ? (
+        <div className="border-border min-h-0 flex-1 overflow-y-auto border-t">
           <FeaturedRows
             featured={featured}
             failed={featuredFailed}
@@ -164,92 +141,57 @@ export function ModpacksTab({
             failure={failed}
             onInstall={onInstallPack}
           />
-        ) : add.failure ? (
-          <div className="flex h-full items-center justify-center p-6">
-            <Notice title={add.failure}>
-              <Button variant="outline" size="sm" onClick={add.dismissFailure}>
-                Dismiss
-              </Button>
-            </Notice>
-          </div>
-        ) : add.results === null ? (
-          <LoadingRows />
-        ) : add.results.projects.length === 0 ? (
-          <EmptyState>Nothing matches.</EmptyState>
-        ) : (
-          <div className={cn(add.loading && "opacity-60")}>
-            {add.results.projects.map((hit) => {
-              const key = projectKey(hit);
-              const failure =
-                add.installFailure?.key === key ? add.installFailure : null;
-              return (
-                <PackRow
-                  key={key}
-                  iconUrl={hit.iconUrl}
-                  name={hit.name}
-                  author={hit.author}
-                  summary={
-                    failure ? (
-                      <span className="text-destructive">
-                        {failure.message}
-                      </span>
-                    ) : (
-                      hit.summary
-                    )
-                  }
-                  middle={
-                    <>
-                      <Download className="size-3.5 shrink-0" />
-                      {formatCount(hit.downloads)}
-                    </>
-                  }
-                  action={
-                    add.installing === key ? (
-                      <Installing />
-                    ) : hit.instance ? (
-                      <InLibrary />
-                    ) : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        aria-label={`Install ${hit.name}`}
-                        disabled={add.installing !== null || add.loading}
-                        onClick={() => add.install(hit)}
-                      >
-                        Install
-                      </Button>
-                    )
-                  }
-                  onOpen={() => onOpen(hit)}
-                />
-              );
-            })}
-          </div>
-        )}
-      </div>
-      <Footer>
-        <p className="text-muted-foreground mr-auto text-xs">
-          {searching ? NOTE : ""}
-        </p>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={isFirst || !searching || add.loading}
-          onClick={() => add.goTo(add.page - 1)}
+        </div>
+      ) : (
+        <SearchResults
+          search={add}
+          loadingRows={LOADING_ROWS}
+          wide
+          unavailable={unavailable}
+          onOpenSettings={onOpenSettings}
         >
-          <ChevronLeft />
-          Previous
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={isLast || add.loading}
-          onClick={() => add.goTo(add.page + 1)}
-        >
-          Next
-          <ChevronRight />
-        </Button>
-      </Footer>
+          {(hit) => {
+            const key = projectKey(hit);
+            return (
+              <HitRow
+                key={key}
+                hit={hit}
+                failure={
+                  add.installFailure?.key === key
+                    ? add.installFailure.message
+                    : null
+                }
+                action={
+                  add.installing === key ? (
+                    <Installing />
+                  ) : hit.instance ? (
+                    <Installed>In library</Installed>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Install ${hit.name}`}
+                      disabled={add.installing !== null || add.loading}
+                      onClick={() => add.install(hit)}
+                    >
+                      Install
+                    </Button>
+                  )
+                }
+                wide
+                onOpen={() => onOpen(hit)}
+              />
+            );
+          }}
+        </SearchResults>
+      )}
+      <PagingFooter
+        note={searching ? NOTE : ""}
+        page={add.page}
+        pages={add.results?.pagination.totalPages ?? null}
+        disabled={add.loading || !searching}
+        onGoTo={add.goTo}
+      />
     </>
   );
 }

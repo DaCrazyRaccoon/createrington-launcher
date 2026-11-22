@@ -12,7 +12,7 @@ import {
   useContentDetail,
   type ContentDetail as Detail,
   type DetailTab,
-} from "@/pages/modpack/contents/hooks/use-content-detail";
+} from "@/hooks/use-content-detail";
 import {
   fileVersion,
   formatCount,
@@ -33,12 +33,12 @@ import { Caption } from "@/components/ui/caption";
 import { DialogBottom, DialogTop } from "@/components/ui/dialog";
 import { Pill } from "@/components/ui/pill";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
-import { VersionChangelogDialog } from "@/pages/modpack/components/VersionChangelogDialog";
-import { DetailDescription } from "@/pages/modpack/contents/components/detail/DetailDescription";
-import { DetailGallery } from "@/pages/modpack/contents/components/detail/DetailGallery";
-import { DetailHeader } from "@/pages/modpack/contents/components/detail/DetailHeader";
-import { FailureStrip } from "@/pages/modpack/contents/components/detail/DetailStatus";
-import { DetailVersions } from "@/pages/modpack/contents/components/detail/DetailVersions";
+import { VersionChangelogDialog } from "@/components/version-changelog-dialog";
+import { DetailDescription } from "@/components/content-detail/detail-description";
+import { DetailGallery } from "@/components/content-detail/detail-gallery";
+import { DetailHeader } from "@/components/content-detail/detail-header";
+import { FailureStrip } from "@/components/content-detail/failure-strip";
+import { DetailVersions } from "@/components/content-detail/detail-versions";
 
 export interface DetailWording {
   installed: (version: string | null) => string;

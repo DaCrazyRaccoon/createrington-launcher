@@ -8,7 +8,7 @@ import {
 } from "@/lib/contents";
 import type { ReleaseLevel } from "@/lib/settings";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import { ContentDetail } from "@/pages/modpack/contents/components/ContentDetail";
+import { ContentDetail } from "@/components/content-detail/content-detail";
 import { DialogContent } from "@/components/ui/dialog";
 
 interface ContentDetailDialogProps {

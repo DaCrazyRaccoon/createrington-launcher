@@ -40,7 +40,7 @@ export function searchQueryOf(text: string): string {
   return trimmed.length < SHORTEST_SEARCH ? "" : trimmed;
 }
 
-export function searchContent(
+function searchContent(
   instance: string,
   source: ContentSite,
   kind: ContentKind,
@@ -57,7 +57,7 @@ export function searchContent(
   });
 }
 
-export function countContent(
+function countContent(
   instance: string,
   source: ContentSite,
   kind: ContentKind,
@@ -70,6 +70,31 @@ export function countContent(
     text,
     filters,
   });
+}
+
+export interface SearchSource<Hits> {
+  search: (
+    site: ContentSite,
+    kind: ContentKind,
+    text: string,
+    filters: ContentFilters,
+    page: number,
+  ) => Promise<Hits>;
+  count: (
+    site: ContentSite,
+    kind: ContentKind,
+    text: string,
+    filters: ContentFilters,
+  ) => Promise<number>;
+}
+
+export function searchOfInstance(instance: string): SearchSource<ContentHits> {
+  return {
+    search: (site, kind, text, filters, page) =>
+      searchContent(instance, site, kind, text, filters, page),
+    count: (site, kind, text, filters) =>
+      countContent(instance, site, kind, text, filters),
+  };
 }
 
 export function filtersFor(

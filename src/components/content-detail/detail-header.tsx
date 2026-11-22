@@ -1,5 +1,5 @@
 import { Button, Skeleton } from "@createrington/ui";
-import type { ContentDetail as Detail } from "@/pages/modpack/contents/hooks/use-content-detail";
+import type { ContentDetail as Detail } from "@/hooks/use-content-detail";
 import {
   fileVersion,
   type ContentFile,
@@ -10,11 +10,8 @@ import {
 import { ContentIcon, SitePill } from "@/components/content-tiles";
 import { InfoCard } from "@/components/ui/info-card";
 import { Muted } from "@/components/ui/muted";
-import type { DetailWording } from "@/pages/modpack/contents/components/ContentDetail";
-import {
-  Installed,
-  Installing,
-} from "@/pages/modpack/contents/components/detail/DetailStatus";
+import type { DetailWording } from "@/components/content-detail/content-detail";
+import { Installed, Installing } from "@/components/install-status";
 
 const KIND_LABELS: Record<ContentKind, string> = {
   mod: "Mod",
