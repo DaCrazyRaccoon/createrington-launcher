@@ -659,6 +659,52 @@ const MARKDOWN: [string, string, RichBlock[]][] = [
     "win\r\nlines\r\n\r\nnext",
     [paragraph(text("win\nlines")), paragraph(text("next"))],
   ],
+  [
+    "leaves underscores inside a word and a star between numbers alone",
+    "snake_case_word and file_name.txt, 2 * 3 * 4, but _this_ and *this*",
+    [
+      paragraph(
+        text("snake_case_word and file_name.txt, 2 * 3 * 4, but "),
+        emphasis(text("this")),
+        text(" and "),
+        emphasis(text("this")),
+      ),
+    ],
+  ],
+  [
+    "starts a list right after a line of text, and a new one when its kind changes",
+    "Fixed:\n- one\n1. first\n- two\nafter",
+    [
+      paragraph(text("Fixed:")),
+      bullets([text("one")]),
+      numbers([text("first")]),
+      bullets([text("two")]),
+      paragraph(text("after")),
+    ],
+  ],
+  [
+    "reads the marks inside a list item and inside the text of a link",
+    "- `code`, **bold with `code`** and [a **bold** link](https://example.com/page)",
+    [
+      bullets([
+        code("code"),
+        text(", "),
+        strong(text("bold with "), code("code")),
+        text(" and "),
+        link(
+          "https://example.com/page",
+          text("a "),
+          strong(text("bold")),
+          text(" link"),
+        ),
+      ]),
+    ],
+  ],
+  [
+    "keeps bold that runs over a line end",
+    "**Bold across\ntwo lines** then text",
+    [paragraph(strong(text("Bold across\ntwo lines")), text(" then text"))],
+  ],
   ["reads nothing from nothing", "", []],
 ];
 
