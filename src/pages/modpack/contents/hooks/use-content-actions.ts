@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { useLatest } from "@/hooks/use-latest";
 import {
   contentKey,
   getRemovePlan,
@@ -14,6 +15,7 @@ import {
 } from "@/lib/contents";
 import { isFailure } from "@/lib/failure";
 import type { Contents } from "@/pages/modpack/contents/hooks/use-contents";
+import { usePendingRows } from "@/pages/modpack/contents/hooks/use-pending-rows";
 
 export interface Deletion {
   item: ContentRow;
@@ -28,8 +30,8 @@ export type ChosenFile = Pick<
 
 export interface ContentActions {
   switched: ReadonlyMap<string, boolean>;
-  updating: ReadonlySet<string>;
-  removing: ReadonlySet<string>;
+  updating: ReadonlyMap<string, true>;
+  removing: ReadonlyMap<string, true>;
   failure: string | null;
   deletion: Deletion | null;
   manual: ContentPlan | null;
@@ -45,91 +47,43 @@ export interface ContentActions {
   dismissFailure: () => void;
 }
 
-interface Flip {
-  enabled: boolean;
-  turn: number;
-  settled: ContentRow[] | null;
-}
-
-type Flips = ReadonlyMap<string, Flip>;
-type Pending = ReadonlyMap<string, ContentRow[] | null>;
-
 const UNKNOWN_FAILURE = "The change could not be made.";
-const NO_FLIPS: Flips = new Map();
-const NONE_PENDING: Pending = new Map();
-
-function isPending(settled: ContentRow[] | null, items: ContentRow[]) {
-  return settled === null || settled === items;
-}
-
-function started(now: Pending, keys: string[], items: ContentRow[]): Pending {
-  const next = new Map<string, ContentRow[] | null>();
-  for (const [key, settled] of now) {
-    if (isPending(settled, items)) next.set(key, settled);
-  }
-  for (const key of keys) next.set(key, null);
-  return next;
-}
-
-function withSettled(
-  now: Pending,
-  keys: string[],
-  items: ContentRow[],
-): Pending {
-  const next = new Map(now);
-  for (const key of keys) {
-    if (next.has(key)) next.set(key, items);
-  }
-  return next;
-}
-
-function dropped(now: Pending, keys: string[]): Pending {
-  const next = new Map(now);
-  for (const key of keys) next.delete(key);
-  return next;
-}
-
-function shownOf(
-  pending: Pending,
-  items: ContentRow[],
-  reloaded: boolean,
-): ReadonlySet<string> {
-  const shown = new Set<string>();
-  for (const [key, settled] of pending) {
-    if (settled === null || (settled === items && reloaded)) shown.add(key);
-  }
-  return shown;
-}
 
 export function useContentActions(
   instance: string,
   contents: Contents,
   onDownloadStart: () => void,
 ): ContentActions {
-  const [flips, setFlips] = useState(NO_FLIPS);
-  const [updates, setUpdates] = useState(NONE_PENDING);
-  const [removals, setRemovals] = useState(NONE_PENDING);
+  const items = contents.items;
+  const reloaded = !contents.failed && !contents.stale;
+  const { shown: switched, start: startSwitch } = usePendingRows<boolean>(
+    instance,
+    items,
+    true,
+  );
+  const { shown: updating, start: startUpdate } = usePendingRows<true>(
+    instance,
+    items,
+    reloaded,
+  );
+  const { shown: removing, start: startRemoval } = usePendingRows<true>(
+    instance,
+    items,
+    reloaded,
+  );
   const [failure, setFailure] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<Deletion | null>(null);
   const [manual, setManual] = useState<ContentPlan | null>(null);
   const [shown, setShown] = useState(instance);
-  const latest = useRef({ instance, contents, onDownloadStart });
+  const latest = useLatest({ instance, contents, onDownloadStart });
   const plans = useRef(0);
-  const turns = useRef(0);
 
   if (instance !== shown) {
     setShown(instance);
-    setFlips(NO_FLIPS);
-    setUpdates(NONE_PENDING);
-    setRemovals(NONE_PENDING);
     setFailure(null);
     setDeletion(null);
     setManual(null);
   }
-
-  useEffect(() => {
-    latest.current = { instance, contents, onDownloadStart };
-  });
 
   const fail = useCallback((error: unknown) => {
     setFailure(isFailure(error) ? error.message : UNKNOWN_FAILURE);
@@ -143,54 +97,44 @@ export function useContentActions(
         return result;
       });
     },
-    [instance],
+    [instance, latest],
   );
 
   const switchOn = useCallback(
     (item: ContentRow, enabled: boolean) => {
       const of = instance;
-      const { items, twins } = latest.current.contents;
-      const key = contentKey(item.path, twins);
-      const turn = ++turns.current;
-      const settle = (settled: ContentRow[] | null, kept: boolean) =>
-        setFlips((now) => {
-          const flip = now.get(key);
-          if (flip?.turn !== turn) return now;
-          const next = new Map(now);
-          if (kept) next.set(key, { ...flip, settled });
-          else next.delete(key);
-          return next;
-        });
+      const key = contentKey(item.path, latest.current.contents.twins);
+      const turn = startSwitch([key], enabled);
       setFailure(null);
-      setFlips((now) => {
-        const next = new Map<string, Flip>();
-        for (const [path, flip] of now) {
-          if (isPending(flip.settled, items)) next.set(path, flip);
-        }
-        return next.set(key, { enabled, turn, settled: null });
-      });
       track(switchContent(instance, item.path, enabled))
         .then(() => {
-          if (latest.current.instance !== of) return;
-          settle(latest.current.contents.items, true);
+          if (latest.current.instance === of) turn.settle();
         })
         .catch((error: unknown) => {
           if (latest.current.instance !== of) return;
-          settle(null, false);
+          turn.drop();
           fail(error);
         });
     },
-    [instance, track, fail],
+    [instance, latest, startSwitch, track, fail],
   );
 
   const update = useCallback(
     (item: ContentRow, update: ChosenFile) => {
       const of = instance;
-      const { items, twins } = latest.current.contents;
-      const keys = [contentKey(item.path, twins)];
-      setFailure(null);
-      setUpdates((now) => started(now, keys, items));
-      const drop = () => setUpdates((now) => dropped(now, keys));
+      const isShown = () => latest.current.instance === of;
+      const key = contentKey(item.path, latest.current.contents.twins);
+      const turn = startUpdate([key], true);
+      const plan = () => planContentFile(of, update.source, update.fileId);
+      const explain = (planned: ContentPlan) => {
+        turn.drop();
+        setManual(planned);
+      };
+      const refuse = (cause: unknown) => {
+        turn.drop();
+        if (isFailure(cause) && cause.kind === "cancelled") return;
+        fail(cause);
+      };
       const download = () => {
         latest.current.onDownloadStart();
         track(
@@ -202,51 +146,49 @@ export function useContentActions(
           ),
         )
           .then(() => {
-            if (latest.current.instance !== of) return;
-            const settled = latest.current.contents.items;
-            setUpdates((now) => withSettled(now, keys, settled));
+            if (isShown()) turn.settle();
           })
-          .catch((error: unknown) => {
-            if (latest.current.instance !== of) return;
-            if (isFailure(error) && error.kind === "content-manual") {
-              explain(error);
+          .catch((refusal: unknown) => {
+            if (!isShown()) return;
+            if (!isFailure(refusal) || refusal.kind !== "content-manual") {
+              refuse(refusal);
               return;
             }
-            drop();
-            if (isFailure(error) && error.kind === "cancelled") return;
-            fail(error);
+            plan().then(
+              (planned) => {
+                if (!isShown()) return;
+                if (planned.file.download.url) refuse(refusal);
+                else explain(planned);
+              },
+              () => {
+                if (isShown()) refuse(refusal);
+              },
+            );
           });
       };
-      const explain = (refusal: unknown) => {
-        planContentFile(of, update.source, update.fileId)
-          .then((plan) => {
-            if (latest.current.instance !== of) return;
-            if (!plan.file.download.url) {
-              drop();
-              setManual(plan);
-            } else if (refusal === null) {
-              download();
-            } else {
-              drop();
-              fail(refusal);
-            }
-          })
-          .catch((error: unknown) => {
-            if (latest.current.instance !== of) return;
-            drop();
-            fail(refusal ?? error);
-          });
-      };
-      if (update.manual) explain(null);
-      else download();
+      setFailure(null);
+      if (!update.manual) {
+        download();
+        return;
+      }
+      plan().then(
+        (planned) => {
+          if (!isShown()) return;
+          if (planned.file.download.url) download();
+          else explain(planned);
+        },
+        (error: unknown) => {
+          if (isShown()) refuse(error);
+        },
+      );
     },
-    [instance, track, fail],
+    [instance, latest, startUpdate, track, fail],
   );
 
   const closeManual = useCallback(() => {
     setManual(null);
     latest.current.contents.reload();
-  }, []);
+  }, [latest]);
 
   const askDelete = useCallback(
     (item: ContentRow) => {
@@ -267,7 +209,7 @@ export function useContentActions(
           fail(error);
         });
     },
-    [instance, fail],
+    [instance, latest, fail],
   );
 
   const toggleChosen = useCallback((path: string) => {
@@ -288,50 +230,29 @@ export function useContentActions(
   const confirmDelete = useCallback(() => {
     if (!deletion) return;
     const of = instance;
-    const { items, twins } = latest.current.contents;
+    const { twins } = latest.current.contents;
     const paths = [deletion.item.path, ...deletion.chosen];
-    const keys = paths.map((path) => contentKey(path, twins));
+    const turn = startRemoval(
+      paths.map((path) => contentKey(path, twins)),
+      true,
+    );
     setDeletion(null);
     setFailure(null);
-    setRemovals((now) => started(now, keys, items));
     track(removeContent(instance, paths))
       .then(() => {
-        if (latest.current.instance !== of) return;
-        const settled = latest.current.contents.items;
-        setRemovals((now) => withSettled(now, keys, settled));
+        if (latest.current.instance === of) turn.settle();
       })
       .catch((error: unknown) => {
         if (latest.current.instance !== of) return;
-        setRemovals((now) => dropped(now, keys));
+        turn.drop();
         fail(error);
       });
-  }, [instance, deletion, track, fail]);
+  }, [instance, deletion, latest, startRemoval, track, fail]);
 
   const dismissFailure = useCallback(() => setFailure(null), []);
   const reportFailure = useCallback(
     (message: string) => setFailure(message),
     [],
-  );
-
-  const items = contents.items;
-  const reloaded = !contents.failed && !contents.stale;
-
-  const switched = useMemo(() => {
-    const shown = new Map<string, boolean>();
-    for (const [key, flip] of flips) {
-      if (isPending(flip.settled, items)) shown.set(key, flip.enabled);
-    }
-    return shown;
-  }, [flips, items]);
-
-  const updating = useMemo(
-    () => shownOf(updates, items, reloaded),
-    [updates, items, reloaded],
-  );
-
-  const removing = useMemo(
-    () => shownOf(removals, items, reloaded),
-    [removals, items, reloaded],
   );
 
   return {

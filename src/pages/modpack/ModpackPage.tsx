@@ -83,7 +83,6 @@ export function ModpackPage({
         actions={state.contentActions}
         action={action}
         managed={options.stored?.contentManagement === true}
-        curseforge={curseforge}
         content={state.content}
         notice={notice}
         onOpenSettings={onOpenKeySettings}

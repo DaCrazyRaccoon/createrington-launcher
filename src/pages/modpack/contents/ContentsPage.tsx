@@ -14,7 +14,6 @@ import {
   type ContentRow,
   type PackFolder,
 } from "@/lib/contents";
-import type { CurseforgeAccess } from "@/lib/curseforge";
 import type { ContentPreferences } from "@/lib/settings";
 import {
   AddContentDialog,
@@ -41,7 +40,6 @@ interface ContentsPageProps {
   actions: ContentActions;
   action: Pick<MainAction, "contentLocked" | "joinContent">;
   managed: boolean;
-  curseforge: CurseforgeAccess | null;
   content: ContentPreferences;
   notice: ReactNode;
   onOpenSettings: () => void;
@@ -70,7 +68,6 @@ export function ContentsPage({
   actions,
   action,
   managed,
-  curseforge,
   content,
   notice,
   onOpenSettings,
@@ -248,19 +245,10 @@ export function ContentsPage({
         onConfirm={actions.confirmDelete}
       />
       <AddContentDialog
-        instance={instance}
         kind={tab === "all" ? "mod" : KIND_OF_FOLDER[tab]}
         open={adding && managed}
         dropped={dropped}
         dragging={dragging}
-        blocked={blocked}
-        curseforge={curseforge}
-        content={content}
-        contents={contents.items}
-        track={actions.track}
-        onInstallStart={action.joinContent}
-        onLostFailure={actions.reportFailure}
-        onReload={contents.reload}
         onClose={() => {
           setAdding(false);
           setDropped(null);

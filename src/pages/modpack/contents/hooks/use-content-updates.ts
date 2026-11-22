@@ -12,13 +12,21 @@ export type ContentUpdatesByPath = ReadonlyMap<string, ContentUpdateRow>;
 const NONE: ContentUpdateRow[] = [];
 const NONE_BY_PATH: ContentUpdatesByPath = new Map();
 
-export function useContentUpdates(
-  instance: string,
-  managed: boolean,
-  wanted: boolean,
-  contents: Contents,
-  eager: boolean,
-): ContentUpdatesByPath {
+interface ContentUpdatesInput {
+  instance: string;
+  managed: boolean;
+  wanted: boolean;
+  contents: Contents;
+  eager: boolean;
+}
+
+export function useContentUpdates({
+  instance,
+  managed,
+  wanted,
+  contents,
+  eager,
+}: ContentUpdatesInput): ContentUpdatesByPath {
   const [answered, setAnswered] = useState(NONE);
   const [listed, setListed] = useState(instance);
 

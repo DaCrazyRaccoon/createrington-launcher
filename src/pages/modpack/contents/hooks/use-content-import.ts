@@ -27,12 +27,19 @@ function messageOf(error: unknown, fallback: string): string {
   return isFailure(error) ? error.message : fallback;
 }
 
-export function useContentImport(
-  instance: string,
-  track: <T>(operation: Promise<T>) => Promise<T>,
-  onReload: () => void,
-  onAdded: () => void,
-): ContentImport {
+export interface ContentImportInput {
+  instance: string;
+  track: <T>(operation: Promise<T>) => Promise<T>;
+  onReload: () => void;
+  onAdded: () => void;
+}
+
+export function useContentImport({
+  instance,
+  track,
+  onReload,
+  onAdded,
+}: ContentImportInput): ContentImport {
   const [paths, setPaths] = useState<string[]>([]);
   const [files, setFiles] = useState<ImportFile[] | null>(null);
   const [reading, setReading] = useState(false);
