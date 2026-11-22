@@ -1,9 +1,10 @@
 use std::io::Write;
 
 use flate2::{write::GzEncoder, Compression};
-use launcher_nbt::END;
+use launcher_nbt::{BYTE, COMPOUND, DOUBLE, END, FLOAT, INT, INT_ARRAY, LIST, STRING};
 
 use super::*;
+use crate::{facing::Facing, struts::Peer};
 
 fn string(text: &str) -> Vec<u8> {
     let mut bytes = (text.len() as u16).to_be_bytes().to_vec();

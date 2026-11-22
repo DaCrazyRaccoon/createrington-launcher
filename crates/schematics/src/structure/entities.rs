@@ -1,9 +1,6 @@
-use launcher_nbt::LONG;
+use launcher_nbt::{COMPOUND, DOUBLE, FLOAT, INT, INT_ARRAY, LIST, LONG, STRING};
 
-use super::{
-    Block, Data, NbtError, Reader, State, StructureError, Template, COMPOUND, DOUBLE, FLOAT, INT,
-    INT_ARRAY, LIST, MAX_SIDE, STRING,
-};
+use super::{Block, Data, NbtError, Reader, State, StructureError, Template, MAX_SIDE};
 
 const MAX_KEPT_AHEAD: usize = 4096;
 const REACH: f64 = MAX_SIDE as f64;
