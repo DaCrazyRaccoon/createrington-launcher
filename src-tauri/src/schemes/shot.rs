@@ -1,95 +1,124 @@
-use launcher_install::{InstanceId, Instances};
+use launcher_install::InstanceId;
 use launcher_screenshots::{Screenshot, Screenshots, ScreenshotsFailureKind};
-use tauri::{
-    http::{header, Response, StatusCode, Uri},
-    AppHandle, Manager, UriSchemeResponder, Url,
-};
+use tauri::{http::StatusCode, AppHandle, Manager};
 
-use super::{answer, SchemeRequest};
+use super::{instance_of, url, Params, Picture};
 
 pub(crate) const SCHEME: &str = "shot";
-const BASE_URL: &str = if cfg!(windows) {
-    "http://shot.localhost/"
-} else {
-    "shot://localhost/"
-};
-const CACHE_CONTROL: &str = "private, max-age=31536000, immutable";
+const NAME: &str = "name";
+const SIZE: &str = "size";
+const AT: &str = "at";
 const THUMBNAIL: &str = "thumbnail";
 const ORIGINAL: &str = "original";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Size {
+    Thumbnail,
+    Original,
+}
+
+impl Size {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Thumbnail => THUMBNAIL,
+            Self::Original => ORIGINAL,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Asked {
+    instance: InstanceId,
+    name: String,
+    size: Size,
+}
+
+impl Asked {
+    fn read(mut params: Params) -> Result<Self, StatusCode> {
+        Ok(Self {
+            instance: params.instance()?,
+            name: params.take(NAME)?,
+            size: match params.take(SIZE)?.as_str() {
+                THUMBNAIL => Size::Thumbnail,
+                ORIGINAL => Size::Original,
+                _ => return Err(StatusCode::BAD_REQUEST),
+            },
+        })
+    }
+}
+
 pub(crate) fn thumbnail_url(instance: &InstanceId, screenshot: &Screenshot) -> String {
-    url(instance, screenshot, THUMBNAIL)
+    url_of(instance, screenshot, Size::Thumbnail)
 }
 
 pub(crate) fn original_url(instance: &InstanceId, screenshot: &Screenshot) -> String {
-    url(instance, screenshot, ORIGINAL)
+    url_of(instance, screenshot, Size::Original)
 }
 
-fn url(instance: &InstanceId, screenshot: &Screenshot, size: &str) -> String {
+fn url_of(instance: &InstanceId, screenshot: &Screenshot, size: Size) -> String {
+    let at = format!("{}-{}", screenshot.modified_at, screenshot.bytes);
     let params = [
-        ("instance", instance.to_string()),
-        ("name", screenshot.name.clone()),
-        ("size", size.to_owned()),
-        (
-            "at",
-            format!("{}-{}", screenshot.modified_at, screenshot.bytes),
-        ),
+        (NAME, screenshot.name.as_str()),
+        (SIZE, size.name()),
+        (AT, &at),
     ];
-    Url::parse_with_params(BASE_URL, &params)
-        .map(String::from)
-        .unwrap_or_default()
+    url(SCHEME, instance, &params)
 }
 
-pub(crate) fn serve(app: AppHandle, request: SchemeRequest, responder: UriSchemeResponder) {
-    tauri::async_runtime::spawn(async move {
-        let response = match bytes(&app, request.uri()).await {
-            Ok((bytes, media_type)) => Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, media_type)
-                .header(header::CACHE_CONTROL, CACHE_CONTROL)
-                .body(bytes),
-            Err(status) => Response::builder().status(status).body(Vec::new()),
-        };
-        answer(responder, response, "screenshot");
-    });
-}
-
-async fn bytes(app: &AppHandle, uri: &Uri) -> Result<(Vec<u8>, &'static str), StatusCode> {
-    let url = Url::parse(&uri.to_string()).map_err(|_| StatusCode::BAD_REQUEST)?;
-    let mut instance = None;
-    let mut name = None;
-    let mut size = None;
-    for (key, value) in url.query_pairs() {
-        match &*key {
-            "instance" => instance = Some(value.into_owned()),
-            "name" => name = Some(value.into_owned()),
-            "size" => size = Some(value.into_owned()),
-            _ => {}
-        }
-    }
-    let (Some(instance), Some(name), Some(size)) = (instance, name, size) else {
-        return Err(StatusCode::BAD_REQUEST);
-    };
-    let id: InstanceId = instance.parse().map_err(|_| StatusCode::BAD_REQUEST)?;
-    let found = app
-        .state::<Instances>()
-        .find(&id)
-        .await
-        .map_err(|_| StatusCode::NOT_FOUND)?;
+pub(crate) async fn picture(app: AppHandle, params: Params) -> Result<Picture, StatusCode> {
+    let asked = Asked::read(params)?;
+    let found = instance_of(&app, &asked.instance).await?;
     let screenshots = app.state::<Screenshots>();
-    let picture = match size.as_str() {
-        THUMBNAIL => screenshots.thumbnail(&found, &name).await,
-        ORIGINAL => screenshots.original(&found, &name).await,
-        _ => return Err(StatusCode::BAD_REQUEST),
+    let picture = match asked.size {
+        Size::Thumbnail => screenshots.thumbnail(&found, &asked.name).await,
+        Size::Original => screenshots.original(&found, &asked.name).await,
     };
     match picture {
-        Ok(picture) => Ok((picture.bytes, picture.media_type)),
+        Ok(picture) => Ok(Picture::new(picture.bytes, picture.media_type)),
         Err(error) => {
+            let (size, name) = (asked.size.name(), &asked.name);
             log::debug!("no {size} of the screenshot {name}: {error}");
             Err(match error.kind() {
                 ScreenshotsFailureKind::UnknownScreenshot => StatusCode::NOT_FOUND,
                 _ => StatusCode::INTERNAL_SERVER_ERROR,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::schemes::asked;
+
+    #[test]
+    fn the_urls_of_a_screenshot_are_read_back_as_its_two_sizes() {
+        let instance: InstanceId = "rails".parse().unwrap();
+        let screenshot = Screenshot {
+            name: "2026-11-22_18.04.11 (1) & more.png".to_owned(),
+            taken: None,
+            modified_at: 1_700_000_000,
+            bytes: 2_048,
+            thumbnail_made: false,
+        };
+        let urls = [
+            (thumbnail_url(&instance, &screenshot), Size::Thumbnail),
+            (original_url(&instance, &screenshot), Size::Original),
+        ];
+        for (built, size) in urls {
+            assert_eq!(
+                Asked::read(asked(&built)),
+                Ok(Asked {
+                    instance: instance.clone(),
+                    name: screenshot.name.clone(),
+                    size,
+                })
+            );
+        }
+        let other_size = url(SCHEME, &instance, &[(NAME, "a.png"), (SIZE, "huge")]);
+        assert_eq!(
+            Asked::read(asked(&other_size)),
+            Err(StatusCode::BAD_REQUEST)
+        );
     }
 }
