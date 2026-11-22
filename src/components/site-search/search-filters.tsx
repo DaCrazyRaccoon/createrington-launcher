@@ -11,7 +11,7 @@ import {
   ChevronDown,
   SlidersHorizontal,
 } from "lucide-react";
-import type { Narrowable } from "@/pages/modpack/contents/hooks/use-add-content";
+import type { Narrowable } from "@/hooks/use-site-search";
 import type { ContentSort } from "@/lib/contents";
 import { FilterButton } from "@/components/ui/filter-button";
 import { FiltersDialog } from "@/components/site-search/filters-dialog";

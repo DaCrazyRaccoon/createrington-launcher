@@ -9,7 +9,7 @@ import {
   Switch,
 } from "@createrington/ui";
 import { LoaderCircle } from "lucide-react";
-import type { Narrowable } from "@/pages/modpack/contents/hooks/use-add-content";
+import type { Narrowable } from "@/hooks/use-site-search";
 import { useResultCount } from "@/hooks/use-result-count";
 import {
   activeFilters,

@@ -1,30 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  activeFilters,
-  countContent,
-  filtersFor,
-  getContentCategories,
   installContent,
-  NO_NARROWING,
   planContent,
   planContentFile,
   projectDownloadOf,
   projectKey,
-  searchContent,
+  searchOfInstance,
   updateContent,
-  type ContentCategory,
   type ContentFile,
   type ContentHit,
   type ContentHits,
   type ContentKind,
   type ContentPlan,
   type ContentSite,
-  type ContentSort,
-  type ContentTarget,
-  type Narrowing,
 } from "@/lib/contents";
 import { isFailure } from "@/lib/failure";
-import { useSearchQuery } from "@/hooks/use-search-query";
+import {
+  useSiteSearch,
+  type Narrowable,
+  type SiteSearch,
+} from "@/hooks/use-site-search";
 
 export interface Confirmation {
   plan: ContentPlan;
@@ -37,37 +32,13 @@ interface Manual {
   plan: ContentPlan;
 }
 
-export interface AddContent {
-  kind: ContentKind;
-  site: ContentSite;
-  text: string;
-  page: number;
-  results: ContentHits | null;
-  resultsKey: string | null;
-  target: ContentTarget | null;
-  minecraftVersions: string[] | null;
-  loading: boolean;
-  failure: string | null;
+export interface AddContent
+  extends Omit<SiteSearch<ContentHits>, "refresh">, Narrowable {
   planning: string | null;
   installing: string | null;
   installedNow: ReadonlySet<string>;
   manual: ContentPlan | null;
   confirmation: Confirmation | null;
-  sort: ContentSort;
-  categoryList: ContentCategory[] | null;
-  categoriesFailed: boolean;
-  narrowing: Narrowing;
-  filterCount: number;
-  setSort: (sort: ContentSort) => void;
-  narrow: (narrowing: Narrowing) => void;
-  countWith: (narrowing: Narrowing) => Promise<number>;
-  retryCategories: () => void;
-  setKind: (kind: ContentKind) => void;
-  setSite: (site: ContentSite) => void;
-  setText: (text: string) => void;
-  submit: () => void;
-  goTo: (page: number) => void;
-  dismissFailure: () => void;
   install: (hit: ContentHit) => void;
   installFile: (hit: ContentHit, file: ContentFile) => void;
   toggle: (projectId: string) => void;
@@ -77,38 +48,9 @@ export interface AddContent {
   installElsewhere: (file: ContentFile) => void;
 }
 
-export type Narrowable = Pick<
-  AddContent,
-  | "kind"
-  | "site"
-  | "sort"
-  | "target"
-  | "minecraftVersions"
-  | "categoryList"
-  | "categoriesFailed"
-  | "narrowing"
-  | "filterCount"
-  | "setSort"
-  | "narrow"
-  | "countWith"
-  | "retryCategories"
->;
-
-interface Failed {
-  key: string;
-  message: string;
-}
-
-interface Shown {
-  key: string;
-  hits: ContentHits;
-}
-
 const UNKNOWN_FAILURE = "The site could not be asked.";
 const INSTALL_FAILURE = "The content could not be installed.";
 const NONE_INSTALLED: ReadonlySet<string> = new Set();
-const NONE_ANSWERED: ReadonlyMap<string, ContentHits> = new Map();
-const NONE_LISTED: ReadonlyMap<string, ContentCategory[]> = new Map();
 
 function messageOf(error: unknown, fallback: string): string {
   return isFailure(error) ? error.message : fallback;
@@ -138,44 +80,17 @@ export function useAddContent(
   onReload: () => void,
 ): AddContent {
   const mounted = useRef(true);
-  const [kind, setKindState] = useState<ContentKind>(firstKind);
-  const [site, setSiteState] = useState<ContentSite>(firstSite);
-  const [text, setText] = useState("");
-  const { query, submit: submitQuery } = useSearchQuery(text);
-  const [page, setPage] = useState(0);
-  const [answered, setAnswered] =
-    useState<ReadonlyMap<string, ContentHits>>(NONE_ANSWERED);
-  const [outdated, setOutdated] = useState<string | null>(null);
-  const [shown, setShown] = useState<Shown | null>(null);
-  const [searchFailure, setSearchFailure] = useState<Failed | null>(null);
+  const source = useMemo(() => searchOfInstance(instance), [instance]);
+  const search = useSiteSearch(source, { firstSite, firstKind, blockedSite });
+  const { refresh, dismissFailure: dismissSearchFailure } = search;
   const [actionFailure, setActionFailure] = useState<string | null>(null);
   const [planning, setPlanning] = useState<string | null>(null);
   const [installing, setInstalling] = useState<string | null>(null);
   const [installedNow, setInstalledNow] = useState(NONE_INSTALLED);
   const [manual, setManual] = useState<Manual | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [listed, setListed] = useState(contents);
-  const [awaitsList, setAwaitsList] = useState(false);
-  const [sort, setSortState] = useState<ContentSort | null>(null);
-  const [narrowing, setNarrowing] = useState(NO_NARROWING);
-  const [categoryLists, setCategoryLists] = useState(NONE_LISTED);
-  const [categoriesFailed, setCategoriesFailed] = useState<string | null>(null);
+  const awaitsList = useRef(false);
   const plans = useRef(0);
-  const filters = useMemo(
-    () => filtersFor(narrowing, sort, site, kind),
-    [narrowing, sort, site, kind],
-  );
-  const key = [site, kind, query, page, JSON.stringify(filters)].join("\n");
-  const listKey = `${site}\n${kind}`;
-  const shownKey = useRef(key);
-
-  if (contents !== listed) {
-    setListed(contents);
-    if (awaitsList) {
-      setAwaitsList(false);
-      setOutdated(key);
-    }
-  }
 
   useEffect(() => {
     mounted.current = true;
@@ -185,131 +100,15 @@ export function useAddContent(
   }, []);
 
   useEffect(() => {
-    shownKey.current = key;
-  });
-
-  useEffect(() => {
-    const known = answered.has(key);
-    if (site === blockedSite) return;
-    if ((known && outdated !== key) || searchFailure?.key === key) return;
-    let stale = false;
-    const refreshed = () => setOutdated((now) => (now === key ? null : now));
-    searchContent(instance, site, kind, query, filters, page)
-      .then((hits) => {
-        if (stale) return;
-        setAnswered((now) => new Map(now).set(key, hits));
-        setShown({ key, hits });
-        refreshed();
-      })
-      .catch((error: unknown) => {
-        if (stale) return;
-        if (known) {
-          refreshed();
-          return;
-        }
-        setShown(null);
-        setSearchFailure({ key, message: messageOf(error, UNKNOWN_FAILURE) });
-      });
-    return () => {
-      stale = true;
-    };
-  }, [
-    instance,
-    site,
-    blockedSite,
-    kind,
-    query,
-    filters,
-    page,
-    key,
-    answered,
-    outdated,
-    searchFailure,
-  ]);
-
-  useEffect(() => {
-    if (categoryLists.has(listKey) || categoriesFailed === listKey) return;
-    if (site === blockedSite) return;
-    let stale = false;
-    getContentCategories(site, kind)
-      .then((list) => {
-        if (!stale) setCategoryLists((now) => new Map(now).set(listKey, list));
-      })
-      .catch(() => {
-        if (!stale) setCategoriesFailed(listKey);
-      });
-    return () => {
-      stale = true;
-    };
-  }, [site, blockedSite, kind, listKey, categoryLists, categoriesFailed]);
-
-  const resetFilters = useCallback(() => {
-    setNarrowing(NO_NARROWING);
-    setCategoriesFailed(null);
-  }, []);
-
-  const setKind = useCallback(
-    (next: ContentKind) => {
-      setKindState(next);
-      setPage(0);
-      setShown(null);
-      resetFilters();
-    },
-    [resetFilters],
-  );
-
-  const setSite = useCallback(
-    (next: ContentSite) => {
-      setSiteState(next);
-      setPage(0);
-      setShown(null);
-      resetFilters();
-    },
-    [resetFilters],
-  );
-
-  const setSort = useCallback((next: ContentSort) => {
-    setSortState(next);
-    setPage(0);
-  }, []);
-
-  const narrow = useCallback((next: Narrowing) => {
-    setNarrowing(next);
-    setPage(0);
-  }, []);
-
-  const countWith = useCallback(
-    (next: Narrowing) =>
-      countContent(
-        instance,
-        site,
-        kind,
-        query,
-        filtersFor(next, sort, site, kind),
-      ),
-    [instance, site, kind, query, sort],
-  );
-
-  const retryCategories = useCallback(() => {
-    setCategoriesFailed(null);
-  }, []);
-
-  const changeText = useCallback((next: string) => {
-    setText(next);
-    setPage(0);
-  }, []);
-
-  const submit = useCallback(() => {
-    submitQuery();
-    setPage(0);
-  }, [submitQuery]);
-
-  const goTo = useCallback((next: number) => setPage(Math.max(0, next)), []);
+    if (!awaitsList.current) return;
+    awaitsList.current = false;
+    refresh();
+  }, [contents, refresh]);
 
   const dismissFailure = useCallback(() => {
     setActionFailure(null);
-    setSearchFailure(null);
-  }, []);
+    dismissSearchFailure();
+  }, [dismissSearchFailure]);
 
   const run = useCallback(
     (keys: string[], operation: Promise<unknown>) => {
@@ -318,13 +117,8 @@ export function useAddContent(
       onStart();
       track(operation)
         .then(() => {
-          const kept = shownKey.current;
           setInstalledNow((now) => new Set([...now, ...keys]));
-          setAnswered((now) => {
-            const hits = now.get(kept);
-            return hits ? new Map([[kept, hits]]) : NONE_ANSWERED;
-          });
-          setOutdated(kept);
+          refresh();
         })
         .catch((error: unknown) => {
           if (isFailure(error) && error.kind === "cancelled") return;
@@ -334,7 +128,7 @@ export function useAddContent(
         })
         .finally(() => setInstalling(null));
     },
-    [track, onStart, onLostFailure],
+    [track, onStart, onLostFailure, refresh],
   );
 
   const start = useCallback(
@@ -440,7 +234,7 @@ export function useAddContent(
 
   const closeManual = useCallback(() => {
     setManual(null);
-    setAwaitsList(true);
+    awaitsList.current = true;
     onReload();
   }, [onReload]);
 
@@ -457,40 +251,16 @@ export function useAddContent(
     [instance, manual, ask],
   );
 
-  const results = answered.get(key) ?? shown?.hits ?? null;
-
   return {
-    kind,
-    site,
-    text,
-    page,
-    results,
-    resultsKey: answered.has(key) ? key : (shown?.key ?? null),
-    target: results?.target ?? null,
+    ...search,
+    target: search.results?.target ?? null,
     minecraftVersions: null,
-    loading: !answered.has(key) && searchFailure?.key !== key,
-    failure:
-      actionFailure ??
-      (searchFailure?.key === key ? searchFailure.message : null),
+    failure: actionFailure ?? search.failure,
     planning,
     installing,
     installedNow,
     manual: manual?.plan ?? null,
     confirmation,
-    sort: sort ?? (query || site === "curseforge" ? "relevance" : "downloads"),
-    categoryList: categoryLists.get(listKey) ?? null,
-    categoriesFailed: categoriesFailed === listKey,
-    narrowing,
-    filterCount: activeFilters(filters),
-    setSort,
-    narrow,
-    countWith,
-    retryCategories,
-    setKind,
-    setSite,
-    setText: changeText,
-    submit,
-    goTo,
     dismissFailure,
     install,
     installFile,
