@@ -479,17 +479,17 @@ fn a_copycat_gets_a_palette_entry_of_its_own_per_material() {
     let slope = &structure.palette[2];
     assert_eq!(slope.name, "copycats:copycat_slope");
     assert_eq!(slope.properties["facing"], "east");
-    assert_eq!(slope.materials.len(), 1);
-    assert_eq!(slope.materials[MATERIAL].name, "minecraft:stone");
-    assert!(slope.materials[MATERIAL].properties.is_empty());
-    let of_pillar = &structure.palette[3].materials[MATERIAL];
+    assert_eq!(slope.data.materials.len(), 1);
+    assert_eq!(slope.data.materials[MATERIAL].name, "minecraft:stone");
+    assert!(slope.data.materials[MATERIAL].properties.is_empty());
+    let of_pillar = &structure.palette[3].data.materials[MATERIAL];
     assert_eq!(of_pillar.name, "minecraft:quartz_pillar");
     assert_eq!(of_pillar.properties["axis"], "z");
     let slab = &structure.palette[4];
     assert_eq!(slab.name, "copycats:copycat_slab");
-    assert_eq!(slab.materials.keys().collect::<Vec<_>>(), ["bottom"]);
-    assert_eq!(slab.materials["bottom"].name, "minecraft:stone");
-    assert!(structure.palette[0].materials.is_empty());
+    assert_eq!(slab.data.materials.keys().collect::<Vec<_>>(), ["bottom"]);
+    assert_eq!(slab.data.materials["bottom"].name, "minecraft:stone");
+    assert!(structure.palette[0].data.materials.is_empty());
     assert_eq!(measure(&root).unwrap(), ([6, 1, 1], 6));
 }
 
@@ -567,6 +567,7 @@ fn a_block_keeps_the_items_its_data_holds_for_the_game_to_ask_for() {
     let held = |at: usize| -> Vec<(&str, u32)> {
         let state = structure.blocks[at * 4 + 3] as usize;
         structure.palette[state]
+            .data
             .held
             .iter()
             .map(|(item, count)| (item.as_str(), *count))
@@ -615,9 +616,9 @@ fn a_bogey_gets_a_palette_entry_of_its_own_per_style() {
         structure.blocks,
         vec![0, 0, 0, 1, 1, 0, 0, 1, 2, 0, 0, 2, 3, 0, 0, 0]
     );
-    assert_eq!(structure.palette[0].bogey, None);
+    assert_eq!(structure.palette[0].data.bogey, None);
     assert_eq!(
-        structure.palette[1].bogey,
+        structure.palette[1].data.bogey,
         Some(Bogey {
             style: Some("railways:blomberg".to_owned()),
             upside_down: false,
@@ -627,7 +628,7 @@ fn a_bogey_gets_a_palette_entry_of_its_own_per_style() {
     );
     assert_eq!(structure.palette[1].properties["axis"], "z");
     assert_eq!(
-        structure.palette[2].bogey,
+        structure.palette[2].data.bogey,
         Some(Bogey {
             style: Some("railways:modern".to_owned()),
             upside_down: true,
@@ -676,7 +677,7 @@ fn a_belt_gets_a_palette_entry_of_its_own_only_when_its_data_changes_its_look() 
         vec![0, 0, 0, 0, 1, 0, 0, 1, 2, 0, 0, 2, 3, 0, 0, 0]
     );
     assert_eq!(
-        structure.palette[1].belt,
+        structure.palette[1].data.belt,
         Some(Belt {
             casing: Casing::Andesite,
             covered: true,
@@ -684,7 +685,7 @@ fn a_belt_gets_a_palette_entry_of_its_own_only_when_its_data_changes_its_look() 
         })
     );
     assert_eq!(
-        structure.palette[2].belt,
+        structure.palette[2].data.belt,
         Some(Belt {
             casing: Casing::Brass,
             ..Belt::default()
@@ -747,14 +748,14 @@ fn a_frogport_keeps_the_way_it_faces_and_its_goggles() {
     let structure = read(&root).unwrap();
     assert_eq!(structure.blocks, vec![0, 0, 0, 1, 1, 0, 0, 2, 2, 0, 0, 3]);
     assert_eq!(
-        structure.palette[3].frogport,
+        structure.palette[3].data.frogport,
         Some(Frogport::new(45.0, false))
     );
     assert_eq!(
-        structure.palette[1].frogport,
+        structure.palette[1].data.frogport,
         Some(Frogport::new(157.5, false))
     );
-    let aimed = structure.palette[2].frogport.unwrap();
+    let aimed = structure.palette[2].data.frogport.unwrap();
     assert!(aimed.goggles);
     assert!((aimed.yaw() - 90.0).abs() < 1e-3, "{}", aimed.yaw());
 }
@@ -785,8 +786,8 @@ fn a_tunnel_keeps_the_sides_its_flaps_hang_on() {
         structure.blocks,
         vec![0, 0, 0, 1, 1, 0, 0, 1, 2, 0, 0, 0, 3, 0, 0, 0]
     );
-    assert_eq!(structure.palette[1].flaps, Some(1 << 4 | 1 << 5));
-    assert_eq!(structure.palette[0].flaps, None);
+    assert_eq!(structure.palette[1].data.flaps, Some(1 << 4 | 1 << 5));
+    assert_eq!(structure.palette[0].data.flaps, None);
 }
 
 #[test]
@@ -1277,7 +1278,7 @@ fn a_strut_keeps_its_beams_and_reads_their_other_ends_from_the_blocks_around_it(
         .map(|[.., entry]| *entry as usize)
         .collect();
     assert_eq!(entries, [1, 4, 5, 6, 3, 0]);
-    let on_the_girder = structure.palette[4].strut.as_ref().unwrap();
+    let on_the_girder = structure.palette[4].data.strut.as_ref().unwrap();
     assert!(on_the_girder.sunk);
     assert_eq!(on_the_girder.beams.len(), 1);
     assert_eq!(on_the_girder.beams[0].offset, [3, 0, 0]);
@@ -1289,7 +1290,7 @@ fn a_strut_keeps_its_beams_and_reads_their_other_ends_from_the_blocks_around_it(
             sunk: false
         })
     );
-    let other = structure.palette[5].strut.as_ref().unwrap();
+    let other = structure.palette[5].data.strut.as_ref().unwrap();
     assert!(!other.sunk);
     assert_eq!(
         other.beams[0].peer,
@@ -1298,7 +1299,7 @@ fn a_strut_keeps_its_beams_and_reads_their_other_ends_from_the_blocks_around_it(
             sunk: true
         })
     );
-    let cable = structure.palette[6].strut.as_ref().unwrap();
+    let cable = structure.palette[6].data.strut.as_ref().unwrap();
     assert_eq!(cable.beams[0].offset, [-2, 2, 0]);
     assert!(cable.beams[0].taut);
     assert_eq!(
@@ -1308,8 +1309,8 @@ fn a_strut_keeps_its_beams_and_reads_their_other_ends_from_the_blocks_around_it(
             sunk: false
         })
     );
-    assert!(structure.palette[3].strut.is_none());
-    assert!(structure.palette[0].strut.is_none());
+    assert!(structure.palette[3].data.strut.is_none());
+    assert!(structure.palette[0].data.strut.is_none());
     assert_eq!(structure.palette.len(), 7);
 }
 
@@ -1388,38 +1389,39 @@ fn a_copycat_of_more_girder_and_a_bracket_keep_what_they_copy_and_how_it_is_turn
         .collect();
     assert_eq!(entries, [2, 0, 3, 4]);
     let girder = &structure.palette[2];
-    assert_eq!(girder.materials[MATERIAL].name, "minecraft:oak_planks");
-    assert_eq!(girder.turns, [2, 0]);
-    assert!(girder.held.is_empty());
+    assert_eq!(girder.data.materials[MATERIAL].name, "minecraft:oak_planks");
+    assert_eq!(girder.data.turns, [2, 0]);
+    assert!(girder.data.held.is_empty());
     let copying = &structure.palette[3];
     assert_eq!(
         copying
+            .data
             .bracket
             .as_ref()
             .map(|bracket| bracket.name.as_str()),
         Some("createmoregirder:copycat_bracket")
     );
     assert_eq!(
-        copying.bracket.as_ref().unwrap().properties["type"],
+        copying.data.bracket.as_ref().unwrap().properties["type"],
         "shaft"
     );
     assert_eq!(
-        copying.materials[BRACKET_MATERIAL].name,
+        copying.data.materials[BRACKET_MATERIAL].name,
         "minecraft:oak_planks"
     );
-    assert_eq!(copying.turns, [0, 4]);
+    assert_eq!(copying.data.turns, [0, 4]);
     assert_eq!(
-        copying.held.iter().collect::<Vec<_>>(),
+        copying.data.held.iter().collect::<Vec<_>>(),
         [
             (&"createmoregirder:copycat_bracket".to_owned(), &1),
             (&"minecraft:oak_planks".to_owned(), &1)
         ]
     );
     let plain = &structure.palette[4];
-    assert!(plain.materials.is_empty());
-    assert_eq!(plain.turns, [0, 0]);
+    assert!(plain.data.materials.is_empty());
+    assert_eq!(plain.data.turns, [0, 0]);
     assert_eq!(
-        plain.held.iter().collect::<Vec<_>>(),
+        plain.data.held.iter().collect::<Vec<_>>(),
         [(&"create:metal_bracket".to_owned(), &1)]
     );
 }

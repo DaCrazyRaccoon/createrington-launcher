@@ -6,6 +6,7 @@ use std::{
 
 use flate2::read::GzDecoder;
 use launcher_nbt::{NbtError, BYTE, COMPOUND, DOUBLE, FLOAT, INT, INT_ARRAY, LIST, STRING};
+use serde::Serialize;
 
 use crate::{
     girders::Girder,
@@ -62,11 +63,20 @@ pub(crate) const BRACKET_MATERIAL: &str = "bracket";
 const NO_MATERIAL: &str = "create:copycat_base";
 const COPYCAT_BRACKET: &str = "createmoregirder:copycat_bracket";
 
-/// One block state of the palette: a block ID and its properties. A copycat also names the blocks it copies, by part, and a train bogey, a belt, a Frogport and a strut what their block data says of their look.
+/// One block state of the palette: a block ID and its properties, with what the data of its blocks says and what the blocks around a girder add.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct State {
     pub(crate) name: String,
     pub(crate) properties: BTreeMap<String, String>,
+    pub(crate) data: Data,
+    /// For a girder, what the blocks around it add to its look.
+    pub(crate) girder: Option<Girder>,
+}
+
+/// What a block's data says of its look and of the items it holds. Blocks of one state whose data differs here get a palette entry each.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub(crate) struct Data {
+    /// For a copycat, the blocks it copies, by part.
     pub(crate) materials: BTreeMap<String, Material>,
     pub(crate) bogey: Option<Bogey>,
     pub(crate) belt: Option<Belt>,
@@ -75,13 +85,11 @@ pub(crate) struct State {
     pub(crate) flaps: Option<u8>,
     /// For a strut, the beams it holds.
     pub(crate) strut: Option<Strut>,
-    /// For a girder, what the blocks around it add to its look.
-    pub(crate) girder: Option<Girder>,
     /// The bracket that holds a shaft, a cogwheel or a pipe, as the block state its data names.
     pub(crate) bracket: Option<Material>,
-    /// Which way a More Girder copycat turns the faces of the block it copies, and its copycat bracket those of its own: two numbers of 0 to 5.
+    /// Which way a More Girder copycat turns the faces of the block it copies, and its copycat bracket those of its own: two numbers of 0 to 5, and 0 where nothing is copied.
     pub(crate) turns: [u8; 2],
-    /// The items its block data holds that the game asks for on top of the block: what a copycat used up to copy its material, and the gauges of a factory gauge block.
+    /// The items the game asks for on top of the block: what a copycat used up to copy its material, and the gauges of a factory gauge block.
     pub(crate) held: BTreeMap<String, u32>,
 }
 
@@ -145,37 +153,13 @@ pub(crate) struct Bogey {
     pub(crate) assembly_direction: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
-struct Data {
-    materials: BTreeMap<String, Material>,
-    bogey: Option<Bogey>,
-    belt: Option<Belt>,
-    frogport: Option<Frogport>,
-    flaps: Option<u8>,
-    strut: Option<Strut>,
-    bracket: Option<Material>,
-    turns: [u8; 2],
-    held: BTreeMap<String, u32>,
-}
-
-impl Data {
-    fn is_empty(&self) -> bool {
-        self.materials.is_empty()
-            && self.bogey.is_none()
-            && self.belt.is_none()
-            && self.frogport.is_none()
-            && self.flaps.is_none()
-            && self.strut.is_none()
-            && self.bracket.is_none()
-            && self.held.is_empty()
-    }
-}
-
-/// A block a copycat copies: the block ID and its properties.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
-pub(crate) struct Material {
-    pub(crate) name: String,
-    pub(crate) properties: BTreeMap<String, String>,
+/// A block a copycat copies.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Material {
+    pub name: String,
+    pub properties: BTreeMap<String, String>,
 }
 
 /// A structure template as the game and Create write it: its size, its palette and the blocks that are not air. Also the parts of the build that move on their own, and the entities it keeps next to its blocks.
@@ -196,16 +180,19 @@ pub(crate) struct Structure {
     pub(crate) moving_entities: Vec<Entity>,
 }
 
-/// A part of a build that moves on its own: a box of blocks, where its low corner lies and how it is turned about that corner. Sable writes one under `sub_levels`, such as a turret on a swivel bearing; the blocks a contraption entity carries, such as a cannon's barrel, are read into the same shape.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub(crate) struct SubLevel {
-    pub(crate) size: [i32; 3],
-    /// Four numbers a block: x, y, z in its own box and its index in the structure's palette.
-    pub(crate) blocks: Vec<u32>,
+/// A part of a schematic that moves on its own in the game: a box of blocks with its own place and turn. Either what Sable calls a sub-level, such as a turret on a swivel bearing, or the blocks a contraption carries, such as a cannon's barrel or what a bearing turns.
+#[derive(Debug, Clone, PartialEq, Default, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct SubLevel {
+    /// Width, height and length of its box in blocks.
+    pub size: [i32; 3],
+    /// Four numbers a block that is not air: x, y, z in its own box and its index in the view's palette.
+    pub blocks: Vec<u32>,
     /// Where the low corner of its box lies, in blocks from the low corner of the main structure.
-    pub(crate) position: [f64; 3],
+    pub position: [f64; 3],
     /// The quaternion its box is turned by about its low corner: x, y, z and w, of length one.
-    pub(crate) orientation: [f64; 4],
+    pub orientation: [f64; 4],
 }
 
 impl Structure {
@@ -432,21 +419,13 @@ impl Placing {
                 data.strut =
                     struts::settled(read, &state.name, &state.properties, [x, y, z], &block_at);
             }
-            if !data.is_empty() {
+            if data != Data::default() {
                 let palette = &mut self.palette;
                 index = *with_data
                     .entry((index, data))
                     .or_insert_with_key(|(index, data)| {
                         palette.push(State {
-                            materials: data.materials.clone(),
-                            bogey: data.bogey.clone(),
-                            belt: data.belt.clone(),
-                            frogport: data.frogport,
-                            flaps: data.flaps,
-                            strut: data.strut.clone(),
-                            bracket: data.bracket.clone(),
-                            turns: data.turns,
-                            held: data.held.clone(),
+                            data: data.clone(),
                             ..palette[*index].clone()
                         });
                         palette.len() - 1

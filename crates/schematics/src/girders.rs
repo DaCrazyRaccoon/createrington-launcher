@@ -128,13 +128,14 @@ pub(crate) fn settle(structure: &mut Structure, is_whole: &mut dyn FnMut(&str) -
                     continue;
                 };
                 let faced_by_a_bracket = neighbour
+                    .data
                     .bracket
                     .as_ref()
                     .and_then(|bracket| bracket.properties.get("facing"))
                     .is_some_and(|toward| toward == facing.name());
                 girder.ends[side] = faced_by_a_bracket || is_whole(&neighbour.name);
             }
-            let copies = state.materials.contains_key(MATERIAL);
+            let copies = state.data.materials.contains_key(MATERIAL);
             if kind == Kind::Beam && is_pole(state) && !copies {
                 let joins = |step: i32| {
                     beside([0, step, 0])
@@ -327,7 +328,7 @@ mod tests {
     fn a_girder_around_a_shaft_draws_the_shaft_and_only_creates_wears_brackets() {
         let stone = state("minecraft:stone", &[]);
         let mut shaft = state("create:shaft", &[("axis", "z")]);
-        shaft.bracket = Some(crate::structure::Material {
+        shaft.data.bracket = Some(crate::structure::Material {
             name: "create:metal_bracket".to_owned(),
             properties: [("facing".to_owned(), "west".to_owned())].into(),
         });
@@ -392,7 +393,7 @@ mod tests {
         let beam = state("createmoregirder:brass_beam", &pole);
         let truss = state("createmoregirder:brass_truss", &pole);
         let mut copying = state("createmoregirder:copycat_beam", &pole);
-        copying.materials.insert(
+        copying.data.materials.insert(
             MATERIAL.to_owned(),
             crate::structure::Material {
                 name: "minecraft:stone".to_owned(),

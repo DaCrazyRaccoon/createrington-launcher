@@ -11,7 +11,9 @@ use crate::{
     assets::{self, Index, Items},
     atlas, belts, bogeys, checklist, flaps, frogports, girders, mimic, obj,
     pose::Pose,
-    read_structure_bytes, structure, struts, swap, SchematicsError, Swaps,
+    read_structure_bytes,
+    structure::{self, Material, SubLevel},
+    struts, swap, SchematicsError, Swaps,
 };
 
 const MAX_MESH_NUMBERS: usize = 64 * 1024 * 1024;
@@ -48,15 +50,6 @@ pub struct Part {
     pub transform: Vec<f32>,
 }
 
-/// A block a copycat copies.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
-pub struct Material {
-    pub name: String,
-    pub properties: BTreeMap<String, String>,
-}
-
 /// An item a schematic takes to build, and how many of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -64,21 +57,6 @@ pub struct Material {
 pub struct ItemCount {
     pub id: String,
     pub count: u32,
-}
-
-/// A part of a schematic that moves on its own in the game: a box of blocks with its own place and turn. Either what Sable calls a sub-level, such as a turret on a swivel bearing, or the blocks a contraption carries, such as a cannon's barrel or what a bearing turns.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
-pub struct SubLevel {
-    /// Width, height and length of its box in blocks.
-    pub size: [i32; 3],
-    /// Four numbers a block that is not air: x, y, z in its own box and its index in the view's palette.
-    pub blocks: Vec<u32>,
-    /// Where the low corner of its box lies, in blocks from the low corner of the main structure.
-    pub position: [f64; 3],
-    /// The quaternion its box is turned by about its low corner: x, y, z and w, of length one.
-    pub orientation: [f64; 4],
 }
 
 /// Everything the viewer draws a schematic from: its blocks and, from the instance's jars, how each looks.
@@ -194,6 +172,7 @@ pub(super) fn view(
         names.insert(state.name.clone());
         names.extend(
             state
+                .data
                 .materials
                 .values()
                 .map(|material| material.name.clone()),
@@ -203,16 +182,20 @@ pub(super) fn view(
         .palette
         .iter()
         .map(|state| {
-            bogeys::parts(&state.name, &state.properties, state.bogey.as_ref())
+            bogeys::parts(&state.name, &state.properties, state.data.bogey.as_ref())
                 .into_iter()
-                .chain(flaps::parts(&state.name, &state.properties, state.flaps))
+                .chain(flaps::parts(
+                    &state.name,
+                    &state.properties,
+                    state.data.flaps,
+                ))
                 .map(|(model, pose)| (model.to_owned(), pose))
                 .chain(belts::parts(
                     &state.name,
                     &state.properties,
-                    state.belt.as_ref(),
+                    state.data.belt.as_ref(),
                 ))
-                .chain(frogports::parts(&state.name, state.frogport.as_ref()))
+                .chain(frogports::parts(&state.name, state.data.frogport.as_ref()))
                 .map(|(model, pose)| Part {
                     model,
                     transform: pose.columns().to_vec(),
@@ -223,7 +206,7 @@ pub(super) fn view(
     let swapped: Vec<BTreeMap<String, String>> = structure
         .palette
         .iter()
-        .map(|state| belts::swapped_textures(&state.name, state.belt.as_ref()))
+        .map(|state| belts::swapped_textures(&state.name, state.data.belt.as_ref()))
         .collect();
     let mut part_models: BTreeSet<String> = used
         .iter()
@@ -236,7 +219,7 @@ pub(super) fn view(
     let shifts: Vec<Option<[f32; 3]>> = structure
         .palette
         .iter()
-        .map(|state| struts::shift_of(&state.name, &state.properties, state.strut.as_ref()?))
+        .map(|state| struts::shift_of(&state.name, &state.properties, state.data.strut.as_ref()?))
         .collect();
     let with_beams: Vec<usize> = used
         .iter()
@@ -244,6 +227,7 @@ pub(super) fn view(
         .filter(|index| {
             let state = &structure.palette[*index];
             let drawn = state
+                .data
                 .strut
                 .as_ref()
                 .is_some_and(|strut| strut.beams.iter().any(|beam| beam.peer.is_some()));
@@ -265,6 +249,7 @@ pub(super) fn view(
     let mut holders: Vec<Vec<assets::Variant>> = Vec::with_capacity(structure.palette.len());
     for (index, state) in structure.palette.iter().enumerate() {
         let holder: Vec<assets::Variant> = state
+            .data
             .bracket
             .iter()
             .flat_map(|bracket| item_ids.variants(&bracket.name, &bracket.properties))
@@ -323,15 +308,7 @@ pub(super) fn view(
     };
     let items = counts(checklist.items);
     let sub_level_items = counts(moving_checklist.items);
-    let sub_levels: Vec<SubLevel> = std::mem::take(&mut structure.sub_levels)
-        .into_iter()
-        .map(|part| SubLevel {
-            size: part.size,
-            blocks: part.blocks,
-            position: part.position,
-            orientation: part.orientation,
-        })
-        .collect();
+    let sub_levels = std::mem::take(&mut structure.sub_levels);
     let mut resolved = assets::resolve(
         item_ids,
         &names,
@@ -349,12 +326,17 @@ pub(super) fn view(
     for index in used.iter().copied() {
         let state = &structure.palette[index];
         let faces_of = |part: &str, turn: u8| {
-            let copied = state.materials.get(part)?;
+            let copied = state.data.materials.get(part)?;
             mimic::faces_of(copied, turn, &resolved.blockstates, &resolved.models)
         };
-        let own = faces_of(structure::MATERIAL, state.turns[0])
+        let own = faces_of(structure::MATERIAL, state.data.turns[0])
             .filter(|_| mimic::is_copycat(&state.name));
-        if let Some(strut) = state.strut.as_ref().filter(|_| with_beams.contains(&index)) {
+        if let Some(strut) = state
+            .data
+            .strut
+            .as_ref()
+            .filter(|_| with_beams.contains(&index))
+        {
             let beams = struts::mesh(
                 &state.name,
                 &state.properties,
@@ -397,7 +379,7 @@ pub(super) fn view(
                 parts_only[index] = true;
             }
         }
-        if let Some(faces) = faces_of(structure::BRACKET_MATERIAL, state.turns[1]) {
+        if let Some(faces) = faces_of(structure::BRACKET_MATERIAL, state.data.turns[1]) {
             let pieces: Vec<mimic::Piece> = holders[index]
                 .iter()
                 .map(|variant| mimic::Piece {
@@ -476,19 +458,7 @@ pub(super) fn view(
                             .collect(),
                         name: state.name,
                         properties: state.properties,
-                        materials: state
-                            .materials
-                            .into_iter()
-                            .map(|(part, material)| {
-                                (
-                                    part,
-                                    Material {
-                                        name: material.name,
-                                        properties: material.properties,
-                                    },
-                                )
-                            })
-                            .collect(),
+                        materials: state.data.materials,
                     }
                 },
             )

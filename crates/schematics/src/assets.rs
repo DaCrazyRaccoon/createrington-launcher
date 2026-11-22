@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::{obj, structure::AIR};
@@ -35,14 +36,16 @@ const OBJ_LOADERS: [&str; 3] = ["neoforge:obj", "forge:obj", "porting_lib:obj"];
 const LOADER_KEYS: [&str; 2] = ["loader", "porting_lib:loader"];
 const MINECRAFT: (&str, &str) = ("minecraft", "Minecraft");
 
-/// A block the jars describe, as the swap picker lists it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CatalogBlock {
-    pub(crate) id: String,
+/// A block of the instance's jars a schematic's block can be swapped for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct SchematicBlock {
+    pub id: String,
     /// Its English name, when its mod names it.
-    pub(crate) name: Option<String>,
-    /// The name of the mod that adds it: its `displayName`, else its namespace.
-    pub(crate) mod_name: String,
+    pub name: Option<String>,
+    /// The mod that adds it, by the name the mod gives itself, else by its namespace.
+    pub mod_name: String,
 }
 
 /// The assets of a set of blocks, as the jars hold them.
@@ -543,7 +546,7 @@ fn names(index: &Index, files: &mut Files, blocks: &BTreeSet<String>) -> BTreeMa
 }
 
 /// Every block the jars describe with a blockstate file, the jars inside mods too, and air, which has none; each with its English name and the name of its mod.
-pub(crate) fn catalog(index: &Index) -> Vec<CatalogBlock> {
+pub(crate) fn catalog(index: &Index) -> Vec<SchematicBlock> {
     let mut files = Files {
         open: HashMap::new(),
     };
@@ -569,7 +572,7 @@ pub(crate) fn catalog(index: &Index) -> Vec<CatalogBlock> {
                     .cloned()
                     .unwrap_or_else(|| namespace.to_owned()),
             };
-            CatalogBlock {
+            SchematicBlock {
                 name: names.get(&id).cloned(),
                 mod_name,
                 id,

@@ -35,11 +35,12 @@ use launcher_core::files::{
 use launcher_install::{Instance, InstanceId};
 use serde::Serialize;
 
+pub use assets::SchematicBlock;
 pub use error::{SchematicsError, SchematicsFailure, SchematicsFailureKind};
 pub use launcher_nbt::NbtError;
-pub use structure::StructureError;
+pub use structure::{Material, StructureError, SubLevel};
 pub use swap::Swaps;
-pub use view::{ItemCount, Material, MeshGroup, PaletteBlock, Part, SchematicView, SubLevel};
+pub use view::{ItemCount, MeshGroup, PaletteBlock, Part, SchematicView};
 
 use assets::Index;
 use error::blocking;
@@ -77,18 +78,6 @@ pub struct Schematic {
     /// Whether the launcher kept a thumbnail the window drew of this file as it is now. The shell turns it into the thumbnail's URL; the window never sees the flag.
     #[serde(skip)]
     pub thumbnail: bool,
-}
-
-/// A block of the instance's jars a schematic's block can be swapped for.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
-pub struct SchematicBlock {
-    pub id: String,
-    /// Its English name, when its mod names it.
-    pub name: Option<String>,
-    /// The mod that adds it, by the name the mod gives itself, else by its namespace.
-    pub mod_name: String,
 }
 
 /// Where a schematic with swapped blocks is written.
@@ -262,17 +251,7 @@ impl Schematics {
         minecraft_version: &str,
     ) -> Result<Vec<SchematicBlock>, SchematicsError> {
         let index = self.index(instance, minecraft_version).await?;
-        blocking(move || {
-            Ok(assets::catalog(&index)
-                .into_iter()
-                .map(|block| SchematicBlock {
-                    id: block.id,
-                    name: block.name,
-                    mod_name: block.mod_name,
-                })
-                .collect())
-        })
-        .await
+        blocking(move || Ok(assets::catalog(&index))).await
     }
 
     /// The picture that stands for each of the blocks, as a `data:` URL of its PNG; a block with none is left out. At most `MOST_ICONS` blocks are looked at.
