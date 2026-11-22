@@ -327,21 +327,18 @@ async fn file_that_could_not_replace_the_settings_is_not_left_behind() {
 }
 
 #[tokio::test]
-async fn memory_stored_by_an_older_launcher_is_read_and_never_written_again() {
+async fn memory_an_instance_held_before_the_launcher_had_settings_is_kept_and_is_no_setting() {
     let dir = Scratch::new("settings-older");
     let path = dir.join("launcher.json");
     std::fs::write(&path, br#"{"memoryMb":6144}"#).unwrap();
 
     let older: InstanceSettings = load(&path).await;
     assert_eq!(older.format, 1);
-    assert_eq!(older.memory_before_launcher_settings, Some(6144));
     assert_eq!(older.custom_memory_mb, None);
 
     save(&path, &older).await.unwrap();
-    assert_eq!(
-        std::fs::read_to_string(&path).unwrap(),
-        "{\n  \"format\": 1\n}"
-    );
+    let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(written, serde_json::json!({"format": 1, "memoryMb": 6144}));
 }
 
 #[tokio::test]

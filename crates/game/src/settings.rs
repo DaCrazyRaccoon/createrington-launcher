@@ -183,8 +183,6 @@ pub(crate) struct InstanceSettings {
     /// How many automatic backups of one world of this instance stay, instead of the launcher's count.
     #[serde(skip_serializing_if = "is_default", deserialize_with = "readable_kept")]
     pub backups_kept: Option<BackupsKept>,
-    #[serde(rename = "memoryMb", skip_serializing)]
-    pub memory_before_launcher_settings: Option<u64>,
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
 }
@@ -203,7 +201,6 @@ impl Default for InstanceSettings {
             fullscreen: None,
             backups_on_exit: None,
             backups_kept: None,
-            memory_before_launcher_settings: None,
             unknown: Map::new(),
         }
     }

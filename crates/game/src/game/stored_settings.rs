@@ -126,19 +126,6 @@ impl Game {
             );
             return;
         };
-        if own.memory_before_launcher_settings.is_some() {
-            let Some(launcher) = settings::load_readable(&self.settings).await else {
-                log::warn!(
-                    "did not note {what} of {}: the launcher's settings cannot be read",
-                    instance.id
-                );
-                return;
-            };
-            if let Err(error) = self.with_memory_moved(launcher, instance, &mut own).await {
-                log::warn!("did not note {what} of {}: {error}", instance.id);
-                return;
-            }
-        }
         change(&mut own);
         if let Err(error) = save_own(instance, &own).await {
             log::warn!("could not note {what} of {}: {error}", instance.id);
@@ -215,18 +202,8 @@ impl Game {
         &self,
         instance: &Instance,
     ) -> (LauncherSettings, InstanceSettings) {
-        let mut own = settings::load(&settings_of(instance)).await;
-        let read = match settings::load_readable(&self.settings).await {
-            Some(launcher) => self
-                .with_memory_moved(launcher, instance, &mut own)
-                .await
-                .ok(),
-            None => None,
-        };
-        let launcher = read.unwrap_or_else(|| LauncherSettings {
-            memory_mb: own.memory_before_launcher_settings.take(),
-            ..LauncherSettings::default()
-        });
+        let launcher = settings::load(&self.settings).await;
+        let own = settings::load(&settings_of(instance)).await;
         (launcher, own)
     }
 
@@ -234,11 +211,10 @@ impl Game {
         &self,
         instance: &Instance,
     ) -> Result<(LauncherSettings, InstanceSettings), GameError> {
-        let mut own = settings::load_to_change(&settings_of(instance))
+        let own = settings::load_to_change(&settings_of(instance))
             .await
             .map_err(GameError::UnreadableSettings)?;
         let launcher = self.launcher_settings_to_change().await?;
-        let launcher = self.with_memory_moved(launcher, instance, &mut own).await?;
         Ok((launcher, own))
     }
 
@@ -246,43 +222,6 @@ impl Game {
         settings::load_to_change(&self.settings)
             .await
             .map_err(GameError::UnreadableSettings)
-    }
-
-    async fn with_memory_moved(
-        &self,
-        mut launcher: LauncherSettings,
-        instance: &Instance,
-        own: &mut InstanceSettings,
-    ) -> Result<LauncherSettings, GameError> {
-        if let Some(before) = own.memory_before_launcher_settings.take() {
-            let moved = self.move_memory(before, &mut launcher, instance, own).await;
-            if let Err(error) = moved {
-                log::warn!("could not move the memory setting to the launcher's settings: {error}");
-                own.memory_before_launcher_settings = Some(before);
-                return Err(GameError::Settings(error));
-            }
-        }
-        Ok(launcher)
-    }
-
-    async fn move_memory(
-        &self,
-        before: u64,
-        launcher: &mut LauncherSettings,
-        instance: &Instance,
-        own: &mut InstanceSettings,
-    ) -> io::Result<()> {
-        match launcher.memory_mb {
-            None => {
-                launcher.memory_mb = Some(before);
-                settings::save(&self.settings, launcher).await?;
-            }
-            Some(now) if now != before && own.custom_memory_mb.is_none() => {
-                own.custom_memory_mb = Some(before);
-            }
-            Some(_) => {}
-        }
-        save_own(instance, own).await
     }
 }
 
