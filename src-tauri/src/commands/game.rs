@@ -8,13 +8,12 @@ use std::{
 
 use launcher_auth::Auth;
 use launcher_game::{
-    Around, BackupsMade, Game, GameError, GameExit, GameFailure, GameFailureKind, LogShare, Player,
-    Playtime, QuickPlay, Settings, WhilePlaying,
+    Around, BackupsMade, Game, GameError, GameExit, GameFailure, LogShare, Player, Playtime,
+    Settings, Target, WhilePlaying,
 };
 use launcher_install::{InstallFailure, Installers, InstanceId, Instances};
 use launcher_presence::{Activity, Presence};
 use launcher_saves::Saves;
-use launcher_servers::ServerAddress;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -46,37 +45,10 @@ pub(crate) async fn game_start(
     let installers = app.state::<Installers>();
     let saves = app.state::<Saves>();
     let settings = app.state::<Arc<Settings>>();
-    let server = server
-        .map(|server| ServerAddress::parse(&server).map(|address| address.to_string()))
-        .transpose()
-        .map_err(|error| GameFailure {
-            kind: GameFailureKind::Address,
-            message: error.to_string(),
-            hook: None,
-        })?;
     let instance = usable_instance(&instance, &instances).await?;
-    if let Some(world) = &world {
-        saves
-            .world(&instance, world)
-            .await
-            .map_err(|error| GameFailure {
-                kind: GameFailureKind::World,
-                message: error.to_string(),
-                hook: None,
-            })?;
-    }
-    let quick_play = match (&server, &world) {
-        (Some(_), Some(_)) => {
-            return Err(GameFailure {
-                kind: GameFailureKind::World,
-                message: "The game starts on a server or in a world, not both.".to_owned(),
-                hook: None,
-            })
-        }
-        (Some(server), None) => Some(QuickPlay::Server(server)),
-        (None, Some(world)) => Some(QuickPlay::World(world)),
-        (None, None) => None,
-    };
+    let target = Target::checked(&instance, server, world, &saves)
+        .await
+        .map_err(GameError::from)?;
     let allowed = || {
         installers.game_allowed(&instance)?;
         match saves.is_changing(&instance.id) {
@@ -127,6 +99,7 @@ pub(crate) async fn game_start(
     let during = settings.during_game().await;
     let put_away = AtomicBool::new(false);
     let shown = Mutex::new(None);
+    let joined = target.as_ref().and_then(Target::server);
     let on_window = || {
         match during.while_playing {
             WhilePlaying::Open => {}
@@ -138,7 +111,7 @@ pub(crate) async fn game_start(
             Ordering::Relaxed,
         );
         let modpack = shown_modpack(&instance);
-        let playing = presence.play(Activity::playing(&modpack, server.as_deref()));
+        let playing = presence.play(Activity::playing(&modpack, joined));
         *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(playing);
     };
     let around = Around {
@@ -147,7 +120,13 @@ pub(crate) async fn game_start(
     };
     let exit = game
         .play_when(
-            &instance, &profile, player, quick_play, allowed, on_window, around,
+            &instance,
+            &profile,
+            player,
+            target.as_ref(),
+            allowed,
+            on_window,
+            around,
         )
         .await;
     drop(shown);

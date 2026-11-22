@@ -2620,6 +2620,8 @@ dependencies = [
  "launcher-auth",
  "launcher-core",
  "launcher-install",
+ "launcher-saves",
+ "launcher-servers",
  "launcher-testing",
  "libc",
  "log",
@@ -2782,6 +2784,7 @@ version = "0.5.4"
 dependencies = [
  "image",
  "launcher-core",
+ "launcher-game",
  "launcher-install",
  "launcher-testing",
  "log",

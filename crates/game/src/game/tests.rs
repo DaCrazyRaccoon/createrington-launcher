@@ -20,6 +20,7 @@ use crate::{
     jvm_settings::{JavaSetting, JvmContext},
     overridable::Choice,
     stored::LastView,
+    target::Target,
     testing::{
         fake_java, fake_java_info, game_in, has_part_files, hook_script, instance_in,
         other_instance_in, wrapper_script,
@@ -28,6 +29,18 @@ use crate::{
 };
 
 const TOKEN: &str = "secret-token";
+
+fn server(address: &str) -> Target {
+    Target::Server {
+        address: address.to_owned(),
+    }
+}
+
+fn world(folder: &str) -> Target {
+    Target::World {
+        folder: folder.to_owned(),
+    }
+}
 const NO_CONTEXT: JvmContext<'static> = JvmContext {
     profile: None,
     others: &[],
@@ -183,7 +196,7 @@ fn the_window_is_asked_for_after_the_games_own_arguments_with_the_size_filled_in
         &instance,
         6144,
         &[],
-        Some(QuickPlay::Server("mc.createrington.com")),
+        Some(&server("mc.createrington.com")),
         &window,
     );
     let games_own = arguments(
@@ -192,7 +205,7 @@ fn the_window_is_asked_for_after_the_games_own_arguments_with_the_size_filled_in
         &instance,
         6144,
         &[],
-        Some(QuickPlay::Server("mc.createrington.com")),
+        Some(&server("mc.createrington.com")),
         &GameWindow::GAMES_OWN,
     );
 
@@ -214,7 +227,7 @@ fn a_server_is_joined_through_the_quick_play_arguments_of_the_version() {
         &instance,
         6144,
         &[],
-        Some(QuickPlay::Server("mc.createrington.com")),
+        Some(&server("mc.createrington.com")),
         &GameWindow::GAMES_OWN,
     );
     let title_screen = arguments(
@@ -239,7 +252,7 @@ fn a_server_is_joined_through_the_quick_play_arguments_of_the_version() {
         &instance,
         6144,
         &[],
-        Some(QuickPlay::Server("mc.createrington.com")),
+        Some(&server("mc.createrington.com")),
         &GameWindow::GAMES_OWN,
     );
     assert_eq!(too_old, title_screen);
@@ -263,7 +276,7 @@ fn a_world_is_opened_through_the_singleplayer_quick_play_arguments() {
         &instance,
         6144,
         &[],
-        Some(QuickPlay::World("New World (1)")),
+        Some(&world("New World (1)")),
         &GameWindow::GAMES_OWN,
     );
     let title_screen = arguments(
@@ -279,12 +292,9 @@ fn a_world_is_opened_through_the_singleplayer_quick_play_arguments() {
         opening[title_screen.len()..],
         ["--quickPlaySingleplayer", "New World (1)"]
     );
+    assert_eq!(world("New World").to_string(), "in the world New World");
     assert_eq!(
-        QuickPlay::World("New World").to_string(),
-        "in the world New World"
-    );
-    assert_eq!(
-        QuickPlay::Server("mc.createrington.com").to_string(),
+        server("mc.createrington.com").to_string(),
         "on mc.createrington.com"
     );
 }
@@ -393,8 +403,8 @@ async fn the_first_line_of_the_log_says_what_the_game_started_with() {
         )
         .await
         .unwrap();
-    let server = Some(QuickPlay::Server("mc.createrington.com"));
-    game.play(&instance, &profile, player("matej"), server, || {})
+    let server = server("mc.createrington.com");
+    game.play(&instance, &profile, player("matej"), Some(&server), || {})
         .await
         .unwrap();
     assert_eq!(

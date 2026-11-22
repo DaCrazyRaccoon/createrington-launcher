@@ -8,11 +8,12 @@ publish.workspace = true
 workspace = true
 
 [features]
-bindings = ["dep:ts-rs", "launcher-install/bindings"]
+bindings = ["dep:ts-rs", "launcher-game/bindings", "launcher-install/bindings"]
 
 [dependencies]
 image = { workspace = true, features = ["gif", "ico", "jpeg", "png", "webp"] }
 launcher-core = { path = "../core", features = ["http"] }
+launcher-game = { path = "../game" }
 launcher-install = { path = "../install" }
 log.workspace = true
 reqwest.workspace = true

@@ -4,9 +4,9 @@ use std::{
 };
 
 use launcher_core::launch::LaunchRequest;
+use launcher_game::Target;
 use launcher_install::{InstanceId, Instances};
 use launcher_saves::Saves;
-use launcher_servers::ServerAddress;
 use launcher_shortcuts::{Icons, Shortcut, ShortcutError, ShortcutFailure, EXTENSION};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -87,19 +87,7 @@ pub(crate) async fn shortcut_create(
 ) -> Result<Option<String>, ShortcutFailure> {
     let found = instances.find(&instance).await?;
     found.usable()?;
-    if server.is_some() && world.is_some() {
-        return Err(ShortcutError::ServerAndWorld.into());
-    }
-    let server = server
-        .map(|server| ServerAddress::parse(&server).map(|address| address.to_string()))
-        .transpose()
-        .map_err(|_| ShortcutError::Server)?;
-    if let Some(world) = &world {
-        app.state::<Saves>()
-            .world(&found, world)
-            .await
-            .map_err(|_| ShortcutError::World)?;
-    }
+    let target = Target::checked(&found, server, world, &app.state::<Saves>()).await?;
     if EXTENSION.is_none() {
         return Err(ShortcutError::Unsupported.into());
     }
@@ -125,15 +113,15 @@ pub(crate) async fn shortcut_create(
         Some(icon) => Some(icon),
         None => launcher_icon(&app).await,
     };
-    let description = match (&server, &world) {
-        (Some(_), _) => format!("Join {name} in {}", found.name),
-        (None, Some(_)) => format!("Play {name} in {}", found.name),
-        (None, None) => format!("Play {}", found.name),
+    let description = match &target {
+        Some(Target::Server { .. }) => format!("Join {name} in {}", found.name),
+        Some(Target::World { .. }) => format!("Play {name} in {}", found.name),
+        None => format!("Play {}", found.name),
     };
     let request = LaunchRequest {
         instance: instance.to_string(),
-        server,
-        world,
+        server: target.as_ref().and_then(Target::server).map(str::to_owned),
+        world: target.as_ref().and_then(Target::world).map(str::to_owned),
     };
     let shortcut = Shortcut {
         program,

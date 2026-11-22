@@ -20,8 +20,6 @@ mod launch;
 mod log_files;
 mod run;
 
-pub use command_line::QuickPlay;
-
 const PLAYTIME_SAVE: Duration = Duration::from_secs(300);
 
 /// Who plays. The access token is handed to the game and to nothing else.

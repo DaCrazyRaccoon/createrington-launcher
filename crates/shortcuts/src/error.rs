@@ -1,6 +1,7 @@
 use std::io;
 
 use launcher_core::{causes::with_causes, files};
+use launcher_game::TargetRefused;
 use launcher_install::{InstallError, InstallFailureKind};
 use serde::Serialize;
 
@@ -11,12 +12,9 @@ pub enum ShortcutError {
     Unsupported,
     #[error("A shortcut cannot be saved there. Choose a name that ends in .{0}.")]
     Place(&'static str),
-    #[error("This server address cannot be joined.")]
-    Server,
-    #[error("This world is no longer in the instance.")]
-    World,
-    #[error("A shortcut joins a server or opens a world, not both.")]
-    ServerAndWorld,
+    /// The server or the world the shortcut was to start the game on cannot be started on.
+    #[error(transparent)]
+    Target(#[from] TargetRefused),
     #[error("The launcher could not find its own program.")]
     Program(#[source] io::Error),
     #[error("The shortcut could not be saved.")]
@@ -50,9 +48,9 @@ impl ShortcutError {
         match self {
             Self::Unsupported => ShortcutFailureKind::Unsupported,
             Self::Place(_) => ShortcutFailureKind::Place,
-            Self::Server => ShortcutFailureKind::Server,
-            Self::World => ShortcutFailureKind::World,
-            Self::ServerAndWorld => ShortcutFailureKind::ServerAndWorld,
+            Self::Target(TargetRefused::Address(_)) => ShortcutFailureKind::Server,
+            Self::Target(TargetRefused::World(_)) => ShortcutFailureKind::World,
+            Self::Target(TargetRefused::Both) => ShortcutFailureKind::ServerAndWorld,
             Self::Program(_) => ShortcutFailureKind::Program,
             Self::Write(_) => ShortcutFailureKind::Write,
             Self::Stopped(_) => ShortcutFailureKind::Stopped,
@@ -91,6 +89,12 @@ impl From<InstallError> for ShortcutFailure {
     }
 }
 
+impl From<TargetRefused> for ShortcutFailure {
+    fn from(refused: TargetRefused) -> Self {
+        Self::from(ShortcutError::from(refused))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,6 +109,18 @@ mod tests {
         );
         let value = serde_json::to_value(failure).unwrap();
         assert_eq!(value["kind"], "place");
+    }
+
+    #[test]
+    fn a_refused_target_keeps_its_text_and_says_which_part_was_refused() {
+        let failure = ShortcutFailure::from(TargetRefused::Both);
+        assert_eq!(failure.kind, ShortcutFailureKind::ServerAndWorld);
+        assert_eq!(
+            failure.message,
+            "The game joins a server or opens a world, not both."
+        );
+        let value = serde_json::to_value(failure).unwrap();
+        assert_eq!(value["kind"], "server-and-world");
     }
 
     #[tokio::test]

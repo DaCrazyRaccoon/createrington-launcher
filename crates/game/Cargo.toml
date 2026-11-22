@@ -14,6 +14,8 @@ bindings = [
   "launcher-auth/bindings",
   "launcher-core/bindings",
   "launcher-install/bindings",
+  "launcher-saves/bindings",
+  "launcher-servers/bindings",
 ]
 
 [dependencies]
@@ -21,6 +23,8 @@ launcher-api = { path = "../api" }
 launcher-auth = { path = "../auth" }
 launcher-core = { path = "../core", features = ["http"] }
 launcher-install = { path = "../install" }
+launcher-saves = { path = "../saves" }
+launcher-servers = { path = "../servers" }
 log.workspace = true
 reqwest.workspace = true
 serde.workspace = true
