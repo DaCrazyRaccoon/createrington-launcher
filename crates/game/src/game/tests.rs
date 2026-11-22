@@ -365,6 +365,47 @@ async fn game_that_closes_normally_did_not_crash_and_left_its_output() {
 }
 
 #[tokio::test]
+async fn the_first_line_of_the_log_says_what_the_game_started_with() {
+    let (game, instance, profile, dir) = game("play-headline").await;
+    set_launcher_memory(&game, 2048).await.unwrap();
+    let java = profile.java.display();
+    let first_line = || {
+        let log = std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
+        log.lines().next().unwrap().to_owned()
+    };
+
+    game.play(&instance, &profile, player("matej"), None, || {})
+        .await
+        .unwrap();
+    assert_eq!(
+        first_line(),
+        format!("Starting Minecraft 1.21.1 for matej with 2048 MB using {java}")
+    );
+
+    game.settings
+        .save_options(
+            &instance,
+            NO_CONTEXT,
+            OptionsChange {
+                fullscreen: Some(Choice::Custom { value: true }),
+                ..OptionsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+    let server = Some(QuickPlay::Server("mc.createrington.com"));
+    game.play(&instance, &profile, player("matej"), server, || {})
+        .await
+        .unwrap();
+    assert_eq!(
+        first_line(),
+        format!(
+            "Starting Minecraft 1.21.1 for matej with 2048 MB on mc.createrington.com in fullscreen using {java}"
+        )
+    );
+}
+
+#[tokio::test]
 async fn game_that_ends_with_an_error_code_crashed() {
     let (game, instance, profile, _dir) = game("play-crash").await;
 
