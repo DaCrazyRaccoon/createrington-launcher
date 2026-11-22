@@ -1,56 +1,11 @@
 import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { ContentFile, ContentPlan } from "@/lib/contents";
+import { BLOCKED_FILE, JEI_PLAN, TWIN_FILE } from "@/test/content";
 import { renderWith } from "@/test/render";
 import { ManualDownloadDialog } from "./ManualDownloadDialog";
 
-const BLOCKED: ContentFile = {
-  source: "curseforge",
-  projectId: "238222",
-  id: "5101366",
-  fileName: "jei-1.21.1-neoforge-19.21.0.247.jar",
-  size: 1_200_000,
-  sha1: "a".repeat(40),
-  pageUrl: "https://www.curseforge.com/minecraft/mc-mods/jei/files/5101366",
-  download: { servedBy: "manual", url: null },
-  displayName: "jei-1.21.1-neoforge-19.21.0.247.jar",
-  version: "19.21.0.247",
-  releaseType: "release",
-  publishedAt: null,
-  gameVersions: ["1.21.1"],
-  loaders: ["neoforge"],
-  dependencies: [],
-  downloads: null,
-  changelog: null,
-};
-
-const TWIN: ContentFile = {
-  ...BLOCKED,
-  source: "modrinth",
-  projectId: "u6dRKJwZ",
-  id: "8DKvKj0A",
-  pageUrl: "https://modrinth.com/mod/jei/version/8DKvKj0A",
-  download: { servedBy: "modrinth", url: "https://cdn.modrinth.com/jei.jar" },
-};
-
-const PLAN: ContentPlan = {
-  file: BLOCKED,
-  project: {
-    source: "curseforge",
-    id: "238222",
-    slug: "jei",
-    kind: "mod",
-    name: "Just Enough Items",
-    summary: null,
-    author: null,
-    iconUrl: null,
-    url: "https://www.curseforge.com/minecraft/mc-mods/jei",
-  },
-  folder: "mods",
-  replaces: null,
-  dependencies: [],
-  elsewhere: null,
-};
+const PLAN: ContentPlan = { ...JEI_PLAN, file: BLOCKED_FILE };
 
 function renderDialog(
   plan: ContentPlan,
@@ -73,7 +28,7 @@ describe("ManualDownloadDialog", () => {
   test("installs the same file from Modrinth when Modrinth has it", async () => {
     const onInstallElsewhere = vi.fn();
     const { user } = renderDialog(
-      { ...PLAN, elsewhere: TWIN },
+      { ...PLAN, elsewhere: TWIN_FILE },
       onInstallElsewhere,
     );
 
@@ -84,11 +39,11 @@ describe("ManualDownloadDialog", () => {
       screen.getByRole("button", { name: "Install from Modrinth" }),
     );
 
-    expect(onInstallElsewhere).toHaveBeenCalledWith(TWIN);
+    expect(onInstallElsewhere).toHaveBeenCalledWith(TWIN_FILE);
   });
 
   test("holds the offer back while another install runs", () => {
-    renderDialog({ ...PLAN, elsewhere: TWIN }, vi.fn(), true);
+    renderDialog({ ...PLAN, elsewhere: TWIN_FILE }, vi.fn(), true);
 
     const button = screen.getByRole("button", {
       name: "Install from Modrinth",
@@ -107,7 +62,7 @@ describe("ManualDownloadDialog", () => {
   });
 
   test("leaves the offer out where nothing can install it", () => {
-    renderDialog({ ...PLAN, elsewhere: TWIN });
+    renderDialog({ ...PLAN, elsewhere: TWIN_FILE });
 
     expect(screen.queryByRole("button", { name: /Install from/ })).toBeNull();
   });
@@ -129,6 +84,8 @@ describe("ManualDownloadDialog", () => {
         { instance: "pack", folder: "mods" },
       ]),
     );
-    expect(backend.argsOf("link_open")).toEqual([{ url: BLOCKED.pageUrl }]);
+    expect(backend.argsOf("link_open")).toEqual([
+      { url: BLOCKED_FILE.pageUrl },
+    ]);
   });
 });
