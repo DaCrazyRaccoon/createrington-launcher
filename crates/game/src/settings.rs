@@ -249,6 +249,16 @@ impl Settings {
         (launcher, own)
     }
 
+    /// The launcher's settings file as a bug report shows it, with what the player typed in free form left out. Says so when none were saved or the file is not valid settings, and `None` when it cannot be read.
+    pub(crate) async fn shown_in_report(&self) -> Option<String> {
+        let _saving = self.saving.lock().await;
+        match tokio::fs::read_to_string(&self.path).await {
+            Ok(text) => Some(stored::redacted(&text).unwrap_or_else(|| NOT_SETTINGS.to_owned())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Some(NO_SETTINGS.to_owned()),
+            Err(_) => None,
+        }
+    }
+
     /// Lets `change` at the launcher's settings and stores them when they are no longer what the file holds. Answers with what is stored now. When `change` refuses, nothing is written.
     pub(crate) async fn change_launcher(
         &self,
@@ -260,24 +270,6 @@ impl Settings {
             .await
             .map_err(SettingsError::Unreadable)?;
         changed(&self.path, before, change).await
-    }
-
-    /// The launcher's settings file as a bug report shows it, with what the player typed in free form left out. Says so when none were saved or the file is not valid settings, and `None` when it cannot be read.
-    pub(crate) async fn shown_in_report(&self) -> Option<String> {
-        let _saving = self.saving.lock().await;
-        match tokio::fs::read_to_string(&self.path).await {
-            Ok(text) => Some(stored::redacted(&text).unwrap_or_else(|| NOT_SETTINGS.to_owned())),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Some(NO_SETTINGS.to_owned()),
-            Err(_) => None,
-        }
-    }
-
-    /// Removes the file of the launcher's settings, so the defaults serve.
-    pub(crate) async fn forget_launcher(&self) -> Result<(), SettingsError> {
-        let _saving = self.saving.lock().await;
-        stored::remove(&self.path)
-            .await
-            .map_err(SettingsError::Save)
     }
 
     /// Lets `change` at the settings of this instance, for a change the player asked for, and stores them when they are no longer what the file holds. `change` sees the launcher's settings and cannot change them. Answers with both as they are stored now.
@@ -300,6 +292,14 @@ impl Settings {
         })
         .await?;
         Ok((launcher, own))
+    }
+
+    /// Removes the file of the launcher's settings, so the defaults serve.
+    pub(crate) async fn forget_launcher(&self) -> Result<(), SettingsError> {
+        let _saving = self.saving.lock().await;
+        stored::remove(&self.path)
+            .await
+            .map_err(SettingsError::Save)
     }
 }
 
