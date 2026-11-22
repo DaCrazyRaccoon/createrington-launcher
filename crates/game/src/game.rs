@@ -16,6 +16,7 @@ use crate::{
 
 mod command_line;
 mod diagnostics;
+mod launch;
 mod log_files;
 mod run;
 
