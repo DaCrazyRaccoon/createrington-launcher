@@ -18,14 +18,20 @@ use crate::{
     hooks::Hook,
     java::JavaProblem,
     jvm_settings::{JavaSetting, JvmContext},
+    overridable::Choice,
     stored::LastView,
     testing::{
-        game_in, has_part_files, hook_script, instance_in, other_instance_in, wrapper_script,
+        fake_java, fake_java_info, game_in, has_part_files, hook_script, instance_in,
+        other_instance_in, wrapper_script,
     },
     texts::TextsChange,
 };
 
 const TOKEN: &str = "secret-token";
+const NO_CONTEXT: JvmContext<'static> = JvmContext {
+    profile: None,
+    others: &[],
+};
 
 fn profile(java: PathBuf, natives_dir: PathBuf) -> LaunchProfile {
     LaunchProfile {
@@ -80,30 +86,6 @@ fn player(name: &str) -> Player {
     }
 }
 
-#[cfg(windows)]
-const FAKE_JAVA: (&str, &str) = (
-    "java.cmd",
-    "@echo off\r\necho game output\r\necho %* | findstr /C:\"sleeper\" >nul && (ping -n 3 127.0.0.1 >nul & echo awake)\r\necho %* | findstr /C:\"crasher\" >nul && exit /b 3\r\necho %* | findstr /C:\"hungry\" >nul && echo java.lang.OutOfMemoryError: Java heap space&& exit /b 1\r\nexit /b 0\r\n",
-);
-#[cfg(not(windows))]
-const FAKE_JAVA: (&str, &str) = (
-    "java.sh",
-    "#!/bin/sh\necho game output\ncase \"$*\" in *sleeper*) sleep 2; echo awake;; esac\ncase \"$*\" in *crasher*) exit 3;; esac\ncase \"$*\" in *hungry*) echo \"java.lang.OutOfMemoryError: Java heap space\"; exit 1;; esac\nexit 0\n",
-);
-
-fn fake_java(dir: &Path) -> PathBuf {
-    let folder = dir.join("java");
-    std::fs::create_dir_all(&folder).unwrap();
-    let path = folder.join(FAKE_JAVA.0);
-    std::fs::write(&path, FAKE_JAVA.1).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    path
-}
-
 const LOG: &str = "game-Createrington.log";
 const PREVIOUS_LOG: &str = "game-Createrington.previous.log";
 
@@ -111,7 +93,7 @@ async fn game(test: &str) -> (Game, Instance, LaunchProfile, Scratch) {
     let dir = Scratch::new(test);
     let game = game_in(&dir);
     let instance = instance_in(&dir).await;
-    let profile = profile(fake_java(&dir), dir.join("natives"));
+    let profile = profile(fake_java(&dir, "21.0.8"), dir.join("natives"));
     (game, instance, profile, dir)
 }
 
@@ -424,7 +406,7 @@ async fn game_starts_even_when_its_log_cannot_be_written() {
     std::fs::write(dir.join("logs"), b"a file where the folder should be").unwrap();
     let game = game_in(&dir);
     let instance = instance_in(&dir).await;
-    let profile = profile(fake_java(&dir), dir.join("natives"));
+    let profile = profile(fake_java(&dir, "21.0.8"), dir.join("natives"));
 
     let exit = game
         .play(&instance, &profile, player("matej"), None, || {})
@@ -706,6 +688,130 @@ async fn a_java_picked_in_settings_that_cannot_start_the_game_yields_to_the_laun
             )))
         ),
         "{refused:?}"
+    );
+}
+
+fn picked_java(path: &Path) -> Option<Choice<PathBuf>> {
+    Some(Choice::Custom {
+        value: path.to_owned(),
+    })
+}
+
+#[tokio::test]
+async fn the_java_picked_for_an_instance_starts_its_game_unless_it_is_too_old() {
+    let (game, instance, mut profile, dir) = game("play-own-java").await;
+    let picked = fake_java(&dir, "22.0.2");
+    game.settings
+        .save_options(
+            &instance,
+            NO_CONTEXT,
+            OptionsChange {
+                java: picked_java(&picked),
+                ..OptionsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    let exit = game
+        .play(&instance, &profile, player("matej"), None, || {})
+        .await
+        .unwrap();
+    assert!(!exit.crashed);
+    let headline = std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
+    assert!(
+        headline.contains(&format!("using Java 22.0.2 at {}", picked.display())),
+        "{headline}"
+    );
+
+    profile.java_major = 25;
+    let refused = game
+        .play(&instance, &profile, player("matej"), None, || {})
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "Java 22.0.2 is too old for this version of Minecraft, which asks for Java 25. Pick another in Options."
+    );
+    let too_old = JavaProblem::TooOld {
+        java: fake_java_info(&picked, "22.0.2", 22),
+        needed: 25,
+    };
+    assert!(
+        matches!(
+            &refused,
+            GameError::Settings(SettingsError::JavaUnusable(problem)) if *problem == too_old
+        ),
+        "{refused:?}"
+    );
+    assert!(!game.is_any_running());
+}
+
+#[tokio::test]
+async fn the_java_picked_in_settings_starts_the_games_it_fits_and_the_launchers_own_the_others() {
+    let (game, instance, mut profile, dir) = game("play-settings-java").await;
+    let picked = fake_java(&dir, "22.0.2");
+    let picked_info = fake_java_info(&picked, "22.0.2", 22);
+    let stored = game
+        .settings
+        .save_launcher_settings(LauncherChange {
+            java: picked_java(&picked),
+            ..LauncherChange::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        stored.jvm.java,
+        JavaSetting::Own {
+            path: picked_info.path.clone(),
+            java: Some(picked_info.clone()),
+            problem: None,
+        }
+    );
+    let read_log = || std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
+
+    game.play(&instance, &profile, player("matej"), None, || {})
+        .await
+        .unwrap();
+    let headline = read_log();
+    assert!(
+        headline.contains(&format!("using Java 22.0.2 at {}", picked.display())),
+        "{headline}"
+    );
+    let context = JvmContext {
+        profile: Some(&profile),
+        others: &[],
+    };
+    assert_eq!(
+        game.settings.jvm(&instance, context).await.java,
+        JavaSetting::Launcher {
+            java: Some(picked_info),
+            problem: None,
+        }
+    );
+
+    profile.java_major = 25;
+    game.play(&instance, &profile, player("matej"), None, || {})
+        .await
+        .unwrap();
+    let headline = read_log();
+    assert!(
+        headline.contains(&format!("using {}", profile.java.display())),
+        "{headline}"
+    );
+    let context = JvmContext {
+        profile: Some(&profile),
+        others: &[],
+    };
+    assert_eq!(
+        game.settings.jvm(&instance, context).await.java,
+        JavaSetting::Launcher {
+            java: Some(fake_java_info(&profile.java, "21.0.8", 21)),
+            problem: Some(
+                "Java 22.0.2 is too old for this version of Minecraft, which asks for Java 25. The launcher's own Java starts the game instead of the one picked in Settings."
+                    .to_owned()
+            ),
+        }
     );
 }
 
