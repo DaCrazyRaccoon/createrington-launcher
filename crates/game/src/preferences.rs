@@ -3,7 +3,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
 use crate::{
-    game_window::WhilePlaying, notices::LauncherUpdates, settings::LastView, sources::ContentSite,
+    game_window::WhilePlaying, notices::LauncherUpdates, sources::ContentSite, stored::LastView,
 };
 
 macro_rules! plain_settings {

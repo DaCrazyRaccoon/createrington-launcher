@@ -3,7 +3,7 @@ use serde_json::Value;
 
 use crate::{
     overridable::in_effect,
-    settings::{InstanceSettings, LauncherSettings},
+    stored::{InstanceSettings, LauncherSettings},
 };
 
 /// How many automatic backups of one world stay, within the range a player can choose. A count outside the range is moved to its nearest end.

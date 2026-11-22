@@ -1,7 +1,7 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 use launcher_core::{diagnostics, time::seconds_now};
-use launcher_game::{Game, GameFailure, LauncherValues, LogShare};
+use launcher_game::{Game, GameFailure, LauncherValues, LogShare, Mask, Settings};
 use launcher_install::{CacheUsage, InstallFailure, Installers, Instances};
 use launcher_presence::Presence;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
@@ -56,9 +56,9 @@ pub(crate) async fn diagnostics(
     game: State<'_, Game>,
     installers: State<'_, Installers>,
     instances: State<'_, Instances>,
-    share: State<'_, LogShare>,
+    mask: State<'_, Mask>,
 ) -> Result<String, ShellFailure> {
-    Ok(game.diagnostics(&installers, &instances, &share).await)
+    Ok(game.diagnostics(&installers, &instances, &mask).await)
 }
 
 async fn pick_report_file(app: &AppHandle) -> Option<PathBuf> {
@@ -88,12 +88,12 @@ pub(crate) async fn diagnostics_save(
     game: State<'_, Game>,
     installers: State<'_, Installers>,
     instances: State<'_, Instances>,
-    share: State<'_, LogShare>,
+    mask: State<'_, Mask>,
 ) -> Result<Option<String>, ShellFailure> {
     let Some(path) = pick_report_file(&app).await else {
         return Ok(None);
     };
-    game.save_diagnostics(&installers, &instances, &share, &path)
+    game.save_diagnostics(&installers, &instances, &mask, &path)
         .await
         .map_err(ShellError::DiagnosticsSave)?;
     log::info!("diagnostic info saved at {}", path.display());
@@ -114,11 +114,11 @@ pub(crate) async fn launcher_log_share(
 #[tauri::command]
 pub(crate) async fn launcher_settings_reset(
     window: WebviewWindow,
-    game: State<'_, Game>,
+    settings: State<'_, Arc<Settings>>,
     presence: State<'_, Presence>,
     installers: State<'_, Installers>,
 ) -> Result<LauncherValues, GameFailure> {
-    let resetting = game.reset_launcher_settings();
+    let resetting = settings.reset_launcher_settings();
     let reset = presence.switch_after(resetting, presence_setting).await?;
     apply(&reset, Applied::ALL, &window, &installers);
     Ok(reset)

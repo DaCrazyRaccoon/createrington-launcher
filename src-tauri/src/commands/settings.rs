@@ -1,12 +1,12 @@
 use std::{
     path::Path,
-    sync::{Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError},
 };
 
 use launcher_core::causes::with_causes;
 use launcher_game::{
-    Game, GameError, GameFailure, InstanceOptions, InterfaceScale, JvmContext, LastView,
-    LauncherChange, LauncherValues, Opening, OptionsChange, Overrides,
+    GameError, GameFailure, InstanceOptions, InterfaceScale, JvmContext, LastView, LauncherChange,
+    LauncherValues, Opening, OptionsChange, Overrides, Settings,
 };
 use launcher_install::{
     InstallError, Installers, Instance, InstanceId, Instances, LaunchProfile, ParallelDownloads,
@@ -74,16 +74,16 @@ pub(crate) fn settings_set_aside_take(pending: State<'_, PendingSetAside>) -> Op
 
 #[tauri::command]
 pub(crate) async fn launcher_settings_get(
-    game: State<'_, Game>,
+    settings: State<'_, Arc<Settings>>,
 ) -> Result<LauncherValues, GameFailure> {
-    Ok(game.launcher_settings().await)
+    Ok(settings.launcher_settings().await)
 }
 
 #[tauri::command]
 pub(crate) async fn launcher_settings_save(
     change: LauncherChange,
     window: WebviewWindow,
-    game: State<'_, Game>,
+    settings: State<'_, Arc<Settings>>,
     presence: State<'_, Presence>,
     installers: State<'_, Installers>,
 ) -> Result<LauncherValues, GameFailure> {
@@ -91,7 +91,7 @@ pub(crate) async fn launcher_settings_save(
         || change.preferences.discord_shows_modpack.is_some()
         || change.preferences.discord_shows_server.is_some();
     let applied = Applied::of(&change);
-    let saving = game.save_launcher_settings(change);
+    let saving = settings.save_launcher_settings(change);
     let saved = match switches {
         true => presence.switch_after(saving, presence_setting).await?,
         false => saving.await?,
@@ -158,10 +158,10 @@ pub(super) fn apply(
 #[tauri::command]
 pub(crate) async fn launcher_overrides_get(
     instances: State<'_, Instances>,
-    game: State<'_, Game>,
+    settings: State<'_, Arc<Settings>>,
 ) -> Result<Overrides, GameFailure> {
     let all = instances.list().await.map_err(GameError::from)?;
-    Ok(game.overrides(&all).await)
+    Ok(settings.overrides(&all).await)
 }
 
 #[tauri::command]
@@ -169,11 +169,11 @@ pub(crate) async fn options_get(
     instance: InstanceId,
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
-    game: State<'_, Game>,
+    settings: State<'_, Arc<Settings>>,
 ) -> Result<InstanceOptions, GameFailure> {
     let instance = usable_instance(&instance, &instances).await?;
     let context = Context::of(&instance, &instances, &installers).await?;
-    Ok(game.options(&instance, context.as_ref()).await)
+    Ok(settings.options(&instance, context.as_ref()).await)
 }
 
 #[tauri::command]
@@ -182,24 +182,26 @@ pub(crate) async fn options_save(
     change: OptionsChange,
     instances: State<'_, Instances>,
     installers: State<'_, Installers>,
-    game: State<'_, Game>,
+    settings: State<'_, Arc<Settings>>,
 ) -> Result<InstanceOptions, GameFailure> {
     let instance = usable_instance(&instance, &instances).await?;
     let context = Context::of(&instance, &instances, &installers).await?;
-    Ok(game
+    Ok(settings
         .save_options(&instance, context.as_ref(), change)
         .await?)
 }
 
 #[tauri::command]
-pub(crate) async fn view_opening_get(game: State<'_, Game>) -> Result<Opening, GameFailure> {
-    Ok(game.opening().await)
+pub(crate) async fn view_opening_get(
+    settings: State<'_, Arc<Settings>>,
+) -> Result<Opening, GameFailure> {
+    Ok(settings.opening().await)
 }
 
 #[tauri::command]
 pub(crate) async fn view_last_set(
     view: LastView,
-    game: State<'_, Game>,
+    settings: State<'_, Arc<Settings>>,
 ) -> Result<(), GameFailure> {
-    Ok(game.set_last_view(view).await?)
+    Ok(settings.set_last_view(view).await?)
 }

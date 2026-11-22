@@ -1,298 +1,325 @@
 use std::{
-    convert::identity,
     io,
     path::{Path, PathBuf},
 };
 
-use launcher_core::{
-    files::{blocking, missing_is_fine, write_whole},
-    state::{self, Unread, Versioned},
-};
-use launcher_install::{InstanceId, ParallelDownloads};
-use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
-use tokio::fs;
+use launcher_api::ReleaseLevel;
+use launcher_core::{causes::with_causes, time::seconds_now};
+use launcher_install::{Instance, ParallelDownloads};
+use serde::Serialize;
 
 use crate::{
-    backups::{readable_kept, BackupsKept},
-    game_window::{readable_size, WindowSize},
-    notices::Notifications,
-    preferences::{readable, InterfaceScale, Preferences},
-    texts::{Texts, STORED_TEXTS},
+    backups::AutoBackups,
+    error::SettingsError,
+    game_window::DuringGame,
+    java::JavaProbe,
+    memory::{self, MemorySettings},
+    notices::{LauncherUpdates, Notifications},
+    preferences::{InterfaceScale, Opening, Theme},
+    stored::{self, InstanceSettings, LastView, LauncherSettings, Stored, Write},
 };
 
-const FORMAT: u32 = 1;
+const SETTINGS_FILE: &str = "launcher.json";
+const NO_SETTINGS: &str = "none saved, every setting is at its default";
+const NOT_SETTINGS: &str = "the file is not valid settings";
 
-pub(crate) trait Stored: Versioned + Default + Send + 'static {}
-
-/// Whether a setting holds what it holds while nobody has chosen: such a setting is left out of the file.
-pub(crate) fn is_default<T: Default + PartialEq>(setting: &T) -> bool {
-    *setting == T::default()
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub(crate) struct LauncherSettings {
-    #[serde(default = "launcher_core::format::first", skip_serializing)]
-    pub format: u32,
-    #[serde(skip_serializing_if = "is_default")]
-    pub memory_mb: Option<u64>,
-    /// A Java the player picked for every instance without one of its own, instead of the launcher's.
-    #[serde(skip_serializing_if = "is_default")]
-    pub java_path: Option<PathBuf>,
-    /// The typed settings for every instance that does not use its own. A switch is off until the player turns it on.
-    #[serde(flatten)]
-    pub texts: Texts<bool>,
-    /// The size the game window opens with for every instance without a size of its own, as typed.
-    #[serde(skip_serializing_if = "is_default", deserialize_with = "readable_size")]
-    pub window_size: Option<WindowSize>,
-    /// Whether the size is asked of the game. Off until the player turns it on: the game decides.
-    #[serde(skip_serializing_if = "is_default")]
-    pub window_size_on: bool,
-    /// How many automatic backups of one world stay, for every instance without a count of its own.
-    #[serde(skip_serializing_if = "is_default", deserialize_with = "readable")]
-    pub backups_kept: BackupsKept,
-    #[serde(
-        skip_serializing_if = "is_default",
-        deserialize_with = "readable_count"
-    )]
-    pub parallel_downloads: ParallelDownloads,
-    #[serde(skip_serializing_if = "is_default", deserialize_with = "readable")]
-    pub last_view: LastView,
-    #[serde(skip_serializing_if = "is_default")]
-    pub interface_scale: InterfaceScale,
-    #[serde(flatten, serialize_with = "Preferences::write_chosen")]
-    pub preferences: Preferences,
-    #[serde(flatten)]
-    pub unknown: Map<String, Value>,
-}
-
-/// The Parallel downloads setting as the window shows it: the count in effect and the range it can be moved in.
+/// How much an instance has been played.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
-pub struct ParallelDownloadsSetting {
-    pub count: u32,
-    pub min: u32,
-    pub max: u32,
-}
-
-impl From<ParallelDownloads> for ParallelDownloadsSetting {
-    fn from(count: ParallelDownloads) -> Self {
-        Self {
-            count: count.count(),
-            min: ParallelDownloads::LEAST,
-            max: ParallelDownloads::MOST,
-        }
-    }
-}
-
-/// What the window showed when the launcher closed, so it opens on it again.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum LastView {
-    #[default]
-    Library,
-    Instance {
-        id: InstanceId,
-    },
-}
-
-fn readable_count<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<ParallelDownloads, D::Error> {
-    let stored = Value::deserialize(deserializer)?;
-    Ok(stored
-        .as_f64()
-        .map_or_else(ParallelDownloads::default, |count| {
-            ParallelDownloads::nearest(count as u64)
-        }))
-}
-
-impl Default for LauncherSettings {
-    fn default() -> Self {
-        Self {
-            format: FORMAT,
-            memory_mb: None,
-            java_path: None,
-            texts: Texts::default(),
-            window_size: None,
-            window_size_on: false,
-            backups_kept: BackupsKept::default(),
-            parallel_downloads: ParallelDownloads::default(),
-            last_view: LastView::default(),
-            interface_scale: InterfaceScale::default(),
-            preferences: Preferences::default(),
-            unknown: Map::new(),
-        }
-    }
-}
-
-impl LauncherSettings {
-    pub(crate) fn notifications(&self) -> Notifications {
-        let chosen = &self.preferences;
-        Notifications {
-            finished: chosen.finished_notifications,
-            updates: chosen.update_notifications,
-            crashes: chosen.crash_notifications,
-            failures: chosen.failure_notifications,
-            desktop: chosen.desktop_notifications,
-        }
-    }
-}
-
-impl Versioned for LauncherSettings {
-    const FORMAT: u32 = FORMAT;
-
-    fn written_in(&self) -> u32 {
-        self.format
-    }
-}
-
-impl Stored for LauncherSettings {}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub(crate) struct InstanceSettings {
-    #[serde(default = "launcher_core::format::first", skip_serializing)]
-    pub format: u32,
-    #[serde(skip_serializing_if = "is_default")]
-    pub custom_memory_mb: Option<u64>,
-    #[serde(skip_serializing_if = "is_default")]
-    pub content_management: bool,
-    #[serde(skip_serializing_if = "is_default")]
+pub struct Playtime {
+    /// When the game was last started, in seconds since 1970. `None` until it has been.
     pub last_played_at: Option<u64>,
-    #[serde(skip_serializing_if = "is_default")]
+    /// How long it has been played in all, in seconds, from the window of each run to its end.
     pub played_seconds: u64,
-    /// A Java the player picked for this instance instead of the launcher's.
-    #[serde(skip_serializing_if = "is_default")]
-    pub java_path: Option<PathBuf>,
-    /// The instance's own typed settings. A switch says whether the game gets the instance's own text, which may be none, instead of the launcher's.
-    #[serde(flatten)]
-    pub texts: Texts<Option<bool>>,
-    /// The size this instance's game window opens with instead of the launcher's.
-    #[serde(skip_serializing_if = "is_default", deserialize_with = "readable_size")]
-    pub window_size: Option<WindowSize>,
-    /// Whether this instance's game starts in fullscreen, instead of the launcher's choice.
-    #[serde(skip_serializing_if = "is_default")]
-    pub fullscreen: Option<bool>,
-    /// Whether the worlds played in this instance are backed up once its game has ended, instead of the launcher's choice.
-    #[serde(skip_serializing_if = "is_default")]
-    pub backups_on_exit: Option<bool>,
-    /// How many automatic backups of one world of this instance stay, instead of the launcher's count.
-    #[serde(skip_serializing_if = "is_default", deserialize_with = "readable_kept")]
-    pub backups_kept: Option<BackupsKept>,
-    #[serde(rename = "memoryMb", skip_serializing)]
-    pub memory_before_launcher_settings: Option<u64>,
-    #[serde(flatten)]
-    pub unknown: Map<String, Value>,
 }
 
-impl Default for InstanceSettings {
-    fn default() -> Self {
+/// What the window needs before it is built: its scale, its colours and whose frame it wears.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowSettings {
+    pub interface_scale: InterfaceScale,
+    pub theme: Theme,
+    pub system_window_frame: bool,
+}
+
+/// What the launcher takes from its settings before its window is built, from one read of the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartSettings {
+    pub window: WindowSettings,
+    pub verbose_logging: bool,
+    pub parallel_downloads: ParallelDownloads,
+    /// Where the settings file was moved because it held no valid settings, so the player can be told once. The defaults apply.
+    pub set_aside: Option<PathBuf>,
+}
+
+/// The settings of the launcher and of each instance, as their files hold them: one file for the launcher, one in the folder of every instance that has a setting of its own. Every read and every change of those files goes through here.
+pub struct Settings {
+    path: PathBuf,
+    saving: tokio::sync::Mutex<()>,
+    pub(crate) java: JavaProbe,
+}
+
+impl Settings {
+    /// `path` is the file of the launcher's own settings.
+    pub fn new(path: impl Into<PathBuf>) -> Self {
         Self {
-            format: FORMAT,
-            custom_memory_mb: None,
-            content_management: false,
-            last_played_at: None,
-            played_seconds: 0,
-            java_path: None,
-            texts: Texts::default(),
-            window_size: None,
-            fullscreen: None,
-            backups_on_exit: None,
-            backups_kept: None,
-            memory_before_launcher_settings: None,
-            unknown: Map::new(),
+            path: path.into(),
+            saving: tokio::sync::Mutex::new(()),
+            java: JavaProbe::default(),
         }
     }
-}
 
-impl Versioned for InstanceSettings {
-    const FORMAT: u32 = FORMAT;
-
-    fn written_in(&self) -> u32 {
-        self.format
+    /// What the window opens on: what it showed when the launcher last closed (the Library until an instance was opened), with the Library in front when the player starts there.
+    pub async fn opening(&self) -> Opening {
+        let launcher = self.read_launcher().await;
+        Opening::of(launcher.last_view, launcher.preferences.start_page)
     }
-}
 
-impl Stored for InstanceSettings {}
+    /// Stores what the window shows now, for the next start. The window stores this by itself, so settings that hold nothing valid are refused like ones that cannot be read, and stay where they are.
+    pub async fn set_last_view(&self, view: LastView) -> Result<(), SettingsError> {
+        self.change_launcher(Write::Unasked, |launcher| {
+            launcher.last_view = view;
+            Ok(())
+        })
+        .await?;
+        Ok(())
+    }
 
-/// The launcher's settings file as a bug report shows it: what the player typed in free form (Java flags, environment, hook commands) only says whether it is set, since it may hold secrets. `None` when the text is not a settings object.
-pub(crate) fn redacted(text: &str) -> Option<String> {
-    let mut stored: Value = serde_json::from_str(text).ok()?;
-    let fields = stored.as_object_mut()?;
-    for key in STORED_TEXTS {
-        if let Some(field) = fields.get_mut(key) {
-            let set = field.as_str().is_some_and(|typed| !typed.trim().is_empty());
-            *field = Value::from(if set { "set" } else { "empty" });
+    /// The launcher's memory setting and this instance's own, when it has one.
+    pub async fn memory(&self, instance: &Instance) -> MemorySettings {
+        let (launcher, own) = self.read(instance).await;
+        memory::settings(
+            launcher.memory_mb,
+            own.custom_memory_mb,
+            memory::total_memory_mb(),
+        )
+    }
+
+    /// Gives this instance a memory setting of its own. `None` takes it away, so the launcher's applies again.
+    pub async fn set_custom_memory(
+        &self,
+        instance: &Instance,
+        memory_mb: Option<u64>,
+    ) -> Result<MemorySettings, SettingsError> {
+        let total_mb = memory::total_memory_mb();
+        let (launcher, own) = self
+            .change_own(instance, |launcher, own| {
+                own.custom_memory_mb =
+                    memory::settings(launcher.memory_mb, memory_mb, total_mb).custom_mb;
+            })
+            .await?;
+        Ok(memory::settings(
+            launcher.memory_mb,
+            own.custom_memory_mb,
+            total_mb,
+        ))
+    }
+
+    /// Whether the player may add, update, switch off and delete the content of this instance. Off until it is turned on.
+    pub async fn content_management(&self, instance: &Instance) -> bool {
+        self.read_own(instance).await.content_management
+    }
+
+    /// When the game of this instance was last started, in seconds since 1970. `None` until it has been.
+    pub async fn last_played(&self, instance: &Instance) -> Option<u64> {
+        self.read_own(instance).await.last_played_at
+    }
+
+    /// How much this instance has been played: the last start and the time in all.
+    pub async fn playtime(&self, instance: &Instance) -> Playtime {
+        let own = self.read_own(instance).await;
+        Playtime {
+            last_played_at: own.last_played_at,
+            played_seconds: own.played_seconds,
         }
     }
-    serde_json::to_string_pretty(&stored).ok()
-}
 
-// The settings in this file, or the defaults when there is none. A file that is there but cannot be read or is not valid counts as the defaults, for a reader that only shows them.
-pub(crate) async fn load<T: Stored>(path: &Path) -> T {
-    read(path).await.unwrap_or_default()
-}
+    pub(crate) async fn note_played(&self, instance: &Instance) {
+        self.note(instance, "when it was played", |own| {
+            own.last_played_at = Some(seconds_now());
+        })
+        .await;
+    }
 
-/// The settings in this file, the defaults when there is none, and `None` when the file is there but cannot be read or is not valid, so a write nobody asked for does not replace it with the defaults.
-pub(crate) async fn load_readable<T: Stored>(path: &Path) -> Option<T> {
-    read(path).await.ok()
-}
+    pub(crate) async fn note_time_played(&self, instance: &Instance, seconds: u64) {
+        if seconds == 0 {
+            return;
+        }
+        self.note(instance, "the time it was played", |own| {
+            own.played_seconds = own.played_seconds.saturating_add(seconds);
+        })
+        .await;
+    }
 
-/// The settings a change the player asked for starts from: the stored ones, the defaults when there is no file or it holds nothing valid, and the error when the file is there but could not be read, so the change never replaces settings it did not see. A file that holds nothing valid is set aside first, so the change does not replace what the player wrote in it.
-pub(crate) async fn load_to_change<T: Stored>(path: &Path) -> io::Result<T> {
-    let file = path.to_owned();
-    blocking(identity, move || state::read_to_change(&file)).await
-}
-
-/// The settings a write the player did not ask for starts from: the stored ones, the defaults when there is no file, and the error when the file is there but could not be read or holds nothing valid. Such a file stays where it is.
-pub(crate) async fn load_untouched<T: Stored>(path: &Path) -> io::Result<T> {
-    read(path).await.map_err(|unread| unread.into_io(path))
-}
-
-/// The settings at the launcher's start, the defaults when there are none, and where the file was set aside when it held nothing valid.
-pub(crate) async fn load_at_start<T: Stored>(path: &Path) -> (T, Option<PathBuf>) {
-    match read(path).await {
-        Ok(settings) => (settings, None),
-        Err(unread) if unread.is_invalid() => match set_aside(path).await {
-            Ok(kept) => (T::default(), Some(kept)),
-            Err(error) => {
-                log::warn!("could not set {} aside: {error}", path.display());
-                (T::default(), None)
+    async fn note(
+        &self,
+        instance: &Instance,
+        what: &str,
+        change: impl FnOnce(&mut InstanceSettings),
+    ) {
+        let path = settings_of(instance);
+        let noted = {
+            let _saving = self.saving.lock().await;
+            match stored::load_for(Write::Unasked, &path).await {
+                Ok(before) => {
+                    let noting = changed(&path, before, |own| {
+                        change(own);
+                        Ok(())
+                    });
+                    noting.await.map(drop)
+                }
+                Err(error) => Err(SettingsError::Unreadable(error)),
             }
-        },
-        Err(_) => (T::default(), None),
-    }
-}
-
-async fn set_aside(path: &Path) -> io::Result<PathBuf> {
-    let file = path.to_owned();
-    blocking(identity, move || state::set_aside(&file)).await
-}
-
-async fn read<T: Stored>(path: &Path) -> Result<T, Unread> {
-    let file = path.to_owned();
-    let read = blocking(Unread::Io, move || state::read::<T>(&file)).await;
-    match read {
-        Ok(settings) => Ok(settings.unwrap_or_default()),
-        Err(unread) => {
-            log::warn!("{} gave no settings: {unread}", path.display());
-            Err(unread)
+        };
+        if let Err(error) = noted {
+            let why = with_causes(&error);
+            log::warn!("did not note {what} of {}: {why}", instance.id);
         }
     }
+
+    /// The least finished files that count as updates and as a project's newest. Everything until chosen otherwise.
+    pub async fn release_level(&self) -> ReleaseLevel {
+        self.read_launcher().await.preferences.update_releases
+    }
+
+    /// The size of the window's text and controls, as the window is built. 100 percent until chosen otherwise.
+    pub async fn interface_scale(&self) -> InterfaceScale {
+        self.read_launcher().await.interface_scale
+    }
+
+    /// The colours of the window. Dark until chosen otherwise.
+    pub async fn theme(&self) -> Theme {
+        self.read_launcher().await.preferences.theme
+    }
+
+    /// Which notices the player wants and whether they reach the desktop. All on until chosen otherwise.
+    pub async fn notifications(&self) -> Notifications {
+        self.read_launcher().await.notifications()
+    }
+
+    /// Whether a new version of the launcher is offered or installed at start. Offered until chosen otherwise.
+    pub async fn launcher_updates(&self) -> LauncherUpdates {
+        self.read_launcher().await.preferences.launcher_updates
+    }
+
+    /// What the launcher does with its window around a run of the game, as the player set it.
+    pub async fn during_game(&self) -> DuringGame {
+        DuringGame::of(&self.read_launcher().await)
+    }
+
+    /// Whether the worlds played in this instance are backed up once its game has ended, and how many backups of a world stay.
+    pub async fn auto_backups(&self, instance: &Instance) -> AutoBackups {
+        let (launcher, own) = self.read(instance).await;
+        AutoBackups::of(&launcher, &own)
+    }
+
+    /// What the launcher needs from its settings at start, in one read. A file that holds no valid settings is set aside first, so the next save does not replace what the player wrote in it.
+    pub async fn start_settings(&self) -> StartSettings {
+        let _saving = self.saving.lock().await;
+        let (launcher, set_aside): (LauncherSettings, _) = stored::load_at_start(&self.path).await;
+        StartSettings {
+            window: WindowSettings {
+                interface_scale: launcher.interface_scale,
+                theme: launcher.preferences.theme,
+                system_window_frame: launcher.preferences.system_window_frame,
+            },
+            verbose_logging: launcher.preferences.verbose_logging,
+            parallel_downloads: launcher.parallel_downloads,
+            set_aside,
+        }
+    }
+
+    /// The launcher's settings as stored, the defaults where the file gives none. Writes nothing.
+    pub(crate) async fn read_launcher(&self) -> LauncherSettings {
+        let _saving = self.saving.lock().await;
+        stored::load(&self.path).await
+    }
+
+    /// The settings of this instance as stored, the defaults where its file gives none. Writes nothing.
+    pub(crate) async fn read_own(&self, instance: &Instance) -> InstanceSettings {
+        let _saving = self.saving.lock().await;
+        stored::load(&settings_of(instance)).await
+    }
+
+    /// `read_launcher` and `read_own` in one go, so no change lands between the two.
+    pub(crate) async fn read(&self, instance: &Instance) -> (LauncherSettings, InstanceSettings) {
+        let _saving = self.saving.lock().await;
+        let launcher = stored::load(&self.path).await;
+        let own = stored::load(&settings_of(instance)).await;
+        (launcher, own)
+    }
+
+    /// The launcher's settings file as a bug report shows it, with what the player typed in free form left out. Says so when none were saved or the file is not valid settings, and `None` when it cannot be read.
+    pub(crate) async fn shown_in_report(&self) -> Option<String> {
+        let _saving = self.saving.lock().await;
+        match tokio::fs::read_to_string(&self.path).await {
+            Ok(text) => Some(stored::redacted(&text).unwrap_or_else(|| NOT_SETTINGS.to_owned())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Some(NO_SETTINGS.to_owned()),
+            Err(_) => None,
+        }
+    }
+
+    /// Lets `change` at the launcher's settings and stores them when they are no longer what the file holds. Answers with what is stored now. When `change` refuses, nothing is written.
+    pub(crate) async fn change_launcher(
+        &self,
+        write: Write,
+        change: impl FnOnce(&mut LauncherSettings) -> Result<(), SettingsError>,
+    ) -> Result<LauncherSettings, SettingsError> {
+        let _saving = self.saving.lock().await;
+        let before = stored::load_for(write, &self.path)
+            .await
+            .map_err(SettingsError::Unreadable)?;
+        changed(&self.path, before, change).await
+    }
+
+    /// Lets `change` at the settings of this instance, for a change the player asked for, and stores them when they are no longer what the file holds. `change` sees the launcher's settings and cannot change them. Answers with both as they are stored now.
+    pub(crate) async fn change_own(
+        &self,
+        instance: &Instance,
+        change: impl FnOnce(&LauncherSettings, &mut InstanceSettings),
+    ) -> Result<(LauncherSettings, InstanceSettings), SettingsError> {
+        let path = settings_of(instance);
+        let _saving = self.saving.lock().await;
+        let before = stored::load_for(Write::Asked, &path)
+            .await
+            .map_err(SettingsError::Unreadable)?;
+        let launcher: LauncherSettings = stored::load_for(Write::Asked, &self.path)
+            .await
+            .map_err(SettingsError::Unreadable)?;
+        let own = changed(&path, before, |own| {
+            change(&launcher, own);
+            Ok(())
+        })
+        .await?;
+        Ok((launcher, own))
+    }
+
+    /// Removes the file of the launcher's settings, so the defaults serve.
+    pub(crate) async fn forget_launcher(&self) -> Result<(), SettingsError> {
+        let _saving = self.saving.lock().await;
+        stored::remove(&self.path)
+            .await
+            .map_err(SettingsError::Save)
+    }
 }
 
-pub(crate) async fn save<T: Versioned>(path: &Path, settings: &T) -> io::Result<()> {
-    let bytes = state::to_pretty(settings)?;
-    let file = path.to_owned();
-    blocking(identity, move || write_whole(&file, &bytes)).await
+async fn changed<S: Stored>(
+    path: &Path,
+    before: S,
+    change: impl FnOnce(&mut S) -> Result<(), SettingsError>,
+) -> Result<S, SettingsError> {
+    let mut settings = before.clone();
+    change(&mut settings)?;
+    if settings != before {
+        stored::store(path, &settings)
+            .await
+            .map_err(SettingsError::Save)?;
+    }
+    Ok(settings)
 }
 
-pub(crate) async fn remove(path: &Path) -> io::Result<()> {
-    missing_is_fine(fs::remove_file(path).await)
+fn settings_of(instance: &Instance) -> PathBuf {
+    instance.folder().join(SETTINGS_FILE)
 }
 
 #[cfg(test)]

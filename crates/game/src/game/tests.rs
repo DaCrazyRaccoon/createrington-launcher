@@ -13,13 +13,14 @@ use super::{
 };
 use crate::{
     changes::{LauncherChange, OptionsChange},
-    error::GameError,
+    error::{GameError, SettingsError},
     game_window::{GameWindow, WindowSize},
     hooks::Hook,
     jvm_settings::{JavaSetting, JvmContext},
-    preferences::PreferencesChange,
-    settings::LastView,
-    testing::{game_in, hook_script, instance_in, other_instance_in, wrapper_script},
+    stored::LastView,
+    testing::{
+        game_in, has_part_files, hook_script, instance_in, other_instance_in, wrapper_script,
+    },
     texts::TextsChange,
 };
 
@@ -115,13 +116,14 @@ async fn game(test: &str) -> (Game, Instance, LaunchProfile, Scratch) {
 
 const OTHER_LOG: &str = "game-Createrington (2).log";
 
-async fn set_launcher_memory(game: &Game, memory_mb: u64) -> Result<(), GameError> {
-    game.save_launcher_settings(LauncherChange {
-        memory_mb: Some(memory_mb),
-        ..LauncherChange::default()
-    })
-    .await
-    .map(|_| ())
+async fn set_launcher_memory(game: &Game, memory_mb: u64) -> Result<(), SettingsError> {
+    game.settings
+        .save_launcher_settings(LauncherChange {
+            memory_mb: Some(memory_mb),
+            ..LauncherChange::default()
+        })
+        .await
+        .map(|_| ())
 }
 
 #[test]
@@ -324,7 +326,7 @@ fn token_is_not_printed_with_the_player() {
 #[tokio::test]
 async fn game_that_closes_normally_did_not_crash_and_left_its_output() {
     let (game, instance, profile, dir) = game("play-ok").await;
-    assert_eq!(game.last_played(&instance).await, None);
+    assert_eq!(game.settings.last_played(&instance).await, None);
     let before = seconds_now();
 
     let exit = game
@@ -349,10 +351,10 @@ async fn game_that_closes_normally_did_not_crash_and_left_its_output() {
     assert!(log.starts_with("Starting Minecraft 1.21.1 for matej with "));
     assert!(log.contains("game output"));
     assert!(!log.contains(TOKEN));
-    let played = game.last_played(&instance).await.unwrap();
+    let played = game.settings.last_played(&instance).await.unwrap();
     assert!(played >= before && played <= seconds_now());
     let other = other_instance_in(&dir).await;
-    assert_eq!(game.last_played(&other).await, None);
+    assert_eq!(game.settings.last_played(&other).await, None);
 }
 
 #[tokio::test]
@@ -589,18 +591,19 @@ async fn game_stopped_by_the_player_ends_and_did_not_crash() {
 async fn game_starts_with_the_launchers_flags_and_variables_unless_the_instance_has_its_own() {
     let (game, instance, profile, dir) = game("play-launcher-jvm").await;
     let read_log = || std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
-    game.save_launcher_settings(LauncherChange {
-        texts: TextsChange {
-            extra_flags: Some("-XX:+UseZGC".into()),
-            extra_flags_on: Some(true),
-            environment: Some("LAUNCHER_VAR=1".into()),
-            environment_on: Some(true),
-            ..TextsChange::default()
-        },
-        ..LauncherChange::default()
-    })
-    .await
-    .unwrap();
+    game.settings
+        .save_launcher_settings(LauncherChange {
+            texts: TextsChange {
+                extra_flags: Some("-XX:+UseZGC".into()),
+                extra_flags_on: Some(true),
+                environment: Some("LAUNCHER_VAR=1".into()),
+                environment_on: Some(true),
+                ..TextsChange::default()
+            },
+            ..LauncherChange::default()
+        })
+        .await
+        .unwrap();
 
     game.play(&instance, &profile, player("matej"), None, || {})
         .await
@@ -609,24 +612,25 @@ async fn game_starts_with_the_launchers_flags_and_variables_unless_the_instance_
     assert!(headline.contains("flags: -XX:+UseZGC"), "{headline}");
     assert!(headline.contains("environment: LAUNCHER_VAR"), "{headline}");
 
-    game.save_options(
-        &instance,
-        JvmContext {
-            profile: None,
-            others: &[],
-        },
-        OptionsChange {
-            texts: TextsChange {
-                extra_flags: Some("-Dfoo=bar".into()),
-                extra_flags_on: Some(true),
-                environment_on: Some(true),
-                ..TextsChange::default()
+    game.settings
+        .save_options(
+            &instance,
+            JvmContext {
+                profile: None,
+                others: &[],
             },
-            ..OptionsChange::default()
-        },
-    )
-    .await
-    .unwrap();
+            OptionsChange {
+                texts: TextsChange {
+                    extra_flags: Some("-Dfoo=bar".into()),
+                    extra_flags_on: Some(true),
+                    environment_on: Some(true),
+                    ..TextsChange::default()
+                },
+                ..OptionsChange::default()
+            },
+        )
+        .await
+        .unwrap();
     game.play(&instance, &profile, player("matej"), None, || {})
         .await
         .unwrap();
@@ -662,6 +666,7 @@ async fn a_java_picked_in_settings_that_cannot_start_the_game_yields_to_the_laun
         "{headline}"
     );
     let shown = game
+        .settings
         .jvm(
             &instance,
             JvmContext {
@@ -692,7 +697,10 @@ async fn a_java_picked_in_settings_that_cannot_start_the_game_yields_to_the_laun
     let refused = game
         .play(&instance, &profile, player("matej"), None, || {})
         .await;
-    assert!(matches!(refused, Err(GameError::Java(_))), "{refused:?}");
+    assert!(
+        matches!(refused, Err(GameError::Settings(SettingsError::Java(_)))),
+        "{refused:?}"
+    );
 }
 
 #[tokio::test]
@@ -739,153 +747,6 @@ async fn a_game_that_is_not_allowed_is_asked_about_while_it_counts_as_running() 
 }
 
 #[tokio::test]
-async fn instance_keeps_its_own_memory_until_it_is_taken_away() {
-    let (game, instance, _profile, dir) = game("play-memory-custom").await;
-    let launcher_mb = game.memory(&instance).await.min_mb;
-    set_launcher_memory(&game, launcher_mb).await.unwrap();
-    let instance_file = instance.folder().join("launcher.json");
-
-    let custom = game
-        .set_custom_memory(&instance, Some(launcher_mb + 1024))
-        .await
-        .unwrap();
-    assert_eq!(custom.custom_mb, Some(launcher_mb + 1024));
-    assert_eq!(custom.in_effect_mb(), launcher_mb + 1024);
-    assert_eq!(custom.launcher_mb, launcher_mb);
-    assert_eq!(game.memory(&instance).await, custom);
-    assert!(instance_file.is_file());
-    let other = other_instance_in(&dir).await;
-    assert_eq!(game.memory(&other).await.custom_mb, None);
-    assert_eq!(game.memory(&other).await.in_effect_mb(), launcher_mb);
-
-    let back = game.set_custom_memory(&instance, None).await.unwrap();
-    assert_eq!(back.custom_mb, None);
-    assert_eq!(back.in_effect_mb(), launcher_mb);
-    assert_eq!(game.memory(&instance).await, back);
-    assert!(!instance_file.exists());
-}
-
-#[tokio::test]
-async fn storing_what_is_already_stored_writes_no_file() {
-    let (game, instance, _profile, dir) = game("play-memory-unchanged").await;
-
-    game.set_custom_memory(&instance, None).await.unwrap();
-    assert!(!instance.folder().join("launcher.json").exists());
-
-    let stored = game.memory(&instance).await.min_mb;
-    set_launcher_memory(&game, stored).await.unwrap();
-    std::fs::write(
-        dir.join("settings.json"),
-        format!(r#"{{"memoryMb":{stored},"somethingNewer":true}}"#),
-    )
-    .unwrap();
-    set_launcher_memory(&game, stored).await.unwrap();
-
-    let untouched = std::fs::read_to_string(dir.join("settings.json")).unwrap();
-    assert!(untouched.contains("somethingNewer"));
-}
-
-#[tokio::test]
-async fn memory_set_before_the_launcher_had_settings_becomes_the_launchers() {
-    let (game, instance, _profile, dir) = game("play-memory-moved").await;
-    let instance_file = instance.folder().join("launcher.json");
-    std::fs::write(&instance_file, br#"{"memoryMb":3072}"#).unwrap();
-
-    let moved = game.memory(&instance).await;
-
-    assert_eq!(moved.launcher_mb, 3072);
-    assert_eq!(moved.custom_mb, None);
-    assert_eq!(
-        std::fs::read_to_string(dir.join("settings.json")).unwrap(),
-        "{\n  \"format\": 1,\n  \"memoryMb\": 3072\n}"
-    );
-    assert!(!instance_file.exists());
-    assert_eq!(game.memory(&instance).await, moved);
-}
-
-#[tokio::test]
-async fn memory_that_cannot_be_moved_stays_in_effect_and_is_moved_later() {
-    let (game, instance, _profile, dir) = game("play-memory-move-fails").await;
-    let instance_file = instance.folder().join("launcher.json");
-    std::fs::write(&instance_file, br#"{"memoryMb":3072}"#).unwrap();
-    std::fs::create_dir_all(dir.join("settings.json")).unwrap();
-
-    for _ in 0..2 {
-        let waiting = game.memory(&instance).await;
-        assert_eq!(waiting.launcher_mb, 3072);
-        assert_eq!(waiting.custom_mb, None);
-        assert_eq!(waiting.in_effect_mb(), 3072);
-    }
-    assert_eq!(
-        std::fs::read_to_string(&instance_file).unwrap(),
-        r#"{"memoryMb":3072}"#
-    );
-
-    std::fs::remove_dir(dir.join("settings.json")).unwrap();
-    let moved = game.memory(&instance).await;
-
-    assert_eq!(moved.launcher_mb, 3072);
-    assert_eq!(moved.custom_mb, None);
-    assert!(dir.join("settings.json").is_file());
-    assert!(!instance_file.exists());
-}
-
-#[tokio::test]
-async fn memory_that_cannot_be_moved_is_kept_by_a_setting_stored_meanwhile() {
-    let (game, instance, _profile, dir) = game("play-memory-move-blocked").await;
-    let instance_file = instance.folder().join("launcher.json");
-    let older = br#"{"memoryMb":3072}"#;
-    std::fs::write(&instance_file, older).unwrap();
-    let launcher_file = dir.join("settings.json");
-    let blocking = launcher_core::files::part_of(&launcher_file);
-    std::fs::create_dir_all(&blocking).unwrap();
-
-    let refused = game.set_custom_memory(&instance, Some(2048)).await;
-
-    assert!(
-        matches!(refused, Err(GameError::Settings(_))),
-        "{refused:?}"
-    );
-    assert_eq!(std::fs::read(&instance_file).unwrap(), older);
-    assert!(!launcher_file.exists());
-    let waiting = game.memory(&instance).await;
-    assert_eq!(waiting.launcher_mb, 3072);
-    assert_eq!(waiting.custom_mb, None);
-
-    std::fs::remove_dir(&blocking).unwrap();
-    let stored = game.set_custom_memory(&instance, Some(2048)).await.unwrap();
-
-    assert_eq!(stored.launcher_mb, 3072);
-    assert_eq!(stored.custom_mb, Some(2048));
-    let launcher: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&launcher_file).unwrap()).unwrap();
-    assert_eq!(launcher["memoryMb"], 3072);
-    let own: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&instance_file).unwrap()).unwrap();
-    assert_eq!(own["customMemoryMb"], 2048);
-    assert!(own.get("memoryMb").is_none());
-}
-
-#[tokio::test]
-async fn settings_this_launcher_does_not_know_keep_the_instance_file() {
-    let (game, instance, _profile, _dir) = game("play-memory-newer-instance").await;
-    let instance_file = instance.folder().join("launcher.json");
-    std::fs::write(
-        &instance_file,
-        br#"{"format":2,"customMemoryMb":3072,"gameWindow":"fullscreen"}"#,
-    )
-    .unwrap();
-
-    let back = game.set_custom_memory(&instance, None).await.unwrap();
-
-    assert_eq!(back.custom_mb, None);
-    assert_eq!(
-        std::fs::read_to_string(&instance_file).unwrap(),
-        "{\n  \"format\": 2,\n  \"gameWindow\": \"fullscreen\"\n}"
-    );
-}
-
-#[tokio::test]
 async fn a_start_is_noted_next_to_the_settings_the_player_chose() {
     let (game, instance, profile, _dir) = game("play-noted-keeps-settings").await;
     let instance_file = instance.folder().join("launcher.json");
@@ -918,7 +779,7 @@ async fn a_start_leaves_settings_it_cannot_read_as_they_are() {
         .unwrap();
 
     assert_eq!(std::fs::read(&instance_file).unwrap(), broken);
-    assert_eq!(game.last_played(&instance).await, None);
+    assert_eq!(game.settings.last_played(&instance).await, None);
 }
 
 #[tokio::test]
@@ -926,17 +787,13 @@ async fn a_start_leaves_launcher_settings_it_cannot_read_as_they_are() {
     let (game, instance, profile, dir) = game("play-noted-launcher-unreadable").await;
     let launcher_file = dir.join("settings.json");
     std::fs::create_dir_all(&launcher_file).unwrap();
-    let instance_file = instance.folder().join("launcher.json");
-    let older = br#"{"memoryMb":6144}"#;
-    std::fs::write(&instance_file, older).unwrap();
 
     game.play(&instance, &profile, player("matej"), None, || {})
         .await
         .unwrap();
 
     assert!(launcher_file.is_dir());
-    assert_eq!(std::fs::read(&instance_file).unwrap(), older);
-    assert_eq!(game.last_played(&instance).await, None);
+    assert!(game.settings.last_played(&instance).await.is_some());
     assert!(!has_part_files(&dir));
 }
 
@@ -948,26 +805,26 @@ async fn only_a_change_sets_launcher_settings_that_are_not_valid_aside() {
     let broken = br#"{"memoryMb":4096,"#;
     std::fs::write(&launcher_file, broken).unwrap();
 
-    assert_eq!(game.memory(&instance).await.custom_mb, None);
-    assert!(!game.content_management(&instance).await);
-    assert_eq!(game.playtime(&instance).await.played_seconds, 0);
-    let _ = game.auto_backups(&instance).await;
+    assert_eq!(game.settings.memory(&instance).await.custom_mb, None);
+    assert!(!game.settings.content_management(&instance).await);
+    assert_eq!(game.settings.playtime(&instance).await.played_seconds, 0);
+    let _ = game.settings.auto_backups(&instance).await;
     assert_eq!(std::fs::read(&launcher_file).unwrap(), broken);
     assert!(!set_aside.exists());
 
     game.play(&instance, &profile, player("matej"), None, || {})
         .await
         .unwrap();
-    assert!(game.last_played(&instance).await.is_some());
+    assert!(game.settings.last_played(&instance).await.is_some());
     assert_eq!(std::fs::read(&launcher_file).unwrap(), broken);
     assert!(!set_aside.exists());
 
     let shown = LastView::Instance {
         id: instance.id.clone(),
     };
-    let unstored = game.set_last_view(shown.clone()).await;
+    let unstored = game.settings.set_last_view(shown.clone()).await;
     assert!(
-        matches!(unstored, Err(GameError::UnreadableSettings(_))),
+        matches!(unstored, Err(SettingsError::Unreadable(_))),
         "{unstored:?}"
     );
     assert_eq!(std::fs::read(&launcher_file).unwrap(), broken);
@@ -975,174 +832,27 @@ async fn only_a_change_sets_launcher_settings_that_are_not_valid_aside() {
 
     set_launcher_memory(&game, 2048).await.unwrap();
     assert_eq!(std::fs::read(&set_aside).unwrap(), broken);
-    assert_eq!(game.memory(&instance).await.launcher_mb, 2048);
-    game.set_last_view(shown.clone()).await.unwrap();
-    assert_eq!(game.opening().await.last, shown);
-}
-
-#[tokio::test]
-async fn memory_waits_in_the_instance_while_the_launcher_settings_are_not_valid() {
-    let (game, instance, profile, dir) = game("read-invalid-launcher-older").await;
-    let launcher_file = dir.join("settings.json");
-    let broken = br#"{"memoryMb":4096,"#;
-    std::fs::write(&launcher_file, broken).unwrap();
-    let instance_file = instance.folder().join("launcher.json");
-    let older = br#"{"memoryMb":3072}"#;
-    std::fs::write(&instance_file, older).unwrap();
-
-    let waiting = game.memory(&instance).await;
-    assert_eq!(waiting.launcher_mb, 3072);
-    assert_eq!(waiting.custom_mb, None);
-    game.play(&instance, &profile, player("matej"), None, || {})
-        .await
-        .unwrap();
-
-    assert_eq!(std::fs::read(&launcher_file).unwrap(), broken);
-    assert!(!dir.join("settings.json.broken").exists());
-    assert_eq!(std::fs::read(&instance_file).unwrap(), older);
-    assert_eq!(game.last_played(&instance).await, None);
-}
-
-#[tokio::test]
-async fn a_setting_is_not_stored_over_settings_that_cannot_be_read() {
-    let (game, instance, _profile, dir) = game("settings-unreadable").await;
-    let launcher_file = dir.join("settings.json");
-    let instance_file = instance.folder().join("launcher.json");
-    std::fs::create_dir_all(&launcher_file).unwrap();
-    std::fs::create_dir_all(&instance_file).unwrap();
-    let min_mb = game.memory(&instance).await.min_mb;
-
-    let refused = [
-        game.save_launcher_settings(LauncherChange {
-            preferences: PreferencesChange {
-                discord_presence: Some(false),
-                ..PreferencesChange::default()
-            },
-            ..LauncherChange::default()
-        })
-        .await
-        .map(|_| ()),
-        game.set_last_view(LastView::Instance {
-            id: instance.id.clone(),
-        })
-        .await,
-        set_launcher_memory(&game, min_mb).await,
-        game.set_custom_memory(&instance, Some(min_mb))
-            .await
-            .map(|_| ()),
-        game.save_options(
-            &instance,
-            JvmContext {
-                profile: None,
-                others: &[],
-            },
-            OptionsChange {
-                content_management: Some(true),
-                ..OptionsChange::default()
-            },
-        )
-        .await
-        .map(|_| ()),
-    ];
-
-    for outcome in refused {
-        assert!(
-            matches!(outcome, Err(GameError::UnreadableSettings(_))),
-            "{outcome:?}"
-        );
-    }
-    assert!(launcher_file.is_dir());
-    assert!(instance_file.is_dir());
-    assert!(!has_part_files(&dir));
-    assert!(game.launcher_settings().await.preferences.discord_presence);
-    assert_eq!(game.opening().await.last, LastView::Library);
-    assert!(!game.content_management(&instance).await);
-}
-
-#[cfg(windows)]
-#[tokio::test]
-async fn a_setting_is_not_stored_over_settings_another_program_holds() {
-    use std::os::windows::fs::OpenOptionsExt;
-
-    let (game, instance, _profile, dir) = game("settings-held").await;
-    let launcher_file = dir.join("settings.json");
-    let stored = br#"{"memoryMb":4096,"discordPresence":true,"somethingNewer":true}"#;
-    std::fs::write(&launcher_file, stored).unwrap();
-    let held = std::fs::OpenOptions::new()
-        .read(true)
-        .share_mode(0)
-        .open(&launcher_file)
-        .unwrap();
-
-    let presence_off = || LauncherChange {
-        preferences: PreferencesChange {
-            discord_presence: Some(false),
-            ..PreferencesChange::default()
-        },
-        ..LauncherChange::default()
-    };
-    let refused = game.save_launcher_settings(presence_off()).await;
-    let refused_too = game.set_custom_memory(&instance, Some(2048)).await;
-
-    assert!(matches!(refused, Err(GameError::UnreadableSettings(_))));
-    assert!(matches!(refused_too, Err(GameError::UnreadableSettings(_))));
-    drop(held);
-    assert_eq!(std::fs::read(&launcher_file).unwrap(), stored);
-    assert!(!instance.folder().join("launcher.json").exists());
-    assert!(!has_part_files(&dir));
-
-    assert!(
-        !game
-            .save_launcher_settings(presence_off())
-            .await
-            .unwrap()
-            .preferences
-            .discord_presence
-    );
-    let written: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&launcher_file).unwrap()).unwrap();
-    assert_eq!(written["memoryMb"], 4096);
-    assert_eq!(written["discordPresence"], false);
-    assert_eq!(written["somethingNewer"], true);
-}
-
-fn has_part_files(dir: &Path) -> bool {
-    walkdir(dir).any(|path| {
-        path.extension()
-            .is_some_and(|extension| extension == "part")
-    })
-}
-
-fn walkdir(dir: &Path) -> Box<dyn Iterator<Item = PathBuf>> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Box::new(std::iter::empty());
-    };
-    Box::new(entries.flatten().flat_map(|entry| {
-        let path = entry.path();
-        if path.is_dir() {
-            walkdir(&path)
-        } else {
-            Box::new(std::iter::once(path))
-        }
-    }))
+    assert_eq!(game.settings.memory(&instance).await.launcher_mb, 2048);
+    game.settings.set_last_view(shown.clone()).await.unwrap();
+    assert_eq!(game.settings.opening().await.last, shown);
 }
 
 #[tokio::test]
 async fn time_played_is_counted_from_the_window_on_and_adds_up_over_runs() {
     let (game, instance, profile, _dir) = game("play-time").await;
     let game = game.seeing_windows(|_| true);
-    assert_eq!(game.playtime(&instance).await.played_seconds, 0);
+    assert_eq!(game.settings.playtime(&instance).await.played_seconds, 0);
 
     game.play(&instance, &profile, player("sleeper"), None, || {})
         .await
         .unwrap();
-    let first = game.playtime(&instance).await.played_seconds;
+    let first = game.settings.playtime(&instance).await.played_seconds;
     assert!((1..=10).contains(&first), "{first}");
 
     game.play(&instance, &profile, player("sleeper"), None, || {})
         .await
         .unwrap();
-    let second = game.playtime(&instance).await.played_seconds;
+    let second = game.settings.playtime(&instance).await.played_seconds;
     assert!(second > first, "{second} after {first}");
 
     let stored: serde_json::Value =
@@ -1168,7 +878,7 @@ async fn time_played_is_stored_while_the_game_runs() {
         }
     });
     let while_running = loop {
-        let played = game.playtime(&instance).await.played_seconds;
+        let played = game.settings.playtime(&instance).await.played_seconds;
         if played >= 1 || run.is_finished() {
             break played;
         }
@@ -1177,7 +887,7 @@ async fn time_played_is_stored_while_the_game_runs() {
 
     run.await.unwrap().unwrap();
     assert!(while_running >= 1, "{while_running}");
-    assert!(game.playtime(&instance).await.played_seconds >= while_running);
+    assert!(game.settings.playtime(&instance).await.played_seconds >= while_running);
 }
 
 #[tokio::test]
@@ -1189,51 +899,29 @@ async fn a_run_whose_window_never_shows_counts_nothing() {
         .await
         .unwrap();
 
-    assert_eq!(game.playtime(&instance).await.played_seconds, 0);
+    assert_eq!(game.settings.playtime(&instance).await.played_seconds, 0);
     let stored: serde_json::Value =
         serde_json::from_slice(&std::fs::read(instance.folder().join("launcher.json")).unwrap())
             .unwrap();
     assert!(stored.get("playedSeconds").is_none());
 }
 
-#[tokio::test]
-async fn memory_of_a_second_instance_stays_its_own_when_the_launcher_has_another() {
-    let (game, instance, _profile, _dir) = game("play-memory-second").await;
-    set_launcher_memory(&game, 2048).await.unwrap();
-    let instance_file = instance.folder().join("launcher.json");
-    std::fs::write(&instance_file, br#"{"memoryMb":3072}"#).unwrap();
-
-    let kept = game.memory(&instance).await;
-
-    assert_eq!(kept.launcher_mb, 2048);
-    assert_eq!(kept.custom_mb, Some(3072));
-    assert_eq!(kept.in_effect_mb(), 3072);
-    assert_eq!(
-        std::fs::read_to_string(&instance_file).unwrap(),
-        "{\n  \"format\": 1,\n  \"customMemoryMb\": 3072\n}"
-    );
-
-    std::fs::write(&instance_file, br#"{"memoryMb":2048}"#).unwrap();
-    let same = game.memory(&instance).await;
-    assert_eq!(same.custom_mb, None);
-    assert!(!instance_file.exists());
-}
-
 async fn set_launcher_hooks(game: &Game, pre_launch: &str, wrapper: &str, post_exit: &str) {
-    game.save_launcher_settings(LauncherChange {
-        texts: TextsChange {
-            pre_launch: Some(pre_launch.to_owned()),
-            pre_launch_on: Some(true),
-            wrapper: Some(wrapper.to_owned()),
-            wrapper_on: Some(true),
-            post_exit: Some(post_exit.to_owned()),
-            post_exit_on: Some(true),
-            ..TextsChange::default()
-        },
-        ..LauncherChange::default()
-    })
-    .await
-    .unwrap();
+    game.settings
+        .save_launcher_settings(LauncherChange {
+            texts: TextsChange {
+                pre_launch: Some(pre_launch.to_owned()),
+                pre_launch_on: Some(true),
+                wrapper: Some(wrapper.to_owned()),
+                wrapper_on: Some(true),
+                post_exit: Some(post_exit.to_owned()),
+                post_exit_on: Some(true),
+                ..TextsChange::default()
+            },
+            ..LauncherChange::default()
+        })
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -1262,7 +950,7 @@ async fn a_failing_pre_launch_command_cancels_the_launch_with_its_output() {
     );
     assert!(failure.output.contains("something went wrong"));
     assert!(!dir.join("logs").join(LOG).exists());
-    assert_eq!(game.last_played(&instance).await, None);
+    assert_eq!(game.settings.last_played(&instance).await, None);
     assert!(!game.is_running(&instance.id));
 }
 

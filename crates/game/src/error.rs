@@ -18,7 +18,30 @@ use crate::{
 pub enum GameError {
     #[error("The game is already running.")]
     AlreadyRunning,
-    /// The Java picked for the instance cannot start its game. The text says why.
+    /// A stored setting keeps the game from starting: the Java picked for the instance cannot run it.
+    #[error(transparent)]
+    Settings(#[from] SettingsError),
+    /// The pre-launch command failed, so the game was not started, or the wrapper could not start it.
+    #[error(transparent)]
+    Hook(#[from] HookFailure),
+    #[error("Your sign-in has expired. Sign in again to play.")]
+    SignedOut,
+    #[error(transparent)]
+    Install(#[from] InstallError),
+    #[error("Could not prepare the game folder. Check that the disk is not full.")]
+    Folder(#[source] io::Error),
+    #[error("Could not start the game.")]
+    Start(#[source] io::Error),
+    #[error("The launcher lost track of the game.")]
+    Wait(#[source] io::Error),
+    #[error("A world of this instance is still being changed. Play once it is done.")]
+    WorldInUse,
+}
+
+/// Why a setting was refused, was not stored or cannot be used. The text is what the player reads.
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    /// A picked Java cannot start the game. The text says why.
     #[error("{0}")]
     Java(String),
     #[error(transparent)]
@@ -27,34 +50,17 @@ pub enum GameError {
     Environment(#[from] EnvironmentRefused),
     #[error(transparent)]
     HookRefused(#[from] HookRefused),
-    /// The pre-launch command failed, so the game was not started, or the wrapper could not start it.
-    #[error(transparent)]
-    Hook(#[from] HookFailure),
     #[error(transparent)]
     WindowSize(#[from] WindowSizeRefused),
     #[error(transparent)]
     SitesHidden(#[from] SitesHidden),
-    #[error("Your sign-in has expired. Sign in again to play.")]
-    SignedOut,
-    #[error(transparent)]
-    Install(#[from] InstallError),
-    #[error(transparent)]
-    Share(#[from] ShareError),
-    #[error("Could not prepare the game folder. Check that the disk is not full.")]
-    Folder(#[source] io::Error),
-    #[error("Could not start the game.")]
-    Start(#[source] io::Error),
-    #[error("The launcher lost track of the game.")]
-    Wait(#[source] io::Error),
     #[error("Could not save the settings.")]
-    Settings(#[source] io::Error),
+    Save(#[source] io::Error),
     #[error("Could not read the stored settings, so nothing was changed.")]
-    UnreadableSettings(#[source] io::Error),
-    #[error("A world of this instance is still being changed. Play once it is done.")]
-    WorldInUse,
+    Unreadable(#[source] io::Error),
 }
 
-/// What a failure of a game command is to the window, which branches on it: the game's own reasons, or the kind of the install or sign-in trouble underneath. Travels in kebab-case, `AlreadyRunning` as `already-running`.
+/// What a failure of a game, settings or log command is to the window, which branches on it: the command's own reasons, or the kind of the install or sign-in trouble underneath. Travels in kebab-case, `AlreadyRunning` as `already-running`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
@@ -104,6 +110,21 @@ impl GameError {
     pub fn kind(&self) -> GameFailureKind {
         match self {
             Self::AlreadyRunning => GameFailureKind::AlreadyRunning,
+            Self::Settings(error) => error.kind(),
+            Self::Hook(_) => GameFailureKind::Hook,
+            Self::SignedOut => GameFailureKind::SignedOut,
+            Self::Install(error) => GameFailureKind::Install(error.kind()),
+            Self::Folder(_) => GameFailureKind::Folder,
+            Self::Start(_) => GameFailureKind::Start,
+            Self::Wait(_) => GameFailureKind::Wait,
+            Self::WorldInUse => GameFailureKind::WorldInUse,
+        }
+    }
+}
+
+impl SettingsError {
+    pub fn kind(&self) -> GameFailureKind {
+        match self {
             Self::Java(_) => GameFailureKind::Java,
             Self::Flag(_) => GameFailureKind::Flag,
             Self::Environment(_) => GameFailureKind::Environment,
@@ -112,23 +133,15 @@ impl GameError {
                 Hook::Wrapper => GameFailureKind::Wrapper,
                 Hook::PostExit => GameFailureKind::PostExit,
             },
-            Self::Hook(_) => GameFailureKind::Hook,
             Self::WindowSize(_) => GameFailureKind::WindowSize,
             Self::SitesHidden(_) => GameFailureKind::SitesHidden,
-            Self::SignedOut => GameFailureKind::SignedOut,
-            Self::Install(error) => GameFailureKind::Install(error.kind()),
-            Self::Share(error) => error.kind(),
-            Self::Folder(_) => GameFailureKind::Folder,
-            Self::Start(_) => GameFailureKind::Start,
-            Self::Wait(_) => GameFailureKind::Wait,
-            Self::Settings(_) => GameFailureKind::Settings,
-            Self::UnreadableSettings(_) => GameFailureKind::SettingsUnreadable,
-            Self::WorldInUse => GameFailureKind::WorldInUse,
+            Self::Save(_) => GameFailureKind::Settings,
+            Self::Unreadable(_) => GameFailureKind::SettingsUnreadable,
         }
     }
 }
 
-/// What the UI receives when the game cannot be started. Carries no token and no path.
+/// What the UI receives when the game cannot be started, a setting is refused or a log is not shared. Carries no token and no path.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct GameFailure {
@@ -153,6 +166,28 @@ impl From<GameError> for GameFailure {
             kind,
             message,
             hook,
+        }
+    }
+}
+
+impl From<SettingsError> for GameFailure {
+    fn from(error: SettingsError) -> Self {
+        log_causes(&error);
+        Self {
+            kind: error.kind(),
+            message: error.to_string(),
+            hook: None,
+        }
+    }
+}
+
+impl From<ShareError> for GameFailure {
+    fn from(error: ShareError) -> Self {
+        log_causes(&error);
+        Self {
+            kind: error.kind(),
+            message: error.to_string(),
+            hook: None,
         }
     }
 }
@@ -225,7 +260,7 @@ mod tests {
         assert_eq!(value["kind"], "hook");
         assert_eq!(value["hook"]["hook"], "pre-launch");
         assert_eq!(value["hook"]["output"], "fatal: not a git repository");
-        let value = serde_json::to_value(GameFailure::from(GameError::HookRefused(
+        let value = serde_json::to_value(GameFailure::from(SettingsError::HookRefused(
             crate::hooks::check(Hook::PostExit, "a \"b").unwrap_err(),
         )))
         .unwrap();

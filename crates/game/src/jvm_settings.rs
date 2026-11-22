@@ -4,11 +4,11 @@ use launcher_install::{Instance, LaunchProfile};
 use serde::Serialize;
 
 use crate::{
-    error::GameError,
-    game::{settings_of, Game},
+    error::SettingsError,
     java::{self, JavaInfo},
     jvm,
-    settings::{self, InstanceSettings, LauncherSettings},
+    settings::Settings,
+    stored::{InstanceSettings, LauncherSettings},
     texts::{text_in_effect, Text},
 };
 
@@ -101,13 +101,10 @@ pub(crate) struct Jvm {
     pub note: String,
 }
 
-impl Game {
+impl Settings {
     /// How Java runs the game of this instance and what else it could run with.
     pub async fn jvm(&self, instance: &Instance, context: JvmContext<'_>) -> JvmSettings {
-        let (launcher, own) = {
-            let _saving = self.saving.lock().await;
-            self.settings(instance).await
-        };
+        let (launcher, own) = self.read(instance).await;
         self.jvm_settings(instance, &launcher, &own, context).await
     }
 
@@ -116,13 +113,13 @@ impl Game {
         &self,
         picked: &Path,
         profile: Option<&LaunchProfile>,
-    ) -> Result<PathBuf, GameError> {
+    ) -> Result<PathBuf, SettingsError> {
         let path = java::preferred(picked);
         let java = self.java.probe(&path).await.map_err(|problem| {
-            GameError::Java(format!("This program cannot start the game. {problem}"))
+            SettingsError::Java(format!("This program cannot start the game. {problem}"))
         })?;
         match mismatch(&java, profile) {
-            Some(problem) => Err(GameError::Java(problem)),
+            Some(problem) => Err(SettingsError::Java(problem)),
             None => Ok(path),
         }
     }
@@ -144,16 +141,16 @@ impl Game {
         launcher: &LauncherSettings,
         own: &InstanceSettings,
         profile: &LaunchProfile,
-    ) -> Result<Jvm, GameError> {
+    ) -> Result<Jvm, SettingsError> {
         let (java, info) = match (&own.java_path, &launcher.java_path) {
             (Some(path), _) => {
                 let java = self.java.probe(path).await.map_err(|problem| {
-                    GameError::Java(format!(
+                    SettingsError::Java(format!(
                         "The Java picked for this instance cannot start it. {problem} Pick another in Options."
                     ))
                 })?;
                 if let Some(problem) = mismatch(&java, Some(profile)) {
-                    return Err(GameError::Java(format!(
+                    return Err(SettingsError::Java(format!(
                         "{problem} Pick another in Options."
                     )));
                 }
@@ -217,8 +214,7 @@ impl Game {
             .iter()
             .filter(|other| other.id != instance.id)
         {
-            let settings: InstanceSettings = settings::load(&settings_of(other)).await;
-            let Some(path) = settings.java_path else {
+            let Some(path) = self.read_own(other).await.java_path else {
                 continue;
             };
             let path = path.to_string_lossy().into_owned();

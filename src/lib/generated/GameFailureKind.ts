@@ -3,7 +3,7 @@ import type { AuthFailureKind } from "./AuthFailureKind";
 import type { InstallFailureKind } from "./InstallFailureKind";
 
 /**
- * What a failure of a game command is to the window, which branches on it: the game's own reasons, or the kind of the install or sign-in trouble underneath. Travels in kebab-case, `AlreadyRunning` as `already-running`.
+ * What a failure of a game, settings or log command is to the window, which branches on it: the command's own reasons, or the kind of the install or sign-in trouble underneath. Travels in kebab-case, `AlreadyRunning` as `already-running`.
  */
 export type GameFailureKind =
   | "already-running"

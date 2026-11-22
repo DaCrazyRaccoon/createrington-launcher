@@ -2,14 +2,14 @@ use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex, PoisonError,
+        Arc, Mutex, PoisonError,
     },
 };
 
 use launcher_auth::Auth;
 use launcher_game::{
     Around, BackupsMade, Game, GameError, GameExit, GameFailure, GameFailureKind, LogShare, Player,
-    Playtime, QuickPlay, WhilePlaying,
+    Playtime, QuickPlay, Settings, WhilePlaying,
 };
 use launcher_install::{InstallFailure, Installers, InstanceId, Instances};
 use launcher_presence::{Activity, Presence};
@@ -45,6 +45,7 @@ pub(crate) async fn game_start(
     let auth = app.state::<Auth>();
     let installers = app.state::<Installers>();
     let saves = app.state::<Saves>();
+    let settings = app.state::<Arc<Settings>>();
     let server = server
         .map(|server| ServerAddress::parse(&server).map(|address| address.to_string()))
         .transpose()
@@ -89,9 +90,9 @@ pub(crate) async fn game_start(
     let profile = installer.profile().await.map_err(GameError::from)?;
     let presence = app.state::<Presence>();
     let after_exit = |before, ended_badly: bool| {
-        let (game, saves, instance, app) = (&game, &saves, &instance, &app);
+        let (settings, saves, instance, app) = (&settings, &saves, &instance, &app);
         async move {
-            let wanted = game.auto_backups(instance).await;
+            let wanted = settings.auto_backups(instance).await;
             if !wanted.on {
                 return None;
             }
@@ -123,7 +124,7 @@ pub(crate) async fn game_start(
             }
         }
     };
-    let during = game.during_game().await;
+    let during = settings.during_game().await;
     let put_away = AtomicBool::new(false);
     let shown = Mutex::new(None);
     let on_window = || {
@@ -151,7 +152,7 @@ pub(crate) async fn game_start(
         .await;
     drop(shown);
     let ended_well = matches!(&exit, Ok(exit) if !exit.crashed);
-    let back = game.during_game().await.back_after_game;
+    let back = settings.during_game().await.back_after_game;
     let stays_away = ended_well && (quiet.unwrap_or(false) || !back);
     let was_in_front = notify::is_in_front(&app);
     if put_away.load(Ordering::Relaxed) {
@@ -188,11 +189,11 @@ pub(crate) fn game_stop(instance: InstanceId, game: State<'_, Game>) -> bool {
 #[tauri::command]
 pub(crate) async fn game_last_played(
     instances: State<'_, Instances>,
-    game: State<'_, Game>,
+    settings: State<'_, Arc<Settings>>,
 ) -> Result<HashMap<InstanceId, u64>, InstallFailure> {
     let mut played = HashMap::new();
     for instance in instances.list().await? {
-        if let Some(at) = game.last_played(&instance).await {
+        if let Some(at) = settings.last_played(&instance).await {
             played.insert(instance.id, at);
         }
     }
@@ -203,10 +204,10 @@ pub(crate) async fn game_last_played(
 pub(crate) async fn game_playtime(
     instance: InstanceId,
     instances: State<'_, Instances>,
-    game: State<'_, Game>,
+    settings: State<'_, Arc<Settings>>,
 ) -> Result<Playtime, InstallFailure> {
     let instance = instances.find(&instance).await?;
-    Ok(game.playtime(&instance).await)
+    Ok(settings.playtime(&instance).await)
 }
 
 #[tauri::command]

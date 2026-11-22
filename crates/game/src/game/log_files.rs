@@ -5,7 +5,7 @@ use std::{
     process::Stdio,
 };
 
-use launcher_core::files::blocking_or_none;
+use launcher_core::files::{blocking_or_none, missing_is_fine};
 use launcher_install::Instance;
 use tokio::{
     fs::{self, File},
@@ -14,10 +14,8 @@ use tokio::{
 
 use super::Game;
 use crate::{
-    error::GameError,
     logs::{self, LogsUsage, OldLogs},
-    settings,
-    share::LogShare,
+    share::{LogShare, ShareError},
 };
 
 const LOG_PREFIX: &str = "game-";
@@ -32,20 +30,20 @@ impl Game {
         &self,
         instance: &Instance,
         share: &LogShare,
-    ) -> Result<String, GameError> {
-        Ok(share.share(&self.log_of(instance)).await?)
+    ) -> Result<String, ShareError> {
+        share.share(&self.log_of(instance)).await
     }
 
     /// Uploads the launcher's own log, as `share_log` does a game's, and answers with the address it can be read at.
-    pub async fn share_launcher_log(&self, share: &LogShare) -> Result<String, GameError> {
-        Ok(share.share(&self.logs.join(LAUNCHER_LOG)).await?)
+    pub async fn share_launcher_log(&self, share: &LogShare) -> Result<String, ShareError> {
+        share.share(&self.logs.join(LAUNCHER_LOG)).await
     }
 
     /// Deletes the output the game of this instance left behind. For an instance that is gone.
     pub async fn remove_logs(&self, instance: &Instance) {
         let log = self.log_of(instance);
         for file in [log.with_extension(PREVIOUS_LOG_SUFFIX), log] {
-            if let Err(error) = settings::remove(&file).await {
+            if let Err(error) = missing_is_fine(fs::remove_file(&file).await) {
                 log::warn!("could not remove {}: {error}", file.display());
             }
         }

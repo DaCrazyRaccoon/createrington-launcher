@@ -2,14 +2,8 @@ use launcher_install::Instance;
 use serde::Serialize;
 
 use crate::{
-    game::{settings_of, Game},
-    game_window::WindowSize,
-    hooks::Hook,
-    java::JavaInfo,
-    memory,
-    overridable::Own,
-    settings::{self, InstanceSettings},
-    texts::Text,
+    game_window::WindowSize, hooks::Hook, java::JavaInfo, memory, overridable::Own,
+    settings::Settings, texts::Text,
 };
 
 /// A Java the player picked for an instance.
@@ -41,13 +35,13 @@ pub struct Overrides {
     pub backups_kept: Vec<Own<u32>>,
 }
 
-impl Game {
+impl Settings {
     /// Reads the settings of every one of `instances` for the ones that do not take the launcher's value, in the order given.
     pub async fn overrides(&self, instances: &[Instance]) -> Overrides {
         let total_mb = memory::total_memory_mb();
         let mut overrides = Overrides::default();
         for instance in instances {
-            let own: InstanceSettings = settings::load(&settings_of(instance)).await;
+            let own = self.read_own(instance).await;
             let memory_mb = memory::settings(None, own.custom_memory_mb, total_mb).custom_mb;
             overrides.memory.extend(named(instance, memory_mb));
             if let Some(path) = &own.java_path {
@@ -93,7 +87,7 @@ mod tests {
     use crate::{
         changes::OptionsChange,
         overridable::Choice,
-        testing::{game_in, instance_in, other_instance_in},
+        testing::{instance_in, other_instance_in, settings_in},
         texts::TextsChange,
         JvmContext,
     };
@@ -106,21 +100,22 @@ mod tests {
     #[tokio::test]
     async fn only_instances_with_their_own_memory_are_named() {
         let dir = Scratch::new("overrides");
-        let game = game_in(&dir);
+        let settings = settings_in(&dir);
         let first = instance_in(&dir).await;
         let second = other_instance_in(&dir).await;
-        game.save_options(
-            &second,
-            NO_CONTEXT,
-            OptionsChange {
-                memory: Some(Choice::Custom { value: 3 * 1024 }),
-                ..OptionsChange::default()
-            },
-        )
-        .await
-        .unwrap();
+        settings
+            .save_options(
+                &second,
+                NO_CONTEXT,
+                OptionsChange {
+                    memory: Some(Choice::Custom { value: 3 * 1024 }),
+                    ..OptionsChange::default()
+                },
+            )
+            .await
+            .unwrap();
 
-        let overrides = game.overrides(&[first, second.clone()]).await;
+        let overrides = settings.overrides(&[first, second.clone()]).await;
 
         assert_eq!(overrides.memory, vec![Own::of(&second, 3 * 1024)]);
         assert!(overrides.java.is_empty());
@@ -138,31 +133,33 @@ mod tests {
     #[tokio::test]
     async fn instances_with_their_own_backup_choices_are_named_with_them() {
         let dir = Scratch::new("overrides-backups");
-        let game = game_in(&dir);
+        let settings = settings_in(&dir);
         let first = instance_in(&dir).await;
         let second = other_instance_in(&dir).await;
-        game.save_options(
-            &first,
-            NO_CONTEXT,
-            OptionsChange {
-                backups_on_exit: Some(Choice::Custom { value: true }),
-                ..OptionsChange::default()
-            },
-        )
-        .await
-        .unwrap();
-        game.save_options(
-            &second,
-            NO_CONTEXT,
-            OptionsChange {
-                backups_kept: Some(Choice::Custom { value: 3 }),
-                ..OptionsChange::default()
-            },
-        )
-        .await
-        .unwrap();
+        settings
+            .save_options(
+                &first,
+                NO_CONTEXT,
+                OptionsChange {
+                    backups_on_exit: Some(Choice::Custom { value: true }),
+                    ..OptionsChange::default()
+                },
+            )
+            .await
+            .unwrap();
+        settings
+            .save_options(
+                &second,
+                NO_CONTEXT,
+                OptionsChange {
+                    backups_kept: Some(Choice::Custom { value: 3 }),
+                    ..OptionsChange::default()
+                },
+            )
+            .await
+            .unwrap();
 
-        let overrides = game.overrides(&[first.clone(), second.clone()]).await;
+        let overrides = settings.overrides(&[first.clone(), second.clone()]).await;
 
         assert_eq!(overrides.backups_on_exit, vec![Own::of(&first, true)]);
         assert_eq!(overrides.backups_kept, vec![Own::of(&second, 3)]);
@@ -172,40 +169,42 @@ mod tests {
     #[tokio::test]
     async fn instances_with_their_own_hook_commands_are_named_with_them() {
         let dir = Scratch::new("overrides-hooks");
-        let game = game_in(&dir);
+        let settings = settings_in(&dir);
         let first = instance_in(&dir).await;
         let second = other_instance_in(&dir).await;
-        game.save_options(
-            &first,
-            NO_CONTEXT,
-            OptionsChange {
-                texts: TextsChange {
-                    pre_launch: Some("sync.exe pull".into()),
-                    pre_launch_on: Some(true),
-                    post_exit_on: Some(true),
-                    ..TextsChange::default()
+        settings
+            .save_options(
+                &first,
+                NO_CONTEXT,
+                OptionsChange {
+                    texts: TextsChange {
+                        pre_launch: Some("sync.exe pull".into()),
+                        pre_launch_on: Some(true),
+                        post_exit_on: Some(true),
+                        ..TextsChange::default()
+                    },
+                    ..OptionsChange::default()
                 },
-                ..OptionsChange::default()
-            },
-        )
-        .await
-        .unwrap();
-        game.save_options(
-            &second,
-            NO_CONTEXT,
-            OptionsChange {
-                texts: TextsChange {
-                    wrapper: Some("gamemoderun".into()),
-                    wrapper_on: Some(false),
-                    ..TextsChange::default()
+            )
+            .await
+            .unwrap();
+        settings
+            .save_options(
+                &second,
+                NO_CONTEXT,
+                OptionsChange {
+                    texts: TextsChange {
+                        wrapper: Some("gamemoderun".into()),
+                        wrapper_on: Some(false),
+                        ..TextsChange::default()
+                    },
+                    ..OptionsChange::default()
                 },
-                ..OptionsChange::default()
-            },
-        )
-        .await
-        .unwrap();
+            )
+            .await
+            .unwrap();
 
-        let overrides = game.overrides(&[first.clone(), second]).await;
+        let overrides = settings.overrides(&[first.clone(), second]).await;
 
         assert_eq!(
             overrides.pre_launch,
@@ -219,36 +218,38 @@ mod tests {
     #[tokio::test]
     async fn instances_with_their_own_window_are_named_with_it() {
         let dir = Scratch::new("overrides-window");
-        let game = game_in(&dir);
+        let settings = settings_in(&dir);
         let first = instance_in(&dir).await;
         let second = other_instance_in(&dir).await;
-        game.save_options(
-            &first,
-            NO_CONTEXT,
-            OptionsChange {
-                window_size: Some(Choice::Custom {
-                    value: WindowSize {
-                        width: 1280,
-                        height: 720,
-                    },
-                }),
-                ..OptionsChange::default()
-            },
-        )
-        .await
-        .unwrap();
-        game.save_options(
-            &second,
-            NO_CONTEXT,
-            OptionsChange {
-                fullscreen: Some(Choice::Custom { value: false }),
-                ..OptionsChange::default()
-            },
-        )
-        .await
-        .unwrap();
+        settings
+            .save_options(
+                &first,
+                NO_CONTEXT,
+                OptionsChange {
+                    window_size: Some(Choice::Custom {
+                        value: WindowSize {
+                            width: 1280,
+                            height: 720,
+                        },
+                    }),
+                    ..OptionsChange::default()
+                },
+            )
+            .await
+            .unwrap();
+        settings
+            .save_options(
+                &second,
+                NO_CONTEXT,
+                OptionsChange {
+                    fullscreen: Some(Choice::Custom { value: false }),
+                    ..OptionsChange::default()
+                },
+            )
+            .await
+            .unwrap();
 
-        let overrides = game.overrides(&[first.clone(), second.clone()]).await;
+        let overrides = settings.overrides(&[first.clone(), second.clone()]).await;
 
         assert_eq!(
             overrides.window_size,
@@ -267,42 +268,44 @@ mod tests {
     #[tokio::test]
     async fn instances_with_their_own_flags_or_variables_are_named_with_them() {
         let dir = Scratch::new("overrides-jvm");
-        let game = game_in(&dir);
+        let settings = settings_in(&dir);
         let first = instance_in(&dir).await;
         let second = other_instance_in(&dir).await;
-        game.save_options(
-            &first,
-            NO_CONTEXT,
-            OptionsChange {
-                texts: TextsChange {
-                    extra_flags: Some("-XX:+UseZGC".into()),
-                    extra_flags_on: Some(true),
-                    environment_on: Some(true),
-                    ..TextsChange::default()
+        settings
+            .save_options(
+                &first,
+                NO_CONTEXT,
+                OptionsChange {
+                    texts: TextsChange {
+                        extra_flags: Some("-XX:+UseZGC".into()),
+                        extra_flags_on: Some(true),
+                        environment_on: Some(true),
+                        ..TextsChange::default()
+                    },
+                    ..OptionsChange::default()
                 },
-                ..OptionsChange::default()
-            },
-        )
-        .await
-        .unwrap();
-        game.save_options(
-            &second,
-            NO_CONTEXT,
-            OptionsChange {
-                texts: TextsChange {
-                    extra_flags: Some("-Dfoo=bar".into()),
-                    extra_flags_on: Some(false),
-                    environment: Some("A=1".into()),
-                    environment_on: Some(true),
-                    ..TextsChange::default()
+            )
+            .await
+            .unwrap();
+        settings
+            .save_options(
+                &second,
+                NO_CONTEXT,
+                OptionsChange {
+                    texts: TextsChange {
+                        extra_flags: Some("-Dfoo=bar".into()),
+                        extra_flags_on: Some(false),
+                        environment: Some("A=1".into()),
+                        environment_on: Some(true),
+                        ..TextsChange::default()
+                    },
+                    ..OptionsChange::default()
                 },
-                ..OptionsChange::default()
-            },
-        )
-        .await
-        .unwrap();
+            )
+            .await
+            .unwrap();
 
-        let overrides = game.overrides(&[first.clone(), second.clone()]).await;
+        let overrides = settings.overrides(&[first.clone(), second.clone()]).await;
 
         assert_eq!(overrides.flags, vec![Own::of(&first, "-XX:+UseZGC".into())]);
         assert_eq!(
@@ -318,9 +321,9 @@ mod tests {
     #[tokio::test]
     async fn an_instance_without_a_settings_file_takes_the_launchers_value() {
         let dir = Scratch::new("overrides-none");
-        let game = game_in(&dir);
+        let settings = settings_in(&dir);
         let instance = instance_in(&dir).await;
 
-        assert_eq!(game.overrides(&[instance]).await, Overrides::default());
+        assert_eq!(settings.overrides(&[instance]).await, Overrides::default());
     }
 }

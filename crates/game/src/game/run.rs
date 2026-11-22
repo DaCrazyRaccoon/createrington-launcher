@@ -93,17 +93,17 @@ impl Game {
     {
         let (_playing, stop) = self.claim(&instance.id).ok_or(GameError::AlreadyRunning)?;
         allowed()?;
-        let (launcher, own) = {
-            let _saving = self.saving.lock().await;
-            self.settings(instance).await
-        };
+        let (launcher, own) = self.settings.read(instance).await;
         let memory_mb = memory::settings(
             launcher.memory_mb,
             own.custom_memory_mb,
             memory::total_memory_mb(),
         )
         .in_effect_mb();
-        let jvm = self.jvm_for_launch(&launcher, &own, profile).await?;
+        let jvm = self
+            .settings
+            .jvm_for_launch(&launcher, &own, profile)
+            .await?;
         let window = GameWindow::of(&launcher, &own);
         let hooks = Hooks::of(&launcher, &own);
         let folder = instance.folder();
@@ -182,7 +182,7 @@ impl Game {
         let tree = Arc::new(ProcessTree::of(&game));
         drop(player);
         log::info!("{headline}");
-        self.note_played(instance).await;
+        self.settings.note_played(instance).await;
 
         let mut on_window = Some(on_window);
         let mut poll = tokio::time::interval(WINDOW_POLL);
@@ -220,13 +220,14 @@ impl Game {
                 }
                 _ = save.tick(), if counted.is_some() => {
                     if let Some(counted) = &mut counted {
-                        self.note_time_played(instance, counted.fresh_seconds()).await;
+                        self.settings.note_time_played(instance, counted.fresh_seconds()).await;
                     }
                 }
             }
         };
         if let Some(mut counted) = counted {
-            self.note_time_played(instance, counted.fresh_seconds())
+            self.settings
+                .note_time_played(instance, counted.fresh_seconds())
                 .await;
         }
 

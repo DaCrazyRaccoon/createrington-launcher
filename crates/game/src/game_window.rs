@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::{
     overridable::in_effect,
-    settings::{InstanceSettings, LauncherSettings},
+    stored::{InstanceSettings, LauncherSettings},
 };
 
 const RESOLUTION_FEATURE: &str = "has_custom_resolution";

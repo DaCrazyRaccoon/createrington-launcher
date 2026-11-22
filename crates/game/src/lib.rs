@@ -9,6 +9,7 @@ mod java;
 mod jvm;
 mod jvm_settings;
 mod logs;
+mod mask;
 mod memory;
 mod notices;
 mod overridable;
@@ -18,6 +19,7 @@ mod process_tree;
 mod settings;
 mod share;
 mod sources;
+mod stored;
 mod texts;
 mod ui_log;
 mod window;
@@ -25,10 +27,8 @@ mod window;
 pub use backups::{AutoBackupSettings, AutoBackups, BackupsKept, BackupsKeptSetting, BackupsMade};
 pub use changes::{InstanceOptions, LauncherChange, LauncherValues, OptionsChange};
 pub use crash::CrashCause;
-pub use error::{GameError, GameFailure, GameFailureKind};
-pub use game::{
-    Around, Game, GameExit, Player, Playtime, QuickPlay, StartSettings, WindowSettings,
-};
+pub use error::{GameError, GameFailure, GameFailureKind, SettingsError};
+pub use game::{Around, Game, GameExit, Player, QuickPlay};
 pub use game_window::{
     DuringGame, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeRefused,
 };
@@ -37,6 +37,7 @@ pub use java::JavaInfo;
 pub use jvm::{EnvironmentRefused, FlagRefused};
 pub use jvm_settings::{JavaSetting, JvmContext, JvmSettings, LauncherJvm, OtherJava};
 pub use logs::LogsUsage;
+pub use mask::Mask;
 pub use memory::MemorySettings;
 pub use notices::{LauncherUpdates, Notice, Notifications};
 pub use overridable::{Choice, Own};
@@ -45,24 +46,53 @@ pub use preferences::{
     InterfaceScale, InterfaceScaleSetting, Opening, Preferences, PreferencesChange, ReduceMotion,
     StartPage, Theme,
 };
-pub use settings::{LastView, ParallelDownloadsSetting};
+pub use settings::{Playtime, Settings, StartSettings, WindowSettings};
 pub use share::{LogShare, ShareError};
 pub use sources::{ContentSite, SitesHidden};
+pub use stored::{LastView, ParallelDownloadsSetting};
 pub use texts::TextsChange;
 pub use ui_log::{UiLevel, UiReport, UiSource};
 
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::path::Path;
+    use std::{
+        path::{Path, PathBuf},
+        sync::Arc,
+    };
 
     use launcher_core::config::Channel;
     use launcher_install::{Instance, Instances};
     pub(crate) use launcher_testing::instance_in;
 
-    use crate::Game;
+    use crate::{Game, Settings};
+
+    pub(crate) fn settings_in(dir: &Path) -> Settings {
+        Settings::new(dir.join("settings.json"))
+    }
 
     pub(crate) fn game_in(dir: &Path) -> Game {
-        Game::new(dir.join("settings.json"), dir.join("logs"))
+        Game::new(Arc::new(settings_in(dir)), dir.join("logs"))
+    }
+
+    pub(crate) fn has_part_files(dir: &Path) -> bool {
+        walkdir(dir).any(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "part")
+        })
+    }
+
+    fn walkdir(dir: &Path) -> Box<dyn Iterator<Item = PathBuf>> {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Box::new(std::iter::empty());
+        };
+        Box::new(entries.flatten().flat_map(|entry| {
+            let path = entry.path();
+            if path.is_dir() {
+                walkdir(&path)
+            } else {
+                Box::new(std::iter::once(path))
+            }
+        }))
     }
 
     pub(crate) async fn other_instance_in(dir: &Path) -> Instance {

@@ -10,7 +10,7 @@ use crate::{
     notices::LauncherUpdates,
     preferences::{ReduceMotion, StartPage, Theme},
     sources::ContentSite,
-    testing::{game_in, instance_in, other_instance_in},
+    testing::{instance_in, other_instance_in, settings_in},
 };
 
 const NO_CONTEXT: JvmContext<'static> = JvmContext {
@@ -28,19 +28,22 @@ fn launcher_memory(memory_mb: u64) -> LauncherChange {
 #[tokio::test]
 async fn launchers_memory_is_stored_outside_the_instance() {
     let dir = Scratch::new("save-launcher-memory");
-    let game = game_in(&dir);
+    let settings = settings_in(&dir);
     let instance = instance_in(&dir).await;
-    let default = game.memory(&instance).await;
+    let default = settings.memory(&instance).await;
     assert!(default.launcher_mb >= default.min_mb && default.launcher_mb <= default.max_mb);
     assert!(!dir.join("settings.json").exists());
 
-    let stored = game
+    let stored = settings
         .save_launcher_settings(launcher_memory(default.min_mb + 100))
         .await
         .unwrap();
 
     assert_eq!(stored.memory.launcher_mb, default.min_mb);
-    assert_eq!(game.memory(&instance).await.in_effect_mb(), default.min_mb);
+    assert_eq!(
+        settings.memory(&instance).await.in_effect_mb(),
+        default.min_mb
+    );
     assert!(dir.join("settings.json").is_file());
     assert!(!instance.folder().join("launcher.json").exists());
 }
@@ -48,8 +51,8 @@ async fn launchers_memory_is_stored_outside_the_instance() {
 #[tokio::test]
 async fn start_settings_are_read_from_the_file_in_one_go() {
     let dir = Scratch::new("start-settings");
-    let game = game_in(&dir);
-    let defaults = game.start_settings().await;
+    let settings = settings_in(&dir);
+    let defaults = settings.start_settings().await;
     assert_eq!(defaults.window.theme, Theme::Dark);
     assert!(!defaults.verbose_logging);
     assert_eq!(defaults.parallel_downloads.count(), 16);
@@ -59,7 +62,7 @@ async fn start_settings_are_read_from_the_file_in_one_go() {
         br#"{"theme":"light","interfaceScale":120,"systemWindowFrame":true,"verboseLogging":true,"parallelDownloads":4}"#,
     )
     .unwrap();
-    let stored = game.start_settings().await;
+    let stored = settings.start_settings().await;
 
     assert_eq!(stored.window.theme, Theme::Light);
     assert_eq!(stored.window.interface_scale.percent(), 120);
@@ -71,16 +74,19 @@ async fn start_settings_are_read_from_the_file_in_one_go() {
 #[tokio::test]
 async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out() {
     let dir = Scratch::new("save-launcher-all");
-    let game = game_in(&dir);
+    let settings = settings_in(&dir);
     let settings_file = dir.join("settings.json");
-    let defaults = game.launcher_settings().await;
+    let defaults = settings.launcher_settings().await;
     assert!(defaults.preferences.discord_presence);
     assert!(
         defaults.preferences.discord_shows_modpack && !defaults.preferences.discord_shows_server
     );
-    assert_eq!(game.start_settings().await.parallel_downloads.count(), 16);
+    assert_eq!(
+        settings.start_settings().await.parallel_downloads.count(),
+        16
+    );
 
-    let stored = game
+    let stored = settings
         .save_launcher_settings(LauncherChange {
             memory_mb: None,
             java: None,
@@ -144,13 +150,16 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
     assert_eq!(stored.preferences.default_site, ContentSite::Modrinth);
     assert_eq!(stored.preferences.update_releases, ReleaseLevel::Release);
     assert!(stored.preferences.content_updates_on_start);
-    assert_eq!(game.release_level().await, ReleaseLevel::Release);
+    assert_eq!(settings.release_level().await, ReleaseLevel::Release);
     assert_eq!(
         stored.preferences.launcher_updates,
         LauncherUpdates::Automatic
     );
-    assert_eq!(game.launcher_updates().await, LauncherUpdates::Automatic);
-    let notifications = game.notifications().await;
+    assert_eq!(
+        settings.launcher_updates().await,
+        LauncherUpdates::Automatic
+    );
+    let notifications = settings.notifications().await;
     assert!(
         !notifications.finished
             && !notifications.updates
@@ -199,9 +208,9 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
     assert!(stored.preferences.schematics_shown);
     assert_eq!(stored.interface_scale.percent, 130);
     assert_eq!(stored.preferences.reduce_motion, ReduceMotion::Off);
-    assert_eq!(game.launcher_settings().await, stored);
-    assert_eq!(game.interface_scale().await.percent(), 130);
-    assert!(game.opening().await.library);
+    assert_eq!(settings.launcher_settings().await, stored);
+    assert_eq!(settings.interface_scale().await.percent(), 130);
+    assert!(settings.opening().await.library);
     let written: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&settings_file).unwrap()).unwrap();
     assert_eq!(
@@ -248,7 +257,7 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
             "theme": "system"
         })
     );
-    let refused = game_in(&dir)
+    let refused = settings_in(&dir)
         .save_launcher_settings(LauncherChange {
             preferences: PreferencesChange {
                 modrinth_shown: Some(false),
@@ -259,9 +268,15 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
         .await
         .unwrap_err();
     assert_eq!(refused.kind(), GameFailureKind::SitesHidden);
-    assert!(game.launcher_settings().await.preferences.modrinth_shown);
+    assert!(
+        settings
+            .launcher_settings()
+            .await
+            .preferences
+            .modrinth_shown
+    );
 
-    game_in(&dir)
+    settings_in(&dir)
         .save_launcher_settings(LauncherChange {
             memory_mb: None,
             java: Some(Choice::Launcher),
@@ -325,40 +340,42 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
 #[tokio::test]
 async fn an_instance_takes_the_launchers_window_unless_it_has_its_own() {
     let dir = Scratch::new("save-options-window");
-    let game = game_in(&dir);
+    let settings = settings_in(&dir);
     let instance = instance_in(&dir).await;
     let instance_file = instance.folder().join("launcher.json");
     let size = WindowSize {
         width: 1280,
         height: 720,
     };
-    game.save_launcher_settings(LauncherChange {
-        window_size: Some(size),
-        preferences: PreferencesChange {
-            fullscreen: Some(true),
-            ..PreferencesChange::default()
-        },
-        ..LauncherChange::default()
-    })
-    .await
-    .unwrap();
+    settings
+        .save_launcher_settings(LauncherChange {
+            window_size: Some(size),
+            preferences: PreferencesChange {
+                fullscreen: Some(true),
+                ..PreferencesChange::default()
+            },
+            ..LauncherChange::default()
+        })
+        .await
+        .unwrap();
 
-    let off = game.options(&instance, NO_CONTEXT).await.window;
+    let off = settings.options(&instance, NO_CONTEXT).await.window;
     assert_eq!(off.launcher_size, None);
     assert!(off.launcher_fullscreen);
     assert_eq!(off.size, None);
     assert_eq!(off.fullscreen, None);
 
-    game.save_launcher_settings(LauncherChange {
-        window_size_on: Some(true),
-        ..LauncherChange::default()
-    })
-    .await
-    .unwrap();
-    let on = game.options(&instance, NO_CONTEXT).await.window;
+    settings
+        .save_launcher_settings(LauncherChange {
+            window_size_on: Some(true),
+            ..LauncherChange::default()
+        })
+        .await
+        .unwrap();
+    let on = settings.options(&instance, NO_CONTEXT).await.window;
     assert_eq!(on.launcher_size, Some(size));
 
-    let own = game
+    let own = settings
         .save_options(
             &instance,
             NO_CONTEXT,
@@ -389,7 +406,7 @@ async fn an_instance_takes_the_launchers_window_unless_it_has_its_own() {
         "{\n  \"format\": 1,\n  \"windowSize\": {\n    \"width\": 1920,\n    \"height\": 1080\n  },\n  \"fullscreen\": false\n}"
     );
 
-    let refused = game
+    let refused = settings
         .save_options(
             &instance,
             NO_CONTEXT,
@@ -406,12 +423,17 @@ async fn an_instance_takes_the_launchers_window_unless_it_has_its_own() {
         )
         .await;
     assert!(
-        matches!(refused, Err(GameError::WindowSize(_))),
+        matches!(refused, Err(SettingsError::WindowSize(_))),
         "{refused:?}"
     );
-    assert!(!game.options(&instance, NO_CONTEXT).await.content_management);
+    assert!(
+        !settings
+            .options(&instance, NO_CONTEXT)
+            .await
+            .content_management
+    );
 
-    let back = game
+    let back = settings
         .save_options(
             &instance,
             NO_CONTEXT,
@@ -432,10 +454,10 @@ async fn an_instance_takes_the_launchers_window_unless_it_has_its_own() {
 #[tokio::test]
 async fn a_refused_launcher_change_stores_none_of_the_others() {
     let dir = Scratch::new("save-launcher-refused");
-    let game = game_in(&dir);
+    let settings = settings_in(&dir);
     let settings_file = dir.join("settings.json");
 
-    let flags = game
+    let flags = settings
         .save_launcher_settings(LauncherChange {
             preferences: PreferencesChange {
                 discord_presence: Some(false),
@@ -448,7 +470,7 @@ async fn a_refused_launcher_change_stores_none_of_the_others() {
             ..LauncherChange::default()
         })
         .await;
-    let environment = game
+    let environment = settings
         .save_launcher_settings(LauncherChange {
             preferences: PreferencesChange {
                 discord_presence: Some(false),
@@ -461,7 +483,7 @@ async fn a_refused_launcher_change_stores_none_of_the_others() {
             ..LauncherChange::default()
         })
         .await;
-    let java = game
+    let java = settings
         .save_launcher_settings(LauncherChange {
             preferences: PreferencesChange {
                 discord_presence: Some(false),
@@ -473,7 +495,7 @@ async fn a_refused_launcher_change_stores_none_of_the_others() {
             ..LauncherChange::default()
         })
         .await;
-    let size = game
+    let size = settings
         .save_launcher_settings(LauncherChange {
             preferences: PreferencesChange {
                 discord_presence: Some(false),
@@ -487,42 +509,52 @@ async fn a_refused_launcher_change_stores_none_of_the_others() {
         })
         .await;
 
-    assert!(matches!(flags, Err(GameError::Flag(_))), "{flags:?}");
+    assert!(matches!(flags, Err(SettingsError::Flag(_))), "{flags:?}");
     assert!(
-        matches!(environment, Err(GameError::Environment(_))),
+        matches!(environment, Err(SettingsError::Environment(_))),
         "{environment:?}"
     );
-    assert!(matches!(java, Err(GameError::Java(_))), "{java:?}");
-    assert!(matches!(size, Err(GameError::WindowSize(_))), "{size:?}");
+    assert!(matches!(java, Err(SettingsError::Java(_))), "{java:?}");
+    assert!(
+        matches!(size, Err(SettingsError::WindowSize(_))),
+        "{size:?}"
+    );
     assert!(!settings_file.exists());
-    assert!(game.launcher_settings().await.preferences.discord_presence);
+    assert!(
+        settings
+            .launcher_settings()
+            .await
+            .preferences
+            .discord_presence
+    );
 }
 
 #[tokio::test]
 async fn an_instance_takes_the_launchers_flags_unless_it_has_its_own_which_may_be_none() {
     let dir = Scratch::new("save-options-launcher-flags");
-    let game = game_in(&dir);
+    let settings = settings_in(&dir);
     let instance = instance_in(&dir).await;
     let instance_file = instance.folder().join("launcher.json");
-    game.save_launcher_settings(LauncherChange {
-        texts: TextsChange {
-            extra_flags: Some("-XX:+UseZGC".into()),
-            extra_flags_on: Some(true),
-            environment: Some("A=1".into()),
-            environment_on: Some(true),
-            ..TextsChange::default()
-        },
-        ..LauncherChange::default()
-    })
-    .await
-    .unwrap();
+    settings
+        .save_launcher_settings(LauncherChange {
+            texts: TextsChange {
+                extra_flags: Some("-XX:+UseZGC".into()),
+                extra_flags_on: Some(true),
+                environment: Some("A=1".into()),
+                environment_on: Some(true),
+                ..TextsChange::default()
+            },
+            ..LauncherChange::default()
+        })
+        .await
+        .unwrap();
 
-    let untouched = game.options(&instance, NO_CONTEXT).await.jvm;
+    let untouched = settings.options(&instance, NO_CONTEXT).await.jvm;
     assert_eq!(untouched.launcher_flags, "-XX:+UseZGC");
     assert_eq!(untouched.launcher_environment, "A=1");
     assert!(!untouched.extra_flags_on && !untouched.environment_on);
 
-    let own = game
+    let own = settings
         .save_options(
             &instance,
             NO_CONTEXT,
@@ -545,7 +577,7 @@ async fn an_instance_takes_the_launchers_flags_unless_it_has_its_own_which_may_b
         "{\n  \"format\": 1,\n  \"extraJvmFlags\": \"-Dfoo=bar\"\n}"
     );
 
-    let none = game
+    let none = settings
         .save_options(
             &instance,
             NO_CONTEXT,
@@ -568,7 +600,7 @@ async fn an_instance_takes_the_launchers_flags_unless_it_has_its_own_which_may_b
         "{\n  \"format\": 1,\n  \"extraJvmFlagsOn\": true,\n  \"environmentOn\": true\n}"
     );
 
-    let back = game
+    let back = settings
         .save_options(
             &instance,
             NO_CONTEXT,
@@ -591,9 +623,9 @@ async fn an_instance_takes_the_launchers_flags_unless_it_has_its_own_which_may_b
 #[tokio::test]
 async fn a_launcher_change_that_changes_nothing_writes_no_file() {
     let dir = Scratch::new("save-launcher-unchanged");
-    let game = game_in(&dir);
+    let settings = settings_in(&dir);
 
-    let stored = game
+    let stored = settings
         .save_launcher_settings(LauncherChange {
             preferences: PreferencesChange {
                 discord_presence: Some(true),
@@ -611,41 +643,45 @@ async fn a_launcher_change_that_changes_nothing_writes_no_file() {
 #[tokio::test]
 async fn a_reset_forgets_every_launcher_setting_and_leaves_an_instance_its_own() {
     let dir = Scratch::new("reset-launcher");
-    let game = game_in(&dir);
+    let settings = settings_in(&dir);
     let instance = instance_in(&dir).await;
     let settings_file = dir.join("settings.json");
-    game.save_launcher_settings(LauncherChange {
-        preferences: PreferencesChange {
-            discord_presence: Some(false),
-            theme: Some(Theme::System),
-            ..PreferencesChange::default()
-        },
-        ..LauncherChange::default()
-    })
-    .await
-    .unwrap();
-    game.set_custom_memory(&instance, Some(2048)).await.unwrap();
+    settings
+        .save_launcher_settings(LauncherChange {
+            preferences: PreferencesChange {
+                discord_presence: Some(false),
+                theme: Some(Theme::System),
+                ..PreferencesChange::default()
+            },
+            ..LauncherChange::default()
+        })
+        .await
+        .unwrap();
+    settings
+        .set_custom_memory(&instance, Some(2048))
+        .await
+        .unwrap();
     assert!(settings_file.is_file());
 
-    let reset = game.reset_launcher_settings().await.unwrap();
+    let reset = settings.reset_launcher_settings().await.unwrap();
 
     assert!(reset.preferences.discord_presence);
     assert_eq!(reset.preferences.theme, Theme::Dark);
-    assert_eq!(game.launcher_settings().await, reset);
+    assert_eq!(settings.launcher_settings().await, reset);
     assert!(!settings_file.exists());
-    assert_eq!(game.memory(&instance).await.in_effect_mb(), 2048);
-    assert!(game.reset_launcher_settings().await.is_ok());
+    assert_eq!(settings.memory(&instance).await.in_effect_mb(), 2048);
+    assert!(settings.reset_launcher_settings().await.is_ok());
 }
 
 #[tokio::test]
 async fn content_management_is_off_until_it_is_turned_on_and_stays_with_the_instance() {
     let dir = Scratch::new("save-content-management");
-    let game = game_in(&dir);
+    let settings = settings_in(&dir);
     let instance = instance_in(&dir).await;
     let instance_file = instance.folder().join("launcher.json");
-    assert!(!game.content_management(&instance).await);
+    assert!(!settings.content_management(&instance).await);
 
-    let saved = game
+    let saved = settings
         .save_options(
             &instance,
             NO_CONTEXT,
@@ -658,38 +694,39 @@ async fn content_management_is_off_until_it_is_turned_on_and_stays_with_the_inst
         .unwrap();
 
     assert!(saved.content_management);
-    assert!(game.content_management(&instance).await);
+    assert!(settings.content_management(&instance).await);
     assert_eq!(
         std::fs::read_to_string(&instance_file).unwrap(),
         "{\n  \"format\": 1,\n  \"contentManagement\": true\n}"
     );
     assert!(
-        !game
+        !settings
             .content_management(&other_instance_in(&dir).await)
             .await
     );
 
-    game.save_options(
-        &instance,
-        NO_CONTEXT,
-        OptionsChange {
-            content_management: Some(false),
-            ..OptionsChange::default()
-        },
-    )
-    .await
-    .unwrap();
+    settings
+        .save_options(
+            &instance,
+            NO_CONTEXT,
+            OptionsChange {
+                content_management: Some(false),
+                ..OptionsChange::default()
+            },
+        )
+        .await
+        .unwrap();
     assert!(!instance_file.exists());
 }
 
 #[tokio::test]
 async fn every_option_is_stored_in_one_write() {
     let dir = Scratch::new("save-options-all");
-    let game = game_in(&dir);
+    let settings = settings_in(&dir);
     let instance = instance_in(&dir).await;
-    let min_mb = game.memory(&instance).await.min_mb;
+    let min_mb = settings.memory(&instance).await.min_mb;
 
-    let saved = game
+    let saved = settings
         .save_options(
             &instance,
             NO_CONTEXT,
@@ -723,7 +760,7 @@ async fn every_option_is_stored_in_one_write() {
         .await
         .unwrap();
 
-    assert_eq!(game.options(&instance, NO_CONTEXT).await, saved);
+    assert_eq!(settings.options(&instance, NO_CONTEXT).await, saved);
     assert_eq!(saved.backups.on, Some(true));
     assert_eq!(saved.backups.kept, Some(1));
     assert!(!saved.backups.launcher_on);
@@ -773,7 +810,7 @@ async fn every_option_is_stored_in_one_write() {
         })
     );
 
-    let back = game
+    let back = settings
         .save_options(
             &instance,
             NO_CONTEXT,
@@ -791,11 +828,11 @@ async fn every_option_is_stored_in_one_write() {
 #[tokio::test]
 async fn a_refused_change_stores_none_of_the_others() {
     let dir = Scratch::new("save-options-refused");
-    let game = game_in(&dir);
+    let settings = settings_in(&dir);
     let instance = instance_in(&dir).await;
     let instance_file = instance.folder().join("launcher.json");
 
-    let flags = game
+    let flags = settings
         .save_options(
             &instance,
             NO_CONTEXT,
@@ -809,7 +846,7 @@ async fn a_refused_change_stores_none_of_the_others() {
             },
         )
         .await;
-    let environment = game
+    let environment = settings
         .save_options(
             &instance,
             NO_CONTEXT,
@@ -823,7 +860,7 @@ async fn a_refused_change_stores_none_of_the_others() {
             },
         )
         .await;
-    let java = game
+    let java = settings
         .save_options(
             &instance,
             NO_CONTEXT,
@@ -837,14 +874,14 @@ async fn a_refused_change_stores_none_of_the_others() {
         )
         .await;
 
-    assert!(matches!(flags, Err(GameError::Flag(_))), "{flags:?}");
+    assert!(matches!(flags, Err(SettingsError::Flag(_))), "{flags:?}");
     assert!(
-        matches!(environment, Err(GameError::Environment(_))),
+        matches!(environment, Err(SettingsError::Environment(_))),
         "{environment:?}"
     );
-    assert!(matches!(java, Err(GameError::Java(_))), "{java:?}");
+    assert!(matches!(java, Err(SettingsError::Java(_))), "{java:?}");
     assert!(!instance_file.exists());
-    assert!(!game.content_management(&instance).await);
+    assert!(!settings.content_management(&instance).await);
 }
 
 #[test]
@@ -901,9 +938,9 @@ fn changes_read_what_the_window_sends() {
 #[tokio::test]
 async fn the_window_gets_every_launcher_setting_in_one_flat_record_defaults_included() {
     let dir = Scratch::new("launcher-values-wire");
-    let game = game_in(&dir);
+    let settings = settings_in(&dir);
 
-    let sent = serde_json::to_value(game.launcher_settings().await).unwrap();
+    let sent = serde_json::to_value(settings.launcher_settings().await).unwrap();
 
     let fields = sent.as_object().unwrap();
     assert!(!fields.contains_key("preferences"));
