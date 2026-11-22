@@ -81,7 +81,6 @@ pub struct GameExit {
 }
 
 impl GameExit {
-    /// Whether the game crashed.
     pub fn has_crashed(&self) -> bool {
         matches!(self.end, GameEnd::Crashed { .. })
     }
