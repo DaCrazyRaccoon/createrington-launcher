@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { useLoaded } from "@/hooks/use-loaded";
+import { useStops } from "@/hooks/use-stops";
 import {
   chooseSchematicFiles,
   deleteSchematic,
@@ -27,56 +29,26 @@ export function useSchematics(
   active: boolean,
   playing: boolean,
 ): Schematics {
-  const [rows, setRows] = useState<SchematicRow[] | null>(null);
-  const [failed, setFailed] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [round, setRound] = useState(0);
-  const generation = useRef(0);
-
-  const [wasPlaying, setWasPlaying] = useState(playing);
-  if (playing !== wasPlaying) {
-    setWasPlaying(playing);
-    if (!playing) setRound(round + 1);
-  }
-  const [seenInstance, setSeenInstance] = useState(instance);
-  if (instance !== seenInstance) {
-    setSeenInstance(instance);
-    setRows(null);
-    setFailed(false);
-  }
-
-  useEffect(() => {
-    const of = ++generation.current;
-    if (!active) return;
-    listSchematics(instance)
-      .then((listed) => {
-        if (of !== generation.current) return;
-        setRows(listed);
-        setFailed(false);
-      })
-      .catch(() => {
-        if (of !== generation.current) return;
-        setFailed(true);
-      });
-  }, [instance, active, round]);
-
-  const retry = useCallback(() => {
-    setFailed(false);
-    setRound((now) => now + 1);
-  }, []);
+  const stops = useStops(playing);
+  const list = useLoaded(() => listSchematics(instance), {
+    key: instance,
+    active,
+    reloadOn: [stops],
+  });
 
   return {
-    rows,
-    failed,
+    rows: list.value,
+    failed: list.failed,
     adding,
-    retry,
+    retry: list.retry,
     add() {
       if (adding) return;
       setAdding(true);
       chooseSchematicFiles()
         .then((paths) =>
           paths && paths.length > 0
-            ? importSchematics(instance, paths).then(() => retry())
+            ? importSchematics(instance, paths).then(() => list.retry())
             : undefined,
         )
         .catch(showFailure)
@@ -89,23 +61,13 @@ export function useSchematics(
         showFailure(error);
         return false;
       }
-      setRows((now) => now?.filter((row) => row.file !== file) ?? now);
+      list.change((rows) => rows.filter((row) => row.file !== file));
       return true;
     },
     reveal(file) {
       revealSchematic(instance, file).catch(showFailure);
     },
-    async reload() {
-      const of = ++generation.current;
-      try {
-        const listed = await listSchematics(instance);
-        if (of !== generation.current) return;
-        setRows(listed);
-        setFailed(false);
-      } catch (error) {
-        showFailure(error);
-      }
-    },
+    reload: list.reload,
     openFolder() {
       openSchematicsFolder(instance).catch(showFailure);
     },
