@@ -1,34 +1,15 @@
-import { useRef, useState } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@createrington/ui";
-import { AlertDialogContent } from "@/components/ui/dialog";
-import { Download, FileText, Wrench } from "lucide-react";
-import type { MainAction } from "@/hooks/use-main-action";
-import { useVersionChangelog } from "@/pages/modpack/hooks/use-version-changelog";
-import type { PackVersionList } from "@/pages/modpack/versions/hooks/use-pack-versions";
-import { VersionChangelogDialog } from "@/pages/modpack/components/VersionChangelogDialog";
-import { releaseDate } from "@/lib/changelog";
-import { fileVersion, LOADER_LABELS, type ContentFile } from "@/lib/contents";
-import type { PackVersion } from "@/lib/modpacks";
-import {
-  DataTable,
-  DataTableScroller,
-  type DataTableAction,
-  type DataTableColumn,
-} from "@/components/ui/data-table";
+import { useMemo } from "react";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
-import { EmptyState, ErrorState } from "@/components/ui/empty-state";
-import { Hint } from "@/components/ui/hint";
-import { PagePanel } from "@/components/ui/page-panel";
-import { Paginator } from "@/components/ui/paginator";
-import { VersionBadges } from "@/pages/modpack/versions/components/VersionBadges";
+import type { MainAction } from "@/hooks/use-main-action";
+import { fileVersion, LOADER_LABELS } from "@/lib/contents";
+import type { PackVersion } from "@/lib/modpacks";
+import { VersionChangelogDialog } from "@/pages/modpack/components/VersionChangelogDialog";
+import { useVersionChangelog } from "@/pages/modpack/hooks/use-version-changelog";
+import {
+  VersionsTable,
+  type VersionRow,
+} from "@/pages/modpack/versions/components/VersionsTable";
+import type { PackVersionList } from "@/pages/modpack/versions/hooks/use-pack-versions";
 
 interface PackVersionsTabProps {
   name: string;
@@ -38,28 +19,22 @@ interface PackVersionsTabProps {
   onOpenSettings: () => void;
 }
 
-const FULL_DATE: Intl.DateTimeFormatOptions = {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-};
+function rowOf(file: PackVersion, name: string): VersionRow<PackVersion> {
+  return {
+    id: file.id,
+    version: fileVersion(file, name, null),
+    releasedAt: file.publishedAt,
+    minecraft: file.gameVersions.join(", "),
+    loader: file.loaders
+      .map((loader) => LOADER_LABELS[loader] ?? loader)
+      .join(", "),
+    fits: file.fits,
+    source: file,
+  };
+}
 
-const EDGE_PADDING = 24;
-
-const HEAD_CELL =
-  "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
-
-function ReleasedCell({ publishedAt }: { publishedAt: string | null }) {
-  const date = releaseDate(publishedAt);
-  if (!date) return null;
-  return (
-    <Hint text={date.toLocaleDateString(undefined, FULL_DATE)} side="top">
-      <span>{date.toLocaleDateString()}</span>
-    </Hint>
-  );
+function olderNote(): string {
+  return "This is not the newest version. The launcher keeps it until you install the newest version again.";
 }
 
 export function PackVersionsTab({
@@ -69,189 +44,42 @@ export function PackVersionsTab({
   unavailable,
   onOpenSettings,
 }: PackVersionsTabProps) {
-  const [older, setOlder] = useState<PackVersion | null>(null);
-  const [confirming, setConfirming] = useState(false);
   const changelog = useVersionChangelog();
-  const scroller = useRef<HTMLDivElement>(null);
-  const total = list.pagination?.total ?? 0;
-  const versionOf = (file: ContentFile) => fileVersion(file, name, null);
-
-  const columns: DataTableColumn<PackVersion>[] = [
-    {
-      key: "version",
-      header: "Version",
-      width: 216,
-      grow: 2,
-      render: (file) => (
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="min-w-0 truncate font-mono text-[13.5px]">
-            {versionOf(file)}
-          </span>
-          <VersionBadges
-            version={file.id}
-            installed={list.held}
-            latest={list.newest}
-          />
-        </div>
-      ),
-    },
-    {
-      key: "released",
-      header: "Released",
-      width: 110,
-      grow: 1,
-      cellClassName: "text-muted-foreground",
-      render: (file) => <ReleasedCell publishedAt={file.publishedAt} />,
-    },
-    {
-      key: "minecraft",
-      header: "Minecraft",
-      width: 100,
-      grow: 1,
-      cellClassName: "text-muted-foreground",
-      render: (file) => (
-        <span className="block truncate">{file.gameVersions.join(", ")}</span>
-      ),
-    },
-    {
-      key: "loader",
-      header: "Mod loader",
-      width: 112,
-      grow: 2,
-      cellClassName: "text-muted-foreground",
-      render: (file) => (
-        <span className="block truncate">
-          {file.loaders
-            .map((loader) => LOADER_LABELS[loader] ?? loader)
-            .join(", ")}
-        </span>
-      ),
-    },
-  ];
-
-  function rowActions(file: PackVersion): DataTableAction[] {
-    const changelogAction: DataTableAction = {
-      label: "Changelog",
-      icon: FileText,
-      onClick: () => changelog.open(file),
-    };
-    if (file.id === list.held) {
-      return [
-        {
-          label: "Repair",
-          icon: Wrench,
-          disabled: action.busy,
-          onClick: action.repair,
-        },
-        changelogAction,
-      ];
-    }
-    if (!file.fits) return [changelogAction];
-    if (file.id === list.newest) {
-      return [
-        {
-          label: action.installed ? "Update" : "Install",
-          icon: Download,
-          disabled: action.busy,
-          onClick: action.update,
-        },
-        changelogAction,
-      ];
-    }
-    return [
-      {
-        label: "Install",
-        icon: Download,
-        disabled: action.busy,
-        onClick: () => {
-          setOlder(file);
-          setConfirming(true);
-        },
-      },
-      changelogAction,
-    ];
-  }
-
-  function installOlder() {
-    if (older) action.install(older.id);
-  }
-
-  function goTo(page: number) {
-    list.goTo(page);
-    scroller.current?.scrollTo({ top: 0 });
-  }
+  const rows = useMemo(
+    () => list.files.map((file) => rowOf(file, name)),
+    [list.files, name],
+  );
 
   return (
     <>
-      <PagePanel label="Versions">
-        <DataTableScroller ref={scroller}>
-          {unavailable ? (
-            <div className="flex justify-center px-4 py-8">
-              <CurseforgeUnavailable onOpenSettings={onOpenSettings} />
-            </div>
-          ) : list.failed ? (
-            <ErrorState onRetry={list.retry}>
-              The versions could not be loaded.
-            </ErrorState>
-          ) : !list.loading && total === 0 ? (
-            <EmptyState>No version of this modpack is listed.</EmptyState>
-          ) : (
-            <DataTable
-              columns={columns}
-              rows={list.files}
-              rowKey={(file) => file.id}
-              actions={rowActions}
-              actionSlots={2}
-              onRowClick={(file) => changelog.open(file)}
-              edgePadding={EDGE_PADDING}
-              headerClassName="[&_tr]:border-b-0"
-              headCellClassName={HEAD_CELL}
-              loading={list.loading}
-              loadingRows={list.loadingRows}
-            />
-          )}
-        </DataTableScroller>
-        {list.pagination && total > 0 && (
-          <div className="border-border shrink-0 border-t px-6 py-2">
-            <Paginator
-              page={list.page}
-              limit={list.pagination.limit}
-              total={total}
-              totalPages={list.pagination.totalPages}
-              itemLabel="version"
-              onPageChange={goTo}
-            />
-          </div>
-        )}
-      </PagePanel>
+      <VersionsTable
+        rows={rows}
+        list={list}
+        held={list.held}
+        newest={list.newest}
+        installed={Boolean(action.installed)}
+        busy={action.busy}
+        empty="No version of this modpack is listed."
+        olderNote={olderNote}
+        instead={
+          unavailable && (
+            <CurseforgeUnavailable onOpenSettings={onOpenSettings} />
+          )
+        }
+        onRepair={action.repair}
+        onNewest={action.update}
+        onOlder={(file) => action.install(file.id)}
+        onOpen={changelog.open}
+      />
       {changelog.changelog && (
         <VersionChangelogDialog
           name={name}
-          version={versionOf(changelog.changelog.file)}
+          version={fileVersion(changelog.changelog.file, name, null)}
           installed={changelog.changelog.file.id === list.held}
           changelog={changelog.changelog}
           onClose={changelog.close}
         />
       )}
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              Install {older ? versionOf(older) : ""}?
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              This is not the newest version. The launcher keeps it until you
-              install the newest version again.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={installOlder}>
-              Install
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }

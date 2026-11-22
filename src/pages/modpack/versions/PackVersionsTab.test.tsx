@@ -58,7 +58,7 @@ function fadingDialogs() {
   };
 }
 
-function renderTab() {
+function renderTab(list: PackVersionList = LIST) {
   const install = vi.fn();
   const action = {
     busy: false,
@@ -71,7 +71,7 @@ function renderTab() {
     <PackVersionsTab
       name="Cogs & Steam"
       action={action}
-      list={LIST}
+      list={list}
       unavailable={false}
       onOpenSettings={() => undefined}
     />,
@@ -107,5 +107,29 @@ describe("PackVersionsTab", () => {
     expect(alert.getAttribute("data-state")).toBe("closed");
     expect(within(alert).getByText("Install 2.0.0?")).toBeTruthy();
     expect(install).not.toHaveBeenCalled();
+  });
+
+  test("offers only the changelog for a version that does not fit the instance", () => {
+    const unfit = { ...OLDER, fits: false } as PackVersion;
+    renderTab({ ...LIST, files: [NEWEST, unfit] });
+
+    expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Changelog" })).toHaveLength(
+      2,
+    );
+  });
+
+  test("says when a list that failed can be asked for again", () => {
+    renderTab({
+      ...LIST,
+      files: [],
+      failed: true,
+      retryAt: Date.now() + 90_000,
+    });
+
+    expect(screen.getByText("The versions could not be loaded.")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Try again in 2 min" }),
+    ).toBeTruthy();
   });
 });
