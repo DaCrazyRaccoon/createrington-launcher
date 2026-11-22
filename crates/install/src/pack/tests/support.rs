@@ -125,9 +125,8 @@ impl AppContent for FakeSource {
                 .iter()
                 .filter(|file| file.project_id == *id)
                 .find_map(|file| file.project.clone());
-            match project {
-                Some(project) => found.projects.push(project),
-                None => found.unknown_project_ids.push(id.to_string()),
+            if let Some(project) = project {
+                found.projects.push(project);
             }
         }
         Ok(found)
@@ -173,9 +172,8 @@ impl AppContent for FakeSource {
         self.answer()?;
         let mut found = ContentFileBatch::default();
         for id in file_ids {
-            match self.files.iter().find(|file| file.file_id == *id) {
-                Some(file) => found.files.push(content_file_of(file)),
-                None => found.unknown_file_ids.push(id.to_string()),
+            if let Some(file) = self.files.iter().find(|file| file.file_id == *id) {
+                found.files.push(content_file_of(file));
             }
         }
         Ok(found)

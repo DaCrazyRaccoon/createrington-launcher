@@ -30,11 +30,11 @@ pub const CONTENT_PAGE_SIZE: u32 = 20;
 /// The most results a page of content can hold.
 pub const CONTENT_MAX_PAGE_SIZE: u32 = 50;
 /// The most projects one lookup by ID may ask for.
-pub const CONTENT_PROJECTS_MAX: usize = 100;
+pub(crate) const CONTENT_PROJECTS_MAX: usize = 100;
 /// The most fingerprints one lookup may ask about.
 pub const CONTENT_FINGERPRINTS_MAX: usize = 1000;
 /// The most files one lookup by ID may ask for.
-pub const CONTENT_FILES_MAX: usize = 1000;
+pub(crate) const CONTENT_FILES_MAX: usize = 1000;
 /// The most categories one search may narrow to, CurseForge's own limit.
 pub const CONTENT_CATEGORIES_MAX: usize = 10;
 
@@ -238,7 +238,7 @@ pub trait AppContent: Sync {
         file_id: u64,
     ) -> impl Future<Output = Result<ContentFile, ApiError>> + Send;
 
-    /// The files with these IDs, as `content_file` answers each, for the files a pack manifest lists. An ID the app does not answer comes back in the batch's `unknown_file_ids`.
+    /// The files with these IDs, as `content_file` answers each, for the files a pack manifest lists. An ID the app does not answer is left out of the batch.
     fn content_files_by_id(
         &self,
         file_ids: &[u64],

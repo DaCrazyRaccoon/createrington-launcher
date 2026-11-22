@@ -78,10 +78,7 @@ impl AppContent for FakeApp {
                     .cloned()
             })
             .collect();
-        Ok(ContentProjects {
-            projects,
-            unknown_project_ids: Vec::new(),
-        })
+        Ok(ContentProjects { projects })
     }
 
     async fn content_files(
@@ -143,9 +140,8 @@ impl AppContent for FakeApp {
             .push(format!("files by id {file_ids:?}"));
         let mut batch = ContentFileBatch::default();
         for id in file_ids {
-            match self.files.iter().find(|file| file.id == id.to_string()) {
-                Some(file) => batch.files.push(file.clone()),
-                None => batch.unknown_file_ids.push(id.to_string()),
+            if let Some(file) = self.files.iter().find(|file| file.id == id.to_string()) {
+                batch.files.push(file.clone());
             }
         }
         Ok(batch)
@@ -244,10 +240,7 @@ impl AppContent for FakeApp {
                 },
             })
             .collect();
-        Ok(ContentFingerprints {
-            matches,
-            unmatched_fingerprints: Vec::new(),
-        })
+        Ok(ContentFingerprints { matches })
     }
 
     async fn content_categories(
