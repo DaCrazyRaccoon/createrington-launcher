@@ -3,7 +3,10 @@ import { Muted } from "@/components/ui/muted";
 import { SearchField } from "@/components/ui/search-field";
 import { SegmentTab } from "@/components/ui/tabs";
 import { LoaderCircle } from "lucide-react";
-import type { AddContent } from "@/pages/modpack/contents/hooks/use-add-content";
+import {
+  isBusyWith,
+  type AddContent,
+} from "@/pages/modpack/contents/hooks/use-add-content";
 import {
   projectKey,
   SITE_LABELS,
@@ -79,10 +82,11 @@ export function SearchContentTab({
 }) {
   const stateOf = (hit: ContentHit): RowState => {
     const key = projectKey(hit);
-    if (add.installing === key) return "installing";
+    const working = isBusyWith(add.step, key) ? add.step.kind : null;
+    if (working === "installing") return "installing";
     if (add.installedNow.has(key)) return "installed";
     if (hit.installed) return hit.installed.custom ? "installed" : "pack";
-    if (add.planning === key) return "planning";
+    if (working === "planning") return "planning";
     return "install";
   };
 

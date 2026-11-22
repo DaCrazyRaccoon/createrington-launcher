@@ -7,9 +7,10 @@ import {
 } from "@createrington/ui";
 import { DialogContent, DialogTop as Header } from "@/components/ui/dialog";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
+import { useInstance } from "@/hooks/use-instance";
 import {
+  isBusyWith,
   useAddContent,
-  type AddContent,
 } from "@/pages/modpack/contents/hooks/use-add-content";
 import {
   detailsOfInstance,
@@ -17,25 +18,15 @@ import {
   SITE_LABELS,
   type ContentHit,
   type ContentKind,
-  type ContentSite,
 } from "@/lib/contents";
-import type { CurseforgeAccess } from "@/lib/curseforge";
-import {
-  firstSite,
-  offeredSites,
-  type ContentPreferences,
-  type ReleaseLevel,
-} from "@/lib/settings";
+import { firstSite, offeredSites } from "@/lib/settings";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { ConfirmationStep } from "@/pages/modpack/contents/components/ConfirmationStep";
 import { ContentDetail } from "@/components/content-detail/content-detail";
 import { ImportContentTab } from "@/pages/modpack/contents/components/ImportContentTab";
 import { ManualDownloadDialog } from "@/pages/modpack/contents/components/ManualDownloadDialog";
 import { SearchContentTab } from "@/pages/modpack/contents/components/SearchContentTab";
-import {
-  useContentImport,
-  type ContentImport,
-} from "@/pages/modpack/contents/hooks/use-content-import";
+import { useContentImport } from "@/pages/modpack/contents/hooks/use-content-import";
 
 export interface DroppedFiles {
   paths: string[];
@@ -43,19 +34,10 @@ export interface DroppedFiles {
 }
 
 interface AddContentDialogProps {
-  instance: string;
   kind: ContentKind;
   open: boolean;
   dropped: DroppedFiles | null;
   dragging: boolean;
-  blocked: boolean;
-  curseforge: CurseforgeAccess | null;
-  content: ContentPreferences;
-  contents: unknown;
-  track: <T>(operation: Promise<T>) => Promise<T>;
-  onInstallStart: () => void;
-  onLostFailure: (message: string) => void;
-  onReload: () => void;
   onClose: () => void;
   onOpenSettings: () => void;
 }
@@ -69,30 +51,28 @@ const KINDS: { id: ContentKind; label: string; noun: string }[] = [
 const IMPORT_TAB = "import";
 
 function AddContentBody({
-  instance,
   kind,
   dropped,
   dragging,
-  blocked,
-  curseforge,
-  content,
-  contents,
-  track,
-  onInstallStart,
-  onLostFailure,
-  onReload,
   onClose,
   onOpenSettings,
 }: Omit<AddContentDialogProps, "open">) {
+  const state = useInstance();
+  const { curseforge, content, contents, action } = state;
+  const { track, reportFailure } = state.contentActions;
+  const instance = state.instance.id;
+  const blocked = action.contentLocked;
   const noCurseforge = curseforge === "none";
   const blockedSite = noCurseforge ? "curseforge" : null;
   const importing = useContentImport({
     instance,
     track,
-    onReload,
+    onReload: contents.reload,
     onAdded: onClose,
   });
   const [importOpen, setImportOpen] = useState(dropped !== null);
+  const [detailOf, setDetailOf] = useState<ContentHit | null>(null);
+  const asked = useMemo(() => detailsOfInstance(instance), [instance]);
   const handled = useRef<number | null>(null);
 
   useEffect(() => {
@@ -102,76 +82,19 @@ function AddContentBody({
     importing.take(dropped.paths);
   }, [dropped, importing]);
 
-  const add = useAddContent(
+  const add = useAddContent({
     instance,
-    kind,
-    firstSite(content, blockedSite),
+    firstKind: kind,
+    firstSite: firstSite(content, blockedSite),
     blockedSite,
-    track,
-    onInstallStart,
-    onLostFailure,
     contents,
-    onReload,
-  );
-  return (
-    <>
-      <AddContentSteps
-        instance={instance}
-        blocked={blocked}
-        noCurseforge={noCurseforge}
-        sites={offeredSites(content, blockedSite)}
-        releases={content.releases}
-        add={add}
-        importing={importing}
-        importOpen={importOpen}
-        dragging={dragging}
-        onImportOpen={setImportOpen}
-        onClose={onClose}
-        onOpenSettings={onOpenSettings}
-      />
-      <ManualDownloadDialog
-        instance={instance}
-        plan={add.manual}
-        blocked={blocked || add.installing !== null || add.planning !== null}
-        onInstallElsewhere={add.installElsewhere}
-        onClose={add.closeManual}
-      />
-    </>
-  );
-}
-
-function AddContentSteps({
-  instance,
-  blocked,
-  noCurseforge,
-  sites,
-  releases,
-  add,
-  importing,
-  importOpen,
-  dragging,
-  onImportOpen,
-  onClose,
-  onOpenSettings,
-}: {
-  instance: string;
-  blocked: boolean;
-  noCurseforge: boolean;
-  sites: ContentSite[];
-  releases: ReleaseLevel;
-  add: AddContent;
-  importing: ContentImport;
-  importOpen: boolean;
-  dragging: boolean;
-  onImportOpen: (open: boolean) => void;
-  onClose: () => void;
-  onOpenSettings: () => void;
-}) {
-  const [detailOf, setDetailOf] = useState<ContentHit | null>(null);
-  const asked = useMemo(() => detailsOfInstance(instance), [instance]);
-
+    track,
+    onStart: action.joinContent,
+    onLostFailure: reportFailure,
+  });
+  const { step } = add;
+  const rowBlocked = blocked || add.busy;
   const noun = KINDS.find((kind) => kind.id === add.kind)?.noun ?? "";
-  const unavailable = noCurseforge && add.site === "curseforge";
 
   const header = (
     <Header>
@@ -185,7 +108,7 @@ function AddContentSteps({
         value={importOpen ? IMPORT_TAB : add.kind}
         className="contents"
         onValueChange={(next) => {
-          onImportOpen(next === IMPORT_TAB);
+          setImportOpen(next === IMPORT_TAB);
           if (next !== IMPORT_TAB && next !== add.kind) {
             add.setKind(next as ContentKind);
           }
@@ -203,91 +126,92 @@ function AddContentSteps({
     </Header>
   );
 
-  if (importOpen) {
+  function screen() {
+    if (importOpen) {
+      return (
+        <>
+          {header}
+          <ImportContentTab
+            importing={importing}
+            dragging={dragging}
+            blocked={blocked}
+            onClose={onClose}
+          />
+        </>
+      );
+    }
+    if (step.kind === "confirming") {
+      return (
+        <ConfirmationStep
+          confirmation={step}
+          blocked={blocked}
+          onToggle={add.toggle}
+          onBack={add.cancelConfirmation}
+          onInstall={add.confirmInstall}
+        />
+      );
+    }
+    if (detailOf) {
+      const key = projectKey(detailOf);
+      const hit =
+        add.results?.projects.find((found) => projectKey(found) === key) ??
+        detailOf;
+      return (
+        <ContentDetail
+          key={key}
+          asked={asked}
+          project={hit}
+          held={hit.installed}
+          blocked={rowBlocked}
+          installing={isBusyWith(step, key)}
+          failure={add.failure}
+          refreshKey={add.installedNow}
+          releases={content.releases}
+          onBack={() => setDetailOf(null)}
+          onInstall={(file) => add.installFile(hit, file)}
+          onDismissFailure={add.dismissFailure}
+        />
+      );
+    }
     return (
       <>
         {header}
-        <ImportContentTab
-          importing={importing}
-          dragging={dragging}
-          blocked={blocked}
-          onClose={onClose}
+        <SearchContentTab
+          add={add}
+          sites={offeredSites(content, blockedSite)}
+          noun={noun}
+          unavailable={noCurseforge && add.site === "curseforge"}
+          rowBlocked={rowBlocked}
+          onOpen={setDetailOf}
+          onOpenSettings={onOpenSettings}
         />
       </>
     );
   }
 
-  if (add.confirmation) {
-    return (
-      <ConfirmationStep
-        confirmation={add.confirmation}
-        blocked={blocked}
-        onToggle={add.toggle}
-        onBack={add.cancelConfirmation}
-        onInstall={add.confirmInstall}
-      />
-    );
-  }
-
-  const rowBlocked =
-    blocked || add.installing !== null || add.planning !== null;
-
-  if (detailOf) {
-    const key = projectKey(detailOf);
-    const hit =
-      add.results?.projects.find((found) => projectKey(found) === key) ??
-      detailOf;
-    return (
-      <ContentDetail
-        key={key}
-        asked={asked}
-        project={hit}
-        held={hit.installed}
-        blocked={rowBlocked}
-        installing={add.installing === key || add.planning === key}
-        failure={add.failure}
-        refreshKey={add.installedNow}
-        releases={releases}
-        onBack={() => setDetailOf(null)}
-        onInstall={(file) => add.installFile(hit, file)}
-        onDismissFailure={add.dismissFailure}
-      />
-    );
-  }
-
   return (
     <>
-      {header}
-      <SearchContentTab
-        add={add}
-        sites={sites}
-        noun={noun}
-        unavailable={unavailable}
-        rowBlocked={rowBlocked}
-        onOpen={setDetailOf}
-        onOpenSettings={onOpenSettings}
+      {screen()}
+      <ManualDownloadDialog
+        instance={instance}
+        plan={step.kind === "manual" ? step.plan : null}
+        blocked={rowBlocked}
+        onInstallElsewhere={add.installElsewhere}
+        onClose={add.closeManual}
       />
     </>
   );
 }
 
 export function AddContentDialog({
-  instance,
   kind,
   open,
   dropped,
   dragging,
-  blocked,
-  curseforge,
-  content,
-  contents,
-  track,
-  onInstallStart,
-  onLostFailure,
-  onReload,
   onClose,
   onOpenSettings,
 }: AddContentDialogProps) {
+  const instance = useInstance().instance.id;
   return (
     <Dialog
       open={open}
@@ -304,18 +228,9 @@ export function AddContentDialog({
         {open && (
           <AddContentBody
             key={instance}
-            instance={instance}
             kind={kind}
             dropped={dropped}
             dragging={dragging}
-            blocked={blocked}
-            curseforge={curseforge}
-            content={content}
-            contents={contents}
-            track={track}
-            onInstallStart={onInstallStart}
-            onLostFailure={onLostFailure}
-            onReload={onReload}
             onClose={onClose}
             onOpenSettings={onOpenSettings}
           />

@@ -20,6 +20,8 @@ import {
   type Narrowable,
   type SiteSearch,
 } from "@/hooks/use-site-search";
+import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
+import type { Contents } from "@/pages/modpack/contents/hooks/use-contents";
 
 export interface Confirmation {
   plan: ContentPlan;
@@ -27,18 +29,29 @@ export interface Confirmation {
   standsFor: string | null;
 }
 
-interface Manual {
-  key: string;
-  plan: ContentPlan;
+export type AddStep =
+  | { kind: "idle" }
+  | { kind: "planning"; key: string }
+  | ({ kind: "confirming" } & Confirmation)
+  | { kind: "manual"; key: string; plan: ContentPlan }
+  | { kind: "installing"; key: string };
+
+export interface AddContentInput {
+  instance: string;
+  firstKind: ContentKind;
+  firstSite: ContentSite;
+  blockedSite: ContentSite | null;
+  contents: Pick<Contents, "items" | "reload">;
+  track: ContentActions["track"];
+  onStart: () => void;
+  onLostFailure: (message: string) => void;
 }
 
 export interface AddContent
   extends Omit<SiteSearch<ContentHits>, "refresh">, Narrowable {
-  planning: string | null;
-  installing: string | null;
+  step: AddStep;
+  busy: boolean;
   installedNow: ReadonlySet<string>;
-  manual: ContentPlan | null;
-  confirmation: Confirmation | null;
   install: (hit: ContentHit) => void;
   installFile: (hit: ContentHit, file: ContentFile) => void;
   toggle: (projectId: string) => void;
@@ -51,6 +64,7 @@ export interface AddContent
 const UNKNOWN_FAILURE = "The site could not be asked.";
 const INSTALL_FAILURE = "The content could not be installed.";
 const NONE_INSTALLED: ReadonlySet<string> = new Set();
+const IDLE: AddStep = { kind: "idle" };
 
 function messageOf(error: unknown, fallback: string): string {
   return isFailure(error) ? error.message : fallback;
@@ -68,27 +82,32 @@ function hasChoices(plan: ContentPlan): boolean {
   return plan.dependencies.some((dependency) => dependency.state !== "present");
 }
 
-export function useAddContent(
-  instance: string,
-  firstKind: ContentKind,
-  firstSite: ContentSite,
-  blockedSite: ContentSite | null,
-  track: <T>(operation: Promise<T>) => Promise<T>,
-  onStart: () => void,
-  onLostFailure: (message: string) => void,
-  contents: unknown,
-  onReload: () => void,
-): AddContent {
+function isBusy(step: AddStep): step is Extract<AddStep, { key: string }> {
+  return step.kind === "planning" || step.kind === "installing";
+}
+
+export function isBusyWith(step: AddStep, key: string): boolean {
+  return isBusy(step) && step.key === key;
+}
+
+export function useAddContent({
+  instance,
+  firstKind,
+  firstSite,
+  blockedSite,
+  contents,
+  track,
+  onStart,
+  onLostFailure,
+}: AddContentInput): AddContent {
+  const { items, reload } = contents;
   const mounted = useRef(true);
   const source = useMemo(() => searchOfInstance(instance), [instance]);
   const search = useSiteSearch(source, { firstSite, firstKind, blockedSite });
   const { refresh, dismissFailure: dismissSearchFailure } = search;
   const [actionFailure, setActionFailure] = useState<string | null>(null);
-  const [planning, setPlanning] = useState<string | null>(null);
-  const [installing, setInstalling] = useState<string | null>(null);
+  const [step, setStep] = useState(IDLE);
   const [installedNow, setInstalledNow] = useState(NONE_INSTALLED);
-  const [manual, setManual] = useState<Manual | null>(null);
-  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const awaitsList = useRef(false);
   const plans = useRef(0);
 
@@ -103,7 +122,7 @@ export function useAddContent(
     if (!awaitsList.current) return;
     awaitsList.current = false;
     refresh();
-  }, [contents, refresh]);
+  }, [items, refresh]);
 
   const dismissFailure = useCallback(() => {
     setActionFailure(null);
@@ -112,8 +131,8 @@ export function useAddContent(
 
   const run = useCallback(
     (keys: string[], operation: Promise<unknown>) => {
-      setConfirmation(null);
-      setInstalling(keys[0]);
+      const installing: AddStep = { kind: "installing", key: keys[0] };
+      setStep(installing);
       onStart();
       track(operation)
         .then(() => {
@@ -126,7 +145,7 @@ export function useAddContent(
           if (mounted.current) setActionFailure(message);
           else onLostFailure(message);
         })
-        .finally(() => setInstalling(null));
+        .finally(() => setStep((now) => (now === installing ? IDLE : now)));
     },
     [track, onStart, onLostFailure, refresh],
   );
@@ -160,20 +179,20 @@ export function useAddContent(
       standsFor: string | null = null,
     ) => {
       const request = ++plans.current;
-      setPlanning(key);
+      setStep({ kind: "planning", key });
       planned
         .then((plan) => {
           if (plans.current !== request) return;
-          setPlanning(null);
           if (!plan.file.download.url) {
-            setManual({ key, plan });
+            setStep({ kind: "manual", key, plan });
             return;
           }
           if (!hasChoices(plan)) {
             start(plan, [], standsFor);
             return;
           }
-          setConfirmation({
+          setStep({
+            kind: "confirming",
             plan,
             chosen: new Set(requiredInstalls(plan)),
             standsFor,
@@ -181,7 +200,7 @@ export function useAddContent(
         })
         .catch((error: unknown) => {
           if (plans.current !== request) return;
-          setPlanning(null);
+          setStep(IDLE);
           setActionFailure(messageOf(error, UNKNOWN_FAILURE));
         });
     },
@@ -216,8 +235,8 @@ export function useAddContent(
   );
 
   const toggle = useCallback((projectId: string) => {
-    setConfirmation((now) => {
-      if (!now) return now;
+    setStep((now) => {
+      if (now.kind !== "confirming") return now;
       const chosen = new Set(now.chosen);
       if (chosen.has(projectId)) chosen.delete(projectId);
       else chosen.add(projectId);
@@ -225,30 +244,28 @@ export function useAddContent(
     });
   }, []);
 
-  const cancelConfirmation = useCallback(() => setConfirmation(null), []);
+  const cancelConfirmation = useCallback(
+    () => setStep((now) => (now.kind === "confirming" ? IDLE : now)),
+    [],
+  );
 
   const confirmInstall = useCallback(() => {
-    if (!confirmation) return;
-    start(confirmation.plan, [...confirmation.chosen], confirmation.standsFor);
-  }, [confirmation, start]);
+    if (step.kind !== "confirming") return;
+    start(step.plan, [...step.chosen], step.standsFor);
+  }, [step, start]);
 
   const closeManual = useCallback(() => {
-    setManual(null);
+    setStep((now) => (now.kind === "manual" ? IDLE : now));
     awaitsList.current = true;
-    onReload();
-  }, [onReload]);
+    reload();
+  }, [reload]);
 
   const installElsewhere = useCallback(
     (file: ContentFile) => {
-      if (!manual) return;
-      setManual(null);
-      ask(
-        manual.key,
-        planContentFile(instance, file.source, file.id),
-        manual.key,
-      );
+      if (step.kind !== "manual") return;
+      ask(step.key, planContentFile(instance, file.source, file.id), step.key);
     },
-    [instance, manual, ask],
+    [instance, step, ask],
   );
 
   return {
@@ -256,11 +273,9 @@ export function useAddContent(
     target: search.results?.target ?? null,
     minecraftVersions: null,
     failure: actionFailure ?? search.failure,
-    planning,
-    installing,
+    step,
+    busy: isBusy(step),
     installedNow,
-    manual: manual?.plan ?? null,
-    confirmation,
     dismissFailure,
     install,
     installFile,
