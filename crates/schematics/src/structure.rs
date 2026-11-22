@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::{
     facing::Facing,
     girders::Girder,
+    ids::BELT,
     struts::{self, Beam, Peer, Strut},
 };
 
@@ -25,7 +26,6 @@ pub(crate) const MAX_BLOCKS: usize = 1_000_000;
 const MAX_SIDE: i32 = 4096;
 const MAX_REACH: f64 = 30_000_000.0;
 
-const BELT: &str = "create:belt";
 const FROGPORT: &str = "create:package_frogport";
 const FACTORY_PANEL: &str = "create:factory_panel";
 const FACTORY_GAUGE: &str = "create:factory_gauge";

@@ -4,6 +4,8 @@ use serde_json::Value;
 
 use crate::{
     facing::Facing,
+    girders::{self, Kind},
+    ids::MORE_GIRDER,
     mesh::{self, Corner, Lay},
     obj,
 };
@@ -12,13 +14,9 @@ mod caps;
 
 use caps::Caps;
 
-const MORE_GIRDER: &str = "createmoregirder";
 const BITS_N_BOBS: &str = "bits_n_bobs";
-const CREATE_GIRDER: &str = "create:metal_girder";
-const CREATE_ENCASED_GIRDER: &str = "create:metal_girder_encased_shaft";
 const CREATE_GIRDER_TEXTURE: &str = "create:block/girder";
 const STRUT: &str = "_strut";
-const ENCASED: &str = "_encased_shaft";
 const SURFACE: f64 = 0.376;
 const CUT: f64 = 0.626;
 const SUNK_BY: f64 = 1.0 / 16.0;
@@ -92,21 +90,7 @@ pub(crate) fn is_strut(name: &str) -> bool {
 
 /// Whether a block decides how a strut next to it or tied to it is drawn: a strut, or a girder a strut can hang on.
 pub(crate) fn shapes_a_strut(name: &str) -> bool {
-    is_strut(name) || is_girder(name) || is_encased_girder(name)
-}
-
-fn is_girder(name: &str) -> bool {
-    name == CREATE_GIRDER
-        || name.split_once(':').is_some_and(|(namespace, path)| {
-            namespace == MORE_GIRDER && (path.ends_with("_truss") || path.ends_with("_beam"))
-        })
-}
-
-fn is_encased_girder(name: &str) -> bool {
-    name == CREATE_ENCASED_GIRDER
-        || name
-            .split_once(':')
-            .is_some_and(|(namespace, path)| namespace == MORE_GIRDER && path.ends_with(ENCASED))
+    is_strut(name) || girders::kind_of(name).is_some()
 }
 
 fn axis_the_mod_takes_for_the_girder(
@@ -114,21 +98,20 @@ fn axis_the_mod_takes_for_the_girder(
     properties: &BTreeMap<String, String>,
 ) -> Option<usize> {
     let property = |key: &str| properties.get(key).map(String::as_str);
-    if is_girder(name) {
-        return match (property("x") == Some("true"), property("z") == Some("true")) {
-            (true, false) => Some(0),
-            (false, true) => Some(2),
-            _ => None,
-        };
-    }
-    if is_encased_girder(name) {
-        return match property("axis") {
+    match girders::kind_of(name)? {
+        Kind::Truss | Kind::Beam => {
+            match (property("x") == Some("true"), property("z") == Some("true")) {
+                (true, false) => Some(0),
+                (false, true) => Some(2),
+                _ => None,
+            }
+        }
+        Kind::Encased { .. } => match property("axis") {
             Some("x") => Some(0),
             Some("z") => Some(2),
             _ => None,
-        };
+        },
     }
-    None
 }
 
 /// What a strut's beams are drawn from, or `None` when the block is not a strut. More Girder keeps a segment model per block and closes the ends with its girder's texture; Bits 'n Bobs has three kinds.

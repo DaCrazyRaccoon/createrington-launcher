@@ -1,4 +1,8 @@
-use crate::{bogeys::Size, pose::Pose};
+use crate::{
+    bogeys::Size,
+    ids::{SHAFT_MODEL, SMALL_WHEELS_MODEL},
+    pose::Pose,
+};
 
 macro_rules! bb {
     ($path:literal) => {
@@ -21,8 +25,6 @@ mod styles;
 use styles::{BLOCKS, RENDERERS};
 
 const NAMESPACE: &str = "create_bb:";
-const SHAFT: &str = "create:block/shaft";
-const CREATE_WHEELS: &str = "create:block/track/bogey/bogey_wheel";
 const FRAME_SCALE: f32 = 1.0 - 1.0 / 512.0;
 const CREATE_STANDARD: [(&str, Size, Size); 1] =
     [("single_axle_scotch_yoke", Size::Small, Size::Large)];
@@ -68,14 +70,14 @@ const fn piece(model: &'static str, x: i16, y: i16, z: i16) -> Piece {
 const fn shaft_x(x: i16, y: i16, z: i16) -> Piece {
     Piece {
         shaft: Some(Axis::X),
-        ..piece(SHAFT, x, y, z)
+        ..piece(SHAFT_MODEL, x, y, z)
     }
 }
 
 const fn shaft_z(x: i16, y: i16, z: i16) -> Piece {
     Piece {
         shaft: Some(Axis::Z),
-        ..piece(SHAFT, x, y, z)
+        ..piece(SHAFT_MODEL, x, y, z)
     }
 }
 
@@ -586,7 +588,7 @@ mod tests {
                             "x" => (end[0] - center[0]).abs(),
                             _ => (end[2] - center[2]).abs(),
                         };
-                        *model == SHAFT
+                        *model == SHAFT_MODEL
                             && (0..3).all(|at| (center[at] - numbers[12 + at] - 0.5).abs() < 1e-3)
                             && (along - 0.5).abs() < 1e-3
                     } else {
@@ -635,7 +637,7 @@ mod tests {
                 let parts: Vec<String> = drawn_by(renderer, forwards)
                     .into_iter()
                     .map(|(model, pose)| {
-                        let (name, columns) = if model == SHAFT {
+                        let (name, columns) = if model == SHAFT_MODEL {
                             let center = pose.apply([0.5, 0.5, 0.5]);
                             let end = pose.apply([0.5, 1.0, 0.5]);
                             let axis = if (end[0] - center[0]).abs() > 0.25 {

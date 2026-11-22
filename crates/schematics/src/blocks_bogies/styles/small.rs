@@ -1,4 +1,4 @@
-use crate::blocks_bogies::{piece, shaft_x, shaft_z, Renderer, Size, CREATE_WHEELS};
+use crate::blocks_bogies::{piece, shaft_x, shaft_z, Renderer, Size, SMALL_WHEELS_MODEL};
 
 pub(super) const RENDERERS: &[Renderer] = &[
     Renderer {
@@ -55,7 +55,7 @@ pub(super) const RENDERERS: &[Renderer] = &[
         pieces: &[
             piece(bb!("small/s2e/frame"), 0, 0, 0).turns().scaled(),
             shaft_z(0, 12, -8).back(0, 12, 8),
-            piece(CREATE_WHEELS, 0, 12, -16).back(0, 12, 16),
+            piece(SMALL_WHEELS_MODEL, 0, 12, -16).back(0, 12, 16),
         ],
         gear: None,
     },
@@ -65,7 +65,7 @@ pub(super) const RENDERERS: &[Renderer] = &[
         pieces: &[
             piece(bb!("small/s2/frame"), 0, 0, 0).scaled(),
             shaft_z(0, 12, 8).mirrored(),
-            piece(CREATE_WHEELS, 0, 12, 0),
+            piece(SMALL_WHEELS_MODEL, 0, 12, 0),
         ],
         gear: None,
     },
@@ -75,8 +75,8 @@ pub(super) const RENDERERS: &[Renderer] = &[
         pieces: &[
             piece(bb!("small/s6/frame"), 0, 0, 0).scaled(),
             shaft_z(0, 12, 8).mirrored(),
-            piece(CREATE_WHEELS, 0, 12, -16).mirrored(),
-            piece(CREATE_WHEELS, 0, 12, 0),
+            piece(SMALL_WHEELS_MODEL, 0, 12, -16).mirrored(),
+            piece(SMALL_WHEELS_MODEL, 0, 12, 0),
         ],
         gear: None,
     },
@@ -85,8 +85,8 @@ pub(super) const RENDERERS: &[Renderer] = &[
         size: Size::Small,
         pieces: &[
             piece(bb!("small/s8/frame"), 0, 0, 0).scaled(),
-            piece(CREATE_WHEELS, 0, 12, -24).mirrored(),
-            piece(CREATE_WHEELS, 0, 12, -8).mirrored(),
+            piece(SMALL_WHEELS_MODEL, 0, 12, -24).mirrored(),
+            piece(SMALL_WHEELS_MODEL, 0, 12, -8).mirrored(),
             shaft_z(0, 12, 16).mirrored(),
         ],
         gear: None,
@@ -98,9 +98,9 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("small/s10/frame"), 0, 0, 0).scaled(),
             shaft_z(0, 12, -24).mirrored(),
             shaft_z(0, 12, -8).mirrored(),
-            piece(CREATE_WHEELS, 0, 12, -32).mirrored(),
-            piece(CREATE_WHEELS, 0, 12, -16).mirrored(),
-            piece(CREATE_WHEELS, 0, 12, 0),
+            piece(SMALL_WHEELS_MODEL, 0, 12, -32).mirrored(),
+            piece(SMALL_WHEELS_MODEL, 0, 12, -16).mirrored(),
+            piece(SMALL_WHEELS_MODEL, 0, 12, 0),
         ],
         gear: None,
     },

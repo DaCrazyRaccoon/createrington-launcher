@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 
 use crate::{
+    ids::BELT,
     pose::{horizontal_angle, Pose},
     structure::{Belt, Casing},
 };
 
-const BELT: &str = "create:belt";
 const PULLEY: &str = "create:block/belt_pulley";
 const BELT_TEXTURE: &str = "create:block/belt";
 const OFFSET_TEXTURE: &str = "create:block/belt_offset";

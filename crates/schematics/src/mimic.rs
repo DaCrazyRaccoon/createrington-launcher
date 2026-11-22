@@ -5,11 +5,11 @@ use serde_json::Value;
 use crate::{
     assets::{self, Flattened},
     facing::{quarter_turns, Facing},
+    ids::MORE_GIRDER,
     mesh, obj,
     structure::Material,
 };
 
-const MORE_GIRDER: &str = "createmoregirder";
 const COPYCAT: &str = "copycat_";
 const KEPT_TEXTURE: &str = "bearing_hole_fixed";
 const TURNS: [[Facing; 6]; 6] = {

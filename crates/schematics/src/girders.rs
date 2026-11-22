@@ -2,15 +2,14 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::{
     facing::Facing,
+    ids::{MORE_GIRDER, SHAFT_MODEL},
     pose::Pose,
     structure::{State, Structure, MATERIAL},
 };
 
-const MORE_GIRDER: &str = "createmoregirder";
 const CREATE_GIRDER: &str = "create:metal_girder";
 const CREATE_ENCASED: &str = "create:metal_girder_encased_shaft";
 const CREATE_BRACKETS: &str = "create:block/metal_girder";
-const SHAFT: &str = "create:block/shaft";
 const ENCASED: &str = "_encased_shaft";
 const SIDES: [Facing; 4] = [Facing::North, Facing::South, Facing::West, Facing::East];
 
@@ -31,14 +30,19 @@ pub(crate) enum Stack {
     Bottom,
 }
 
+/// The kinds of girder Create and Create: More Girder have.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     Truss,
     Beam,
-    Encased { with_brackets: bool },
+    /// A girder built around a shaft. Only Create's wears a bracket where it ends on a block.
+    Encased {
+        with_brackets: bool,
+    },
 }
 
-fn kind_of(name: &str) -> Option<Kind> {
+/// The kind of girder a block is, a copycat of More Girder among them, or `None` when it is no girder. The one place that tells a girder by its name.
+pub(crate) fn kind_of(name: &str) -> Option<Kind> {
     match name {
         CREATE_GIRDER => return Some(Kind::Truss),
         CREATE_ENCASED => {
@@ -62,6 +66,14 @@ fn kind_of(name: &str) -> Option<Kind> {
         Some(Kind::Beam)
     } else {
         None
+    }
+}
+
+/// The girder a girder around a shaft is built from, by block ID, or `None` for any other block.
+pub(crate) fn plain_girder_of(name: &str) -> Option<String> {
+    match kind_of(name)? {
+        Kind::Encased { .. } => name.strip_suffix(ENCASED).map(str::to_owned),
+        Kind::Truss | Kind::Beam => None,
     }
 }
 
@@ -201,8 +213,8 @@ pub(crate) fn parts(
     if matches!(kind, Kind::Encased { .. }) {
         let turned = |x: f32, y: f32| Pose::IDENTITY.center().rotate_y(-y).rotate_x(-x).uncenter();
         match properties.get("axis").map(String::as_str) {
-            Some("x") => parts.push((SHAFT.to_owned(), turned(90.0, 90.0))),
-            Some("z") => parts.push((SHAFT.to_owned(), turned(90.0, 180.0))),
+            Some("x") => parts.push((SHAFT_MODEL.to_owned(), turned(90.0, 90.0))),
+            Some("z") => parts.push((SHAFT_MODEL.to_owned(), turned(90.0, 180.0))),
             _ => {}
         }
     }
@@ -360,11 +372,11 @@ mod tests {
                 &entry(1).properties,
                 entry(1).girder.as_ref()
             )),
-            [SHAFT, "create:block/metal_girder/bracket_west"]
+            [SHAFT_MODEL, "create:block/metal_girder/bracket_west"]
         );
         assert_eq!(entry(4).girder, None);
         let own = parts(&entry(4).name, &entry(4).properties, None);
-        assert_eq!(models(&own), [SHAFT]);
+        assert_eq!(models(&own), [SHAFT_MODEL]);
         let end = own[0].1.apply([0.5, 1.0, 0.5]);
         assert!(
             (end[2] - 0.0).abs() < 1e-4 || (end[2] - 1.0).abs() < 1e-4,

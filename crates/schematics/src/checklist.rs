@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
 use crate::{
+    girders,
+    ids::{BELT, MORE_GIRDER},
+    mimic,
     structure::{Entity, State, MATERIAL},
     struts,
 };
@@ -15,7 +18,6 @@ const SHAFT: &str = "create:shaft";
 const COGWHEEL: &str = "create:cogwheel";
 const LARGE_COGWHEEL: &str = "create:large_cogwheel";
 const FLUID_PIPE: &str = "create:fluid_pipe";
-const BELT: &str = "create:belt";
 const BELT_CONNECTOR: &str = "create:belt_connector";
 const WHITE_ENVELOPE: &str = "aeronautics:white_envelope";
 
@@ -192,13 +194,18 @@ fn mod_rule(state: &State) -> Option<Vec<(String, u32)>> {
         );
         asked
     };
+    if let Some(girder) = girders::plain_girder_of(&state.name) {
+        return Some(match namespace {
+            MORE_GIRDER => with_what_it_copies(items(&[SHAFT, &girder]), 1),
+            _ => items(&[&girder, SHAFT]),
+        });
+    }
     let asked: Vec<(String, u32)> = match (namespace, path) {
         ("create", "belt") => match property("part") {
             Some("middle") => Vec::new(),
             Some("start") => items(&[BELT_CONNECTOR, SHAFT]),
             _ => items(&[SHAFT]),
         },
-        ("create", "metal_girder_encased_shaft") => items(&["create:metal_girder", SHAFT]),
         ("create", "blaze_burner") => match property("blaze") {
             Some("none") => items(&["create:empty_blaze_burner"]),
             _ => itself(1),
@@ -240,16 +247,13 @@ fn mod_rule(state: &State) -> Option<Vec<(String, u32)>> {
             items(&["simulated:white_symmetric_sail"])
         }
         ("struts", "girder_strut_structure") => Vec::new(),
-        ("createmoregirder", _) if struts::is_strut(&state.name) => {
+        (MORE_GIRDER, _) if struts::is_strut(&state.name) => {
             let count = state.data.strut.as_ref().map_or(1, struts::items);
             with_what_it_copies(itself(count), count)
         }
-        ("createmoregirder", encased) if encased.ends_with("_encased_shaft") => {
-            let girder = encased.strip_suffix("_encased_shaft").unwrap_or(encased);
-            let girder = format!("{namespace}:{girder}");
-            with_what_it_copies(items(&[SHAFT, &girder]), 1)
+        _ if mimic::is_copycat(&state.name) && girders::kind_of(&state.name).is_some() => {
+            with_what_it_copies(itself(1), 1)
         }
-        ("createmoregirder", "copycat_truss" | "copycat_beam") => with_what_it_copies(itself(1), 1),
         ("aeronautics", "envelope_encased_shaft") => items(&[WHITE_ENVELOPE, SHAFT]),
         ("aeronautics", envelope) if envelope.ends_with("_envelope") => items(&[WHITE_ENVELOPE]),
         (_, shaft) if shaft.ends_with("_encased_shaft") => items(&[SHAFT]),
