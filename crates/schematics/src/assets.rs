@@ -78,9 +78,7 @@ impl<'a> Items<'a> {
     pub(crate) fn of(index: &'a Index) -> Self {
         Self {
             index,
-            files: Files {
-                open: HashMap::new(),
-            },
+            files: Files::default(),
             known: HashMap::new(),
             whole: HashMap::new(),
             blockstates: HashMap::new(),
@@ -96,11 +94,7 @@ impl<'a> Items<'a> {
         } = self;
         blockstates
             .entry(block.to_owned())
-            .or_insert_with(|| {
-                files
-                    .read(index, block, "blockstates", "json")
-                    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            })
+            .or_insert_with(|| files.json(index, block, "blockstates"))
             .as_ref()
     }
 
@@ -159,16 +153,33 @@ pub(crate) fn full_id(id: &str) -> String {
 /// The property sets each block of a schematic is used with, by block ID.
 pub(crate) type UsedStates = BTreeMap<String, BTreeSet<BTreeMap<String, String>>>;
 
-/// Looks up the blockstate of every block, the models its variants name and the `parts` models with their parents, every texture those name, and the `swapped_in` textures a mod draws in code, in place of some of them or on a mesh the launcher builds. A block of `entities` draws its item model in place of a model its blockstate names when the item model has every box of that model and more. Meshes are built for the OBJ models among the parts and among the models the `used` states draw. An item of `listed` that is none of the blocks is looked up for its name and its picture only: as a block when it is one, else by its item model.
-pub(crate) fn resolve(
-    jars: Items<'_>,
-    blocks: &BTreeSet<String>,
-    entities: &BTreeSet<String>,
-    used: &UsedStates,
-    parts: &BTreeSet<String>,
-    swapped_in: &BTreeSet<String>,
-    listed: &BTreeSet<String>,
-) -> Resolved {
+/// What a view asks the jars for.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Wanted {
+    /// The blocks whose blockstate is looked up, with the models its variants name and every texture those name.
+    pub(crate) blocks: BTreeSet<String>,
+    /// The blocks with block entity data: one draws its item model in place of a model its blockstate names when the item model has every box of that model and more.
+    pub(crate) entities: BTreeSet<String>,
+    /// The states the blocks are used with: the OBJ models among those they draw become meshes.
+    pub(crate) used: UsedStates,
+    /// The models a mod draws in code, looked up with their parents and textures; the OBJ models among them become meshes.
+    pub(crate) parts: BTreeSet<String>,
+    /// The textures a mod draws in code, in place of others or on a mesh the launcher builds.
+    pub(crate) swapped_in: BTreeSet<String>,
+    /// The items a list names. One that is none of the blocks is looked up for its name and its picture only: as a block when it is one, else by its item model.
+    pub(crate) listed: BTreeSet<String>,
+}
+
+/// Looks up in the jars what a view asks for.
+pub(crate) fn resolve(jars: Items<'_>, wanted: &Wanted) -> Resolved {
+    let Wanted {
+        blocks,
+        entities,
+        used,
+        parts,
+        swapped_in,
+        listed,
+    } = wanted;
     let Items {
         index, mut files, ..
     } = jars;
@@ -176,10 +187,7 @@ pub(crate) fn resolve(
     let mut wanted_models = Vec::new();
     let mut textures = BTreeSet::new();
     for block in blocks.iter().chain(listed.difference(blocks)) {
-        let state = files
-            .read(index, block, "blockstates", "json")
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-        let Some(state) = state else {
+        let Some(state) = files.json(index, block, "blockstates") else {
             if blocks.contains(block) {
                 resolved.missing.push(block.clone());
             } else if let Some(texture) = item_texture(index, &mut files, block) {
@@ -246,9 +254,7 @@ pub(crate) fn resolve(
 
 fn item_texture(index: &Index, files: &mut Files, item: &str) -> Option<String> {
     let (namespace, path) = item.split_once(':')?;
-    let model: Value = files
-        .read(index, &format!("{namespace}:item/{path}"), "models", "json")
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())?;
+    let model = files.json(index, &format!("{namespace}:item/{path}"), "models")?;
     let texture = model.get("textures")?.get("layer0")?.as_str()?;
     Some(full_id(texture))
 }
@@ -267,10 +273,7 @@ fn read_models(
             continue;
         }
         added.push(id.clone());
-        let Some(json) = files
-            .read(index, &id, "models", "json")
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-        else {
+        let Some(json) = files.json(index, &id, "models") else {
             models.insert(id, Value::Null);
             continue;
         };
@@ -526,11 +529,9 @@ fn names(index: &Index, files: &mut Files, blocks: &BTreeSet<String>) -> BTreeMa
         let Some((namespace, path)) = block.split_once(':') else {
             continue;
         };
-        let language = languages.entry(namespace.to_owned()).or_insert_with(|| {
-            files
-                .read(index, &format!("{namespace}:{ENGLISH}"), "lang", "json")
-                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        });
+        let language = languages
+            .entry(namespace.to_owned())
+            .or_insert_with(|| files.json(index, &format!("{namespace}:{ENGLISH}"), "lang"));
         let path = path.replace('/', ".");
         let named = ["block", "item"].iter().find_map(|kind| {
             language
@@ -547,9 +548,7 @@ fn names(index: &Index, files: &mut Files, blocks: &BTreeSet<String>) -> BTreeMa
 
 /// Every block the jars describe with a blockstate file, the jars inside mods too, and air, which has none; each with its English name and the name of its mod.
 pub(crate) fn catalog(index: &Index) -> Vec<SchematicBlock> {
-    let mut files = Files {
-        open: HashMap::new(),
-    };
+    let mut files = Files::default();
     let mut ids = index.blocks.clone();
     ids.insert(AIR.to_owned());
     let mut mods = index.mods.clone();
@@ -583,31 +582,20 @@ pub(crate) fn catalog(index: &Index) -> Vec<SchematicBlock> {
 
 /// The blockstate file of each block a jar has one for.
 pub(crate) fn blockstates(index: &Index, blocks: &BTreeSet<String>) -> BTreeMap<String, Value> {
-    let mut files = Files {
-        open: HashMap::new(),
-    };
+    let mut files = Files::default();
     blocks
         .iter()
-        .filter_map(|block| {
-            let state = files
-                .read(index, block, "blockstates", "json")
-                .and_then(|bytes| serde_json::from_slice(&bytes).ok())?;
-            Some((block.clone(), state))
-        })
+        .filter_map(|block| Some((block.clone(), files.json(index, block, "blockstates")?)))
         .collect()
 }
 
 /// The picture that stands for each block in a list, as the PNG of the texture `icon_texture` picks.
-pub(crate) fn icons(index: &Index, blocks: &BTreeSet<String>) -> BTreeMap<String, Vec<u8>> {
-    let resolved = resolve(
-        Items::of(index),
+pub(crate) fn icons(index: &Index, blocks: BTreeSet<String>) -> BTreeMap<String, Vec<u8>> {
+    let wanted = Wanted {
         blocks,
-        &BTreeSet::new(),
-        &UsedStates::new(),
-        &BTreeSet::new(),
-        &BTreeSet::new(),
-        &BTreeSet::new(),
-    );
+        ..Wanted::default()
+    };
+    let resolved = resolve(Items::of(index), &wanted);
     resolved
         .blockstates
         .iter()

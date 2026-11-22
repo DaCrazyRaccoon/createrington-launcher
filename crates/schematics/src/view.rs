@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
-    assets::{self, Index, Items},
+    assets::{self, Index, Items, Wanted},
     atlas, belts, bogeys, checklist, flaps, frogports, girders, mimic, obj,
     pose::Pose,
     read_structure_bytes,
@@ -309,15 +309,15 @@ pub(super) fn view(
     let items = counts(checklist.items);
     let sub_level_items = counts(moving_checklist.items);
     let sub_levels = std::mem::take(&mut structure.sub_levels);
-    let mut resolved = assets::resolve(
-        item_ids,
-        &names,
-        &as_items,
-        &used_states,
-        &part_models,
-        &swapped_in,
-        &listed,
-    );
+    let wanted = Wanted {
+        blocks: names,
+        entities: as_items,
+        used: used_states,
+        parts: part_models,
+        swapped_in,
+        listed,
+    };
+    let mut resolved = assets::resolve(item_ids, &wanted);
     let mut parts_only: Vec<bool> = structure
         .palette
         .iter()

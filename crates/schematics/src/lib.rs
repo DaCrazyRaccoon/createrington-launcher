@@ -267,7 +267,7 @@ impl Schematics {
         let index = self.index(instance, minecraft_version).await?;
         let wanted: BTreeSet<String> = blocks.into_iter().take(MOST_ICONS).collect();
         blocking(move || {
-            Ok(assets::icons(&index, &wanted)
+            Ok(assets::icons(&index, wanted)
                 .into_iter()
                 .map(|(block, png)| {
                     (
