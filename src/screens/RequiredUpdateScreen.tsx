@@ -3,7 +3,12 @@ import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { useProgressAnnouncement } from "@/hooks/use-progress-announcement";
 import { updateShare, updateStage } from "@/lib/announce";
 import type { LauncherInfo } from "@/lib/launcher";
-import { updateProgressLine } from "@/lib/update";
+import {
+  failureOf,
+  isInstalling,
+  progressOf,
+  updateProgressLine,
+} from "@/lib/update";
 import { closeWindow } from "@/lib/window";
 import { Gate } from "@/screens/Gate";
 
@@ -26,20 +31,17 @@ export function RequiredUpdateScreen({
   update,
 }: RequiredUpdateScreenProps) {
   const { available, checking } = update;
-  const detail = available?.installing
-    ? updateProgressLine(available.progress)
-    : (available?.error ??
-      (available?.manual
-        ? MANUAL_HINT
-        : checking || available
-          ? ""
-          : NOT_FOUND_HINT));
-  const failed = detail === available?.error || detail === NOT_FOUND_HINT;
-  const stuck = !!available?.error && !available.manual;
-  const installing = available?.installing ? available : null;
+  const installing = isInstalling(available);
+  const progress = progressOf(available);
+  const failure = failureOf(available);
+  const notFound = available === null && !checking;
+  const stuck = failure !== null && !available?.manual;
+  const hint = available?.manual ? MANUAL_HINT : notFound ? NOT_FOUND_HINT : "";
+  const detail = installing ? updateProgressLine(progress) : (failure ?? hint);
+  const failed = failure !== null || notFound;
   useProgressAnnouncement(
-    installing ? updateStage(installing.progress) : null,
-    installing ? updateShare(installing.progress) : null,
+    installing ? updateStage(progress) : null,
+    installing ? updateShare(progress) : null,
   );
 
   return (
@@ -52,10 +54,10 @@ export function RequiredUpdateScreen({
         {available ? (
           <Button
             className="h-12 w-full text-base"
-            disabled={available.installing}
+            disabled={installing}
             onClick={update.install}
           >
-            {available.installing
+            {installing
               ? "Updating"
               : available.manual
                 ? `Download ${available.version}`

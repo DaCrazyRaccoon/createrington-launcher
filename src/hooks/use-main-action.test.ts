@@ -2,7 +2,8 @@ import { emit } from "@tauri-apps/api/event";
 import { act, waitFor } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { Membership } from "@/lib/auth";
-import type { GameExit } from "@/lib/game";
+import type { GameExit, GameFailure } from "@/lib/game";
+import type { HookFailure } from "@/lib/hooks";
 import type { InstallStatus, PackState, ReleaseGame } from "@/lib/install";
 import { deferred, fails, type Args, type Commands } from "@/test/backend";
 import { renderHookWith } from "@/test/render";
@@ -75,29 +76,41 @@ function start({
 }: Setup) {
   const onFinished = vi.fn();
   const onGone = vi.fn(() => Promise.resolve());
+  const onRefused = vi.fn();
   const rendered = renderHookWith(
     () =>
-      useMainAction(
-        instance(),
+      useMainAction({
+        instance: instance(),
         ours,
         membership,
-        true,
-        () => undefined,
+        askApp: true,
+        onRefused,
         onGone,
         onFinished,
-        () => undefined,
-        () => undefined,
-      ),
+        onBackedUp: () => undefined,
+        onDescribed: () => undefined,
+      }),
     {
       install_status: IDLE_STATUS,
       game_status: false,
       ...commands,
     },
   );
-  return { ...rendered, onFinished, onGone };
+  return { ...rendered, onFinished, onGone, onRefused };
 }
 
 const OTHER_OUTDATED: PackState = { ...OUTDATED, installed: "1.3.3" };
+
+const KEPT_OLDER: PackState = {
+  ...UP_TO_DATE,
+  installed: "1.3.3",
+  kept: true,
+  behind: true,
+};
+
+const NOTHING_REPLACED = { replaced: [] };
+const REPLACED = { replaced: [{ name: "Sodium", path: "mods/sodium.jar" }] };
+const OFFLINE = { kind: "network", message: "Offline." };
 
 function stateOf(states: Record<string, PackState>) {
   return ({ instance }: Args) => states[String(instance)];
@@ -555,5 +568,469 @@ describe("useMainAction when another instance is opened", () => {
     act(() => result.current.remove());
 
     await waitFor(() => expect(onGone).toHaveBeenCalledWith("pack"));
+  });
+});
+
+describe("useMainAction commands", () => {
+  test("install puts the picked release in place and reports it", async () => {
+    const { result, backend, onFinished } = start({
+      commands: { pack_state: UP_TO_DATE, install_release: NOTHING_REPLACED },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+    backend.answer("pack_state", KEPT_OLDER);
+
+    act(() => result.current.install("1.3.3"));
+
+    expect(result.current.label).toBe("Installing");
+    await waitFor(() => expect(result.current.summary).toBe("Kept on 1.3.3"));
+    expect(backend.argsOf("install_release")).toEqual([
+      expect.objectContaining({ instance: "pack", version: "1.3.3" }),
+    ]);
+    expect(onFinished).toHaveBeenCalledWith({
+      purpose: "install",
+      version: "1.3.3",
+      replaced: [],
+    });
+    expect(result.current.busy).toBe(false);
+  });
+
+  test("update installs the newest release and reports it as an update", async () => {
+    const { result, backend, onFinished } = start({
+      commands: { pack_state: OTHER_OUTDATED, install_newest: REPLACED },
+    });
+    await waitFor(() => expect(result.current.label).toBe("Update"));
+    backend.answer("pack_state", UP_TO_DATE);
+
+    act(() => result.current.update());
+
+    expect(result.current.label).toBe("Updating");
+    await waitFor(() => expect(result.current.label).toBe("Play"));
+    expect(backend.argsOf("install_newest")).toHaveLength(1);
+    expect(onFinished).toHaveBeenCalledWith({
+      purpose: "update",
+      version: "1.3.4",
+      replaced: ["Sodium"],
+    });
+  });
+
+  test("repair checks the files and reports what the pack put back", async () => {
+    const { result, backend, onFinished } = start({
+      commands: { pack_state: UP_TO_DATE, install_repair: REPLACED },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+
+    act(() => result.current.repair());
+
+    expect(result.current.label).toBe("Repairing");
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(backend.argsOf("install_repair")).toHaveLength(1);
+    expect(onFinished).toHaveBeenCalledWith({
+      purpose: "repair",
+      version: "1.3.4",
+      replaced: ["Sodium"],
+    });
+  });
+
+  test("remove takes the instance away, tells who listens and counts it", async () => {
+    const { result, onGone, onFinished } = start({
+      commands: { pack_state: UP_TO_DATE, pack_remove: null },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+
+    act(() => result.current.remove());
+
+    expect(result.current.label).toBe("Removing");
+    await waitFor(() => expect(result.current.removals).toBe(1));
+    expect(onGone).toHaveBeenCalledWith("pack");
+    expect(onFinished).toHaveBeenCalledWith({
+      purpose: "remove",
+      version: null,
+      replaced: [],
+    });
+    expect(result.current.busy).toBe(false);
+  });
+
+  test("cancel asks for the run to stop, and a cancelled run ends without a failure", async () => {
+    const stopped = deferred<void>();
+    const { result, backend } = start({
+      commands: {
+        pack_state: NOT_INSTALLED,
+        install_cancel: true,
+        install_start: () =>
+          stopped.promise.then(() =>
+            Promise.reject({ kind: "cancelled", message: "Cancelled." }),
+          ),
+      },
+    });
+    await waitFor(() => expect(result.current.label).toBe("Install"));
+    act(() => result.current.run());
+    await waitFor(() =>
+      expect(backend.argsOf("install_start")).toHaveLength(1),
+    );
+
+    act(() => result.current.cancel());
+
+    await waitFor(() =>
+      expect(backend.argsOf("install_cancel")).toEqual([
+        expect.objectContaining({ instance: "pack" }),
+      ]),
+    );
+    await act(async () => stopped.resolve());
+    await waitFor(() => expect(result.current.label).toBe("Install"));
+    expect(result.current.outcome).toBeNull();
+  });
+
+  test("launch starts the game quietly on the server it was asked for", async () => {
+    const game = deferred<GameExit>();
+    const { result, backend } = start({
+      commands: {
+        pack_state: UP_TO_DATE,
+        install_start: NOTHING_REPLACED,
+        game_start: () => game.promise,
+      },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+
+    act(() => result.current.launch("play.example.org", null));
+
+    await waitFor(() => expect(result.current.label).toBe("Stop"));
+    expect(backend.argsOf("game_start")).toEqual([
+      expect.objectContaining({
+        instance: "pack",
+        server: "play.example.org",
+        world: null,
+        quiet: true,
+      }),
+    ]);
+    await act(async () => game.resolve(CLEAN_EXIT));
+  });
+
+  test("launch installs what is missing first and then starts the game", async () => {
+    const game = deferred<GameExit>();
+    const states = { pack: NOT_INSTALLED };
+    const { result, backend, onFinished } = start({
+      commands: {
+        pack_state: stateOf(states),
+        install_start: () => {
+          states.pack = UP_TO_DATE;
+          return NOTHING_REPLACED;
+        },
+        game_start: () => game.promise,
+      },
+    });
+    await waitFor(() => expect(result.current.label).toBe("Install"));
+
+    act(() => result.current.launch(null, "New World"));
+
+    await waitFor(() => expect(result.current.label).toBe("Stop"));
+    expect(onFinished).toHaveBeenCalledWith({
+      purpose: "install",
+      version: "1.3.4",
+      replaced: [],
+    });
+    expect(backend.argsOf("game_start")[0]).toMatchObject({
+      world: "New World",
+      quiet: true,
+    });
+    await act(async () => game.resolve(CLEAN_EXIT));
+  });
+
+  test("playWorld starts the game in that world", async () => {
+    const game = deferred<GameExit>();
+    const { result, backend } = start({
+      commands: {
+        pack_state: UP_TO_DATE,
+        install_start: NOTHING_REPLACED,
+        game_start: () => game.promise,
+      },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+
+    act(() => result.current.playWorld("New World"));
+
+    await waitFor(() => expect(result.current.label).toBe("Stop"));
+    expect(backend.argsOf("game_start")).toEqual([
+      expect.objectContaining({
+        server: null,
+        world: "New World",
+        quiet: false,
+      }),
+    ]);
+    await act(async () => game.resolve(CLEAN_EXIT));
+  });
+
+  test("join starts the game on a server without checking the files", async () => {
+    const game = deferred<GameExit>();
+    const { result, backend } = start({
+      commands: { pack_state: UP_TO_DATE, game_start: () => game.promise },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+
+    act(() => result.current.join("play.example.org"));
+
+    expect(result.current.label).toBe("Stop");
+    await waitFor(() => expect(backend.argsOf("game_start")).toHaveLength(1));
+    expect(backend.argsOf("game_start")[0]).toMatchObject({
+      server: "play.example.org",
+      world: null,
+      quiet: false,
+    });
+    expect(backend.argsOf("install_start")).toHaveLength(0);
+    await act(async () => game.resolve(CLEAN_EXIT));
+    expect(result.current.label).toBe("Play");
+  });
+
+  test("joinContent follows a content download without locking the content", async () => {
+    const { result, backend } = start({ commands: { pack_state: UP_TO_DATE } });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+    await waitFor(() => expect(result.current.settled).toBe(true));
+
+    act(() => result.current.joinContent());
+
+    expect(result.current.label).toBe("Installing");
+    expect(result.current.contentLocked).toBe(false);
+    await waitFor(() =>
+      expect(backend.argsOf("install_status").length).toBeGreaterThan(1),
+    );
+    await act(() =>
+      emit("install-status", { instance: "pack", status: DOWNLOADING }),
+    );
+    expect(result.current.progress?.done).toBe(40);
+    await act(() =>
+      emit("install-status", { instance: "pack", status: ENDED }),
+    );
+
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(result.current.label).toBe("Play");
+  });
+});
+
+describe("useMainAction after a failure", () => {
+  test("tries the main action again", async () => {
+    const { result, backend } = start({
+      commands: { pack_state: NOT_INSTALLED, install_start: fails(OFFLINE) },
+    });
+    await waitFor(() => expect(result.current.label).toBe("Install"));
+    act(() => result.current.run());
+    await waitFor(() =>
+      expect(result.current.outcome).toMatchObject({ retry: "action" }),
+    );
+    backend.answer("install_start", NOTHING_REPLACED);
+    backend.answer("pack_state", UP_TO_DATE);
+
+    act(() => result.current.retry());
+
+    expect(result.current.outcome).toBeNull();
+    await waitFor(() => expect(result.current.label).toBe("Play"));
+    expect(backend.argsOf("install_start")).toHaveLength(2);
+  });
+
+  test("tries the release that was picked again", async () => {
+    const { result, backend } = start({
+      commands: { pack_state: UP_TO_DATE, install_release: fails(OFFLINE) },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+    const asked = backend.argsOf("pack_state").length;
+    act(() => result.current.install("1.3.3"));
+    await waitFor(() =>
+      expect(result.current.outcome).toMatchObject({
+        message: "Offline.",
+        retry: "release",
+      }),
+    );
+    expect(result.current.busy).toBe(false);
+    expect(backend.argsOf("pack_state")).toHaveLength(asked + 1);
+    backend.answer("install_release", NOTHING_REPLACED);
+
+    act(() => result.current.retry());
+
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(result.current.outcome).toBeNull();
+    expect(
+      backend.argsOf("install_release").map((args) => args.version),
+    ).toEqual(["1.3.3", "1.3.3"]);
+  });
+
+  test("tries the repair again", async () => {
+    const { result, backend } = start({
+      commands: { pack_state: UP_TO_DATE, install_repair: fails(OFFLINE) },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+    const asked = backend.argsOf("pack_state").length;
+    act(() => result.current.repair());
+    await waitFor(() =>
+      expect(result.current.outcome).toMatchObject({ retry: "repair" }),
+    );
+    expect(backend.argsOf("pack_state")).toHaveLength(asked);
+    backend.answer("install_repair", NOTHING_REPLACED);
+
+    act(() => result.current.retry());
+
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(result.current.outcome).toBeNull();
+    expect(backend.argsOf("install_repair")).toHaveLength(2);
+  });
+
+  test("tries a removal that stopped half way again", async () => {
+    const { result, backend, onGone } = start({
+      commands: {
+        pack_state: UP_TO_DATE,
+        pack_remove: fails({ kind: "remove", message: "A file is in use." }),
+      },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+    act(() => result.current.remove());
+    await waitFor(() =>
+      expect(result.current.outcome).toMatchObject({ retry: "remove" }),
+    );
+    expect(onGone).not.toHaveBeenCalled();
+    backend.answer("pack_remove", null);
+
+    act(() => result.current.retry());
+
+    await waitFor(() => expect(onGone).toHaveBeenCalledWith("pack"));
+    expect(backend.argsOf("pack_remove")).toHaveLength(2);
+    await waitFor(() => expect(result.current.removals).toBe(2));
+  });
+
+  test("checks the instance again after a removal that did not start", async () => {
+    const { result, backend } = start({
+      commands: {
+        pack_state: UP_TO_DATE,
+        pack_remove: fails({ kind: "game-running", message: "Still open." }),
+      },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+    act(() => result.current.remove());
+    await waitFor(() =>
+      expect(result.current.outcome).toMatchObject({
+        message: "Still open.",
+        retry: "check",
+      }),
+    );
+    const asked = backend.argsOf("pack_state").length;
+
+    act(() => result.current.retry());
+
+    expect(result.current.outcome).toBeNull();
+    await waitFor(() =>
+      expect(backend.argsOf("pack_state").length).toBeGreaterThan(asked),
+    );
+    expect(backend.argsOf("pack_remove")).toHaveLength(1);
+  });
+
+  test("checks an instance that could not be read again", async () => {
+    const { result, backend } = start({
+      commands: { pack_state: fails(OFFLINE) },
+    });
+    await waitFor(() =>
+      expect(result.current.outcome).toMatchObject({ retry: "check" }),
+    );
+    expect(result.current.checked).toBe(false);
+    backend.answer("pack_state", UP_TO_DATE);
+
+    act(() => result.current.retry());
+
+    expect(result.current.outcome).toBeNull();
+    await waitFor(() => expect(result.current.checked).toBe(true));
+    expect(result.current.label).toBe("Play");
+  });
+
+  test("starts what a failed hook stopped again, in the same world", async () => {
+    const game = deferred<GameExit>();
+    const failure: HookFailure = {
+      hook: "pre-launch",
+      problem: "Exit 1",
+      output: "",
+    };
+    const hooked: GameFailure = { kind: "hook", message: "x", hook: failure };
+    const { result, backend } = start({
+      commands: {
+        pack_state: UP_TO_DATE,
+        install_start: NOTHING_REPLACED,
+        game_start: fails(hooked),
+      },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+    act(() => result.current.playWorld("New World"));
+    await waitFor(() =>
+      expect(result.current.outcome).toEqual({ kind: "hook", failure }),
+    );
+    expect(result.current.label).toBe("Play");
+    backend.answer("game_start", () => game.promise);
+
+    act(() => result.current.retry());
+
+    await waitFor(() => expect(result.current.label).toBe("Stop"));
+    expect(backend.argsOf("game_start").map((args) => args.world)).toEqual([
+      "New World",
+      "New World",
+    ]);
+    await act(async () => game.resolve(CLEAN_EXIT));
+  });
+
+  test("leaves nothing to try again after a crash", async () => {
+    const crashed: GameExit = {
+      ...CLEAN_EXIT,
+      end: { kind: "crashed", code: 1, cause: null },
+    };
+    const { result, backend } = start({
+      commands: {
+        pack_state: UP_TO_DATE,
+        install_start: NOTHING_REPLACED,
+        game_start: crashed,
+      },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+    act(() => result.current.run());
+    await waitFor(() =>
+      expect(result.current.outcome).toMatchObject({ kind: "crashed" }),
+    );
+
+    act(() => result.current.retry());
+    await calm();
+
+    expect(backend.argsOf("game_start")).toHaveLength(1);
+    expect(result.current.outcome).toMatchObject({ kind: "crashed" });
+  });
+
+  test("hands a session that ran out to the sign-in and shows no failure", async () => {
+    const { result, onRefused } = start({
+      commands: {
+        pack_state: NOT_INSTALLED,
+        install_start: fails({ kind: "signed-out", message: "Sign in again." }),
+      },
+    });
+    await waitFor(() => expect(result.current.label).toBe("Install"));
+
+    act(() => result.current.run());
+
+    await waitFor(() =>
+      expect(onRefused).toHaveBeenCalledWith({
+        kind: "session-expired",
+        message: "Sign in again.",
+      }),
+    );
+    await waitFor(() => expect(result.current.label).toBe("Install"));
+    expect(result.current.outcome).toBeNull();
+  });
+
+  test("joins a game that turns out to run already", async () => {
+    const { result } = start({
+      commands: {
+        pack_state: UP_TO_DATE,
+        install_start: NOTHING_REPLACED,
+        game_start: fails({ kind: "already-running", message: "x" }),
+        game_running: "pack",
+      },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+
+    act(() => result.current.run());
+
+    await waitFor(() => expect(result.current.label).toBe("Stop"));
+    expect(result.current.outcome).toBeNull();
+    await act(() => emit("game-running", null));
+    expect(result.current.label).toBe("Play");
   });
 });

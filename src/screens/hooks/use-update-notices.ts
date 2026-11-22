@@ -3,6 +3,7 @@ import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { setWantedNotices, wantedNotices } from "@/lib/notices";
 import type { LauncherValues } from "@/lib/settings";
 import { showFailure, showUpdate } from "@/lib/toasts";
+import { failureOf, offerOf } from "@/lib/update";
 
 interface UpdateNoticesInput {
   stored: LauncherValues | null;
@@ -25,11 +26,11 @@ export function useUpdateNotices(input: UpdateNoticesInput): void {
   const { stored, launcher, instance, modpack, packUpdate } = input;
   const { contentUpdates, onContents } = input;
   const ready = stored !== null && !launcher.holding;
-  const offer = launcher.required ? null : launcher.available;
+  const offer = stored === null ? null : offerOf(launcher);
   const version = offer?.version ?? null;
-  const offered = offer !== null && !offer.installing && offer.error === null;
+  const offered = offer?.state.status === "offered";
   const manual = offer?.manual ?? false;
-  const failure = offer?.error ?? null;
+  const failure = failureOf(offer);
 
   useEffect(() => {
     latest.current = input;
@@ -40,7 +41,7 @@ export function useUpdateNotices(input: UpdateNoticesInput): void {
   }, [stored]);
 
   useEffect(() => {
-    if (!ready || !offered || version === null) return;
+    if (!offered || version === null) return;
     showUpdate({
       key: `launcher:${version}`,
       title: "Launcher update available",
@@ -51,15 +52,15 @@ export function useUpdateNotices(input: UpdateNoticesInput): void {
         onClick: () => latest.current.launcher.install(),
       },
     });
-  }, [ready, offered, version, manual]);
+  }, [offered, version, manual]);
 
   useEffect(() => {
-    if (!ready || failure === null) return;
+    if (failure === null) return;
     showFailure(failure, {
       label: "Download",
       onClick: () => latest.current.launcher.download(),
     });
-  }, [ready, failure]);
+  }, [failure]);
 
   useEffect(() => {
     if (!ready || packUpdate === null) return;

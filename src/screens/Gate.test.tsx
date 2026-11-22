@@ -1,9 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
-import type {
-  AvailableUpdate,
-  LauncherUpdate,
-} from "@/hooks/use-launcher-update";
+import type { LauncherUpdate } from "@/hooks/use-launcher-update";
+import type { AvailableUpdate } from "@/lib/update";
 import { renderWith } from "@/test/render";
 import { Gate } from "./Gate";
 
@@ -11,9 +9,7 @@ const OFFER: AvailableUpdate = {
   version: "0.5.1",
   downloadUrl: "https://maven.example/launcher.exe",
   manual: false,
-  installing: false,
-  progress: null,
-  error: null,
+  state: { status: "offered" },
 };
 
 function updateWith(change: Partial<LauncherUpdate> = {}): LauncherUpdate {
@@ -70,16 +66,16 @@ describe("Gate", () => {
   });
 
   test("shows an update that is installing as a disabled Updating", () => {
-    renderGate(updateWith({ available: { ...OFFER, installing: true } }), true);
+    const state = { status: "installing", progress: null } as const;
+    renderGate(updateWith({ available: { ...OFFER, state } }), true);
 
     const button = screen.getByRole("button", { name: "Updating" });
     expect(button).toHaveProperty("disabled", true);
   });
 
   test("reads a failed update out as an alert", () => {
-    renderGate(
-      updateWith({ available: { ...OFFER, error: "No space left." } }),
-    );
+    const state = { status: "failed", error: "No space left." } as const;
+    renderGate(updateWith({ available: { ...OFFER, state } }));
 
     expect(screen.getByRole("alert").textContent).toBe("No space left.");
   });
