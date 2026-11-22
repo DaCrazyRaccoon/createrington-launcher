@@ -407,8 +407,8 @@ export function useMainAction(
       if (exit.backups) report(exit.backups);
       if (!isStillOpen()) return;
       setActivity(IDLE);
-      if (exit.crashed) {
-        setOutcome({ kind: "crashed", code: exit.code, cause: exit.cause });
+      if (exit.end.kind === "crashed") {
+        setOutcome(exit.end);
       } else if (exit.postExit) {
         setOutcome({ kind: "hook", failure: exit.postExit });
       }

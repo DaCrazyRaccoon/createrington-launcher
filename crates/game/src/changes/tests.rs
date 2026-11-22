@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use launcher_testing::Scratch;
 
 use launcher_api::ReleaseLevel;
@@ -6,11 +8,16 @@ use super::*;
 use crate::{
     error::GameFailureKind,
     game_window::WhilePlaying,
-    jvm_settings::JavaSetting,
+    java::JavaProblem,
+    jvm_settings::{JavaSetting, OtherJava},
     notices::LauncherUpdates,
+    overridable::Own,
+    overrides::PickedJava,
     preferences::{ReduceMotion, StartPage, Theme},
     sources::ContentSite,
-    testing::{instance_in, other_instance_in, settings_in},
+    testing::{
+        fake_java, fake_java_info, instance_in, other_instance_in, profile_asking_for, settings_in,
+    },
 };
 
 const NO_CONTEXT: JvmContext<'static> = JvmContext {
@@ -514,7 +521,10 @@ async fn a_refused_launcher_change_stores_none_of_the_others() {
         matches!(environment, Err(SettingsError::Environment(_))),
         "{environment:?}"
     );
-    assert!(matches!(java, Err(SettingsError::Java(_))), "{java:?}");
+    assert!(
+        matches!(java, Err(SettingsError::JavaRefused(JavaProblem::Missing))),
+        "{java:?}"
+    );
     assert!(
         matches!(size, Err(SettingsError::WindowSize(_))),
         "{size:?}"
@@ -879,9 +889,126 @@ async fn a_refused_change_stores_none_of_the_others() {
         matches!(environment, Err(SettingsError::Environment(_))),
         "{environment:?}"
     );
-    assert!(matches!(java, Err(SettingsError::Java(_))), "{java:?}");
+    assert!(
+        matches!(java, Err(SettingsError::JavaRefused(JavaProblem::Missing))),
+        "{java:?}"
+    );
     assert!(!instance_file.exists());
     assert!(!settings.content_management(&instance).await);
+}
+
+fn picked_java(path: &Path) -> OptionsChange {
+    OptionsChange {
+        java: Some(Choice::Custom {
+            value: path.to_owned(),
+        }),
+        ..OptionsChange::default()
+    }
+}
+
+#[tokio::test]
+async fn a_java_that_answers_is_kept_for_the_instance_and_shown_as_what_it_is() {
+    let dir = Scratch::new("save-options-java");
+    let settings = settings_in(&dir);
+    let instance = instance_in(&dir).await;
+    let other = other_instance_in(&dir).await;
+    let profile = profile_asking_for(21);
+    let path = fake_java(&dir, "21.0.8");
+    let java = fake_java_info(&path, "21.0.8", 21);
+    let context = JvmContext {
+        profile: Some(&profile),
+        others: &[],
+    };
+
+    let saved = settings
+        .save_options(&instance, context, picked_java(&path))
+        .await
+        .unwrap();
+
+    let shown = JavaSetting::Own {
+        path: java.path.clone(),
+        java: Some(java.clone()),
+        problem: None,
+    };
+    assert_eq!(saved.jvm.java, shown);
+    assert_eq!(settings.options(&instance, context).await.jvm.java, shown);
+    let offered = JvmContext {
+        profile: Some(&profile),
+        others: std::slice::from_ref(&instance),
+    };
+    assert_eq!(
+        settings.jvm(&other, offered).await.other_javas,
+        vec![OtherJava {
+            path: java.path.clone(),
+            instance: instance.name.clone(),
+            java: Some(java.clone()),
+        }]
+    );
+    let picked = PickedJava {
+        path: java.path.clone(),
+        java: Some(java),
+    };
+    assert_eq!(
+        settings.overrides(&[instance.clone(), other]).await.java,
+        vec![Own {
+            instance,
+            value: picked
+        }]
+    );
+}
+
+#[tokio::test]
+async fn a_java_too_old_for_the_game_is_refused_and_one_kept_before_the_game_was_known_says_so() {
+    let dir = Scratch::new("save-options-old-java");
+    let settings = settings_in(&dir);
+    let instance = instance_in(&dir).await;
+    let instance_file = instance.folder().join("launcher.json");
+    let profile = profile_asking_for(21);
+    let path = fake_java(&dir, "17.0.15");
+    let java = fake_java_info(&path, "17.0.15", 17);
+    let context = JvmContext {
+        profile: Some(&profile),
+        others: &[],
+    };
+
+    let refused = settings
+        .save_options(&instance, context, picked_java(&path))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "Java 17.0.15 is too old for this version of Minecraft, which asks for Java 21."
+    );
+    let too_old = JavaProblem::TooOld {
+        java: java.clone(),
+        needed: 21,
+    };
+    assert!(
+        matches!(&refused, SettingsError::JavaRefused(problem) if *problem == too_old),
+        "{refused:?}"
+    );
+    assert!(!instance_file.exists());
+
+    let kept = settings
+        .save_options(&instance, NO_CONTEXT, picked_java(&path))
+        .await
+        .unwrap();
+    assert_eq!(
+        kept.jvm.java,
+        JavaSetting::Own {
+            path: java.path.clone(),
+            java: Some(java.clone()),
+            problem: None,
+        }
+    );
+    assert_eq!(
+        settings.jvm(&instance, context).await.java,
+        JavaSetting::Own {
+            path: java.path.clone(),
+            java: Some(java),
+            problem: Some(too_old.to_string()),
+        }
+    );
 }
 
 #[test]

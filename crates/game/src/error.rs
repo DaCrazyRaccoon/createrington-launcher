@@ -8,6 +8,7 @@ use serde::Serialize;
 use crate::{
     game_window::WindowSizeRefused,
     hooks::{Hook, HookFailure, HookRefused},
+    java::JavaProblem,
     jvm::{EnvironmentRefused, FlagRefused},
     share::ShareError,
     sources::SitesHidden,
@@ -41,9 +42,12 @@ pub enum GameError {
 /// Why a setting was refused, was not stored or cannot be used. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
-    /// A picked Java cannot start the game. The text says why.
-    #[error("{0}")]
-    Java(String),
+    /// The program the player picks as the Java cannot start the game, so it is not kept.
+    #[error("{}", pick_text_of(.0))]
+    JavaRefused(JavaProblem),
+    /// The Java kept for the instance cannot start its game.
+    #[error("{}", launch_text_of(.0))]
+    JavaUnusable(JavaProblem),
     #[error(transparent)]
     Flag(#[from] FlagRefused),
     #[error(transparent)]
@@ -58,6 +62,22 @@ pub enum SettingsError {
     Save(#[source] io::Error),
     #[error("Could not read the stored settings, so nothing was changed.")]
     Unreadable(#[source] io::Error),
+}
+
+fn pick_text_of(problem: &JavaProblem) -> String {
+    match problem.java() {
+        Some(_) => problem.to_string(),
+        None => format!("This program cannot start the game. {problem}"),
+    }
+}
+
+fn launch_text_of(problem: &JavaProblem) -> String {
+    match problem.java() {
+        Some(_) => format!("{problem} Pick another in Options."),
+        None => format!(
+            "The Java picked for this instance cannot start it. {problem} Pick another in Options."
+        ),
+    }
 }
 
 /// What a failure of a game, settings or log command is to the window, which branches on it: the command's own reasons, or the kind of the install or sign-in trouble underneath. Travels in kebab-case, `AlreadyRunning` as `already-running`.
@@ -125,7 +145,7 @@ impl GameError {
 impl SettingsError {
     pub fn kind(&self) -> GameFailureKind {
         match self {
-            Self::Java(_) => GameFailureKind::Java,
+            Self::JavaRefused(_) | Self::JavaUnusable(_) => GameFailureKind::Java,
             Self::Flag(_) => GameFailureKind::Flag,
             Self::Environment(_) => GameFailureKind::Environment,
             Self::HookRefused(refused) => match refused.hook {
@@ -211,6 +231,7 @@ mod tests {
     use launcher_auth::AuthError;
 
     use super::*;
+    use crate::java::JavaInfo;
 
     #[test]
     fn install_failure_keeps_its_own_kind_and_message() {
@@ -235,6 +256,33 @@ mod tests {
         );
         let value = serde_json::to_value(renewal).unwrap();
         assert_eq!(value["kind"], "app-unavailable");
+    }
+
+    #[test]
+    fn a_java_problem_reads_as_a_refused_pick_or_as_a_launch_that_cannot_start() {
+        let too_old = JavaProblem::TooOld {
+            java: JavaInfo::for_tests("17.0.15", 17),
+            needed: 21,
+        };
+        let texts = [
+            SettingsError::JavaRefused(JavaProblem::Missing),
+            SettingsError::JavaRefused(too_old.clone()),
+            SettingsError::JavaUnusable(JavaProblem::NotJava),
+            SettingsError::JavaUnusable(too_old),
+        ]
+        .map(|error| {
+            assert_eq!(error.kind(), GameFailureKind::Java);
+            error.to_string()
+        });
+        assert_eq!(
+            texts,
+            [
+                "This program cannot start the game. The file is not there any more.",
+                "Java 17.0.15 is too old for this version of Minecraft, which asks for Java 21.",
+                "The Java picked for this instance cannot start it. The program did not answer as Java does. Pick another in Options.",
+                "Java 17.0.15 is too old for this version of Minecraft, which asks for Java 21. Pick another in Options.",
+            ]
+        );
     }
 
     #[test]

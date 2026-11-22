@@ -28,12 +28,12 @@ pub use backups::{AutoBackupSettings, AutoBackups, BackupsKept, BackupsKeptSetti
 pub use changes::{InstanceOptions, LauncherChange, LauncherValues, OptionsChange};
 pub use crash::CrashCause;
 pub use error::{GameError, GameFailure, GameFailureKind, SettingsError};
-pub use game::{Around, Game, GameExit, Player, QuickPlay};
+pub use game::{Around, Game, GameEnd, GameExit, Player, QuickPlay};
 pub use game_window::{
     DuringGame, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeRefused,
 };
 pub use hooks::{Hook, HookFailure, HookRefused, HookSettings, LauncherHooks};
-pub use java::JavaInfo;
+pub use java::{JavaInfo, JavaProblem};
 pub use jvm::{EnvironmentRefused, FlagRefused};
 pub use jvm_settings::{JavaSetting, JvmContext, JvmSettings, LauncherJvm, OtherJava};
 pub use logs::LogsUsage;
@@ -61,10 +61,10 @@ pub(crate) mod testing {
     };
 
     use launcher_core::config::Channel;
-    use launcher_install::{Instance, Instances};
+    use launcher_install::{Instance, Instances, LaunchProfile};
     pub(crate) use launcher_testing::instance_in;
 
-    use crate::{Game, Settings};
+    use crate::{Game, JavaInfo, Settings};
 
     pub(crate) fn settings_in(dir: &Path) -> Settings {
         Settings::new(dir.join("settings.json"))
@@ -120,6 +120,51 @@ pub(crate) mod testing {
         "wrap.sh",
         "#!/bin/sh\necho \"wrapped for $INST_NAME\"\n\"$@\"\nexit $?\n",
     );
+
+    #[cfg(windows)]
+    const FAKE_JAVA: (&str, &str) = (
+        "java.cmd",
+        "@echo off\r\nif \"%~1\"==\"-version\" (echo openjdk version \"JAVA_VERSION\" 1>&2 & exit /b 0)\r\necho game output\r\necho %* | findstr /C:\"sleeper\" >nul && (ping -n 3 127.0.0.1 >nul & echo awake)\r\necho %* | findstr /C:\"crasher\" >nul && exit /b 3\r\necho %* | findstr /C:\"hungry\" >nul && echo java.lang.OutOfMemoryError: Java heap space&& exit /b 1\r\nexit /b 0\r\n",
+    );
+    #[cfg(not(windows))]
+    const FAKE_JAVA: (&str, &str) = (
+        "java.sh",
+        "#!/bin/sh\nif [ \"$1\" = -version ]; then echo 'openjdk version \"JAVA_VERSION\"' >&2; exit 0; fi\necho game output\ncase \"$*\" in *sleeper*) sleep 2; echo awake;; esac\ncase \"$*\" in *crasher*) exit 3;; esac\ncase \"$*\" in *hungry*) echo \"java.lang.OutOfMemoryError: Java heap space\"; exit 1;; esac\nexit 0\n",
+    );
+    const FAKE_JAVA_VERSION: &str = "JAVA_VERSION";
+
+    /// A script in a folder of its own under `dir` that answers `-version` as the Java `version` does and else plays the game: it prints, sleeps for a player named `sleeper`, ends with code 3 for `crasher` and out of memory for `hungry`. Answers with its path.
+    pub(crate) fn fake_java(dir: &Path, version: &str) -> PathBuf {
+        let folder = dir.join(format!("java-{version}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (name, text) = FAKE_JAVA;
+        let text = text.replace(FAKE_JAVA_VERSION, version);
+        PathBuf::from(script(&folder, (name, &text)))
+    }
+
+    /// What the `fake_java` at `java` answers when it is asked what Java it is.
+    pub(crate) fn fake_java_info(java: &Path, version: &str, major: u32) -> JavaInfo {
+        JavaInfo {
+            path: java.to_string_lossy().into_owned(),
+            version: version.to_owned(),
+            major,
+            vendor: None,
+        }
+    }
+
+    /// The profile of a game that asks for the Java `java_major` and has nothing else to it.
+    pub(crate) fn profile_asking_for(java_major: u32) -> LaunchProfile {
+        LaunchProfile {
+            java: PathBuf::from("java"),
+            java_major,
+            main_class: "net.minecraft.client.main.Main".into(),
+            jvm_arguments: Vec::new(),
+            game_arguments: Vec::new(),
+            feature_arguments: Default::default(),
+            values: Default::default(),
+            natives_dir: PathBuf::from("natives"),
+        }
+    }
 
     /// A script in `dir` that prints where it ran, fails with `fail`, waits with `sleep`, leaves a process behind with `linger` and creates its second argument with `touch`. Answers with its path.
     pub(crate) fn hook_script(dir: &Path) -> String {

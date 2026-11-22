@@ -16,6 +16,7 @@ use crate::{
 
 mod command_line;
 mod diagnostics;
+mod launch;
 mod log_files;
 mod run;
 
@@ -51,31 +52,42 @@ impl From<SignedInPlayer> for Player {
     }
 }
 
+/// How the game itself ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum GameEnd {
+    /// The game ended without an error code: the player closed it.
+    Closed,
+    /// The player stopped the game through the launcher, or the launch before the game had started.
+    Stopped,
+    /// The game ended with the error code `code` or was killed, and not by the player's Stop. `cause` is why, when its output says so.
+    Crashed {
+        code: Option<i32>,
+        cause: Option<CrashCause>,
+    },
+}
+
 /// How a run of the game ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct GameExit {
-    /// The game ended with an error code or was killed, and not by the player's Stop.
-    pub crashed: bool,
-    /// The player stopped the game through the launcher.
-    pub stopped: bool,
-    pub code: Option<i32>,
-    /// Why it crashed, when its output says so.
-    pub cause: Option<CrashCause>,
-    /// The post-exit command failed. The run of the game itself is as the other fields say.
+    pub end: GameEnd,
+    /// The post-exit command failed. The run of the game itself is as `end` says.
     pub post_exit: Option<HookFailure>,
     /// The worlds played were backed up once the game had ended. `None` when none was, or when the backups are off.
     pub backups: Option<BackupsMade>,
 }
 
 impl GameExit {
+    pub fn has_crashed(&self) -> bool {
+        matches!(self.end, GameEnd::Crashed { .. })
+    }
+
     fn stopped_early() -> Self {
         Self {
-            crashed: false,
-            stopped: true,
-            code: None,
-            cause: None,
+            end: GameEnd::Stopped,
             post_exit: None,
             backups: None,
         }
@@ -158,7 +170,7 @@ impl Game {
         self.running.subscribe()
     }
 
-    /// Ends the running game when it is the one of this instance. Answers whether there was one to end; `play` then returns with `stopped`.
+    /// Ends the running game when it is the one of this instance. Answers whether there was one to end; `play` then returns with `GameEnd::Stopped`.
     pub fn stop(&self, id: &InstanceId) -> bool {
         let playing = self.playing();
         let Some(run) = playing.as_ref().filter(|run| run.id == *id) else {

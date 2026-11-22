@@ -5,14 +5,13 @@ use serde::Serialize;
 
 use crate::{
     error::SettingsError,
-    java::{self, JavaInfo},
+    java::{self, JavaInfo, JavaProblem},
     jvm,
     settings::Settings,
     stored::{InstanceSettings, LauncherSettings},
     texts::{text_in_effect, Text},
 };
 
-const JAVA_8_ONLY: u32 = 8;
 const LAUNCHERS_OWN_INSTEAD: &str =
     "The launcher's own Java starts the game instead of the one picked in Settings.";
 
@@ -114,24 +113,21 @@ impl Settings {
         picked: &Path,
         profile: Option<&LaunchProfile>,
     ) -> Result<PathBuf, SettingsError> {
-        let path = java::preferred(picked);
-        let java = self.java.probe(&path).await.map_err(|problem| {
-            SettingsError::Java(format!("This program cannot start the game. {problem}"))
-        })?;
-        match mismatch(&java, profile) {
-            Some(problem) => Err(SettingsError::Java(problem)),
-            None => Ok(path),
+        let path = java::preferred(picked).await;
+        match self.fit(&path, profile).await {
+            Ok(_) => Ok(path),
+            Err(problem) => Err(SettingsError::JavaRefused(problem)),
         }
     }
 
-    async fn fit(&self, path: &Path, profile: Option<&LaunchProfile>) -> Result<JavaInfo, String> {
-        let java = self
-            .java
-            .probe(path)
-            .await
-            .map_err(|problem| problem.to_string())?;
-        match mismatch(&java, profile) {
-            Some(problem) => Err(problem),
+    async fn fit(
+        &self,
+        path: &Path,
+        profile: Option<&LaunchProfile>,
+    ) -> Result<JavaInfo, JavaProblem> {
+        let java = self.java.probe(path).await?;
+        match profile {
+            Some(profile) => java.fitting(profile.java_major),
             None => Ok(java),
         }
     }
@@ -144,17 +140,11 @@ impl Settings {
     ) -> Result<Jvm, SettingsError> {
         let (java, info) = match (&own.java_path, &launcher.java_path) {
             (Some(path), _) => {
-                let java = self.java.probe(path).await.map_err(|problem| {
-                    SettingsError::Java(format!(
-                        "The Java picked for this instance cannot start it. {problem} Pick another in Options."
-                    ))
-                })?;
-                if let Some(problem) = mismatch(&java, Some(profile)) {
-                    return Err(SettingsError::Java(format!(
-                        "{problem} Pick another in Options."
-                    )));
-                }
-                (path.clone(), Some(java))
+                let fit = self.fit(path, Some(profile)).await;
+                (
+                    path.clone(),
+                    Some(fit.map_err(SettingsError::JavaUnusable)?),
+                )
             }
             (None, Some(path)) => match self.fit(path, Some(profile)).await {
                 Ok(java) => (path.clone(), Some(java)),
@@ -292,17 +282,14 @@ impl Settings {
     }
 
     async fn own_java(&self, path: &Path, profile: Option<&LaunchProfile>) -> JavaSetting {
-        match self.java.probe(path).await {
-            Ok(java) => JavaSetting::Own {
-                path: path.to_string_lossy().into_owned(),
-                problem: mismatch(&java, profile),
-                java: Some(java),
-            },
-            Err(problem) => JavaSetting::Own {
-                path: path.to_string_lossy().into_owned(),
-                java: None,
-                problem: Some(problem.to_string()),
-            },
+        let (java, problem) = match self.fit(path, profile).await {
+            Ok(java) => (Some(java), None),
+            Err(problem) => (problem.java().cloned(), Some(problem.to_string())),
+        };
+        JavaSetting::Own {
+            path: path.to_string_lossy().into_owned(),
+            java,
+            problem,
         }
     }
 
@@ -319,22 +306,6 @@ impl Settings {
             }
         }
     }
-}
-
-fn mismatch(java: &JavaInfo, profile: Option<&LaunchProfile>) -> Option<String> {
-    let needed = profile?.java_major;
-    if java.major < needed {
-        return Some(format!(
-            "Java {} is too old for this version of Minecraft, which asks for Java {needed}.",
-            java.version
-        ));
-    }
-    (needed == JAVA_8_ONLY && java.major != needed).then(|| {
-        format!(
-            "Java {} cannot run this version of Minecraft, which runs on Java {needed} only.",
-            java.version
-        )
-    })
 }
 
 #[cfg(test)]
@@ -386,44 +357,5 @@ mod tests {
             launcher,
             serde_json::json!({ "kind": "launcher", "java": null, "problem": null })
         );
-    }
-
-    #[test]
-    fn an_older_java_does_not_fit_and_a_newer_one_does_except_for_java_8_versions() {
-        let java = JavaInfo::for_tests("17.0.15", 17);
-        assert_eq!(mismatch(&java, None), None);
-        let mut profile = LaunchProfile {
-            java: PathBuf::from("java"),
-            java_major: 17,
-            main_class: "net.minecraft.client.main.Main".into(),
-            jvm_arguments: Vec::new(),
-            game_arguments: Vec::new(),
-            feature_arguments: Default::default(),
-            values: Default::default(),
-            natives_dir: PathBuf::from("natives"),
-        };
-        assert_eq!(mismatch(&java, Some(&profile)), None);
-        profile.java_major = 21;
-        assert_eq!(
-            mismatch(&java, Some(&profile)),
-            Some(
-                "Java 17.0.15 is too old for this version of Minecraft, which asks for Java 21."
-                    .to_owned()
-            )
-        );
-
-        let newer = JavaInfo::for_tests("21.0.8", 21);
-        profile.java_major = 17;
-        assert_eq!(mismatch(&newer, Some(&profile)), None);
-        profile.java_major = 8;
-        assert_eq!(
-            mismatch(&newer, Some(&profile)),
-            Some(
-                "Java 21.0.8 cannot run this version of Minecraft, which runs on Java 8 only."
-                    .to_owned()
-            )
-        );
-        let eight = JavaInfo::for_tests("1.8.0_461", 8);
-        assert_eq!(mismatch(&eight, Some(&profile)), None);
     }
 }

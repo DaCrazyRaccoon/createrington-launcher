@@ -71,7 +71,7 @@ impl Game {
             None => None,
         };
         let collected = Collected {
-            memory_mb: memory::total_memory_mb(),
+            memory_mb: memory::total_memory_mb().await,
             free_bytes: installers.free_space().await,
             java,
             instances: facts,

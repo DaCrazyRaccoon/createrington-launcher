@@ -91,7 +91,7 @@ impl Settings {
         memory::settings(
             launcher.memory_mb,
             own.custom_memory_mb,
-            memory::total_memory_mb(),
+            memory::total_memory_mb().await,
         )
     }
 
@@ -101,7 +101,7 @@ impl Settings {
         instance: &Instance,
         memory_mb: Option<u64>,
     ) -> Result<MemorySettings, SettingsError> {
-        let total_mb = memory::total_memory_mb();
+        let total_mb = memory::total_memory_mb().await;
         let (launcher, own) = self
             .change_own(instance, |launcher, own| {
                 own.custom_memory_mb =

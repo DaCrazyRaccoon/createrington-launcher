@@ -38,7 +38,7 @@ pub struct Overrides {
 impl Settings {
     /// Reads the settings of every one of `instances` for the ones that do not take the launcher's value, in the order given.
     pub async fn overrides(&self, instances: &[Instance]) -> Overrides {
-        let total_mb = memory::total_memory_mb();
+        let total_mb = memory::total_memory_mb().await;
         let mut overrides = Overrides::default();
         for instance in instances {
             let own = self.read_own(instance).await;

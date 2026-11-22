@@ -7,13 +7,16 @@ use std::{
 
 use serde::Serialize;
 use tokio::{process::Command, sync::Mutex};
+#[cfg(windows)]
+use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+
+use crate::hooks::spawn;
 
 const PROBE_WAIT: Duration = Duration::from_secs(15);
 const VERSION: &str = "-version";
 const RELEASE_FILE: &str = "release";
 const IMPLEMENTOR_KEY: &str = "IMPLEMENTOR=";
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const JAVA_8_ONLY: u32 = 8;
 
 /// A Java executable as it answered `java -version`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -29,6 +32,17 @@ pub struct JavaInfo {
 }
 
 impl JavaInfo {
+    /// This Java when it can run a game that asks for the major version `needed`: no older one, and for a game of Java 8 that one alone.
+    pub(crate) fn fitting(self, needed: u32) -> Result<Self, JavaProblem> {
+        if self.major < needed {
+            return Err(JavaProblem::TooOld { java: self, needed });
+        }
+        match needed == JAVA_8_ONLY && self.major != needed {
+            true => Err(JavaProblem::Java8Only { java: self }),
+            false => Ok(self),
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn for_tests(version: &str, major: u32) -> Self {
         Self {
@@ -42,13 +56,35 @@ impl JavaInfo {
 
 /// Why a program cannot be the game's Java. The text is what the player reads.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub(crate) enum JavaProblem {
+pub enum JavaProblem {
     #[error("The file is not there any more.")]
     Missing,
     #[error("Could not run the program.")]
     Unrunnable,
     #[error("The program did not answer as Java does.")]
     NotJava,
+    /// The Java answered and is older than the major version the game asks for.
+    #[error(
+        "Java {} is too old for this version of Minecraft, which asks for Java {needed}.",
+        .java.version
+    )]
+    TooOld { java: JavaInfo, needed: u32 },
+    /// The Java answered and is a later one than Java 8, the only one the game runs on.
+    #[error(
+        "Java {} cannot run this version of Minecraft, which runs on Java 8 only.",
+        .java.version
+    )]
+    Java8Only { java: JavaInfo },
+}
+
+impl JavaProblem {
+    /// The Java that answered, when the problem is that it does not fit the game.
+    pub fn java(&self) -> Option<&JavaInfo> {
+        match self {
+            Self::Missing | Self::Unrunnable | Self::NotJava => None,
+            Self::TooOld { java, .. } | Self::Java8Only { java } => Some(java),
+        }
+    }
 }
 
 struct Probed {
@@ -97,7 +133,8 @@ async fn run(path: &Path) -> Result<JavaInfo, JavaProblem> {
         .stderr(Stdio::piped());
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
-    let output = match tokio::time::timeout(PROBE_WAIT, command.output()).await {
+    let answer = async { spawn(&mut command).await?.wait_with_output().await };
+    let output = match tokio::time::timeout(PROBE_WAIT, answer).await {
         Ok(Ok(output)) => output,
         Ok(Err(error)) => {
             log::warn!(
@@ -155,7 +192,7 @@ async fn vendor_of(executable: &Path) -> Option<String> {
 }
 
 /// The executable to run the game with when `picked` is a Java: on Windows the `javaw` next to a picked `java`, which opens no console window.
-pub(crate) fn preferred(picked: &Path) -> PathBuf {
+pub(crate) async fn preferred(picked: &Path) -> PathBuf {
     if !cfg!(windows) {
         return picked.to_owned();
     }
@@ -166,7 +203,8 @@ pub(crate) fn preferred(picked: &Path) -> PathBuf {
         return picked.to_owned();
     }
     let windowless = picked.with_file_name("javaw.exe");
-    match windowless.is_file() {
+    let found = tokio::fs::metadata(&windowless).await;
+    match found.is_ok_and(|found| found.is_file()) {
         true => windowless,
         false => picked.to_owned(),
     }
@@ -213,6 +251,31 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_older_java_does_not_fit_and_a_newer_one_does_except_for_java_8_versions() {
+        let java = JavaInfo::for_tests("17.0.15", 17);
+        assert_eq!(java.clone().fitting(17), Ok(java.clone()));
+        let too_old = java.clone().fitting(21).unwrap_err();
+        assert_eq!(too_old.java(), Some(&java));
+        assert_eq!(
+            too_old.to_string(),
+            "Java 17.0.15 is too old for this version of Minecraft, which asks for Java 21."
+        );
+        assert_eq!(too_old, JavaProblem::TooOld { java, needed: 21 });
+
+        let newer = JavaInfo::for_tests("21.0.8", 21);
+        assert_eq!(newer.clone().fitting(17), Ok(newer.clone()));
+        let not_eight = newer.clone().fitting(8).unwrap_err();
+        assert_eq!(
+            not_eight.to_string(),
+            "Java 21.0.8 cannot run this version of Minecraft, which runs on Java 8 only."
+        );
+        assert_eq!(not_eight, JavaProblem::Java8Only { java: newer });
+        let eight = JavaInfo::for_tests("1.8.0_461", 8);
+        assert_eq!(eight.clone().fitting(8), Ok(eight));
+        assert_eq!(JavaProblem::Missing.java(), None);
+    }
+
     #[tokio::test]
     async fn program_that_is_not_java_is_told_apart_from_one_that_is_missing() {
         let probe = JavaProbe::default();
@@ -230,15 +293,15 @@ mod tests {
     }
 
     #[cfg(windows)]
-    #[test]
-    fn picked_java_exe_becomes_the_javaw_next_to_it() {
+    #[tokio::test]
+    async fn picked_java_exe_becomes_the_javaw_next_to_it() {
         let dir = Scratch::new("java-preferred");
         let java = dir.join("java.exe");
         std::fs::write(&java, "").unwrap();
-        assert_eq!(preferred(&java), java);
+        assert_eq!(preferred(&java).await, java);
         let javaw = dir.join("javaw.exe");
         std::fs::write(&javaw, "").unwrap();
-        assert_eq!(preferred(&java), javaw);
-        assert_eq!(preferred(&javaw), javaw);
+        assert_eq!(preferred(&java).await, javaw);
+        assert_eq!(preferred(&javaw).await, javaw);
     }
 }
