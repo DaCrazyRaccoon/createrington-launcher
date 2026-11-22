@@ -8,7 +8,7 @@ use crate::{
     testing::{has_part_files, instance_in, other_instance_in, settings_in},
 };
 
-async fn set_launcher_memory(settings: &Settings, memory_mb: u64) -> Result<(), GameError> {
+async fn set_launcher_memory(settings: &Settings, memory_mb: u64) -> Result<(), SettingsError> {
     settings
         .save_launcher_settings(LauncherChange {
             memory_mb: Some(memory_mb),
@@ -158,7 +158,7 @@ async fn a_setting_is_not_stored_over_settings_that_cannot_be_read() {
 
     for outcome in refused {
         assert!(
-            matches!(outcome, Err(GameError::UnreadableSettings(_))),
+            matches!(outcome, Err(SettingsError::Unreadable(_))),
             "{outcome:?}"
         );
     }
@@ -203,8 +203,8 @@ async fn a_setting_is_not_stored_over_settings_another_program_holds() {
     let refused = settings.save_launcher_settings(presence_off()).await;
     let refused_too = settings.set_custom_memory(&instance, Some(2048)).await;
 
-    assert!(matches!(refused, Err(GameError::UnreadableSettings(_))));
-    assert!(matches!(refused_too, Err(GameError::UnreadableSettings(_))));
+    assert!(matches!(refused, Err(SettingsError::Unreadable(_))));
+    assert!(matches!(refused_too, Err(SettingsError::Unreadable(_))));
     drop(held);
     assert_eq!(std::fs::read(&launcher_file).unwrap(), stored);
     assert!(!instance.folder().join("launcher.json").exists());

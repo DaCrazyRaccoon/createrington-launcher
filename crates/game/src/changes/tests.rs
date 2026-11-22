@@ -423,7 +423,7 @@ async fn an_instance_takes_the_launchers_window_unless_it_has_its_own() {
         )
         .await;
     assert!(
-        matches!(refused, Err(GameError::WindowSize(_))),
+        matches!(refused, Err(SettingsError::WindowSize(_))),
         "{refused:?}"
     );
     assert!(
@@ -509,13 +509,16 @@ async fn a_refused_launcher_change_stores_none_of_the_others() {
         })
         .await;
 
-    assert!(matches!(flags, Err(GameError::Flag(_))), "{flags:?}");
+    assert!(matches!(flags, Err(SettingsError::Flag(_))), "{flags:?}");
     assert!(
-        matches!(environment, Err(GameError::Environment(_))),
+        matches!(environment, Err(SettingsError::Environment(_))),
         "{environment:?}"
     );
-    assert!(matches!(java, Err(GameError::Java(_))), "{java:?}");
-    assert!(matches!(size, Err(GameError::WindowSize(_))), "{size:?}");
+    assert!(matches!(java, Err(SettingsError::Java(_))), "{java:?}");
+    assert!(
+        matches!(size, Err(SettingsError::WindowSize(_))),
+        "{size:?}"
+    );
     assert!(!settings_file.exists());
     assert!(
         settings
@@ -871,12 +874,12 @@ async fn a_refused_change_stores_none_of_the_others() {
         )
         .await;
 
-    assert!(matches!(flags, Err(GameError::Flag(_))), "{flags:?}");
+    assert!(matches!(flags, Err(SettingsError::Flag(_))), "{flags:?}");
     assert!(
-        matches!(environment, Err(GameError::Environment(_))),
+        matches!(environment, Err(SettingsError::Environment(_))),
         "{environment:?}"
     );
-    assert!(matches!(java, Err(GameError::Java(_))), "{java:?}");
+    assert!(matches!(java, Err(SettingsError::Java(_))), "{java:?}");
     assert!(!instance_file.exists());
     assert!(!settings.content_management(&instance).await);
 }

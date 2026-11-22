@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::{
     backups::AutoBackups,
-    error::GameError,
+    error::SettingsError,
     game_window::DuringGame,
     java::JavaProbe,
     memory::{self, MemorySettings},
@@ -76,7 +76,7 @@ impl Settings {
     }
 
     /// Stores what the window shows now, for the next start. The window stores this by itself, so settings that hold nothing valid are refused like ones that cannot be read, and stay where they are.
-    pub async fn set_last_view(&self, view: LastView) -> Result<(), GameError> {
+    pub async fn set_last_view(&self, view: LastView) -> Result<(), SettingsError> {
         self.change_launcher(Write::Unasked, |launcher| {
             launcher.last_view = view;
             Ok(())
@@ -100,7 +100,7 @@ impl Settings {
         &self,
         instance: &Instance,
         memory_mb: Option<u64>,
-    ) -> Result<MemorySettings, GameError> {
+    ) -> Result<MemorySettings, SettingsError> {
         let total_mb = memory::total_memory_mb();
         let (launcher, own) = self
             .change_own(instance, |launcher, own| {
@@ -168,7 +168,7 @@ impl Settings {
                     });
                     noting.await.map(drop)
                 }
-                Err(error) => Err(GameError::UnreadableSettings(error)),
+                Err(error) => Err(SettingsError::Unreadable(error)),
             }
         };
         if let Err(error) = noted {
@@ -253,12 +253,12 @@ impl Settings {
     pub(crate) async fn change_launcher(
         &self,
         write: Write,
-        change: impl FnOnce(&mut LauncherSettings) -> Result<(), GameError>,
-    ) -> Result<LauncherSettings, GameError> {
+        change: impl FnOnce(&mut LauncherSettings) -> Result<(), SettingsError>,
+    ) -> Result<LauncherSettings, SettingsError> {
         let _saving = self.saving.lock().await;
         let before = stored::load_for(write, &self.path)
             .await
-            .map_err(GameError::UnreadableSettings)?;
+            .map_err(SettingsError::Unreadable)?;
         changed(&self.path, before, change).await
     }
 
@@ -273,11 +273,11 @@ impl Settings {
     }
 
     /// Removes the file of the launcher's settings, so the defaults serve.
-    pub(crate) async fn forget_launcher(&self) -> Result<(), GameError> {
+    pub(crate) async fn forget_launcher(&self) -> Result<(), SettingsError> {
         let _saving = self.saving.lock().await;
         stored::remove(&self.path)
             .await
-            .map_err(GameError::Settings)
+            .map_err(SettingsError::Save)
     }
 
     /// Lets `change` at the settings of this instance, for a change the player asked for, and stores them when they are no longer what the file holds. `change` sees the launcher's settings and cannot change them. Answers with both as they are stored now.
@@ -285,15 +285,15 @@ impl Settings {
         &self,
         instance: &Instance,
         change: impl FnOnce(&LauncherSettings, &mut InstanceSettings),
-    ) -> Result<(LauncherSettings, InstanceSettings), GameError> {
+    ) -> Result<(LauncherSettings, InstanceSettings), SettingsError> {
         let path = settings_of(instance);
         let _saving = self.saving.lock().await;
         let before = stored::load_for(Write::Asked, &path)
             .await
-            .map_err(GameError::UnreadableSettings)?;
+            .map_err(SettingsError::Unreadable)?;
         let launcher: LauncherSettings = stored::load_for(Write::Asked, &self.path)
             .await
-            .map_err(GameError::UnreadableSettings)?;
+            .map_err(SettingsError::Unreadable)?;
         let own = changed(&path, before, |own| {
             change(&launcher, own);
             Ok(())
@@ -306,14 +306,14 @@ impl Settings {
 async fn changed<S: Stored>(
     path: &Path,
     before: S,
-    change: impl FnOnce(&mut S) -> Result<(), GameError>,
-) -> Result<S, GameError> {
+    change: impl FnOnce(&mut S) -> Result<(), SettingsError>,
+) -> Result<S, SettingsError> {
     let mut settings = before.clone();
     change(&mut settings)?;
     if settings != before {
         stored::store(path, &settings)
             .await
-            .map_err(GameError::Settings)?;
+            .map_err(SettingsError::Save)?;
     }
     Ok(settings)
 }

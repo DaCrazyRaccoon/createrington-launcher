@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     backups::{AutoBackupSettings, BackupsKept, BackupsKeptSetting},
-    error::GameError,
+    error::SettingsError,
     game_window::{GameWindowSettings, WindowSize, WindowSizeRefused},
     hooks::{HookSettings, LauncherHooks},
     jvm_settings::{JvmContext, JvmSettings, LauncherJvm},
@@ -171,7 +171,7 @@ impl Settings {
     }
 
     /// Forgets every launcher setting: the file goes, so the defaults serve from now on. Answers with them. The settings of the instances stay, and so does everything outside the file: accounts and keys.
-    pub async fn reset_launcher_settings(&self) -> Result<LauncherValues, GameError> {
+    pub async fn reset_launcher_settings(&self) -> Result<LauncherValues, SettingsError> {
         self.forget_launcher().await?;
         Ok(self
             .launcher_values(&LauncherSettings::default(), memory::total_memory_mb())
@@ -222,7 +222,7 @@ impl Settings {
         &self,
         choice: Option<&Choice<PathBuf>>,
         profile: Option<&LaunchProfile>,
-    ) -> Result<Option<Option<PathBuf>>, GameError> {
+    ) -> Result<Option<Option<PathBuf>>, SettingsError> {
         Ok(match choice {
             None => None,
             Some(Choice::Launcher) => Some(None),
@@ -234,7 +234,7 @@ impl Settings {
     pub async fn save_launcher_settings(
         &self,
         change: LauncherChange,
-    ) -> Result<LauncherValues, GameError> {
+    ) -> Result<LauncherValues, SettingsError> {
         let java_path = self.java_to_store(change.java.as_ref(), None).await?;
         change.texts.check()?;
         change.window_size.map(checked).transpose()?;
@@ -259,7 +259,7 @@ impl Settings {
         instance: &Instance,
         context: JvmContext<'_>,
         change: OptionsChange,
-    ) -> Result<InstanceOptions, GameError> {
+    ) -> Result<InstanceOptions, SettingsError> {
         let java_path = self
             .java_to_store(change.java.as_ref(), context.profile)
             .await?;

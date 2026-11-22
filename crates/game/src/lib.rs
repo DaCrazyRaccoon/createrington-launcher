@@ -26,7 +26,7 @@ mod window;
 pub use backups::{AutoBackupSettings, AutoBackups, BackupsKept, BackupsKeptSetting, BackupsMade};
 pub use changes::{InstanceOptions, LauncherChange, LauncherValues, OptionsChange};
 pub use crash::CrashCause;
-pub use error::{GameError, GameFailure, GameFailureKind};
+pub use error::{GameError, GameFailure, GameFailureKind, SettingsError};
 pub use game::{Around, Game, GameExit, Player, QuickPlay};
 pub use game_window::{
     DuringGame, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeRefused,

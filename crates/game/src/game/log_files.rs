@@ -14,9 +14,8 @@ use tokio::{
 
 use super::Game;
 use crate::{
-    error::GameError,
     logs::{self, LogsUsage, OldLogs},
-    share::LogShare,
+    share::{LogShare, ShareError},
 };
 
 const LOG_PREFIX: &str = "game-";
@@ -31,13 +30,13 @@ impl Game {
         &self,
         instance: &Instance,
         share: &LogShare,
-    ) -> Result<String, GameError> {
-        Ok(share.share(&self.log_of(instance)).await?)
+    ) -> Result<String, ShareError> {
+        share.share(&self.log_of(instance)).await
     }
 
     /// Uploads the launcher's own log, as `share_log` does a game's, and answers with the address it can be read at.
-    pub async fn share_launcher_log(&self, share: &LogShare) -> Result<String, GameError> {
-        Ok(share.share(&self.logs.join(LAUNCHER_LOG)).await?)
+    pub async fn share_launcher_log(&self, share: &LogShare) -> Result<String, ShareError> {
+        share.share(&self.logs.join(LAUNCHER_LOG)).await
     }
 
     /// Deletes the output the game of this instance left behind. For an instance that is gone.

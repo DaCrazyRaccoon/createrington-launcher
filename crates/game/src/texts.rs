@@ -1,7 +1,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::{
-    error::GameError,
+    error::SettingsError,
     hooks::{self, Hook},
     jvm,
     overridable::in_effect,
@@ -35,7 +35,7 @@ impl Text {
     ];
 
     /// Refuses text that a game could not be started with, so what is stored is always usable.
-    pub(crate) fn check(self, typed: &str) -> Result<(), GameError> {
+    pub(crate) fn check(self, typed: &str) -> Result<(), SettingsError> {
         match self {
             Self::Flags => jvm::check_flags(&jvm::split_flags(typed)?)?,
             Self::Environment => drop(jvm::split_environment(typed)?),
@@ -236,7 +236,7 @@ struct Told<'a> {
 
 impl TextsChange {
     /// Refuses the change when one of its texts could not start a game.
-    pub(crate) fn check(&self) -> Result<(), GameError> {
+    pub(crate) fn check(&self) -> Result<(), SettingsError> {
         for which in Text::ALL {
             if let Some(typed) = self.told(which).text {
                 which.check(typed)?;
@@ -360,21 +360,21 @@ mod tests {
                 environment: Some("not a pair".into()),
                 ..TextsChange::default()
             }),
-            GameError::Flag(_)
+            SettingsError::Flag(_)
         ));
         assert!(matches!(
             refused(TextsChange {
                 environment: Some("not a pair".into()),
                 ..TextsChange::default()
             }),
-            GameError::Environment(_)
+            SettingsError::Environment(_)
         ));
         assert!(matches!(
             refused(TextsChange {
                 post_exit: Some(r#"a "b"#.into()),
                 ..TextsChange::default()
             }),
-            GameError::HookRefused(_)
+            SettingsError::HookRefused(_)
         ));
         TextsChange {
             extra_flags: Some("-XX:+UseZGC".into()),

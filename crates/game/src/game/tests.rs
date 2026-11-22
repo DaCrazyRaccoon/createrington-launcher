@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     changes::{LauncherChange, OptionsChange},
-    error::GameError,
+    error::{GameError, SettingsError},
     game_window::{GameWindow, WindowSize},
     hooks::Hook,
     jvm_settings::{JavaSetting, JvmContext},
@@ -116,7 +116,7 @@ async fn game(test: &str) -> (Game, Instance, LaunchProfile, Scratch) {
 
 const OTHER_LOG: &str = "game-Createrington (2).log";
 
-async fn set_launcher_memory(game: &Game, memory_mb: u64) -> Result<(), GameError> {
+async fn set_launcher_memory(game: &Game, memory_mb: u64) -> Result<(), SettingsError> {
     game.settings
         .save_launcher_settings(LauncherChange {
             memory_mb: Some(memory_mb),
@@ -697,7 +697,10 @@ async fn a_java_picked_in_settings_that_cannot_start_the_game_yields_to_the_laun
     let refused = game
         .play(&instance, &profile, player("matej"), None, || {})
         .await;
-    assert!(matches!(refused, Err(GameError::Java(_))), "{refused:?}");
+    assert!(
+        matches!(refused, Err(GameError::Settings(SettingsError::Java(_)))),
+        "{refused:?}"
+    );
 }
 
 #[tokio::test]
@@ -821,7 +824,7 @@ async fn only_a_change_sets_launcher_settings_that_are_not_valid_aside() {
     };
     let unstored = game.settings.set_last_view(shown.clone()).await;
     assert!(
-        matches!(unstored, Err(GameError::UnreadableSettings(_))),
+        matches!(unstored, Err(SettingsError::Unreadable(_))),
         "{unstored:?}"
     );
     assert_eq!(std::fs::read(&launcher_file).unwrap(), broken);

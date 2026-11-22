@@ -4,7 +4,7 @@ use launcher_install::{Instance, LaunchProfile};
 use serde::Serialize;
 
 use crate::{
-    error::GameError,
+    error::SettingsError,
     java::{self, JavaInfo},
     jvm,
     settings::Settings,
@@ -113,13 +113,13 @@ impl Settings {
         &self,
         picked: &Path,
         profile: Option<&LaunchProfile>,
-    ) -> Result<PathBuf, GameError> {
+    ) -> Result<PathBuf, SettingsError> {
         let path = java::preferred(picked);
         let java = self.java.probe(&path).await.map_err(|problem| {
-            GameError::Java(format!("This program cannot start the game. {problem}"))
+            SettingsError::Java(format!("This program cannot start the game. {problem}"))
         })?;
         match mismatch(&java, profile) {
-            Some(problem) => Err(GameError::Java(problem)),
+            Some(problem) => Err(SettingsError::Java(problem)),
             None => Ok(path),
         }
     }
@@ -141,16 +141,16 @@ impl Settings {
         launcher: &LauncherSettings,
         own: &InstanceSettings,
         profile: &LaunchProfile,
-    ) -> Result<Jvm, GameError> {
+    ) -> Result<Jvm, SettingsError> {
         let (java, info) = match (&own.java_path, &launcher.java_path) {
             (Some(path), _) => {
                 let java = self.java.probe(path).await.map_err(|problem| {
-                    GameError::Java(format!(
+                    SettingsError::Java(format!(
                         "The Java picked for this instance cannot start it. {problem} Pick another in Options."
                     ))
                 })?;
                 if let Some(problem) = mismatch(&java, Some(profile)) {
-                    return Err(GameError::Java(format!(
+                    return Err(SettingsError::Java(format!(
                         "{problem} Pick another in Options."
                     )));
                 }
