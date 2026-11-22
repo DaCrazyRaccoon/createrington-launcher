@@ -62,15 +62,6 @@ const IMPORT_BREACHES = [
     until: "#664",
   },
   { rule: "lib-imports-no-ui", files: ["src/lib/toasts.ts"], until: "#664" },
-  {
-    rule: "page-imports-own-folder",
-    files: [
-      "src/pages/library/components/AddInstanceDialog.tsx",
-      "src/pages/library/components/ModpacksTab.tsx",
-      "src/pages/library/hooks/use-add-instance.ts",
-    ],
-    until: "#654",
-  },
 ];
 
 const NATIVE_TITLE = {
