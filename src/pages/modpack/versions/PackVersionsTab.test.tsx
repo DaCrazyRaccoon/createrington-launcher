@@ -37,6 +37,7 @@ const LIST: PackVersionList = {
   loading: false,
   loadingRows: 0,
   failed: false,
+  retryAt: null,
   goTo: () => undefined,
   retry: () => undefined,
 };
