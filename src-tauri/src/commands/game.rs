@@ -8,7 +8,7 @@ use std::{
 
 use launcher_auth::Auth;
 use launcher_game::{
-    Around, BackupsMade, Game, GameError, GameExit, GameFailure, LogShare, Player, Playtime,
+    AfterGame, Around, Game, GameError, GameExit, GameFailure, LogShare, Player, Playtime, RunOver,
     Settings, Target, WhilePlaying,
 };
 use launcher_install::{InstallFailure, Installers, InstanceId, Instances};
@@ -62,38 +62,22 @@ pub(crate) async fn game_start(
     let profile = installer.profile().await.map_err(GameError::from)?;
     let presence = app.state::<Presence>();
     let after_exit = |before, ended_badly: bool| {
-        let (settings, saves, instance, app) = (&settings, &saves, &instance, &app);
+        let (settings, saves, instance, app) = (&settings, &saves, &instance, app.clone());
         async move {
-            let wanted = settings.auto_backups(instance).await;
-            if !wanted.on {
-                return None;
-            }
-            let told = app.clone();
             let id = instance.id.clone();
-            let starting = move |worlds: usize| {
+            let starting = move |worlds| {
                 let event = BackingUp {
                     instance: id,
-                    worlds: u32::try_from(worlds).unwrap_or(u32::MAX),
+                    worlds,
                 };
-                if let Err(error) = told.emit(BACKING_UP_EVENT, event) {
+                if let Err(error) = app.emit(BACKING_UP_EVENT, event) {
                     log::warn!("the window could not be told about the backup: {error}");
                 }
             };
-            let kept = (!ended_badly).then_some(wanted.kept);
-            let made = saves.back_up_played(instance, before, kept, starting).await;
-            match made {
-                Ok(made) if made.backups.is_empty() && made.problem.is_none() => None,
-                Ok(made) => Some(BackupsMade {
-                    worlds: u32::try_from(made.backups.len()).unwrap_or(u32::MAX),
-                    failed: u32::try_from(made.failed.len()).unwrap_or(u32::MAX),
-                    problem: made.problem.map(|error| error.to_string()),
-                }),
-                Err(error) => Some(BackupsMade {
-                    worlds: 0,
-                    failed: 0,
-                    problem: Some(error.to_string()),
-                }),
-            }
+            let wanted = settings.auto_backups(instance).await;
+            wanted
+                .take(saves, instance, before, ended_badly, starting)
+                .await
         }
     };
     let during = settings.during_game().await;
@@ -101,15 +85,8 @@ pub(crate) async fn game_start(
     let shown = Mutex::new(None);
     let joined = target.as_ref().and_then(Target::server);
     let on_window = || {
-        match during.while_playing {
-            WhilePlaying::Open => {}
-            WhilePlaying::Minimised => window::minimize_main(&app),
-            WhilePlaying::Closed => window::hide_main(&app),
-        }
-        put_away.store(
-            during.while_playing != WhilePlaying::Open,
-            Ordering::Relaxed,
-        );
+        let away = window::put_away(&app, during.while_playing);
+        put_away.store(away, Ordering::Relaxed);
         let modpack = shown_modpack(&instance);
         let playing = presence.play(Activity::playing(&modpack, joined));
         *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(playing);
@@ -130,20 +107,18 @@ pub(crate) async fn game_start(
         )
         .await;
     drop(shown);
-    let ended_well = matches!(&exit, Ok(exit) if !exit.has_crashed());
-    let back = settings.during_game().await.back_after_game;
-    let stays_away = ended_well && (quiet.unwrap_or(false) || !back);
     let was_in_front = notify::is_in_front(&app);
-    if put_away.load(Ordering::Relaxed) {
-        match during.while_playing {
-            WhilePlaying::Closed if ended_well && window::is_main_hidden(&app) => {
-                log::info!("the launcher closes with the game");
-                app.exit(0);
-            }
-            WhilePlaying::Minimised if stays_away => {}
-            _ => window::show_main(&app),
-        }
-    }
+    let over = RunOver {
+        put_away: match put_away.load(Ordering::Relaxed) {
+            true => during.while_playing,
+            false => WhilePlaying::Open,
+        },
+        ended_well: matches!(&exit, Ok(exit) if !exit.has_crashed()),
+        quiet: quiet.unwrap_or(false),
+        back_after_game: settings.during_game().await.back_after_game,
+        still_hidden: window::is_main_hidden(&app),
+    };
+    window::settle_after_game(&app, AfterGame::of(over));
     if matches!(&exit, Ok(exit) if exit.has_crashed()) {
         notify::crashed(&app, &instance.name, was_in_front).await;
     }

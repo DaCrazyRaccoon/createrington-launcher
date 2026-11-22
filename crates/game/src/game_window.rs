@@ -103,6 +103,44 @@ impl DuringGame {
     }
 }
 
+/// How a run of the game left the launcher's window, for `AfterGame::of` to decide on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunOver {
+    /// What the window did when the game showed its own. `Open` when the game never showed one.
+    pub put_away: WhilePlaying,
+    /// The game started and did not crash.
+    pub ended_well: bool,
+    /// The start asked the launcher to keep out of the way afterwards, as a shortcut's does.
+    pub quiet: bool,
+    /// `DuringGame::back_after_game` as it is stored now.
+    pub back_after_game: bool,
+    /// Nothing brought a hidden window back while the game ran.
+    pub still_hidden: bool,
+}
+
+/// What the launcher's window does once the game has ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AfterGame {
+    /// Stays as it is.
+    Stay,
+    /// Comes back to the front. A game that crashed or did not start always brings it back.
+    Show,
+    /// The launcher ends with the game.
+    Quit,
+}
+
+impl AfterGame {
+    pub fn of(run: RunOver) -> Self {
+        let stays_minimised = run.ended_well && (run.quiet || !run.back_after_game);
+        match run.put_away {
+            WhilePlaying::Open => Self::Stay,
+            WhilePlaying::Closed if run.ended_well && run.still_hidden => Self::Quit,
+            WhilePlaying::Minimised if stays_minimised => Self::Stay,
+            WhilePlaying::Closed | WhilePlaying::Minimised => Self::Show,
+        }
+    }
+}
+
 /// The window the game opens, as the launch asks for it: the instance's own choices over the launcher's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct GameWindow {
@@ -190,6 +228,73 @@ mod tests {
 
     use super::*;
     use crate::preferences::Preferences;
+
+    const RUN: RunOver = RunOver {
+        put_away: WhilePlaying::Minimised,
+        ended_well: true,
+        quiet: false,
+        back_after_game: true,
+        still_hidden: false,
+    };
+
+    #[test]
+    fn a_window_that_was_not_put_away_stays_as_it_is() {
+        let open = RunOver {
+            put_away: WhilePlaying::Open,
+            ..RUN
+        };
+        assert_eq!(AfterGame::of(open), AfterGame::Stay);
+        let crashed = RunOver {
+            ended_well: false,
+            ..open
+        };
+        assert_eq!(AfterGame::of(crashed), AfterGame::Stay);
+    }
+
+    #[test]
+    fn a_minimised_window_comes_back_unless_the_player_or_the_start_said_not_to() {
+        assert_eq!(AfterGame::of(RUN), AfterGame::Show);
+        let not_wanted_back = RunOver {
+            back_after_game: false,
+            ..RUN
+        };
+        assert_eq!(AfterGame::of(not_wanted_back), AfterGame::Stay);
+        let quiet = RunOver { quiet: true, ..RUN };
+        assert_eq!(AfterGame::of(quiet), AfterGame::Stay);
+        for crashed in [not_wanted_back, quiet] {
+            let crashed = RunOver {
+                ended_well: false,
+                ..crashed
+            };
+            assert_eq!(AfterGame::of(crashed), AfterGame::Show);
+        }
+    }
+
+    #[test]
+    fn a_hidden_launcher_ends_with_the_game_unless_it_crashed_or_was_brought_back() {
+        let hidden = RunOver {
+            put_away: WhilePlaying::Closed,
+            still_hidden: true,
+            ..RUN
+        };
+        assert_eq!(AfterGame::of(hidden), AfterGame::Quit);
+        let quiet = RunOver {
+            quiet: true,
+            back_after_game: false,
+            ..hidden
+        };
+        assert_eq!(AfterGame::of(quiet), AfterGame::Quit);
+        let crashed = RunOver {
+            ended_well: false,
+            ..hidden
+        };
+        assert_eq!(AfterGame::of(crashed), AfterGame::Show);
+        let brought_back = RunOver {
+            still_hidden: false,
+            ..hidden
+        };
+        assert_eq!(AfterGame::of(brought_back), AfterGame::Show);
+    }
 
     fn launcher(size: Option<(u32, u32)>, on: bool, fullscreen: bool) -> LauncherSettings {
         LauncherSettings {

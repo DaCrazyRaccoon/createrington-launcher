@@ -31,7 +31,7 @@ pub use crash::CrashCause;
 pub use error::{GameError, GameFailure, GameFailureKind, SettingsError};
 pub use game::{Around, Game, GameEnd, GameExit, Player};
 pub use game_window::{
-    DuringGame, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeRefused,
+    AfterGame, DuringGame, GameWindowSettings, RunOver, WhilePlaying, WindowSize, WindowSizeRefused,
 };
 pub use hooks::{Hook, HookFailure, HookRefused, HookSettings, LauncherHooks};
 pub use java::{JavaInfo, JavaProblem};
