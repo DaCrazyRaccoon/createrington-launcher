@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { useLoaded } from "@/hooks/use-loaded";
 import {
   backUpWorld,
   deleteBackup,
@@ -53,70 +54,31 @@ export function useSaves(
   active: boolean,
   playing: boolean,
 ): Saves {
-  const [worlds, setWorlds] = useState<WorldRow[] | null>(null);
-  const [backups, setBackups] = useState<Backup[] | null>(null);
-  const [sizes, setSizes] = useState<Record<string, number> | null>(null);
-  const [failed, setFailed] = useState(false);
   const [working, setWorking] = useState<Record<string, SaveWork>>({});
   const [listing, setListing] = useState(false);
-  const [round, setRound] = useState(0);
-  const generation = useRef(0);
+  const lists = useLoaded(
+    () => Promise.all([listWorlds(instance), listBackups(instance)]),
+    { key: instance, active, reloadOn: [playing] },
+  );
+  const sizes = useLoaded(() => worldSizes(instance), {
+    key: instance,
+    active: lists.value !== null,
+    reloadOn: [lists.value],
+  });
+  const { reload } = lists;
 
-  const [wasPlaying, setWasPlaying] = useState(playing);
-  if (playing !== wasPlaying) {
-    setWasPlaying(playing);
-    setRound(round + 1);
-  }
   const [seenInstance, setSeenInstance] = useState(instance);
   if (instance !== seenInstance) {
     setSeenInstance(instance);
-    setWorlds(null);
-    setBackups(null);
-    setSizes(null);
-    setFailed(false);
     setWorking({});
   }
 
   useEffect(() => {
-    const of = ++generation.current;
     if (!active) return;
-    Promise.all([listWorlds(instance), listBackups(instance)])
-      .then(([listedWorlds, listedBackups]) => {
-        if (of !== generation.current) return;
-        setWorlds(listedWorlds);
-        setBackups(listedBackups);
-        setFailed(false);
-        return worldSizes(instance)
-          .then((measured) => {
-            if (of === generation.current) setSizes(measured);
-          })
-          .catch(() => undefined);
-      })
-      .catch(() => {
-        if (of !== generation.current) return;
-        setFailed(true);
-      })
-      .finally(() => {
-        if (of === generation.current) setListing(false);
-      });
-  }, [instance, active, round]);
-
-  useEffect(() => {
-    if (!active) return;
-    const again = () => setRound((now) => now + 1);
+    const again = () => void reload();
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
-  }, [active]);
-
-  const retry = useCallback(() => {
-    setFailed(false);
-    setRound((now) => now + 1);
-  }, []);
-
-  const refresh = useCallback(() => {
-    setListing(true);
-    setRound((now) => now + 1);
-  }, []);
+  }, [active, reload]);
 
   async function change(
     key: string | null,
@@ -138,20 +100,22 @@ export function useSaves(
           return rest;
         });
       }
-      setRound((now) => now + 1);
+      void reload();
     }
   }
 
   return {
-    worlds,
-    backups,
-    sizes,
-    failed,
+    worlds: lists.value?.[0] ?? null,
+    backups: lists.value?.[1] ?? null,
+    sizes: sizes.value,
+    failed: lists.failed,
     refreshing: listing,
     working,
-    retry,
+    retry: lists.retry,
     refresh() {
-      if (!listing) refresh();
+      if (listing) return;
+      setListing(true);
+      void reload().then(() => setListing(false));
     },
     backUp: (folder) =>
       change(worldKey(folder), "backing-up", () =>
