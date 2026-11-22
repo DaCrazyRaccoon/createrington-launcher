@@ -13,7 +13,7 @@ mod source;
 #[cfg(test)]
 mod testing;
 
-pub use api::{CurseforgeApi, CURSEFORGE_API};
+pub use api::CurseforgeApi;
 pub use categories::Categories;
 pub use changelogs::Changelogs;
 pub use curseforge::Curseforge;
@@ -22,7 +22,7 @@ pub use key::{
     CurseforgeAccess, CurseforgeKey, KeyError, KeyFailure, KeyFailureKind, KeyStatus, KeyStore,
     KeyStoreError,
 };
-pub use modrinth::{Modrinth, MODRINTH_API};
+pub use modrinth::Modrinth;
 pub use searches::{Remembering, Searches};
 pub use shared::curseforge::latest_fitting;
 pub use site::Site;

@@ -88,7 +88,7 @@ pub enum KeyFailureKind {
 }
 
 impl KeyError {
-    pub fn kind(&self) -> KeyFailureKind {
+    pub(crate) fn kind(&self) -> KeyFailureKind {
         match self {
             Self::Malformed => KeyFailureKind::Malformed,
             Self::Refused => KeyFailureKind::Refused,
@@ -131,7 +131,7 @@ impl CurseforgeKey {
     }
 
     /// Checks keys against a CurseForge API at `base_url`, for a stand-in in tests.
-    pub fn at(store: Arc<dyn KeyStore>, base_url: &str) -> Self {
+    pub(crate) fn at(store: Arc<dyn KeyStore>, base_url: &str) -> Self {
         Self {
             store,
             base_url: base_url.to_owned(),
@@ -142,7 +142,7 @@ impl CurseforgeKey {
     }
 
     /// The site that asks with the key, `None` without one or while CurseForge refuses it.
-    pub async fn site(&self) -> Option<Arc<CurseforgeApi>> {
+    pub(crate) async fn site(&self) -> Option<Arc<CurseforgeApi>> {
         self.ready().await;
         if self.refused.load(Ordering::Relaxed) {
             return None;
@@ -196,7 +196,7 @@ impl CurseforgeKey {
     }
 
     /// CurseForge refused the key `site` asks with: the key stays stored, so the window can say so, but is not used again until it is replaced. A site whose key was replaced meanwhile says nothing about the new key.
-    pub fn note_refused(&self, site: &Arc<CurseforgeApi>) {
+    pub(crate) fn note_refused(&self, site: &Arc<CurseforgeApi>) {
         let held = self.site.lock().unwrap_or_else(PoisonError::into_inner);
         if held.as_ref().is_some_and(|held| Arc::ptr_eq(held, site)) {
             self.refused.store(true, Ordering::Relaxed);

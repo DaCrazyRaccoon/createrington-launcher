@@ -84,7 +84,7 @@ impl PackFit {
     }
 
     /// A modpack search for a site that narrows by one loader and one Minecraft version, as CurseForge does: the picked loader and version of the filters go into the target. `None` when a pick is outside the fit, so nothing the site would answer is installable. Without a pick the site is not narrowed, since it cannot be asked for several loaders at once: a pack on another loader is refused by its versions instead.
-    pub fn narrowed(&self, query: &ContentQuery) -> Option<ContentQuery> {
+    pub(crate) fn narrowed(&self, query: &ContentQuery) -> Option<ContentQuery> {
         let loader = query.filters.loader.clone();
         if loader
             .as_ref()

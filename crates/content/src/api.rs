@@ -36,7 +36,7 @@ mod projects;
 mod raw;
 
 /// CurseForge's public API, which answers only with a key.
-pub const CURSEFORGE_API: &str = "https://api.curseforge.com/v1";
+pub(crate) const CURSEFORGE_API: &str = "https://api.curseforge.com/v1";
 const MINECRAFT: u32 = 432;
 const KEY_HEADER: &str = "x-api-key";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
@@ -63,13 +63,8 @@ fn empty(page: ContentPage) -> ContentFiles {
 }
 
 impl CurseforgeApi {
-    /// Asks CurseForge's public API with this key. The key is sent with every request and kept nowhere else.
-    pub fn new(key: &str) -> Result<Self, KeyError> {
-        Self::at(CURSEFORGE_API, key)
-    }
-
-    /// Asks a CurseForge API at `base_url`, for a stand-in in tests.
-    pub fn at(base_url: &str, key: &str) -> Result<Self, KeyError> {
+    /// Asks the CurseForge API at `base_url` with this key. The key is sent with every request and kept nowhere else.
+    pub(crate) fn at(base_url: &str, key: &str) -> Result<Self, KeyError> {
         if key.is_empty() || !key.bytes().all(|byte| byte.is_ascii_graphic()) {
             return Err(KeyError::Malformed);
         }
@@ -98,7 +93,7 @@ impl CurseforgeApi {
     }
 
     /// Asks CurseForge the cheapest question that needs the key. `KeyRefused` when it does not accept the key.
-    pub async fn check(&self) -> Result<(), ContentError> {
+    pub(crate) async fn check(&self) -> Result<(), ContentError> {
         self.get::<Data<serde::de::IgnoredAny>>(&format!("/games/{MINECRAFT}"), &[])
             .await?;
         Ok(())
