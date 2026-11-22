@@ -15,7 +15,7 @@ impl ProcessTree {
         #[cfg(unix)]
         command.process_group(0);
         #[cfg(windows)]
-        command.creation_flags(crate::hooks::CREATE_NO_WINDOW);
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
     }
 
     /// The tree of a process that was just started from a prepared command. When the system refuses to follow what it starts, the tree is that process alone, which is logged.

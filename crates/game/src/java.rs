@@ -7,6 +7,8 @@ use std::{
 
 use serde::Serialize;
 use tokio::{process::Command, sync::Mutex};
+#[cfg(windows)]
+use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 use crate::hooks::spawn;
 
@@ -15,8 +17,6 @@ const VERSION: &str = "-version";
 const RELEASE_FILE: &str = "release";
 const IMPLEMENTOR_KEY: &str = "IMPLEMENTOR=";
 const JAVA_8_ONLY: u32 = 8;
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// A Java executable as it answered `java -version`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
