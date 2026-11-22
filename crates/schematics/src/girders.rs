@@ -41,7 +41,7 @@ pub(crate) enum Kind {
     },
 }
 
-/// The kind of girder a block is, a copycat of More Girder among them, or `None` when it is no girder. The one place that tells a girder by its name.
+/// The kind of girder a block is, a copycat of More Girder among them, or `None` when it is no girder.
 pub(crate) fn kind_of(name: &str) -> Option<Kind> {
     match name {
         CREATE_GIRDER => return Some(Kind::Truss),
