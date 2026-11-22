@@ -1,0 +1,116 @@
+import { screen } from "@testing-library/react";
+import { describe, expect, test, vi } from "vitest";
+import type {
+  AvailableUpdate,
+  LauncherUpdate,
+} from "@/hooks/use-launcher-update";
+import { renderWith } from "@/test/render";
+import { RequiredUpdateScreen } from "./RequiredUpdateScreen";
+
+const OFFERED: AvailableUpdate = {
+  version: "0.5.1",
+  downloadUrl: "https://maven.example/launcher.exe",
+  manual: false,
+  installing: false,
+  progress: null,
+  error: null,
+};
+
+const INSTALLING: AvailableUpdate = {
+  ...OFFERED,
+  installing: true,
+  progress: { downloaded: 5_000_000, total: 10_000_000 },
+};
+
+const FAILED: AvailableUpdate = { ...OFFERED, error: "No space left." };
+
+const NOT_FOUND =
+  "The update could not be found. Check your connection and try again.";
+const MANUAL =
+  "This launcher cannot replace itself. Install the downloaded package over it, then open it again.";
+
+function renderScreen(change: Partial<LauncherUpdate>) {
+  const update: LauncherUpdate = {
+    available: OFFERED,
+    required: true,
+    checking: false,
+    holding: false,
+    install: vi.fn(),
+    download: vi.fn(),
+    recheck: vi.fn(),
+    ...change,
+  };
+  return {
+    ...renderWith(<RequiredUpdateScreen info={null} update={update} />),
+    update,
+  };
+}
+
+function button(name: string) {
+  return screen.getByRole("button", { name });
+}
+
+describe("RequiredUpdateScreen", () => {
+  test("waits while the update is looked for", () => {
+    renderScreen({ available: null, checking: true });
+
+    expect(button("Looking for the update")).toHaveProperty("disabled", true);
+    expect(screen.queryByText(NOT_FOUND)).toBeNull();
+  });
+
+  test("says the update was not found and looks again on Try again", async () => {
+    const { user, update } = renderScreen({ available: null });
+
+    expect(screen.getByText(NOT_FOUND)).toBeTruthy();
+    await user.click(button("Try again"));
+
+    expect(update.recheck).toHaveBeenCalledOnce();
+  });
+
+  test("installs the update it found", async () => {
+    const { user, update } = renderScreen({});
+
+    await user.click(button("Update to 0.5.1"));
+
+    expect(update.install).toHaveBeenCalledOnce();
+    expect(
+      screen.queryByRole("button", { name: "Download the installer" }),
+    ).toBeNull();
+    expect(screen.queryByText(/is available/)).toBeNull();
+  });
+
+  test("names the download of an update the launcher cannot install itself", () => {
+    renderScreen({ available: { ...OFFERED, manual: true } });
+
+    expect(button("Download 0.5.1")).toHaveProperty("disabled", false);
+    expect(screen.getByText(MANUAL)).toBeTruthy();
+  });
+
+  test("shows how far an installing update is", () => {
+    renderScreen({ available: INSTALLING });
+
+    expect(button("Updating")).toHaveProperty("disabled", true);
+    expect(screen.getByText("5 of 10 MB")).toBeTruthy();
+  });
+
+  test("says why the update failed and offers it again or as a download", async () => {
+    const { user, update } = renderScreen({ available: FAILED });
+
+    expect(screen.getByText("No space left.")).toBeTruthy();
+    await user.click(button("Try again"));
+    await user.click(button("Download the installer"));
+
+    expect(update.install).toHaveBeenCalledOnce();
+    expect(update.download).toHaveBeenCalledOnce();
+  });
+
+  test("keeps Download for a failed update the launcher cannot install itself", () => {
+    renderScreen({ available: { ...FAILED, manual: true } });
+
+    expect(button("Download 0.5.1")).toBeTruthy();
+    expect(screen.getByText("No space left.")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Download the installer" }),
+    ).toBeNull();
+  });
+});
