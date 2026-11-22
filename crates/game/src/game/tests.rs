@@ -300,6 +300,33 @@ fn placeholders_are_filled_wherever_they_stand() {
 }
 
 #[test]
+fn exit_serialises_for_the_ui() {
+    let crashed = GameExit {
+        end: GameEnd::Crashed {
+            code: Some(1),
+            cause: Some(CrashCause::OutOfMemory),
+        },
+        post_exit: None,
+        backups: None,
+    };
+    assert!(crashed.has_crashed());
+    assert_eq!(
+        serde_json::to_value(crashed).unwrap(),
+        serde_json::json!({
+            "end": { "kind": "crashed", "code": 1, "cause": { "kind": "out-of-memory" } },
+            "postExit": null,
+            "backups": null
+        })
+    );
+    let stopped = GameExit::stopped_early();
+    assert!(!stopped.has_crashed());
+    assert_eq!(
+        serde_json::to_value(stopped).unwrap()["end"],
+        serde_json::json!({ "kind": "stopped" })
+    );
+}
+
+#[test]
 fn token_is_not_printed_with_the_player() {
     let printed = format!("{:?}", player("matej"));
     assert!(printed.contains("matej"));
@@ -320,10 +347,7 @@ async fn game_that_closes_normally_did_not_crash_and_left_its_output() {
     assert_eq!(
         exit,
         GameExit {
-            crashed: false,
-            stopped: false,
-            code: Some(0),
-            cause: None,
+            end: GameEnd::Closed,
             post_exit: None,
             backups: None,
         }
@@ -352,10 +376,10 @@ async fn game_that_ends_with_an_error_code_crashed() {
     assert_eq!(
         exit,
         GameExit {
-            crashed: true,
-            stopped: false,
-            code: Some(3),
-            cause: None,
+            end: GameEnd::Crashed {
+                code: Some(3),
+                cause: None,
+            },
             post_exit: None,
             backups: None,
         }
@@ -374,10 +398,10 @@ async fn game_that_ran_out_of_memory_crashed_with_that_cause() {
     assert_eq!(
         exit,
         GameExit {
-            crashed: true,
-            stopped: false,
-            code: Some(1),
-            cause: Some(CrashCause::OutOfMemory),
+            end: GameEnd::Crashed {
+                code: Some(1),
+                cause: Some(CrashCause::OutOfMemory),
+            },
             post_exit: None,
             backups: None,
         }
@@ -413,7 +437,7 @@ async fn game_starts_even_when_its_log_cannot_be_written() {
         .await
         .unwrap();
 
-    assert!(!exit.crashed);
+    assert_eq!(exit.end, GameEnd::Closed);
 }
 
 #[tokio::test]
@@ -468,7 +492,7 @@ async fn log_of_the_run_before_held_open_does_not_stop_the_game() {
         .await
         .unwrap();
 
-    assert!(!exit.crashed);
+    assert_eq!(exit.end, GameEnd::Closed);
     drop(held);
     let read = |name: &str| std::fs::read_to_string(dir.join("logs").join(name)).unwrap();
     assert!(read(LOG).contains("for third with"));
@@ -514,7 +538,7 @@ async fn one_game_runs_at_a_time_and_it_is_the_game_of_its_instance() {
     assert!(game.is_running(&instance.id));
     assert!(!changes.has_changed().unwrap());
 
-    assert!(!first.await.unwrap().unwrap().crashed);
+    assert_eq!(first.await.unwrap().unwrap().end, GameEnd::Closed);
     assert!(!game.is_running(&instance.id));
     assert!(!game.is_any_running());
     assert!(changes.has_changed().unwrap());
@@ -522,7 +546,7 @@ async fn one_game_runs_at_a_time_and_it_is_the_game_of_its_instance() {
     let exit = game
         .play(&other, &profile, player("matej"), None, || {})
         .await;
-    assert!(!exit.unwrap().crashed);
+    assert_eq!(exit.unwrap().end, GameEnd::Closed);
 }
 
 #[tokio::test]
@@ -556,9 +580,7 @@ async fn game_stopped_by_the_player_ends_and_did_not_crash() {
         .unwrap()
         .unwrap()
         .unwrap();
-    assert!(exit.stopped);
-    assert!(!exit.crashed);
-    assert_eq!(exit.cause, None);
+    assert_eq!(exit.end, GameEnd::Stopped);
     assert!(!game.is_any_running());
     assert!(!game.stop(&instance.id));
 
@@ -566,8 +588,7 @@ async fn game_stopped_by_the_player_ends_and_did_not_crash() {
         .play(&instance, &profile, player("matej"), None, || {})
         .await
         .unwrap();
-    assert!(!again.stopped);
-    assert!(!again.crashed);
+    assert_eq!(again.end, GameEnd::Closed);
 }
 
 #[tokio::test]
@@ -642,7 +663,7 @@ async fn a_java_picked_in_settings_that_cannot_start_the_game_yields_to_the_laun
         .play(&instance, &profile, player("matej"), None, || {})
         .await
         .unwrap();
-    assert!(!exit.crashed);
+    assert_eq!(exit.end, GameEnd::Closed);
     let headline = std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
     assert!(
         headline.contains(&format!("using {}", profile.java.display())),
@@ -717,7 +738,7 @@ async fn the_java_picked_for_an_instance_starts_its_game_unless_it_is_too_old() 
         .play(&instance, &profile, player("matej"), None, || {})
         .await
         .unwrap();
-    assert!(!exit.crashed);
+    assert_eq!(exit.end, GameEnd::Closed);
     let headline = std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
     assert!(
         headline.contains(&format!("using Java 22.0.2 at {}", picked.display())),
@@ -1084,8 +1105,7 @@ async fn the_game_starts_through_the_wrapper_and_a_failing_post_exit_command_is_
         .await
         .unwrap();
 
-    assert!(!exit.crashed);
-    assert_eq!(exit.code, Some(0));
+    assert_eq!(exit.end, GameEnd::Closed);
     let post_exit = exit.post_exit.unwrap();
     assert_eq!(post_exit.hook, Hook::PostExit);
     assert_eq!(
@@ -1116,7 +1136,7 @@ async fn a_wrapper_still_open_for_writing_starts_the_game_once_it_is_closed() {
 
     let (exit, ()) = tokio::join!(playing, releasing);
 
-    assert_eq!(exit.unwrap().code, Some(0));
+    assert_eq!(exit.unwrap().end, GameEnd::Closed);
 }
 
 #[tokio::test]
@@ -1171,8 +1191,7 @@ async fn stop_ends_the_game_a_wrapper_started_and_not_only_the_wrapper() {
         .unwrap()
         .unwrap()
         .unwrap();
-    assert!(exit.stopped);
-    assert!(!exit.crashed);
+    assert_eq!(exit.end, GameEnd::Stopped);
 
     tokio::time::sleep(Duration::from_secs(3)).await;
     let log = read_log();
@@ -1198,7 +1217,7 @@ async fn the_window_of_a_game_a_wrapper_started_is_looked_for_beyond_the_wrapper
         .await
         .unwrap();
 
-    assert!(!exit.crashed);
+    assert_eq!(exit.end, GameEnd::Closed);
     assert!(SHOWN.load(Ordering::SeqCst));
 }
 
@@ -1268,7 +1287,7 @@ async fn the_steps_around_the_game_run_after_the_pre_launch_command_and_before_t
         .await
         .unwrap();
 
-    assert!(!exit.crashed && !exit.stopped);
+    assert_eq!(exit.end, GameEnd::Closed);
     assert_eq!(
         exit.backups,
         Some(BackupsMade {
@@ -1324,7 +1343,7 @@ async fn the_step_after_a_crashed_or_stopped_game_is_told_so() {
         assert!(game.stop(&instance.id));
     };
     let (stopped, ()) = tokio::join!(playing, stopping);
-    assert!(stopped.unwrap().stopped);
+    assert_eq!(stopped.unwrap().end, GameEnd::Stopped);
     game.play_when(
         &instance,
         &profile,
@@ -1355,7 +1374,7 @@ async fn the_post_exit_command_runs_after_a_game_stopped_twice() {
     let (exit, ()) = tokio::join!(playing, stopping);
 
     let exit = exit.unwrap();
-    assert!(exit.stopped);
+    assert_eq!(exit.end, GameEnd::Stopped);
     assert_eq!(
         exit.post_exit.map(|failure| failure.problem),
         Some("The post-exit command ended with exit code 7.".to_owned())

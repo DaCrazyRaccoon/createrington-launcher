@@ -11,7 +11,7 @@ use tokio::{
 use super::{
     command_line::{arguments, java_args},
     log_files::open_log,
-    Around, Game, GameExit, Player, QuickPlay,
+    Around, Game, GameEnd, GameExit, Player, QuickPlay,
 };
 use crate::{
     backups::BackupsMade,
@@ -231,22 +231,22 @@ impl Game {
                 .await;
         }
 
-        let crashed = !stopped && !status.success();
-        let cause = match crashed {
-            true => crash::cause(&log, &jvm.flags).await,
-            false => None,
+        let end = match (stopped, status.success()) {
+            (true, _) => GameEnd::Stopped,
+            (false, true) => GameEnd::Closed,
+            (false, false) => GameEnd::Crashed {
+                code: status.code(),
+                cause: crash::cause(&log, &jvm.flags).await,
+            },
         };
-        if crashed {
-            log::warn!(
-                "Minecraft ended with code {:?}, known cause: {cause:?}",
-                status.code()
-            );
-        } else if stopped {
-            log::info!("Minecraft was stopped");
-        } else {
-            log::info!("Minecraft was closed");
+        match &end {
+            GameEnd::Closed => log::info!("Minecraft was closed"),
+            GameEnd::Stopped => log::info!("Minecraft was stopped"),
+            GameEnd::Crashed { code, cause } => {
+                log::warn!("Minecraft ended with code {code:?}, known cause: {cause:?}");
+            }
         }
-        let after = (around.after)(noted, crashed || stopped);
+        let after = (around.after)(noted, end != GameEnd::Closed);
         tokio::pin!(after);
         let backups = loop {
             tokio::select! {
@@ -256,10 +256,7 @@ impl Game {
         };
         let post_exit = run_hook(Hook::PostExit).await.err();
         Ok(GameExit {
-            crashed,
-            stopped,
-            code: status.code(),
-            cause,
+            end,
             post_exit,
             backups,
         })

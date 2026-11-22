@@ -55,10 +55,7 @@ const NOT_INSTALLED: PackState = {
 const OUTDATED: PackState = { ...UP_TO_DATE, action: "update" };
 
 const CLEAN_EXIT: GameExit = {
-  crashed: false,
-  stopped: false,
-  code: 0,
-  cause: null,
+  end: { kind: "closed" },
   postExit: null,
   backups: null,
 };
@@ -221,6 +218,41 @@ describe("useMainAction for our pack", () => {
     await act(async () => game.resolve(CLEAN_EXIT));
     expect(result.current.label).toBe("Play");
     expect(result.current.playing).toBe(false);
+  });
+
+  test("reports a crash with its code and cause, and nothing after a game the player stopped", async () => {
+    const exits: GameExit[] = [
+      {
+        ...CLEAN_EXIT,
+        end: { kind: "crashed", code: 1, cause: { kind: "out-of-memory" } },
+      },
+      { ...CLEAN_EXIT, end: { kind: "stopped" } },
+    ];
+    const { result } = start({
+      commands: {
+        pack_state: UP_TO_DATE,
+        install_start: { replaced: [] },
+        game_start: () => exits.shift(),
+      },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+
+    act(() => result.current.run());
+
+    await waitFor(() => expect(result.current.outcome).not.toBeNull());
+    expect(result.current.outcome).toEqual({
+      kind: "crashed",
+      code: 1,
+      cause: { kind: "out-of-memory" },
+    });
+    expect(result.current.label).toBe("Play");
+
+    act(() => result.current.run());
+
+    await waitFor(() => expect(exits).toHaveLength(0));
+    await calm();
+    expect(result.current.outcome).toBeNull();
+    expect(result.current.label).toBe("Play");
   });
 
   test("shows the failure and offers to retry it", async () => {
@@ -408,7 +440,10 @@ describe("useMainAction when another instance is opened", () => {
     expect(result.current.label).toBe("Update");
 
     await act(async () =>
-      game.resolve({ ...CLEAN_EXIT, crashed: true, code: 1 }),
+      game.resolve({
+        ...CLEAN_EXIT,
+        end: { kind: "crashed", code: 1, cause: null },
+      }),
     );
     await calm();
 

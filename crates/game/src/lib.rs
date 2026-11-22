@@ -28,7 +28,7 @@ pub use backups::{AutoBackupSettings, AutoBackups, BackupsKept, BackupsKeptSetti
 pub use changes::{InstanceOptions, LauncherChange, LauncherValues, OptionsChange};
 pub use crash::CrashCause;
 pub use error::{GameError, GameFailure, GameFailureKind, SettingsError};
-pub use game::{Around, Game, GameExit, Player, QuickPlay};
+pub use game::{Around, Game, GameEnd, GameExit, Player, QuickPlay};
 pub use game_window::{
     DuringGame, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeRefused,
 };

@@ -151,7 +151,7 @@ pub(crate) async fn game_start(
         )
         .await;
     drop(shown);
-    let ended_well = matches!(&exit, Ok(exit) if !exit.crashed);
+    let ended_well = matches!(&exit, Ok(exit) if !exit.has_crashed());
     let back = settings.during_game().await.back_after_game;
     let stays_away = ended_well && (quiet.unwrap_or(false) || !back);
     let was_in_front = notify::is_in_front(&app);
@@ -165,7 +165,7 @@ pub(crate) async fn game_start(
             _ => window::show_main(&app),
         }
     }
-    if matches!(&exit, Ok(exit) if exit.crashed) {
+    if matches!(&exit, Ok(exit) if exit.has_crashed()) {
         notify::crashed(&app, &instance.name, was_in_front).await;
     }
     Ok(exit?)
