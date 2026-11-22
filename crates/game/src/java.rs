@@ -8,6 +8,8 @@ use std::{
 use serde::Serialize;
 use tokio::{process::Command, sync::Mutex};
 
+use crate::hooks::spawn;
+
 const PROBE_WAIT: Duration = Duration::from_secs(15);
 const VERSION: &str = "-version";
 const RELEASE_FILE: &str = "release";
@@ -131,7 +133,8 @@ async fn run(path: &Path) -> Result<JavaInfo, JavaProblem> {
         .stderr(Stdio::piped());
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
-    let output = match tokio::time::timeout(PROBE_WAIT, command.output()).await {
+    let answer = async { spawn(&mut command).await?.wait_with_output().await };
+    let output = match tokio::time::timeout(PROBE_WAIT, answer).await {
         Ok(Ok(output)) => output,
         Ok(Err(error)) => {
             log::warn!(
