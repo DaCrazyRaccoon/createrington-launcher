@@ -513,13 +513,35 @@ mod tests {
         }
     }
 
+    const GOLDEN: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/blocks_bogies/golden.jsonl"
+    );
+    const SHAFT_ALONG: &str = "block create:shaft#axis=";
+
+    fn drawn_by(renderer: &Renderer, forwards: bool) -> Vec<(&'static str, Pose)> {
+        let mut parts = Vec::new();
+        for piece in renderer.pieces {
+            piece.place(forwards, &mut parts);
+        }
+        if let Some(gear) = &renderer.gear {
+            gear.place(forwards, &mut parts);
+        }
+        parts
+    }
+
+    fn size_named(name: &str) -> Size {
+        match name {
+            "SMALL" => Size::Small,
+            _ => Size::Large,
+        }
+    }
+
     #[test]
-    #[ignore = "reads what Blocks & Bogies' renderers drew: set BLOCKS_BOGIES_GOLDEN to the file"]
     fn every_renderer_places_its_parts_where_the_mod_does() {
-        let path = std::env::var("BLOCKS_BOGIES_GOLDEN")
-            .expect("set BLOCKS_BOGIES_GOLDEN to the file of what the renderers drew");
+        let path = std::env::var("BLOCKS_BOGIES_GOLDEN").unwrap_or_else(|_| GOLDEN.to_owned());
         let text = std::fs::read_to_string(path).unwrap();
-        let mut checked = 0;
+        let mut checked = Vec::new();
         for line in text.lines() {
             let row: serde_json::Value = serde_json::from_str(line).unwrap();
             let style = row["style"]
@@ -527,10 +549,7 @@ mod tests {
                 .unwrap()
                 .strip_prefix(NAMESPACE)
                 .unwrap();
-            let size = match row["size"].as_str().unwrap() {
-                "SMALL" => Size::Small,
-                _ => Size::Large,
-            };
+            let size = size_named(row["size"].as_str().unwrap());
             let Some(renderer) = RENDERERS
                 .into_iter()
                 .flatten()
@@ -545,13 +564,7 @@ mod tests {
                 continue;
             };
             let forwards = row["forwards"].as_bool().unwrap();
-            let mut ours = Vec::new();
-            for piece in renderer.pieces {
-                piece.place(forwards, &mut ours);
-            }
-            if let Some(gear) = &renderer.gear {
-                gear.place(forwards, &mut ours);
-            }
+            let ours = drawn_by(renderer, forwards);
             let theirs = row["parts"].as_array().unwrap();
             assert_eq!(ours.len(), theirs.len(), "{style} {size:?} {forwards}");
             let mut used = vec![false; ours.len()];
@@ -566,7 +579,7 @@ mod tests {
                     if used[index] {
                         return false;
                     }
-                    if let Some(axis) = name.strip_prefix("block create:shaft#axis=") {
+                    if let Some(axis) = name.strip_prefix(SHAFT_ALONG) {
                         let center = pose.apply([0.5, 0.5, 0.5]);
                         let end = pose.apply([0.5, 1.0, 0.5]);
                         let along = match axis {
@@ -590,9 +603,70 @@ mod tests {
                 };
                 used[found] = true;
             }
-            checked += 1;
+            checked.push((style.to_owned(), size, forwards));
         }
-        assert!(checked > 0);
+        for renderer in RENDERERS.into_iter().flatten() {
+            let turned_too = drawn_by(renderer, true) != drawn_by(renderer, false);
+            for forwards in [true, false] {
+                let wanted = forwards || turned_too;
+                let row = (renderer.style.to_owned(), renderer.size, forwards);
+                assert!(
+                    !wanted || checked.contains(&row),
+                    "the file has no row for {row:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "writes golden.jsonl from the tables: only for tables that were checked against the mod, as docs/blocks-and-bogies.md says"]
+    fn the_golden_file_is_written_from_the_tables() {
+        let number = |value: f32| {
+            let rounded = (f64::from(value) * 1e4).round() / 1e4 + 0.0;
+            format!("{rounded}")
+        };
+        let mut text = String::new();
+        for renderer in RENDERERS.into_iter().flatten() {
+            let turned_too = drawn_by(renderer, true) != drawn_by(renderer, false);
+            for forwards in [true, false] {
+                if !forwards && !turned_too {
+                    continue;
+                }
+                let parts: Vec<String> = drawn_by(renderer, forwards)
+                    .into_iter()
+                    .map(|(model, pose)| {
+                        let (name, columns) = if model == SHAFT {
+                            let center = pose.apply([0.5, 0.5, 0.5]);
+                            let end = pose.apply([0.5, 1.0, 0.5]);
+                            let axis = if (end[0] - center[0]).abs() > 0.25 {
+                                "x"
+                            } else {
+                                "z"
+                            };
+                            let [x, y, z] = center.map(|at| at - 0.5);
+                            (
+                                format!("{SHAFT_ALONG}{axis}"),
+                                Pose::IDENTITY.translate(x, y, z).columns(),
+                            )
+                        } else {
+                            (model.to_owned(), pose.columns())
+                        };
+                        format!("[\"{name}\",{}]", columns.map(number).join(","))
+                    })
+                    .collect();
+                let size = match renderer.size {
+                    Size::Small => "SMALL",
+                    Size::Large => "LARGE",
+                };
+                text.push_str(&format!(
+                    "{{\"style\":\"{NAMESPACE}{}\",\"size\":\"{size}\",\"forwards\":{forwards},\"parts\":[{}]}}
+",
+                    renderer.style,
+                    parts.join(",")
+                ));
+            }
+        }
+        std::fs::write(GOLDEN, text).unwrap();
     }
 
     #[test]
