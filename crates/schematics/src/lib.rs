@@ -40,7 +40,6 @@ use serde::Serialize;
 
 pub use assets::SchematicBlock;
 pub use error::{SchematicsError, SchematicsFailure, SchematicsFailureKind};
-pub use launcher_nbt::NbtError;
 pub use structure::{Material, StructureError, SubLevel};
 pub use swap::Swaps;
 pub use view::{ItemCount, MeshGroup, PaletteBlock, Part, SchematicView};
@@ -49,8 +48,7 @@ use assets::Index;
 use error::blocking;
 use view::view;
 
-/// The folder of an instance Create saves its schematics to and reads them from.
-pub const SCHEMATICS_DIR: &str = "schematics";
+const SCHEMATICS_DIR: &str = "schematics";
 const EXTENSION: &str = "nbt";
 const THUMBNAILS_DIR: &str = "schematic-thumbnails";
 const ATLASES_DIR: &str = "schematic-atlases";
@@ -180,7 +178,7 @@ impl Schematics {
     }
 
     /// The schematics folder of an instance, whether it exists or not.
-    pub fn folder(instance: &Instance) -> PathBuf {
+    pub(crate) fn folder(instance: &Instance) -> PathBuf {
         instance.folder().join(SCHEMATICS_DIR)
     }
 
