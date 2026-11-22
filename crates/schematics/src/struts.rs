@@ -3,23 +3,20 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use crate::{
-    assets::{self, Flattened},
+    facing::Facing,
+    girders::{self, Kind},
+    ids::MORE_GIRDER,
+    mesh::{self, Corner, Lay},
     obj,
 };
 
 mod caps;
-pub(crate) mod mesh;
 
 use caps::Caps;
-use mesh::{Corner, Lay, Segment};
 
-const MORE_GIRDER: &str = "createmoregirder";
 const BITS_N_BOBS: &str = "bits_n_bobs";
-const CREATE_GIRDER: &str = "create:metal_girder";
-const CREATE_ENCASED_GIRDER: &str = "create:metal_girder_encased_shaft";
 const CREATE_GIRDER_TEXTURE: &str = "create:block/girder";
 const STRUT: &str = "_strut";
-const ENCASED: &str = "_encased_shaft";
 const SURFACE: f64 = 0.376;
 const CUT: f64 = 0.626;
 const SUNK_BY: f64 = 1.0 / 16.0;
@@ -28,104 +25,6 @@ const CABLE_SAG: f64 = 0.05;
 const CABLE_STEP: f64 = 0.5;
 const CABLE_PIECES: f64 = 64.0;
 const SHORTEST_PIECE: f64 = 9.999_999e-9;
-
-/// One of the six ways a block faces, in the order the game numbers them in block data.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Facing {
-    Down,
-    Up,
-    North,
-    South,
-    West,
-    East,
-}
-
-impl Facing {
-    pub(crate) const ALL: [Self; 6] = [
-        Self::Down,
-        Self::Up,
-        Self::North,
-        Self::South,
-        Self::West,
-        Self::East,
-    ];
-
-    /// The facing the game reads from a number in block data, any number taken as it takes it.
-    pub(crate) fn numbered(number: i32) -> Self {
-        Self::ALL[(number % 6).unsigned_abs() as usize]
-    }
-
-    /// The facing a blockstate property or a model's face names.
-    pub(crate) fn named(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|facing| facing.name() == name)
-    }
-
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Self::Down => "down",
-            Self::Up => "up",
-            Self::North => "north",
-            Self::South => "south",
-            Self::West => "west",
-            Self::East => "east",
-        }
-    }
-
-    /// The step of one block the way it faces.
-    pub(crate) fn normal(self) -> [i32; 3] {
-        match self {
-            Self::Down => [0, -1, 0],
-            Self::Up => [0, 1, 0],
-            Self::North => [0, 0, -1],
-            Self::South => [0, 0, 1],
-            Self::West => [-1, 0, 0],
-            Self::East => [1, 0, 0],
-        }
-    }
-
-    /// The way a side of a model faces once a blockstate has turned the model by `x` and `y` degrees, as the game turns it.
-    pub(crate) fn turned(self, x: f32, y: f32) -> Self {
-        let [mut nx, mut ny, mut nz] = self.normal();
-        for _ in 0..quarter_turns(x) {
-            (ny, nz) = (nz, -ny);
-        }
-        for _ in 0..quarter_turns(y) {
-            (nx, nz) = (-nz, nx);
-        }
-        Self::ALL
-            .into_iter()
-            .find(|facing| facing.normal() == [nx, ny, nz])
-            .unwrap_or(self)
-    }
-
-    /// The side a direction points at most, the first of them in the game's order when it points at several alike.
-    pub(crate) fn nearest(direction: [f32; 3]) -> Self {
-        let mut nearest = Self::Down;
-        let mut most = f32::NEG_INFINITY;
-        for facing in Self::ALL {
-            let [x, y, z] = facing.normal().map(|step| step as f32);
-            let toward = direction[0] * x + direction[1] * y + direction[2] * z;
-            if toward > most {
-                most = toward;
-                nearest = facing;
-            }
-        }
-        nearest
-    }
-
-    fn axis(self) -> usize {
-        match self {
-            Self::West | Self::East => 0,
-            Self::Down | Self::Up => 1,
-            Self::North | Self::South => 2,
-        }
-    }
-}
-
-/// How many quarter turns a blockstate's turn of so many degrees is, 0 to 3.
-pub(crate) fn quarter_turns(degrees: f32) -> usize {
-    ((degrees / 90.0).round() as i64).rem_euclid(4) as usize
-}
 
 /// What a strut's block data says of the beams it holds and, once the blocks around it are known, how each is drawn.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
@@ -191,21 +90,7 @@ pub(crate) fn is_strut(name: &str) -> bool {
 
 /// Whether a block decides how a strut next to it or tied to it is drawn: a strut, or a girder a strut can hang on.
 pub(crate) fn shapes_a_strut(name: &str) -> bool {
-    is_strut(name) || is_girder(name) || is_encased_girder(name)
-}
-
-fn is_girder(name: &str) -> bool {
-    name == CREATE_GIRDER
-        || name.split_once(':').is_some_and(|(namespace, path)| {
-            namespace == MORE_GIRDER && (path.ends_with("_truss") || path.ends_with("_beam"))
-        })
-}
-
-fn is_encased_girder(name: &str) -> bool {
-    name == CREATE_ENCASED_GIRDER
-        || name
-            .split_once(':')
-            .is_some_and(|(namespace, path)| namespace == MORE_GIRDER && path.ends_with(ENCASED))
+    is_strut(name) || girders::kind_of(name).is_some()
 }
 
 fn axis_the_mod_takes_for_the_girder(
@@ -213,21 +98,20 @@ fn axis_the_mod_takes_for_the_girder(
     properties: &BTreeMap<String, String>,
 ) -> Option<usize> {
     let property = |key: &str| properties.get(key).map(String::as_str);
-    if is_girder(name) {
-        return match (property("x") == Some("true"), property("z") == Some("true")) {
-            (true, false) => Some(0),
-            (false, true) => Some(2),
-            _ => None,
-        };
-    }
-    if is_encased_girder(name) {
-        return match property("axis") {
+    match girders::kind_of(name)? {
+        Kind::Truss | Kind::Beam => {
+            match (property("x") == Some("true"), property("z") == Some("true")) {
+                (true, false) => Some(0),
+                (false, true) => Some(2),
+                _ => None,
+            }
+        }
+        Kind::Encased { .. } => match property("axis") {
             Some("x") => Some(0),
             Some("z") => Some(2),
             _ => None,
-        };
+        },
     }
-    None
 }
 
 /// What a strut's beams are drawn from, or `None` when the block is not a strut. More Girder keeps a segment model per block and closes the ends with its girder's texture; Bits 'n Bobs has three kinds.
@@ -360,7 +244,7 @@ pub(crate) fn mesh(
     ) else {
         return Vec::new();
     };
-    let Some(segment) = boxes_of(&look.segment, models, false) else {
+    let Some(segment) = mesh::boxes_of(&look.segment, models, false) else {
         return Vec::new();
     };
     let more_girder = maker_of(name) == Some(Maker::MoreGirder);
@@ -520,69 +404,6 @@ fn cable_pieces(
         })
         .map(|pair| [pair[0], pair[1]])
         .collect()
-}
-
-/// The faces of the boxes a model draws, its parents' when it has none of its own, each with its texture followed to an ID. With `every_face` also the faces the game culls against a neighbour, else only those it always draws, as a model the game adds as a part shows them. `None` when the model is not among `models` or draws no such face.
-pub(crate) fn boxes_of(
-    model: &str,
-    models: &BTreeMap<String, Value>,
-    every_face: bool,
-) -> Option<Segment> {
-    let Flattened { textures, elements } = assets::flattened(model, models)?;
-    let mut segment = Segment::default();
-    for element in elements? {
-        let corner = |key: &str| -> Option<[f32; 3]> {
-            let numbers = element.get(key)?.as_array()?;
-            let mut corner = [0.0; 3];
-            for (slot, number) in corner.iter_mut().zip(numbers) {
-                *slot = number.as_f64()? as f32;
-            }
-            (numbers.len() == 3).then_some(corner)
-        };
-        let (Some(from), Some(to)) = (corner("from"), corner("to")) else {
-            continue;
-        };
-        let Some(faces) = element.get("faces").and_then(Value::as_object) else {
-            continue;
-        };
-        let turn = element.get("rotation").and_then(mesh::Turn::read);
-        for facing in Facing::ALL {
-            let Some(face) = faces.get(facing.name()) else {
-                continue;
-            };
-            if !every_face && face.get("cullface").is_some() {
-                continue;
-            }
-            let texture = face
-                .get("texture")
-                .and_then(Value::as_str)
-                .and_then(|reference| assets::follow(reference, &textures));
-            let Some(texture) = texture else {
-                continue;
-            };
-            let uv = face
-                .get("uv")
-                .and_then(Value::as_array)
-                .filter(|uv| uv.len() == 4)
-                .and_then(|uv| {
-                    let mut read = [0.0; 4];
-                    for (slot, number) in read.iter_mut().zip(uv) {
-                        *slot = number.as_f64()? as f32;
-                    }
-                    Some(read)
-                });
-            let quarter_turns = face.get("rotation").and_then(Value::as_i64).unwrap_or(0) / 90;
-            let face = mesh::Face {
-                facing,
-                from,
-                to,
-                uv,
-                quarter_turns: quarter_turns.rem_euclid(4) as usize,
-            };
-            segment.add(&face, turn.as_ref(), texture);
-        }
-    }
-    (!segment.quads.is_empty()).then_some(segment)
 }
 
 #[cfg(test)]

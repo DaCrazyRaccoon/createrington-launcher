@@ -1,9 +1,10 @@
 use std::io::Write;
 
 use flate2::{write::GzEncoder, Compression};
-use launcher_nbt::END;
+use launcher_nbt::{BYTE, COMPOUND, DOUBLE, END, FLOAT, INT, INT_ARRAY, LIST, STRING};
 
 use super::*;
+use crate::{facing::Facing, struts::Peer};
 
 fn string(text: &str) -> Vec<u8> {
     let mut bytes = (text.len() as u16).to_be_bytes().to_vec();
@@ -79,6 +80,88 @@ pub(crate) fn moving_structure_nbt() -> Vec<u8> {
             turret(None, Some([0.0, 0.0, 0.0, 1.0])),
         ]),
     ));
+    packed(root)
+}
+
+/// A structure of blocks that are drawn from their block data, packed: a girder that ends on a stone with a strut on it, a second strut three blocks east with a beam between the two, a bogey that names its style, a dyed belt under an andesite casing with a cover, a copycat beam that copies stone, and a shaft in a bracket.
+pub(crate) fn code_drawn_structure_nbt() -> Vec<u8> {
+    let strut = |toward: i32| {
+        compound(&[
+            entry(STRING, "id", &string("createmoregirder:girder_strut")),
+            entry(
+                LIST,
+                "Connections",
+                &connections(&[([toward, 0, 0], Some(3), None)]),
+            ),
+        ])
+    };
+    let bogey = compound(&[
+        entry(STRING, "id", &string("create:bogey")),
+        entry(
+            COMPOUND,
+            "BogeyData",
+            &compound(&[entry(STRING, "BogeyStyle", &string("create:standard"))]),
+        ),
+    ]);
+    let belt = compound(&[
+        entry(STRING, "id", &string("create:belt")),
+        entry(STRING, "Casing", &string("ANDESITE")),
+        entry(BYTE, "Covered", &[1]),
+        entry(STRING, "Dye", &string("RED")),
+    ]);
+    let copying = compound(&[entry(
+        COMPOUND,
+        "MimickedState",
+        &compound(&[entry(STRING, "Name", &string("minecraft:stone"))]),
+    )]);
+    let held = compound(&[entry(
+        COMPOUND,
+        "Bracket",
+        &compound(&[
+            entry(STRING, "Name", &string("create:metal_bracket")),
+            entry(
+                COMPOUND,
+                "Properties",
+                &compound(&[entry(STRING, "type", &string("shaft"))]),
+            ),
+        ]),
+    )]);
+    let palette = list_of_compounds(&[
+        state("create:small_bogey", &[("axis", "z")]),
+        state(
+            "create:belt",
+            &[
+                ("slope", "horizontal"),
+                ("part", "start"),
+                ("facing", "north"),
+            ],
+        ),
+        state("createmoregirder:andesite_truss_strut", &[("facing", "up")]),
+        state(
+            "createmoregirder:copycat_beam",
+            &[("x", "false"), ("z", "true")],
+        ),
+        state("minecraft:stone", &[]),
+        state(
+            "createmoregirder:andesite_truss",
+            &[("x", "true"), ("z", "false")],
+        ),
+        state("create:shaft", &[("axis", "x")]),
+    ]);
+    let blocks = list_of_compounds(&[
+        block([0, 0, 0], 4, false),
+        block([1, 0, 0], 5, false),
+        copycat([1, 1, 0], 2, &strut(3)),
+        copycat([4, 1, 0], 2, &strut(-3)),
+        copycat([0, 0, 2], 0, &bogey),
+        copycat([2, 0, 2], 1, &belt),
+        copycat([4, 0, 2], 3, &copying),
+        copycat([0, 1, 2], 6, &held),
+    ]);
+    let mut root = vec![COMPOUND, 0, 0];
+    root.extend(entry(LIST, "size", &ints(&[5, 2, 3])));
+    root.extend(entry(LIST, "palette", &palette));
+    root.extend(entry(LIST, "blocks", &blocks));
     packed(root)
 }
 
@@ -397,17 +480,17 @@ fn a_copycat_gets_a_palette_entry_of_its_own_per_material() {
     let slope = &structure.palette[2];
     assert_eq!(slope.name, "copycats:copycat_slope");
     assert_eq!(slope.properties["facing"], "east");
-    assert_eq!(slope.materials.len(), 1);
-    assert_eq!(slope.materials[MATERIAL].name, "minecraft:stone");
-    assert!(slope.materials[MATERIAL].properties.is_empty());
-    let of_pillar = &structure.palette[3].materials[MATERIAL];
+    assert_eq!(slope.data.materials.len(), 1);
+    assert_eq!(slope.data.materials[MATERIAL].name, "minecraft:stone");
+    assert!(slope.data.materials[MATERIAL].properties.is_empty());
+    let of_pillar = &structure.palette[3].data.materials[MATERIAL];
     assert_eq!(of_pillar.name, "minecraft:quartz_pillar");
     assert_eq!(of_pillar.properties["axis"], "z");
     let slab = &structure.palette[4];
     assert_eq!(slab.name, "copycats:copycat_slab");
-    assert_eq!(slab.materials.keys().collect::<Vec<_>>(), ["bottom"]);
-    assert_eq!(slab.materials["bottom"].name, "minecraft:stone");
-    assert!(structure.palette[0].materials.is_empty());
+    assert_eq!(slab.data.materials.keys().collect::<Vec<_>>(), ["bottom"]);
+    assert_eq!(slab.data.materials["bottom"].name, "minecraft:stone");
+    assert!(structure.palette[0].data.materials.is_empty());
     assert_eq!(measure(&root).unwrap(), ([6, 1, 1], 6));
 }
 
@@ -485,6 +568,7 @@ fn a_block_keeps_the_items_its_data_holds_for_the_game_to_ask_for() {
     let held = |at: usize| -> Vec<(&str, u32)> {
         let state = structure.blocks[at * 4 + 3] as usize;
         structure.palette[state]
+            .data
             .held
             .iter()
             .map(|(item, count)| (item.as_str(), *count))
@@ -533,9 +617,9 @@ fn a_bogey_gets_a_palette_entry_of_its_own_per_style() {
         structure.blocks,
         vec![0, 0, 0, 1, 1, 0, 0, 1, 2, 0, 0, 2, 3, 0, 0, 0]
     );
-    assert_eq!(structure.palette[0].bogey, None);
+    assert_eq!(structure.palette[0].data.bogey, None);
     assert_eq!(
-        structure.palette[1].bogey,
+        structure.palette[1].data.bogey,
         Some(Bogey {
             style: Some("railways:blomberg".to_owned()),
             upside_down: false,
@@ -545,7 +629,7 @@ fn a_bogey_gets_a_palette_entry_of_its_own_per_style() {
     );
     assert_eq!(structure.palette[1].properties["axis"], "z");
     assert_eq!(
-        structure.palette[2].bogey,
+        structure.palette[2].data.bogey,
         Some(Bogey {
             style: Some("railways:modern".to_owned()),
             upside_down: true,
@@ -594,7 +678,7 @@ fn a_belt_gets_a_palette_entry_of_its_own_only_when_its_data_changes_its_look() 
         vec![0, 0, 0, 0, 1, 0, 0, 1, 2, 0, 0, 2, 3, 0, 0, 0]
     );
     assert_eq!(
-        structure.palette[1].belt,
+        structure.palette[1].data.belt,
         Some(Belt {
             casing: Casing::Andesite,
             covered: true,
@@ -602,7 +686,7 @@ fn a_belt_gets_a_palette_entry_of_its_own_only_when_its_data_changes_its_look() 
         })
     );
     assert_eq!(
-        structure.palette[2].belt,
+        structure.palette[2].data.belt,
         Some(Belt {
             casing: Casing::Brass,
             ..Belt::default()
@@ -665,14 +749,14 @@ fn a_frogport_keeps_the_way_it_faces_and_its_goggles() {
     let structure = read(&root).unwrap();
     assert_eq!(structure.blocks, vec![0, 0, 0, 1, 1, 0, 0, 2, 2, 0, 0, 3]);
     assert_eq!(
-        structure.palette[3].frogport,
+        structure.palette[3].data.frogport,
         Some(Frogport::new(45.0, false))
     );
     assert_eq!(
-        structure.palette[1].frogport,
+        structure.palette[1].data.frogport,
         Some(Frogport::new(157.5, false))
     );
-    let aimed = structure.palette[2].frogport.unwrap();
+    let aimed = structure.palette[2].data.frogport.unwrap();
     assert!(aimed.goggles);
     assert!((aimed.yaw() - 90.0).abs() < 1e-3, "{}", aimed.yaw());
 }
@@ -703,8 +787,8 @@ fn a_tunnel_keeps_the_sides_its_flaps_hang_on() {
         structure.blocks,
         vec![0, 0, 0, 1, 1, 0, 0, 1, 2, 0, 0, 0, 3, 0, 0, 0]
     );
-    assert_eq!(structure.palette[1].flaps, Some(1 << 4 | 1 << 5));
-    assert_eq!(structure.palette[0].flaps, None);
+    assert_eq!(structure.palette[1].data.flaps, Some(1 << 4 | 1 << 5));
+    assert_eq!(structure.palette[0].data.flaps, None);
 }
 
 #[test]
@@ -1195,7 +1279,7 @@ fn a_strut_keeps_its_beams_and_reads_their_other_ends_from_the_blocks_around_it(
         .map(|[.., entry]| *entry as usize)
         .collect();
     assert_eq!(entries, [1, 4, 5, 6, 3, 0]);
-    let on_the_girder = structure.palette[4].strut.as_ref().unwrap();
+    let on_the_girder = structure.palette[4].data.strut.as_ref().unwrap();
     assert!(on_the_girder.sunk);
     assert_eq!(on_the_girder.beams.len(), 1);
     assert_eq!(on_the_girder.beams[0].offset, [3, 0, 0]);
@@ -1207,7 +1291,7 @@ fn a_strut_keeps_its_beams_and_reads_their_other_ends_from_the_blocks_around_it(
             sunk: false
         })
     );
-    let other = structure.palette[5].strut.as_ref().unwrap();
+    let other = structure.palette[5].data.strut.as_ref().unwrap();
     assert!(!other.sunk);
     assert_eq!(
         other.beams[0].peer,
@@ -1216,7 +1300,7 @@ fn a_strut_keeps_its_beams_and_reads_their_other_ends_from_the_blocks_around_it(
             sunk: true
         })
     );
-    let cable = structure.palette[6].strut.as_ref().unwrap();
+    let cable = structure.palette[6].data.strut.as_ref().unwrap();
     assert_eq!(cable.beams[0].offset, [-2, 2, 0]);
     assert!(cable.beams[0].taut);
     assert_eq!(
@@ -1226,8 +1310,8 @@ fn a_strut_keeps_its_beams_and_reads_their_other_ends_from_the_blocks_around_it(
             sunk: false
         })
     );
-    assert!(structure.palette[3].strut.is_none());
-    assert!(structure.palette[0].strut.is_none());
+    assert!(structure.palette[3].data.strut.is_none());
+    assert!(structure.palette[0].data.strut.is_none());
     assert_eq!(structure.palette.len(), 7);
 }
 
@@ -1306,38 +1390,125 @@ fn a_copycat_of_more_girder_and_a_bracket_keep_what_they_copy_and_how_it_is_turn
         .collect();
     assert_eq!(entries, [2, 0, 3, 4]);
     let girder = &structure.palette[2];
-    assert_eq!(girder.materials[MATERIAL].name, "minecraft:oak_planks");
-    assert_eq!(girder.turns, [2, 0]);
-    assert!(girder.held.is_empty());
+    assert_eq!(girder.data.materials[MATERIAL].name, "minecraft:oak_planks");
+    assert_eq!(girder.data.turns, [2, 0]);
+    assert!(girder.data.held.is_empty());
     let copying = &structure.palette[3];
     assert_eq!(
         copying
+            .data
             .bracket
             .as_ref()
             .map(|bracket| bracket.name.as_str()),
         Some("createmoregirder:copycat_bracket")
     );
     assert_eq!(
-        copying.bracket.as_ref().unwrap().properties["type"],
+        copying.data.bracket.as_ref().unwrap().properties["type"],
         "shaft"
     );
     assert_eq!(
-        copying.materials[BRACKET_MATERIAL].name,
+        copying.data.materials[BRACKET_MATERIAL].name,
         "minecraft:oak_planks"
     );
-    assert_eq!(copying.turns, [0, 4]);
+    assert_eq!(copying.data.turns, [0, 4]);
     assert_eq!(
-        copying.held.iter().collect::<Vec<_>>(),
+        copying.data.held.iter().collect::<Vec<_>>(),
         [
             (&"createmoregirder:copycat_bracket".to_owned(), &1),
             (&"minecraft:oak_planks".to_owned(), &1)
         ]
     );
     let plain = &structure.palette[4];
-    assert!(plain.materials.is_empty());
-    assert_eq!(plain.turns, [0, 0]);
+    assert!(plain.data.materials.is_empty());
+    assert_eq!(plain.data.turns, [0, 0]);
     assert_eq!(
-        plain.held.iter().collect::<Vec<_>>(),
+        plain.data.held.iter().collect::<Vec<_>>(),
         [(&"create:metal_bracket".to_owned(), &1)]
     );
+}
+
+#[test]
+fn a_tag_is_held_to_the_nesting_limit_wherever_it_lies() {
+    let unknown = |lists: usize| {
+        let mut nested = [LIST, 0, 0, 0, 1].repeat(lists - 1);
+        nested.extend([END, 0, 0, 0, 0]);
+        entry(LIST, "unknown", &nested)
+    };
+    let stone = || list_of_compounds(&[state("minecraft:stone", &[])]);
+    let carrying_a_block_with = |data: &[u8]| {
+        let mut block = entry(INT, "State", &0i32.to_be_bytes());
+        block.extend(entry(4, "Pos", &0i64.to_be_bytes()));
+        block.extend(entry(COMPOUND, "Data", data));
+        block.push(END);
+        let blocks = compound(&[
+            entry(LIST, "Palette", &stone()),
+            entry(LIST, "BlockList", &list_of_compounds(&[block])),
+        ]);
+        let contraption = compound(&[entry(COMPOUND, "Blocks", &blocks)]);
+        entity(
+            [0.0; 3],
+            1,
+            STATIONARY,
+            entry(COMPOUND, "Contraption", &contraption),
+        )
+    };
+    let template = |tags: &[u8], data: &[u8], entities: &[Vec<u8>]| {
+        let blocks = list_of_compounds(&[copycat([0, 0, 0], 0, data)]);
+        let mut bytes = entry(LIST, "size", &ints(&[1, 1, 1]));
+        bytes.extend(entry(LIST, "palette", &stone()));
+        bytes.extend(entry(LIST, "blocks", &blocks));
+        bytes.extend(entry(LIST, "entities", &entity_list(entities)));
+        bytes.extend_from_slice(tags);
+        bytes.push(END);
+        bytes
+    };
+    let no_data = [END];
+    let in_the_structure = |tag: &[u8]| template(tag, &no_data, &[]);
+    let in_a_block = |tag: &[u8]| template(&[], &compound(&[tag.to_vec()]), &[]);
+    let in_an_entity = |tag: &[u8]| {
+        template(
+            &[],
+            &no_data,
+            &[entity([0.0; 3], 1, "minecraft:pig", tag.to_vec())],
+        )
+    };
+    let in_a_carried_block = |tag: &[u8]| {
+        let carrier = carrying_a_block_with(&compound(&[tag.to_vec()]));
+        template(&[], &no_data, &[carrier])
+    };
+    type With<'a> = &'a dyn Fn(&[u8]) -> Vec<u8>;
+    let places: [(&str, usize, With); 4] = [
+        ("the structure", 1, &in_the_structure),
+        ("a block's data", 4, &in_a_block),
+        ("an entity's data", 4, &in_an_entity),
+        (
+            "the data of a block a contraption carries",
+            9,
+            &in_a_carried_block,
+        ),
+    ];
+    for (place, depth, with) in places {
+        let rooted = |lists: usize| [vec![COMPOUND, 0, 0], with(&unknown(lists))].concat();
+        let in_a_sub_level = |lists: usize| {
+            let sub_levels = list_of_compounds(&[with(&unknown(lists))]);
+            let tag = entry(LIST, "sub_levels", &sub_levels);
+            [vec![COMPOUND, 0, 0], in_the_structure(&tag)].concat()
+        };
+        let most = launcher_nbt::MAX_DEPTH - depth;
+        assert!(read(&rooted(most)).is_ok(), "{place}");
+        assert_eq!(
+            read(&rooted(most + 1)),
+            Err(NbtError::TooDeep.into()),
+            "{place}"
+        );
+        assert!(
+            read(&in_a_sub_level(most - 2)).is_ok(),
+            "{place} of a sub-level"
+        );
+        assert_eq!(
+            read(&in_a_sub_level(most - 1)),
+            Err(NbtError::TooDeep.into()),
+            "{place} of a sub-level"
+        );
+    }
 }

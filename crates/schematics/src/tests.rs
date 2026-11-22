@@ -6,8 +6,8 @@ use super::*;
 use crate::{
     assets::tests::jar,
     atlas::tests::png,
-    structure::tests::{moving_structure_nbt, structure_nbt},
-    view::{drawn_as_items, pack_meshes, pack_meshes_within},
+    structure::tests::{code_drawn_structure_nbt, moving_structure_nbt, structure_nbt},
+    view::{drawn_as_items, pack_meshes, pack_meshes_within, Entry},
 };
 
 fn shared(dir: &Path) -> PathBuf {
@@ -57,6 +57,72 @@ fn add_create(instance: &Instance) {
             (
                 "META-INF/neoforge.mods.toml",
                 b"modLoader=\"javafml\"\n[[mods]]\nmodId=\"create\"\ndisplayName=\"Create\"\n",
+            ),
+        ],
+    );
+}
+
+fn add_code_drawn_mods(instance: &Instance) {
+    let mods = instance.folder().join(MODS_DIR);
+    fs::create_dir_all(&mods).unwrap();
+    let grey = png(16, 16, [90, 90, 90, 255]);
+    let red = png(16, 16, [200, 40, 40, 255]);
+    jar(
+        &mods.join("create-1.21.1-6.0.10.jar"),
+        &[
+            (
+                "assets/create/models/block/belt/start.json",
+                br#"{"textures":{"0":"create:block/belt"},"elements":[{"from":[1,3,0],"to":[15,13,16],"faces":{}}]}"#,
+            ),
+            (
+                "assets/create/blockstates/metal_bracket.json",
+                br#"{"variants":{"type=shaft":{"model":"create:block/bracket/shaft/metal","x":90,"y":90},"type=pipe":{"model":"create:block/bracket/pipe/metal"}}}"#,
+            ),
+            ("assets/create/models/item/shaft.json", b"{}"),
+            ("assets/create/textures/block/belt.png", &grey),
+            ("assets/create/textures/block/belt/red_scroll.png", &red),
+        ],
+    );
+    let box_with_every_face = |from: &str, to: &str, texture: &str| {
+        let faces = ["down", "up", "north", "south", "west", "east"]
+            .map(|side| format!(r##""{side}":{{"uv":[0,0,8,4],"texture":"#0"}}"##))
+            .join(",");
+        format!(
+            r#"{{"textures":{{"0":"{texture}"}},"elements":[{{"from":{from},"to":{to},"faces":{{{faces}}}}}]}}"#
+        )
+    };
+    let segment = box_with_every_face(
+        "[6,4,0]",
+        "[10,12,16]",
+        "createmoregirder:block/andesite_truss",
+    );
+    let beam = box_with_every_face(
+        "[0,4,6]",
+        "[16,12,10]",
+        "createmoregirder:block/copycat_beam/block",
+    );
+    jar(
+        &mods.join("createmoregirder-1.0.0.jar"),
+        &[
+            (
+                "assets/createmoregirder/blockstates/copycat_beam.json",
+                br#"{"multipart":[{"apply":{"model":"createmoregirder:block/copycat_beam/block_x","y":90},"when":{"z":"true"}}]}"#,
+            ),
+            (
+                "assets/createmoregirder/models/block/copycat_beam/block_x.json",
+                beam.as_bytes(),
+            ),
+            (
+                "assets/createmoregirder/models/block/andesite_truss_strut/strut.json",
+                segment.as_bytes(),
+            ),
+            (
+                "assets/createmoregirder/textures/block/andesite_truss.png",
+                &grey,
+            ),
+            (
+                "assets/createmoregirder/models/item/andesite_truss.json",
+                b"{}",
             ),
         ],
     );
@@ -285,6 +351,188 @@ async fn the_view_carries_the_blocks_and_how_they_look_from_the_jars() {
 }
 
 #[tokio::test]
+async fn the_view_gives_every_block_drawn_from_its_data_its_own_parts_meshes_and_textures() {
+    let dir = Scratch::new("code-drawn");
+    let instance = instance_in(&dir).await;
+    add_code_drawn_mods(&instance);
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"), remove);
+    let folder = Schematics::folder(&instance);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("works.nbt"), code_drawn_structure_nbt()).unwrap();
+
+    let view = schematics
+        .view(&instance, "works.nbt", "1.21.1", Swaps::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        view.blocks.as_chunks::<4>().0,
+        [
+            [0, 0, 0, 4],
+            [1, 0, 0, 13],
+            [1, 1, 0, 7],
+            [4, 1, 0, 8],
+            [0, 0, 2, 9],
+            [2, 0, 2, 10],
+            [4, 0, 2, 11],
+            [0, 1, 2, 12]
+        ]
+    );
+    let models = |entry: usize| -> Vec<&str> {
+        view.palette[entry]
+            .parts
+            .iter()
+            .map(|part| part.model.as_str())
+            .collect()
+    };
+    let moved_by = |entry: usize, part: usize| &view.palette[entry].parts[part].transform[12..15];
+    let drawn_only_by_parts: Vec<usize> = (0..view.palette.len())
+        .filter(|entry| view.palette[*entry].parts_only)
+        .collect();
+    let shifted: Vec<usize> = (0..view.palette.len())
+        .filter(|entry| view.palette[*entry].shift.is_some())
+        .collect();
+    let with_swapped_textures: Vec<usize> = (0..view.palette.len())
+        .filter(|entry| !view.palette[*entry].swapped_textures.is_empty())
+        .collect();
+
+    assert_eq!(models(7), ["launcher:strut_beams/7"]);
+    assert_eq!(view.palette[7].shift, Some([-0.0, -0.0625, -0.0]));
+    assert_eq!(moved_by(7, 0), [0.0, 0.0625, 0.0]);
+    assert_eq!(models(8), ["launcher:strut_beams/8"]);
+    assert_eq!(moved_by(8, 0), [0.0, 0.0, 0.0]);
+    assert_eq!(shifted, [7]);
+
+    let bogey = [
+        "create:block/shaft",
+        "create:block/shaft",
+        "create:block/track/bogey/bogey_frame",
+        "create:block/track/bogey/bogey_wheel",
+        "create:block/track/bogey/bogey_wheel",
+    ];
+    assert_eq!(models(9), bogey);
+    assert_eq!(moved_by(9, 3), [0.5, -0.2578125, 1.5]);
+
+    assert_eq!(
+        models(10),
+        [
+            "create:block/belt/start_bottom",
+            "create:block/belt/start",
+            "create:block/belt_pulley",
+            "create:block/belt_cover/andesite_belt_cover_z"
+        ]
+    );
+    assert_eq!(
+        view.palette[10].swapped_textures.iter().collect::<Vec<_>>(),
+        [(
+            &"create:block/belt".to_owned(),
+            &"create:block/belt/red_scroll".to_owned()
+        )],
+        "only the pairs whose two textures the jars have"
+    );
+    assert_eq!(with_swapped_textures, [10]);
+
+    assert_eq!(models(11), ["launcher:painted/11"]);
+    assert_eq!(drawn_only_by_parts, [11]);
+    assert_eq!(
+        view.palette[11].materials["material"].name,
+        "minecraft:stone"
+    );
+
+    assert_eq!(models(12), ["create:block/bracket/shaft/metal"]);
+    assert_eq!(
+        models(13),
+        ["createmoregirder:block/andesite_truss/bracket_west"]
+    );
+    assert_eq!(models(0), bogey, "the bogey block's own style");
+    for entry in 2..=6 {
+        assert!(models(entry).is_empty(), "{entry}");
+    }
+
+    let meshes: Vec<(&str, Vec<&str>)> = view
+        .meshes
+        .iter()
+        .map(|(id, groups)| {
+            let textures = groups.iter().map(|group| group.texture.as_str()).collect();
+            (id.as_str(), textures)
+        })
+        .collect();
+    assert_eq!(
+        meshes,
+        [
+            ("launcher:painted/11", vec!["minecraft:block/stone"]),
+            (
+                "launcher:strut_beams/7",
+                vec!["createmoregirder:block/andesite_truss"]
+            ),
+            (
+                "launcher:strut_beams/8",
+                vec!["createmoregirder:block/andesite_truss"]
+            ),
+        ]
+    );
+    let numbers: u32 = view
+        .meshes
+        .values()
+        .flatten()
+        .map(|group| group.count)
+        .sum();
+    let data = schematics
+        .mesh_data(view.mesh_data.as_deref().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(data.len(), numbers as usize * 4);
+    assert!(view
+        .models
+        .contains_key("createmoregirder:block/andesite_truss_strut/strut"));
+    assert_eq!(
+        view.textures.keys().collect::<Vec<_>>(),
+        [
+            "create:block/belt",
+            "create:block/belt/red_scroll",
+            "createmoregirder:block/andesite_truss",
+            "minecraft:block/stone"
+        ]
+    );
+
+    let rows: Vec<Option<&str>> = view
+        .palette
+        .iter()
+        .map(|block| block.listed_as.as_deref())
+        .collect();
+    assert_eq!(
+        rows[7..],
+        [
+            Some("createmoregirder:andesite_truss_strut"),
+            Some("createmoregirder:andesite_truss_strut"),
+            Some("create:railway_casing"),
+            Some("create:belt_connector"),
+            Some("createmoregirder:copycat_beam"),
+            Some("create:shaft"),
+            Some("createmoregirder:andesite_truss")
+        ]
+    );
+    let items: Vec<(&str, u32)> = view
+        .items
+        .iter()
+        .map(|item| (item.id.as_str(), item.count))
+        .collect();
+    assert_eq!(
+        items,
+        [
+            ("create:belt_connector", 1),
+            ("create:metal_bracket", 1),
+            ("create:railway_casing", 1),
+            ("create:shaft", 2),
+            ("createmoregirder:andesite_truss", 1),
+            ("createmoregirder:andesite_truss_strut", 3),
+            ("createmoregirder:copycat_beam", 1),
+            ("minecraft:stone", 2)
+        ]
+    );
+}
+
+#[tokio::test]
 async fn the_view_carries_the_sub_levels_and_counts_them_apart() {
     let dir = Scratch::new("moving");
     let instance = instance_in(&dir).await;
@@ -500,9 +748,20 @@ fn a_block_whose_parts_are_drawn_in_code_never_draws_its_item_model() {
         model: "create:block/package_frogport/head".to_owned(),
         transform: Vec::new(),
     };
-    let parts = vec![Vec::new(), Vec::new(), Vec::new(), vec![head], Vec::new()];
+    let entry = |parts: Vec<Part>| {
+        let mut entry = Entry::default();
+        entry.parts = parts;
+        entry
+    };
+    let entries = [
+        entry(Vec::new()),
+        entry(Vec::new()),
+        entry(Vec::new()),
+        entry(vec![head]),
+        entry(Vec::new()),
+    ];
     assert_eq!(
-        drawn_as_items(&structure, &parts)
+        drawn_as_items(&structure, &entries)
             .iter()
             .collect::<Vec<_>>(),
         ["create:millstone"]
@@ -620,7 +879,7 @@ async fn names_from_the_window_never_leave_the_folder_and_a_delete_removes_the_f
 }
 
 #[tokio::test]
-#[ignore = "reads a real instance: set LAUNCHER_LIVE_INSTANCE, LAUNCHER_LIVE_SHARED and LAUNCHER_LIVE_VERSION, and LAUNCHER_LIVE_CHANNEL to the channel of its data folder when that is not dev, or the list makes an empty dev instance there"]
+#[ignore = "reads a real instance: set LAUNCHER_LIVE_INSTANCE, LAUNCHER_LIVE_SHARED and LAUNCHER_LIVE_VERSION, and LAUNCHER_LIVE_CHANNEL to the channel of its data folder when that is not dev, or the list makes an empty dev instance there; with LAUNCHER_LIVE_DUMP set to a folder, every view is written there with its atlas and its mesh data"]
 async fn live_view_of_every_schematic_of_a_real_instance() {
     let instance_folder = PathBuf::from(std::env::var("LAUNCHER_LIVE_INSTANCE").unwrap());
     let shared = PathBuf::from(std::env::var("LAUNCHER_LIVE_SHARED").unwrap());
@@ -643,6 +902,7 @@ async fn live_view_of_every_schematic_of_a_real_instance() {
         std::env::temp_dir().join("launcher-live-cache"),
         remove,
     );
+    let dump = std::env::var_os("LAUNCHER_LIVE_DUMP").map(PathBuf::from);
     let started = std::time::Instant::now();
     assert!(schematics.is_shown(&instance, Some(&version)).await);
     println!("index and shown in {:?}", started.elapsed());
@@ -652,6 +912,17 @@ async fn live_view_of_every_schematic_of_a_real_instance() {
             .view(&instance, &schematic.file, &version, Swaps::new())
             .await
             .unwrap();
+        if let Some(dump) = &dump {
+            let folder = dump.join(&schematic.name);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("view.json"), serde_json::to_vec(&view).unwrap()).unwrap();
+            let atlas = schematics.atlas(&view.atlas).await.unwrap().unwrap();
+            fs::write(folder.join("atlas.png"), atlas).unwrap();
+            if let Some(key) = &view.mesh_data {
+                let numbers = schematics.mesh_data(key).await.unwrap().unwrap();
+                fs::write(folder.join("mesh.bin"), numbers).unwrap();
+            }
+        }
         println!(
             "{}: {} blocks, {} blockstates, {} models, {:?} meshes, {} textures, atlas {} KB, opaque {}, translucent {}, missing {:?} in {:?}",
             schematic.file,

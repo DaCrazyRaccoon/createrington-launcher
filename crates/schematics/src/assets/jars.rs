@@ -7,6 +7,7 @@ use std::{
     time::SystemTime,
 };
 
+use serde_json::Value;
 use zip::ZipArchive;
 
 const NESTED_JARS: &str = "META-INF/jarjar/";
@@ -270,8 +271,9 @@ impl Archive {
 }
 
 /// The jars opened while assets are looked up, each opened once.
+#[derive(Default)]
 pub(super) struct Files {
-    pub(super) open: HashMap<Source, Option<Archive>>,
+    open: HashMap<Source, Option<Archive>>,
 }
 
 impl Files {
@@ -313,6 +315,12 @@ impl Files {
             .sources(namespace, self)
             .iter()
             .find_map(|source| self.archive(source)?.read(&name, MAX_ASSET_BYTES))
+    }
+
+    /// The JSON file an ID names in a folder of assets, or `None` when no jar has it or what it has is not JSON.
+    pub(super) fn json(&mut self, index: &Index, id: &str, folder: &str) -> Option<Value> {
+        let bytes = self.read(index, id, folder, "json")?;
+        serde_json::from_slice(&bytes).ok()
     }
 
     /// Whether an item goes by the ID: a jar holds its model. An ID of a namespace no jar has assets for is taken to have one, as nothing says otherwise. The jars inside others are opened only for a namespace no other jar has.

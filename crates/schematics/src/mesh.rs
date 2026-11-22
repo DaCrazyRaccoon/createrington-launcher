@@ -1,6 +1,11 @@
+use std::collections::BTreeMap;
+
 use serde_json::Value;
 
-use super::Facing;
+use crate::{
+    assets::{self, Flattened},
+    facing::Facing,
+};
 
 pub(crate) const EPSILON: f32 = 1.0e-4;
 
@@ -424,4 +429,67 @@ pub(crate) fn cross(one: [f32; 3], other: [f32; 3]) -> [f32; 3] {
 pub(crate) fn unit(vector: [f32; 3]) -> [f32; 3] {
     let length = dot(vector, vector).sqrt();
     vector.map(|part| part / length)
+}
+
+/// The faces of the boxes a model draws, its parents' when it has none of its own, each with its texture followed to an ID. With `every_face` also the faces the game culls against a neighbour, else only those it always draws, as a model the game adds as a part shows them. `None` when the model is not among `models` or draws no such face.
+pub(crate) fn boxes_of(
+    model: &str,
+    models: &BTreeMap<String, Value>,
+    every_face: bool,
+) -> Option<Segment> {
+    let Flattened { textures, elements } = assets::flattened(model, models)?;
+    let mut segment = Segment::default();
+    for element in elements? {
+        let corner = |key: &str| -> Option<[f32; 3]> {
+            let numbers = element.get(key)?.as_array()?;
+            let mut corner = [0.0; 3];
+            for (slot, number) in corner.iter_mut().zip(numbers) {
+                *slot = number.as_f64()? as f32;
+            }
+            (numbers.len() == 3).then_some(corner)
+        };
+        let (Some(from), Some(to)) = (corner("from"), corner("to")) else {
+            continue;
+        };
+        let Some(faces) = element.get("faces").and_then(Value::as_object) else {
+            continue;
+        };
+        let turn = element.get("rotation").and_then(Turn::read);
+        for facing in Facing::ALL {
+            let Some(face) = faces.get(facing.name()) else {
+                continue;
+            };
+            if !every_face && face.get("cullface").is_some() {
+                continue;
+            }
+            let texture = face
+                .get("texture")
+                .and_then(Value::as_str)
+                .and_then(|reference| assets::follow(reference, &textures));
+            let Some(texture) = texture else {
+                continue;
+            };
+            let uv = face
+                .get("uv")
+                .and_then(Value::as_array)
+                .filter(|uv| uv.len() == 4)
+                .and_then(|uv| {
+                    let mut read = [0.0; 4];
+                    for (slot, number) in read.iter_mut().zip(uv) {
+                        *slot = number.as_f64()? as f32;
+                    }
+                    Some(read)
+                });
+            let quarter_turns = face.get("rotation").and_then(Value::as_i64).unwrap_or(0) / 90;
+            let face = Face {
+                facing,
+                from,
+                to,
+                uv,
+                quarter_turns: quarter_turns.rem_euclid(4) as usize,
+            };
+            segment.add(&face, turn.as_ref(), texture);
+        }
+    }
+    (!segment.quads.is_empty()).then_some(segment)
 }
