@@ -16,6 +16,11 @@ export interface LoadedOptions<T> {
   onLoaded?: (value: T) => void;
 }
 
+interface Waiter {
+  after: number;
+  done: () => void;
+}
+
 const NOTHING: readonly unknown[] = [];
 
 function hasSameItems(one: readonly unknown[], other: readonly unknown[]) {
@@ -34,7 +39,8 @@ export function useLoaded<T>(
   const [round, setRound] = useState(0);
   const asking = useLatest(ask);
   const loaded = useLatest(onLoaded);
-  const waiting = useRef<(() => void)[]>([]);
+  const latestRound = useLatest(round);
+  const waiting = useRef<Waiter[]>([]);
 
   const [seenKey, setSeenKey] = useState(key);
   if (!Object.is(key, seenKey)) {
@@ -52,7 +58,9 @@ export function useLoaded<T>(
     if (!active) return;
     let stale = false;
     const settle = () => {
-      waiting.current.splice(0).forEach((done) => done());
+      const answered = waiting.current.filter((one) => one.after < round);
+      waiting.current = waiting.current.filter((one) => one.after >= round);
+      answered.forEach((one) => one.done());
     };
     asking.current().then(
       (answer) => {
@@ -81,10 +89,10 @@ export function useLoaded<T>(
   const reload = useCallback(
     () =>
       new Promise<void>((done) => {
-        waiting.current.push(done);
+        waiting.current.push({ after: latestRound.current, done });
         setRound((now) => now + 1);
       }),
-    [],
+    [latestRound],
   );
 
   const change = useCallback(

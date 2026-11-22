@@ -178,6 +178,55 @@ describe("useLoaded", () => {
     expect(result.current.value).toEqual(["second"]);
   });
 
+  test("does not settle a reload on an answer asked for before it", async () => {
+    const first = deferred<string[]>();
+    const second = deferred<string[]>();
+    const ask = vi
+      .fn<() => Promise<string[]>>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const { result } = start(ask);
+    let settled = false;
+
+    const room = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    room.IS_REACT_ACT_ENVIRONMENT = false;
+    void result.current.reload().then(() => {
+      settled = true;
+    });
+    first.resolve(["first"]);
+    await first.promise;
+    await Promise.resolve();
+    room.IS_REACT_ACT_ENVIRONMENT = true;
+
+    expect(ask).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+    expect(settled).toBe(false);
+
+    await act(async () => second.resolve(["second"]));
+    expect(settled).toBe(true);
+    expect(result.current.value).toEqual(["second"]);
+  });
+
+  test("settles every reload that waits once the newest answer is there", async () => {
+    const first = deferred<string[]>();
+    const second = deferred<string[]>();
+    const ask = vi
+      .fn<() => Promise<string[]>>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const { result } = start(ask);
+    let settled = 0;
+
+    act(() => {
+      void result.current.reload().then(() => (settled += 1));
+      void result.current.reload().then(() => (settled += 1));
+    });
+    expect(ask).toHaveBeenCalledTimes(2);
+
+    await act(async () => second.resolve(["second"]));
+    expect(settled).toBe(2);
+  });
+
   test("changes what it holds, and nothing while it holds nothing", async () => {
     const answer = deferred<string[]>();
     const { result } = start(() => answer.promise);
