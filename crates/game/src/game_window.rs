@@ -4,7 +4,10 @@ use launcher_install::LaunchProfile;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::settings::{InstanceSettings, LauncherSettings};
+use crate::{
+    overridable::in_effect,
+    settings::{InstanceSettings, LauncherSettings},
+};
 
 const RESOLUTION_FEATURE: &str = "has_custom_resolution";
 const RESOLUTION_ARGUMENTS: [&str; 4] = [
@@ -83,12 +86,6 @@ pub enum WhilePlaying {
     Closed,
 }
 
-impl WhilePlaying {
-    pub(crate) fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
 /// What the launcher does with its window around a run of the game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DuringGame {
@@ -100,8 +97,8 @@ pub struct DuringGame {
 impl DuringGame {
     pub(crate) fn of(launcher: &LauncherSettings) -> Self {
         Self {
-            while_playing: launcher.while_playing,
-            back_after_game: launcher.back_after_game,
+            while_playing: launcher.preferences.while_playing,
+            back_after_game: launcher.preferences.back_after_game,
         }
     }
 }
@@ -124,8 +121,8 @@ impl GameWindow {
 
     pub(crate) fn of(launcher: &LauncherSettings, own: &InstanceSettings) -> Self {
         Self {
-            size: own.window_size.or(launcher_size(launcher)),
-            fullscreen: own.fullscreen.unwrap_or(launcher.fullscreen),
+            size: in_effect(own.window_size.map(Some), launcher_size(launcher)),
+            fullscreen: in_effect(own.fullscreen, launcher.preferences.fullscreen),
         }
     }
 
@@ -180,27 +177,9 @@ impl GameWindowSettings {
     pub(crate) fn of(launcher: &LauncherSettings, own: &InstanceSettings) -> Self {
         Self {
             launcher_size: launcher_size(launcher),
-            launcher_fullscreen: launcher.fullscreen,
+            launcher_fullscreen: launcher.preferences.fullscreen,
             size: own.window_size,
             fullscreen: own.fullscreen,
-        }
-    }
-}
-
-/// Where the game window of an instance takes its size from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum WindowSizeChoice {
-    Launcher,
-    Custom { width: u32, height: u32 },
-}
-
-impl WindowSizeChoice {
-    pub(crate) fn checked(self) -> Result<Option<WindowSize>, WindowSizeRefused> {
-        match self {
-            Self::Launcher => Ok(None),
-            Self::Custom { width, height } => WindowSize::checked(width, height).map(Some),
         }
     }
 }
@@ -210,12 +189,16 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+    use crate::preferences::Preferences;
 
     fn launcher(size: Option<(u32, u32)>, on: bool, fullscreen: bool) -> LauncherSettings {
         LauncherSettings {
             window_size: size.map(|(width, height)| WindowSize { width, height }),
             window_size_on: on,
-            fullscreen,
+            preferences: Preferences {
+                fullscreen,
+                ..Preferences::default()
+            },
             ..LauncherSettings::default()
         }
     }
@@ -327,18 +310,5 @@ mod tests {
             })
         );
         assert_eq!(shown.fullscreen, None);
-    }
-
-    #[test]
-    fn a_choice_is_checked_before_it_is_stored() {
-        assert_eq!(WindowSizeChoice::Launcher.checked(), Ok(None));
-        assert_eq!(
-            WindowSizeChoice::Custom {
-                width: 100,
-                height: 100
-            }
-            .checked(),
-            Err(WindowSizeRefused)
-        );
     }
 }

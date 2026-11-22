@@ -5,7 +5,6 @@ fn count_outside_the_range_is_moved_to_its_nearest_end() {
     assert_eq!(ParallelDownloads::nearest(0).count(), 1);
     assert_eq!(ParallelDownloads::nearest(3).count(), 3);
     assert_eq!(ParallelDownloads::nearest(999).count(), 64);
-    assert!(ParallelDownloads::nearest(16).is_default());
     assert_eq!(ParallelDownloads::default().count(), 16);
 }
 

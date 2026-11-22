@@ -9,6 +9,7 @@ use crate::{
     java::{self, JavaInfo},
     jvm,
     settings::{self, InstanceSettings, LauncherSettings},
+    texts::{text_in_effect, Text},
 };
 
 const JAVA_8_ONLY: u32 = 8;
@@ -100,38 +101,6 @@ pub(crate) struct Jvm {
     pub note: String,
 }
 
-struct InEffect {
-    flags: String,
-    environment: String,
-}
-
-impl InEffect {
-    fn of(launcher: &LauncherSettings, own: &InstanceSettings) -> Self {
-        let pick = |own_on: bool, own_text: &str, launcher_on: bool, launcher_text: &str| match (
-            own_on,
-            launcher_on,
-        ) {
-            (true, _) => own_text.to_owned(),
-            (false, true) => launcher_text.to_owned(),
-            (false, false) => String::new(),
-        };
-        Self {
-            flags: pick(
-                own.uses_own_flags(),
-                &own.extra_jvm_flags,
-                launcher.extra_jvm_flags_on,
-                &launcher.extra_jvm_flags,
-            ),
-            environment: pick(
-                own.uses_own_environment(),
-                &own.environment,
-                launcher.environment_on,
-                &launcher.environment,
-            ),
-        }
-    }
-}
-
 impl Game {
     /// How Java runs the game of this instance and what else it could run with.
     pub async fn jvm(&self, instance: &Instance, context: JvmContext<'_>) -> JvmSettings {
@@ -201,13 +170,13 @@ impl Game {
             },
             (None, None) => (profile.java.clone(), None),
         };
-        let in_effect = InEffect::of(launcher, own);
-        let flags = jvm::split_flags(&in_effect.flags).unwrap_or_else(|refused| {
+        let in_effect = |which| text_in_effect(&launcher.texts, &own.texts, which);
+        let flags = jvm::split_flags(in_effect(Text::Flags)).unwrap_or_else(|refused| {
             log::warn!("the stored flags are not usable, the game runs without them: {refused}");
             Vec::new()
         });
         let environment =
-            jvm::split_environment(&in_effect.environment).unwrap_or_else(|refused| {
+            jvm::split_environment(in_effect(Text::Environment)).unwrap_or_else(|refused| {
                 log::warn!(
                     "the stored environment is not usable, the game runs without it: {refused}"
                 );
@@ -263,16 +232,18 @@ impl Game {
                 java,
             });
         }
-        let launcher_only = InEffect::of(launcher, &InstanceSettings::default());
+        let launchers = |which| launcher.texts.in_use(which).unwrap_or_default().to_owned();
+        let flags = own.texts.typed(Text::Flags);
+        let environment = own.texts.typed(Text::Environment);
         JvmSettings {
             java: self.java_setting(launcher, own, context).await,
             other_javas,
-            launcher_flags: launcher_only.flags,
-            launcher_environment: launcher_only.environment,
-            extra_flags: own.extra_jvm_flags.clone(),
-            extra_flags_on: own.uses_own_flags(),
-            environment: own.environment.clone(),
-            environment_on: own.uses_own_environment(),
+            launcher_flags: launchers(Text::Flags),
+            launcher_environment: launchers(Text::Environment),
+            extra_flags: flags.text.to_owned(),
+            extra_flags_on: flags.on,
+            environment: environment.text.to_owned(),
+            environment_on: environment.on,
             needed_major: context.profile.map(|profile| profile.java_major),
         }
     }
@@ -286,12 +257,14 @@ impl Game {
                 problem: None,
             },
         };
+        let flags = launcher.texts.typed(Text::Flags);
+        let environment = launcher.texts.typed(Text::Environment);
         LauncherJvm {
             java,
-            extra_flags: launcher.extra_jvm_flags.clone(),
-            extra_flags_on: launcher.extra_jvm_flags_on,
-            environment: launcher.environment.clone(),
-            environment_on: launcher.environment_on,
+            extra_flags: flags.text.to_owned(),
+            extra_flags_on: flags.on,
+            environment: environment.text.to_owned(),
+            environment_on: environment.on,
         }
     }
 
@@ -417,56 +390,6 @@ mod tests {
             launcher,
             serde_json::json!({ "kind": "launcher", "java": null, "problem": null })
         );
-    }
-
-    #[test]
-    fn the_instances_own_flags_and_environment_come_before_the_launchers() {
-        let launcher = LauncherSettings {
-            extra_jvm_flags: "-XX:+UseZGC".into(),
-            extra_jvm_flags_on: true,
-            environment: "A=1".into(),
-            environment_on: true,
-            ..LauncherSettings::default()
-        };
-        let untouched = InstanceSettings::default();
-        let in_effect = InEffect::of(&launcher, &untouched);
-        assert_eq!(in_effect.flags, "-XX:+UseZGC");
-        assert_eq!(in_effect.environment, "A=1");
-
-        let own = InstanceSettings {
-            extra_jvm_flags: "-Dfoo=bar".into(),
-            environment: "B=2".into(),
-            ..InstanceSettings::default()
-        };
-        let in_effect = InEffect::of(&launcher, &own);
-        assert_eq!(in_effect.flags, "-Dfoo=bar");
-        assert_eq!(in_effect.environment, "B=2");
-
-        let none = InstanceSettings {
-            extra_jvm_flags_on: Some(true),
-            environment_on: Some(true),
-            ..InstanceSettings::default()
-        };
-        let in_effect = InEffect::of(&launcher, &none);
-        assert_eq!(in_effect.flags, "");
-        assert_eq!(in_effect.environment, "");
-
-        let kept = InstanceSettings {
-            extra_jvm_flags: "-Dfoo=bar".into(),
-            extra_jvm_flags_on: Some(false),
-            ..InstanceSettings::default()
-        };
-        assert_eq!(InEffect::of(&launcher, &kept).flags, "-XX:+UseZGC");
-
-        let off = LauncherSettings {
-            extra_jvm_flags_on: false,
-            environment_on: false,
-            ..launcher
-        };
-        let in_effect = InEffect::of(&off, &untouched);
-        assert_eq!(in_effect.flags, "");
-        assert_eq!(in_effect.environment, "");
-        assert_eq!(InEffect::of(&off, &own).flags, "-Dfoo=bar");
     }
 
     #[test]

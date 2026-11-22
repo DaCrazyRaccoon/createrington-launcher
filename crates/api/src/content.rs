@@ -169,10 +169,6 @@ impl ReleaseLevel {
             Self::Alpha => "alpha",
         }
     }
-
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
 }
 
 /// Which files of a project fit: those for a Minecraft version, those for a loader, or all of them.

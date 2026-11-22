@@ -2,6 +2,6 @@
 import type { Instance } from "./Instance";
 
 /**
- * An instance with its own choice of a switch instead of the launcher's.
+ * An instance that has a value of its own for a launcher setting, with that value.
  */
-export type OwnSwitch = { instance: Instance; on: boolean };
+export type Own<T> = { instance: Instance; value: T };

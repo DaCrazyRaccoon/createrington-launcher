@@ -64,10 +64,6 @@ impl ParallelDownloads {
     pub fn count(self) -> u32 {
         self.0
     }
-
-    pub fn is_default(&self) -> bool {
-        self.0 == Self::DEFAULT
-    }
 }
 
 impl Default for ParallelDownloads {

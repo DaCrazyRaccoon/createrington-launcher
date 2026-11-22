@@ -17,8 +17,10 @@ use crate::{
     game_window::{GameWindow, WindowSize},
     hooks::Hook,
     jvm_settings::{JavaSetting, JvmContext},
+    preferences::PreferencesChange,
     settings::LastView,
     testing::{game_in, hook_script, instance_in, other_instance_in, wrapper_script},
+    texts::TextsChange,
 };
 
 const TOKEN: &str = "secret-token";
@@ -588,10 +590,13 @@ async fn game_starts_with_the_launchers_flags_and_variables_unless_the_instance_
     let (game, instance, profile, dir) = game("play-launcher-jvm").await;
     let read_log = || std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
     game.save_launcher_settings(LauncherChange {
-        extra_flags: Some("-XX:+UseZGC".into()),
-        extra_flags_on: Some(true),
-        environment: Some("LAUNCHER_VAR=1".into()),
-        environment_on: Some(true),
+        texts: TextsChange {
+            extra_flags: Some("-XX:+UseZGC".into()),
+            extra_flags_on: Some(true),
+            environment: Some("LAUNCHER_VAR=1".into()),
+            environment_on: Some(true),
+            ..TextsChange::default()
+        },
         ..LauncherChange::default()
     })
     .await
@@ -611,9 +616,12 @@ async fn game_starts_with_the_launchers_flags_and_variables_unless_the_instance_
             others: &[],
         },
         OptionsChange {
-            extra_flags: Some("-Dfoo=bar".into()),
-            extra_flags_on: Some(true),
-            environment_on: Some(true),
+            texts: TextsChange {
+                extra_flags: Some("-Dfoo=bar".into()),
+                extra_flags_on: Some(true),
+                environment_on: Some(true),
+                ..TextsChange::default()
+            },
             ..OptionsChange::default()
         },
     )
@@ -1006,7 +1014,10 @@ async fn a_setting_is_not_stored_over_settings_that_cannot_be_read() {
 
     let refused = [
         game.save_launcher_settings(LauncherChange {
-            discord_presence: Some(false),
+            preferences: PreferencesChange {
+                discord_presence: Some(false),
+                ..PreferencesChange::default()
+            },
             ..LauncherChange::default()
         })
         .await
@@ -1043,7 +1054,7 @@ async fn a_setting_is_not_stored_over_settings_that_cannot_be_read() {
     assert!(launcher_file.is_dir());
     assert!(instance_file.is_dir());
     assert!(!has_part_files(&dir));
-    assert!(game.launcher_settings().await.discord_presence);
+    assert!(game.launcher_settings().await.preferences.discord_presence);
     assert_eq!(game.opening().await.last, LastView::Library);
     assert!(!game.content_management(&instance).await);
 }
@@ -1064,7 +1075,10 @@ async fn a_setting_is_not_stored_over_settings_another_program_holds() {
         .unwrap();
 
     let presence_off = || LauncherChange {
-        discord_presence: Some(false),
+        preferences: PreferencesChange {
+            discord_presence: Some(false),
+            ..PreferencesChange::default()
+        },
         ..LauncherChange::default()
     };
     let refused = game.save_launcher_settings(presence_off()).await;
@@ -1082,6 +1096,7 @@ async fn a_setting_is_not_stored_over_settings_another_program_holds() {
             .save_launcher_settings(presence_off())
             .await
             .unwrap()
+            .preferences
             .discord_presence
     );
     let written: serde_json::Value =
@@ -1206,12 +1221,15 @@ async fn memory_of_a_second_instance_stays_its_own_when_the_launcher_has_another
 
 async fn set_launcher_hooks(game: &Game, pre_launch: &str, wrapper: &str, post_exit: &str) {
     game.save_launcher_settings(LauncherChange {
-        pre_launch: Some(pre_launch.to_owned()),
-        pre_launch_on: Some(true),
-        wrapper: Some(wrapper.to_owned()),
-        wrapper_on: Some(true),
-        post_exit: Some(post_exit.to_owned()),
-        post_exit_on: Some(true),
+        texts: TextsChange {
+            pre_launch: Some(pre_launch.to_owned()),
+            pre_launch_on: Some(true),
+            wrapper: Some(wrapper.to_owned()),
+            wrapper_on: Some(true),
+            post_exit: Some(post_exit.to_owned()),
+            post_exit_on: Some(true),
+            ..TextsChange::default()
+        },
         ..LauncherChange::default()
     })
     .await

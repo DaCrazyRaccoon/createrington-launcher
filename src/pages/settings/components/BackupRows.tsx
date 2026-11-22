@@ -2,14 +2,12 @@ import { Switch } from "@createrington/ui";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import { keptLabel } from "@/lib/backups";
-import type { Overrides } from "@/lib/settings";
+import { ownersOf, switchText, type Overrides } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { SettingsSection } from "@/components/ui/setting-rows";
 import { ValueSlider } from "@/components/ui/value-slider";
 
 const ROWS = SETTINGS.game;
-const ON = "On";
-const OFF = "Off";
 
 interface BackupRowsProps {
   form: SettingsForm;
@@ -31,12 +29,7 @@ export function BackupRows({
     <SettingsSection title="Backups">
       <OverriddenRow
         setting={ROWS.backups}
-        owners={
-          overrides?.backupsOnExit.map(({ instance, on }) => ({
-            instance,
-            value: on ? ON : OFF,
-          })) ?? null
-        }
+        owners={ownersOf(overrides?.backupsOnExit, switchText)}
         onOpenOptions={onOpenOptions}
         control={
           <Switch
@@ -48,12 +41,7 @@ export function BackupRows({
       />
       <OverriddenRow
         setting={ROWS.backupsKept}
-        owners={
-          overrides?.backupsKept.map(({ instance, count }) => ({
-            instance,
-            value: keptLabel(count),
-          })) ?? null
-        }
+        owners={ownersOf(overrides?.backupsKept, keptLabel)}
         onOpenOptions={onOpenOptions}
         control={
           <ValueSlider

@@ -10,6 +10,7 @@ import {
 import type { GameFailureKind } from "@/lib/generated/GameFailureKind";
 import { flagsOffChange, launcherKeyOf } from "@/lib/jvm";
 import {
+  choiceOf,
   getOptions,
   saveOptions,
   type InstanceOptions,
@@ -161,19 +162,14 @@ function changeOf(
 ): OptionsChange {
   const touched = (...fields: (keyof OptionsValues)[]) =>
     fields.some((field) => field in changes);
-  const size = ownSize(full);
   return {
     contentManagement: changes.contentManagement,
-    memory: !touched("memoryOwn", "customMb")
-      ? undefined
-      : full.memoryOwn
-        ? { kind: "custom", memoryMb: full.customMb }
-        : { kind: "launcher" },
-    java: !touched("javaOwn", "java")
-      ? undefined
-      : full.javaOwn && full.java !== null
-        ? { kind: "own", path: full.java }
-        : { kind: "launcher" },
+    memory: touched("memoryOwn", "customMb")
+      ? choiceOf(full.memoryOwn ? full.customMb : null)
+      : undefined,
+    java: touched("javaOwn", "java")
+      ? choiceOf(full.javaOwn ? full.java : null)
+      : undefined,
     extraFlags: changes.extraFlags,
     extraFlagsOn: touched("flagsOwn") ? full.flagsOwn : undefined,
     environment: changes.environment,
@@ -184,26 +180,18 @@ function changeOf(
     wrapperOn: touched("wrapperOwn") ? full.wrapperOwn : undefined,
     postExit: changes.postExit,
     postExitOn: touched("postExitOwn") ? full.postExitOwn : undefined,
-    windowSize: !touched("windowOwn", "windowWidth", "windowHeight")
-      ? undefined
-      : size
-        ? { kind: "custom", ...size }
-        : { kind: "launcher" },
-    fullscreen: !touched("fullscreenOwn", "fullscreen")
-      ? undefined
-      : full.fullscreenOwn
-        ? { kind: "custom", on: full.fullscreen }
-        : { kind: "launcher" },
-    backupsOnExit: !touched("backupsOwn", "backupsOnExit")
-      ? undefined
-      : full.backupsOwn
-        ? { kind: "custom", on: full.backupsOnExit }
-        : { kind: "launcher" },
-    backupsKept: !touched("keptOwn", "backupsKept")
-      ? undefined
-      : full.keptOwn
-        ? { kind: "custom", count: full.backupsKept }
-        : { kind: "launcher" },
+    windowSize: touched("windowOwn", "windowWidth", "windowHeight")
+      ? choiceOf(ownSize(full))
+      : undefined,
+    fullscreen: touched("fullscreenOwn", "fullscreen")
+      ? choiceOf(full.fullscreenOwn ? full.fullscreen : null)
+      : undefined,
+    backupsOnExit: touched("backupsOwn", "backupsOnExit")
+      ? choiceOf(full.backupsOwn ? full.backupsOnExit : null)
+      : undefined,
+    backupsKept: touched("keptOwn", "backupsKept")
+      ? choiceOf(full.keptOwn ? full.backupsKept : null)
+      : undefined,
   };
 }
 

@@ -6,11 +6,12 @@ import type { LauncherJvm } from "./generated/LauncherJvm";
 import type { LauncherValues } from "./generated/LauncherValues";
 import type { OptionsChange } from "./generated/OptionsChange";
 import type { OtherJava } from "./generated/OtherJava";
+import type { PickedJava } from "./generated/PickedJava";
 import { backupsKey } from "./backups";
 import { launcherWindowKey } from "./gameWindow";
 import { hooksKey } from "./hooks";
 
-export type { JavaInfo, JavaSetting, JvmSettings, OtherJava };
+export type { JavaInfo, JavaSetting, JvmSettings, OtherJava, PickedJava };
 
 export function chooseJavaFile(): Promise<string | null> {
   return open({ multiple: false, directory: false, title: "Choose a Java" });

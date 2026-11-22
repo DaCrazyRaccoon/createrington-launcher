@@ -10,12 +10,6 @@ pub enum ContentSite {
     Modrinth,
 }
 
-impl ContentSite {
-    pub(crate) fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
 /// CurseForge and Modrinth cannot both be hidden: the Add content window needs one of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("Keep CurseForge or Modrinth shown. Adding content needs one of them.")]

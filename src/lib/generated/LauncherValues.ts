@@ -29,36 +29,81 @@ export type LauncherValues = {
    */
   windowSize: WindowSize | null;
   windowSizeOn: boolean;
+  backupsKept: BackupsKeptSetting;
+  parallelDownloads: ParallelDownloadsSetting;
+  interfaceScale: InterfaceScaleSetting;
+  /**
+   * Whether the game of every instance without a choice of its own starts in fullscreen.
+   */
   fullscreen: boolean;
   whilePlaying: WhilePlaying;
+  /**
+   * Whether the window minimised for the game comes back once the game closes.
+   */
   backAfterGame: boolean;
+  /**
+   * Whether the worlds played are backed up once the game of every instance without a choice of its own has ended. Off until the player turns it on.
+   */
   backupsOnExit: boolean;
-  backupsKept: BackupsKeptSetting;
   discordPresence: boolean;
+  /**
+   * Whether Discord is told the modpack's name and icon.
+   */
   discordShowsModpack: boolean;
+  /**
+   * Whether Discord is told the server the launcher started the game on. Off until the player turns it on: the address may be a private one.
+   */
   discordShowsServer: boolean;
-  parallelDownloads: ParallelDownloadsSetting;
   startPage: StartPage;
   serversShown: boolean;
   savesShown: boolean;
   screenshotsShown: boolean;
   schematicsShown: boolean;
+  /**
+   * Whether the Add instance window offers the Createrington packs.
+   */
   createringtonPacksShown: boolean;
+  /**
+   * Whether the Add content and Add instance windows offer CurseForge. Never off together with `modrinth_shown`.
+   */
   curseforgeShown: boolean;
+  /**
+   * Whether the Add content and Add instance windows offer Modrinth.
+   */
   modrinthShown: boolean;
+  /**
+   * The site the Add content and Add instance windows open on.
+   */
   defaultSite: ContentSite;
+  /**
+   * The least finished files that count as updates and as a project's newest. Everything until chosen otherwise.
+   */
   updateReleases: ReleaseLevel;
+  /**
+   * Whether the open modpack's content is checked for updates as soon as the launcher opens it, instead of once its Contents page is opened. Off until the player turns it on.
+   */
   contentUpdatesOnStart: boolean;
   launcherUpdates: LauncherUpdates;
+  /**
+   * Whether the release notes open by themselves after an update.
+   */
   releaseNotesShown: boolean;
   finishedNotifications: boolean;
   updateNotifications: boolean;
   crashNotifications: boolean;
   failureNotifications: boolean;
+  /**
+   * Whether a wanted notice also becomes a desktop notification while the window is in the background.
+   */
   desktopNotifications: boolean;
+  /**
+   * Whether the window wears the system's frame instead of the launcher's own title bar.
+   */
   systemWindowFrame: boolean;
+  /**
+   * Whether the launcher's own debug lines are written to its log.
+   */
   verboseLogging: boolean;
-  interfaceScale: InterfaceScaleSetting;
   reduceMotion: ReduceMotion;
   theme: Theme;
 };
