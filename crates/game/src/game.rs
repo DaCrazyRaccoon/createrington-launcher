@@ -171,7 +171,7 @@ impl Game {
         self.running.subscribe()
     }
 
-    /// Ends the running game when it is the one of this instance. Answers whether there was one to end; `play` then returns with `stopped`.
+    /// Ends the running game when it is the one of this instance. Answers whether there was one to end; `play` then returns with `GameEnd::Stopped`.
     pub fn stop(&self, id: &InstanceId) -> bool {
         let playing = self.playing();
         let Some(run) = playing.as_ref().filter(|run| run.id == *id) else {
