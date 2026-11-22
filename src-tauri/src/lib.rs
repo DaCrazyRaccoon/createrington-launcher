@@ -3,6 +3,7 @@ mod commands;
 mod error;
 mod events;
 mod notify;
+mod open;
 mod plugins;
 mod schemes;
 mod window;

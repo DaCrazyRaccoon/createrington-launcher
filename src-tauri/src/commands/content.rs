@@ -12,13 +12,9 @@ use launcher_install::{
 };
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_opener::OpenerExt;
 
 use super::{instance_if_not_running, page_of, site_of};
-use crate::{
-    error::{OpenFailure, ShellError},
-    schemes::logo,
-};
+use crate::{error::OpenFailure, open, schemes::logo};
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -204,10 +200,7 @@ pub(crate) async fn content_folder_open(
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
     let path = installer.manage().content_folder(folder).await?;
-    app.opener()
-        .open_path(path.to_string_lossy(), None::<&str>)
-        .map_err(|error| ShellError::folder(path, error))?;
-    Ok(())
+    Ok(open::folder(&app, path)?)
 }
 
 #[tauri::command]
