@@ -87,8 +87,8 @@ pub use listing::{Contents, ContentsListing};
 pub use loader::{Loader, LoaderKind, LoaderVersion};
 pub use lock::SharedLock;
 pub use manage::{
-    ContentHit, ContentHits, ContentManager, ContentUpdate, ContentUpdates, ContentVersions,
-    InstalledProject, RemovePlan,
+    ContentHit, ContentHits, ContentManager, ContentUpdate, ContentUpdateRow, ContentUpdateRows,
+    ContentUpdates, ContentVersions, InstalledProject, RemovePlan,
 };
 pub use marker::InstalledFile;
 pub use minecraft::client_jar_path;
