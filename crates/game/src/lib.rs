@@ -15,9 +15,9 @@ mod overridable;
 mod overrides;
 mod preferences;
 mod process_tree;
-mod settings;
 mod share;
 mod sources;
+mod stored;
 mod texts;
 mod ui_log;
 mod window;
@@ -45,9 +45,9 @@ pub use preferences::{
     InterfaceScale, InterfaceScaleSetting, Opening, Preferences, PreferencesChange, ReduceMotion,
     StartPage, Theme,
 };
-pub use settings::{LastView, ParallelDownloadsSetting};
 pub use share::{LogShare, ShareError};
 pub use sources::{ContentSite, SitesHidden};
+pub use stored::{LastView, ParallelDownloadsSetting};
 pub use texts::TextsChange;
 pub use ui_log::{UiLevel, UiReport, UiSource};
 

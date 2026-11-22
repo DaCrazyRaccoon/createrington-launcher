@@ -10,7 +10,7 @@ use launcher_core::{
 use launcher_install::{Installers, Instance, Instances, Loader, ReleaseGame};
 
 use super::{log_files::LAUNCHER_LOG, Game};
-use crate::{memory, settings, share::LogShare};
+use crate::{memory, share::LogShare, stored};
 
 const LOG_LINES: usize = 200;
 const NO_SETTINGS: &str = "none saved, every setting is at its default";
@@ -99,7 +99,7 @@ impl Game {
 
 async fn settings_shown(path: &Path) -> Option<String> {
     match tokio::fs::read_to_string(path).await {
-        Ok(text) => Some(settings::redacted(&text).unwrap_or_else(|| NOT_SETTINGS.to_owned())),
+        Ok(text) => Some(stored::redacted(&text).unwrap_or_else(|| NOT_SETTINGS.to_owned())),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Some(NO_SETTINGS.to_owned()),
         Err(_) => None,
     }

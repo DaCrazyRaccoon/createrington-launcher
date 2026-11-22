@@ -12,7 +12,7 @@ use crate::{
     memory::{self, MemorySettings},
     notices::{LauncherUpdates, Notifications},
     preferences::{InterfaceScale, Opening, Theme},
-    settings::{self, InstanceSettings, LastView, LauncherSettings, Stored, Write},
+    stored::{self, InstanceSettings, LastView, LauncherSettings, Stored, Write},
 };
 
 const SETTINGS_FILE: &str = "launcher.json";
@@ -109,7 +109,7 @@ impl Game {
         let path = settings_of(instance);
         let noted = {
             let _saving = self.saving.lock().await;
-            match settings::load_for(Write::Unasked, &path).await {
+            match stored::load_for(Write::Unasked, &path).await {
                 Ok(stored) => {
                     let noting = changed(&path, stored, |own| {
                         change(own);
@@ -166,7 +166,7 @@ impl Game {
     pub async fn start_settings(&self) -> StartSettings {
         let _saving = self.saving.lock().await;
         let (launcher, set_aside): (LauncherSettings, _) =
-            settings::load_at_start(&self.settings).await;
+            stored::load_at_start(&self.settings).await;
         StartSettings {
             window: WindowSettings {
                 interface_scale: launcher.interface_scale,
@@ -182,20 +182,20 @@ impl Game {
     /// The launcher's settings as stored, the defaults where the file gives none. Writes nothing.
     pub(crate) async fn read_launcher(&self) -> LauncherSettings {
         let _saving = self.saving.lock().await;
-        settings::load(&self.settings).await
+        stored::load(&self.settings).await
     }
 
     /// The settings of this instance as stored, the defaults where its file gives none. Writes nothing.
     pub(crate) async fn read_own(&self, instance: &Instance) -> InstanceSettings {
         let _saving = self.saving.lock().await;
-        settings::load(&settings_of(instance)).await
+        stored::load(&settings_of(instance)).await
     }
 
     /// `read_launcher` and `read_own` in one go, so no change lands between the two.
     pub(crate) async fn read(&self, instance: &Instance) -> (LauncherSettings, InstanceSettings) {
         let _saving = self.saving.lock().await;
-        let launcher = settings::load(&self.settings).await;
-        let own = settings::load(&settings_of(instance)).await;
+        let launcher = stored::load(&self.settings).await;
+        let own = stored::load(&settings_of(instance)).await;
         (launcher, own)
     }
 
@@ -206,7 +206,7 @@ impl Game {
         change: impl FnOnce(&mut LauncherSettings) -> Result<(), GameError>,
     ) -> Result<LauncherSettings, GameError> {
         let _saving = self.saving.lock().await;
-        let stored = settings::load_for(write, &self.settings)
+        let stored = stored::load_for(write, &self.settings)
             .await
             .map_err(GameError::UnreadableSettings)?;
         changed(&self.settings, stored, change).await
@@ -215,7 +215,7 @@ impl Game {
     /// Removes the file of the launcher's settings, so the defaults serve.
     pub(crate) async fn forget_launcher(&self) -> Result<(), GameError> {
         let _saving = self.saving.lock().await;
-        settings::remove(&self.settings)
+        stored::remove(&self.settings)
             .await
             .map_err(GameError::Settings)
     }
@@ -228,10 +228,10 @@ impl Game {
     ) -> Result<(LauncherSettings, InstanceSettings), GameError> {
         let path = settings_of(instance);
         let _saving = self.saving.lock().await;
-        let stored = settings::load_for(Write::Asked, &path)
+        let stored = stored::load_for(Write::Asked, &path)
             .await
             .map_err(GameError::UnreadableSettings)?;
-        let launcher: LauncherSettings = settings::load_for(Write::Asked, &self.settings)
+        let launcher: LauncherSettings = stored::load_for(Write::Asked, &self.settings)
             .await
             .map_err(GameError::UnreadableSettings)?;
         let own = changed(&path, stored, |own| {
@@ -251,7 +251,7 @@ async fn changed<S: Stored>(
     let mut settings = stored.clone();
     change(&mut settings)?;
     if settings != stored {
-        settings::store(path, &settings)
+        stored::store(path, &settings)
             .await
             .map_err(GameError::Settings)?;
     }

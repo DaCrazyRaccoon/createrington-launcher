@@ -18,7 +18,7 @@ use crate::{
     hooks::Hook,
     jvm_settings::{JavaSetting, JvmContext},
     preferences::PreferencesChange,
-    settings::LastView,
+    stored::LastView,
     testing::{game_in, hook_script, instance_in, other_instance_in, wrapper_script},
     texts::TextsChange,
 };

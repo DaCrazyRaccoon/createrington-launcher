@@ -13,8 +13,8 @@ use crate::{
     memory::{self, MemorySettings},
     overridable::Choice,
     preferences::{InterfaceScale, InterfaceScaleSetting, Preferences, PreferencesChange},
-    settings::{InstanceSettings, LauncherSettings, ParallelDownloadsSetting, Write},
     sources::SitesHidden,
+    stored::{InstanceSettings, LauncherSettings, ParallelDownloadsSetting, Write},
     texts::TextsChange,
 };
 

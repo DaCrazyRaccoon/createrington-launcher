@@ -5,7 +5,7 @@ use crate::{
     hooks::{self, Hook},
     jvm,
     overridable::in_effect,
-    settings::is_default,
+    stored::is_default,
 };
 
 /// The names the typed settings are stored under: what a bug report must not show as typed.

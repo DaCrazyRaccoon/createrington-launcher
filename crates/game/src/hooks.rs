@@ -16,7 +16,7 @@ use tokio::{
 
 use crate::{
     jvm,
-    settings::{InstanceSettings, LauncherSettings},
+    stored::{InstanceSettings, LauncherSettings},
     texts::{text_in_effect, Text},
 };
 

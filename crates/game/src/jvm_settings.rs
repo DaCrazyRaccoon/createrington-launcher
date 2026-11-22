@@ -8,7 +8,7 @@ use crate::{
     game::Game,
     java::{self, JavaInfo},
     jvm,
-    settings::{InstanceSettings, LauncherSettings},
+    stored::{InstanceSettings, LauncherSettings},
     texts::{text_in_effect, Text},
 };
 
