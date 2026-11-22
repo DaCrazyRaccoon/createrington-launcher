@@ -620,7 +620,7 @@ async fn names_from_the_window_never_leave_the_folder_and_a_delete_removes_the_f
 }
 
 #[tokio::test]
-#[ignore = "reads a real instance: set LAUNCHER_LIVE_INSTANCE, LAUNCHER_LIVE_SHARED and LAUNCHER_LIVE_VERSION, and LAUNCHER_LIVE_CHANNEL to the channel of its data folder when that is not dev, or the list makes an empty dev instance there"]
+#[ignore = "reads a real instance: set LAUNCHER_LIVE_INSTANCE, LAUNCHER_LIVE_SHARED and LAUNCHER_LIVE_VERSION, and LAUNCHER_LIVE_CHANNEL to the channel of its data folder when that is not dev, or the list makes an empty dev instance there; with LAUNCHER_LIVE_DUMP set to a folder, every view is written there with its atlas and its mesh data"]
 async fn live_view_of_every_schematic_of_a_real_instance() {
     let instance_folder = PathBuf::from(std::env::var("LAUNCHER_LIVE_INSTANCE").unwrap());
     let shared = PathBuf::from(std::env::var("LAUNCHER_LIVE_SHARED").unwrap());
@@ -643,6 +643,7 @@ async fn live_view_of_every_schematic_of_a_real_instance() {
         std::env::temp_dir().join("launcher-live-cache"),
         remove,
     );
+    let dump = std::env::var_os("LAUNCHER_LIVE_DUMP").map(PathBuf::from);
     let started = std::time::Instant::now();
     assert!(schematics.is_shown(&instance, Some(&version)).await);
     println!("index and shown in {:?}", started.elapsed());
@@ -652,6 +653,17 @@ async fn live_view_of_every_schematic_of_a_real_instance() {
             .view(&instance, &schematic.file, &version, Swaps::new())
             .await
             .unwrap();
+        if let Some(dump) = &dump {
+            let folder = dump.join(&schematic.name);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("view.json"), serde_json::to_vec(&view).unwrap()).unwrap();
+            let atlas = schematics.atlas(&view.atlas).await.unwrap().unwrap();
+            fs::write(folder.join("atlas.png"), atlas).unwrap();
+            if let Some(key) = &view.mesh_data {
+                let numbers = schematics.mesh_data(key).await.unwrap().unwrap();
+                fs::write(folder.join("mesh.bin"), numbers).unwrap();
+            }
+        }
         println!(
             "{}: {} blocks, {} blockstates, {} models, {:?} meshes, {} textures, atlas {} KB, opaque {}, translucent {}, missing {:?} in {:?}",
             schematic.file,
