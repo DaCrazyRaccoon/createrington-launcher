@@ -23,7 +23,19 @@ use crate::{
 
 const FORMAT: u32 = 1;
 
-pub(crate) trait Stored: Versioned + Default + Send + 'static {}
+pub(crate) trait Stored: Versioned + Default + Clone + PartialEq + Send + 'static {
+    /// Whether the file stays when every setting in it is at its default. An instance's does not.
+    const KEPT_AT_DEFAULTS: bool;
+}
+
+/// Who a write to a settings file is for, which decides what a file that holds nothing valid does to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Write {
+    /// The player asked for the change: such a file is set aside and the change starts from the defaults.
+    Asked,
+    /// The launcher writes by itself: such a file stays where it is and the write is refused.
+    Unasked,
+}
 
 /// Whether a setting holds what it holds while nobody has chosen: such a setting is left out of the file.
 pub(crate) fn is_default<T: Default + PartialEq>(setting: &T) -> bool {
@@ -150,7 +162,9 @@ impl Versioned for LauncherSettings {
     }
 }
 
-impl Stored for LauncherSettings {}
+impl Stored for LauncherSettings {
+    const KEPT_AT_DEFAULTS: bool = true;
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -214,7 +228,9 @@ impl Versioned for InstanceSettings {
     }
 }
 
-impl Stored for InstanceSettings {}
+impl Stored for InstanceSettings {
+    const KEPT_AT_DEFAULTS: bool = false;
+}
 
 /// The launcher's settings file as a bug report shows it: what the player typed in free form (Java flags, environment, hook commands) only says whether it is set, since it may hold secrets. `None` when the text is not a settings object.
 pub(crate) fn redacted(text: &str) -> Option<String> {
@@ -234,9 +250,12 @@ pub(crate) async fn load<T: Stored>(path: &Path) -> T {
     read(path).await.unwrap_or_default()
 }
 
-/// The settings in this file, the defaults when there is none, and `None` when the file is there but cannot be read or is not valid, so a write nobody asked for does not replace it with the defaults.
-pub(crate) async fn load_readable<T: Stored>(path: &Path) -> Option<T> {
-    read(path).await.ok()
+/// The settings a write starts from, by who it is for.
+pub(crate) async fn load_for<T: Stored>(write: Write, path: &Path) -> io::Result<T> {
+    match write {
+        Write::Asked => load_to_change(path).await,
+        Write::Unasked => load_untouched(path).await,
+    }
 }
 
 /// The settings a change the player asked for starts from: the stored ones, the defaults when there is no file or it holds nothing valid, and the error when the file is there but could not be read, so the change never replaces settings it did not see. A file that holds nothing valid is set aside first, so the change does not replace what the player wrote in it.
@@ -290,6 +309,14 @@ pub(crate) async fn save<T: Versioned>(path: &Path, settings: &T) -> io::Result<
 
 pub(crate) async fn remove(path: &Path) -> io::Result<()> {
     missing_is_fine(fs::remove_file(path).await)
+}
+
+/// Stores the settings as this file, which goes when it would hold only defaults and is not kept at them.
+pub(crate) async fn store<T: Stored>(path: &Path, settings: &T) -> io::Result<()> {
+    match T::KEPT_AT_DEFAULTS || *settings != T::default() {
+        true => save(path, settings).await,
+        false => remove(path).await,
+    }
 }
 
 #[cfg(test)]

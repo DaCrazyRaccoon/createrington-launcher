@@ -93,10 +93,7 @@ impl Game {
     {
         let (_playing, stop) = self.claim(&instance.id).ok_or(GameError::AlreadyRunning)?;
         allowed()?;
-        let (launcher, own) = {
-            let _saving = self.saving.lock().await;
-            self.settings(instance).await
-        };
+        let (launcher, own) = self.read(instance).await;
         let memory_mb = memory::settings(
             launcher.memory_mb,
             own.custom_memory_mb,

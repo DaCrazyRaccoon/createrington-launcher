@@ -26,7 +26,6 @@ mod run;
 mod stored_settings;
 
 pub use command_line::QuickPlay;
-pub(crate) use stored_settings::{save_own, settings_of};
 
 const PLAYTIME_SAVE: Duration = Duration::from_secs(300);
 

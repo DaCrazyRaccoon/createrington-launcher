@@ -5,10 +5,10 @@ use serde::Serialize;
 
 use crate::{
     error::GameError,
-    game::{settings_of, Game},
+    game::Game,
     java::{self, JavaInfo},
     jvm,
-    settings::{self, InstanceSettings, LauncherSettings},
+    settings::{InstanceSettings, LauncherSettings},
     texts::{text_in_effect, Text},
 };
 
@@ -104,10 +104,7 @@ pub(crate) struct Jvm {
 impl Game {
     /// How Java runs the game of this instance and what else it could run with.
     pub async fn jvm(&self, instance: &Instance, context: JvmContext<'_>) -> JvmSettings {
-        let (launcher, own) = {
-            let _saving = self.saving.lock().await;
-            self.settings(instance).await
-        };
+        let (launcher, own) = self.read(instance).await;
         self.jvm_settings(instance, &launcher, &own, context).await
     }
 
@@ -217,8 +214,7 @@ impl Game {
             .iter()
             .filter(|other| other.id != instance.id)
         {
-            let settings: InstanceSettings = settings::load(&settings_of(other)).await;
-            let Some(path) = settings.java_path else {
+            let Some(path) = self.read_own(other).await.java_path else {
                 continue;
             };
             let path = path.to_string_lossy().into_owned();

@@ -255,9 +255,9 @@ async fn a_change_starts_from_the_defaults_without_a_valid_file_and_refuses_one_
     std::fs::create_dir_all(&unreadable).unwrap();
     let refused = load_to_change::<LauncherSettings>(&unreadable).await;
     assert!(refused.is_err());
-    assert!(load_readable::<LauncherSettings>(&unreadable)
+    assert!(load_untouched::<LauncherSettings>(&unreadable)
         .await
-        .is_none());
+        .is_err());
     assert_eq!(
         load::<LauncherSettings>(&unreadable).await,
         LauncherSettings::default()

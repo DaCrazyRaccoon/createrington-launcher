@@ -6,14 +6,14 @@ use serde::{Deserialize, Serialize};
 use crate::{
     backups::{AutoBackupSettings, BackupsKept, BackupsKeptSetting},
     error::GameError,
-    game::{save_own, Game},
+    game::Game,
     game_window::{GameWindowSettings, WindowSize, WindowSizeRefused},
     hooks::{HookSettings, LauncherHooks},
     jvm_settings::{JvmContext, JvmSettings, LauncherJvm},
     memory::{self, MemorySettings},
     overridable::Choice,
     preferences::{InterfaceScale, InterfaceScaleSetting, Preferences, PreferencesChange},
-    settings::{self, InstanceSettings, LauncherSettings, ParallelDownloadsSetting},
+    settings::{InstanceSettings, LauncherSettings, ParallelDownloadsSetting, Write},
     sources::SitesHidden,
     texts::TextsChange,
 };
@@ -165,22 +165,14 @@ fn checked(size: WindowSize) -> Result<WindowSize, WindowSizeRefused> {
 impl Game {
     /// The launcher settings the Settings window shows.
     pub async fn launcher_settings(&self) -> LauncherValues {
-        let launcher: LauncherSettings = {
-            let _saving = self.saving.lock().await;
-            settings::load(&self.settings).await
-        };
+        let launcher = self.read_launcher().await;
         self.launcher_values(&launcher, memory::total_memory_mb())
             .await
     }
 
     /// Forgets every launcher setting: the file goes, so the defaults serve from now on. Answers with them. The settings of the instances stay, and so does everything outside the file: accounts and keys.
     pub async fn reset_launcher_settings(&self) -> Result<LauncherValues, GameError> {
-        {
-            let _saving = self.saving.lock().await;
-            settings::remove(&self.settings)
-                .await
-                .map_err(GameError::Settings)?;
-        }
+        self.forget_launcher().await?;
         Ok(self
             .launcher_values(&LauncherSettings::default(), memory::total_memory_mb())
             .await)
@@ -197,10 +189,7 @@ impl Game {
 
     /// The settings of this instance its Options page shows.
     pub async fn options(&self, instance: &Instance, context: JvmContext<'_>) -> InstanceOptions {
-        let (launcher, own) = {
-            let _saving = self.saving.lock().await;
-            self.settings(instance).await
-        };
+        let (launcher, own) = self.read(instance).await;
         self.instance_options(
             instance,
             &launcher,
@@ -251,20 +240,16 @@ impl Game {
         change.window_size.map(checked).transpose()?;
 
         let total_mb = memory::total_memory_mb();
-        let saving = self.saving.lock().await;
-        let stored = self.launcher_settings_to_change().await?;
-        let mut launcher = stored.clone();
-        apply(&mut launcher, change, java_path, total_mb);
-        let shown = &launcher.preferences;
-        if !shown.curseforge_shown && !shown.modrinth_shown {
-            return Err(SitesHidden.into());
-        }
-        if launcher != stored {
-            settings::save(&self.settings, &launcher)
-                .await
-                .map_err(GameError::Settings)?;
-        }
-        drop(saving);
+        let launcher = self
+            .change_launcher(Write::Asked, |launcher| {
+                apply(launcher, change, java_path, total_mb);
+                let shown = &launcher.preferences;
+                if !shown.curseforge_shown && !shown.modrinth_shown {
+                    return Err(SitesHidden.into());
+                }
+                Ok(())
+            })
+            .await?;
         Ok(self.launcher_values(&launcher, total_mb).await)
     }
 
@@ -285,40 +270,35 @@ impl Game {
             .transpose()?;
 
         let total_mb = memory::total_memory_mb();
-        let saving = self.saving.lock().await;
-        let (launcher, stored) = self.settings_to_change(instance).await?;
-        let mut own = stored.clone();
-        own.texts.pin();
-        own.texts.apply(&change.texts);
-        own.texts.tidy();
-        if let Some(on) = change.content_management {
-            own.content_management = on;
-        }
-        if let Some(choice) = change.memory {
-            own.custom_memory_mb =
-                memory::settings(launcher.memory_mb, choice.own(), total_mb).custom_mb;
-        }
-        if let Some(path) = java_path {
-            own.java_path = path;
-        }
-        if let Some(size) = window_size {
-            own.window_size = size;
-        }
-        if let Some(choice) = change.fullscreen {
-            own.fullscreen = choice.own();
-        }
-        if let Some(choice) = change.backups_on_exit {
-            own.backups_on_exit = choice.own();
-        }
-        if let Some(choice) = change.backups_kept {
-            own.backups_kept = choice.own().map(|count| BackupsKept::nearest(count.into()));
-        }
-        if own != stored {
-            save_own(instance, &own)
-                .await
-                .map_err(GameError::Settings)?;
-        }
-        drop(saving);
+        let (launcher, own) = self
+            .change_own(instance, |launcher, own| {
+                own.texts.pin();
+                own.texts.apply(&change.texts);
+                own.texts.tidy();
+                if let Some(on) = change.content_management {
+                    own.content_management = on;
+                }
+                if let Some(choice) = change.memory {
+                    own.custom_memory_mb =
+                        memory::settings(launcher.memory_mb, choice.own(), total_mb).custom_mb;
+                }
+                if let Some(path) = java_path {
+                    own.java_path = path;
+                }
+                if let Some(size) = window_size {
+                    own.window_size = size;
+                }
+                if let Some(choice) = change.fullscreen {
+                    own.fullscreen = choice.own();
+                }
+                if let Some(choice) = change.backups_on_exit {
+                    own.backups_on_exit = choice.own();
+                }
+                if let Some(choice) = change.backups_kept {
+                    own.backups_kept = choice.own().map(|count| BackupsKept::nearest(count.into()));
+                }
+            })
+            .await?;
 
         Ok(self
             .instance_options(instance, &launcher, &own, context, total_mb)

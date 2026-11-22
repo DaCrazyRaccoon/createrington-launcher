@@ -1,7 +1,7 @@
-use std::{io, path::PathBuf};
+use std::path::{Path, PathBuf};
 
 use launcher_api::ReleaseLevel;
-use launcher_core::time::seconds_now;
+use launcher_core::{causes::with_causes, time::seconds_now};
 use launcher_install::Instance;
 
 use super::{Game, Playtime, StartSettings, WindowSettings};
@@ -12,7 +12,7 @@ use crate::{
     memory::{self, MemorySettings},
     notices::{LauncherUpdates, Notifications},
     preferences::{InterfaceScale, Opening, Theme},
-    settings::{self, InstanceSettings, LastView, LauncherSettings},
+    settings::{self, InstanceSettings, LastView, LauncherSettings, Stored, Write},
 };
 
 const SETTINGS_FILE: &str = "launcher.json";
@@ -20,30 +20,23 @@ const SETTINGS_FILE: &str = "launcher.json";
 impl Game {
     /// What the window opens on: what it showed when the launcher last closed (the Library until an instance was opened), with the Library in front when the player starts there.
     pub async fn opening(&self) -> Opening {
-        let _saving = self.saving.lock().await;
-        let launcher: LauncherSettings = settings::load(&self.settings).await;
+        let launcher = self.read_launcher().await;
         Opening::of(launcher.last_view, launcher.preferences.start_page)
     }
 
     /// Stores what the window shows now, for the next start. The window stores this by itself, so settings that hold nothing valid are refused like ones that cannot be read, and stay where they are.
     pub async fn set_last_view(&self, view: LastView) -> Result<(), GameError> {
-        let _saving = self.saving.lock().await;
-        let mut launcher: LauncherSettings = settings::load_untouched(&self.settings)
-            .await
-            .map_err(GameError::UnreadableSettings)?;
-        if launcher.last_view != view {
+        self.change_launcher(Write::Unasked, |launcher| {
             launcher.last_view = view;
-            settings::save(&self.settings, &launcher)
-                .await
-                .map_err(GameError::Settings)?;
-        }
+            Ok(())
+        })
+        .await?;
         Ok(())
     }
 
     /// The launcher's memory setting and this instance's own, when it has one.
     pub async fn memory(&self, instance: &Instance) -> MemorySettings {
-        let _saving = self.saving.lock().await;
-        let (launcher, own) = self.settings(instance).await;
+        let (launcher, own) = self.read(instance).await;
         memory::settings(
             launcher.memory_mb,
             own.custom_memory_mb,
@@ -57,36 +50,33 @@ impl Game {
         instance: &Instance,
         memory_mb: Option<u64>,
     ) -> Result<MemorySettings, GameError> {
-        let _saving = self.saving.lock().await;
-        let (launcher, mut own) = self.settings_to_change(instance).await?;
-        let wanted = memory::settings(launcher.memory_mb, memory_mb, memory::total_memory_mb());
-        if own.custom_memory_mb != wanted.custom_mb {
-            own.custom_memory_mb = wanted.custom_mb;
-            save_own(instance, &own)
-                .await
-                .map_err(GameError::Settings)?;
-        }
-        Ok(wanted)
+        let total_mb = memory::total_memory_mb();
+        let (launcher, own) = self
+            .change_own(instance, |launcher, own| {
+                own.custom_memory_mb =
+                    memory::settings(launcher.memory_mb, memory_mb, total_mb).custom_mb;
+            })
+            .await?;
+        Ok(memory::settings(
+            launcher.memory_mb,
+            own.custom_memory_mb,
+            total_mb,
+        ))
     }
 
     /// Whether the player may add, update, switch off and delete the content of this instance. Off until it is turned on.
     pub async fn content_management(&self, instance: &Instance) -> bool {
-        let _saving = self.saving.lock().await;
-        let (_, own) = self.settings(instance).await;
-        own.content_management
+        self.read_own(instance).await.content_management
     }
 
     /// When the game of this instance was last started, in seconds since 1970. `None` until it has been.
     pub async fn last_played(&self, instance: &Instance) -> Option<u64> {
-        let _saving = self.saving.lock().await;
-        let (_, own) = self.settings(instance).await;
-        own.last_played_at
+        self.read_own(instance).await.last_played_at
     }
 
     /// How much this instance has been played: the last start and the time in all.
     pub async fn playtime(&self, instance: &Instance) -> Playtime {
-        let _saving = self.saving.lock().await;
-        let (_, own) = self.settings(instance).await;
+        let own = self.read_own(instance).await;
         Playtime {
             last_played_at: own.last_played_at,
             played_seconds: own.played_seconds,
@@ -116,68 +106,59 @@ impl Game {
         what: &str,
         change: impl FnOnce(&mut InstanceSettings),
     ) {
-        let _saving = self.saving.lock().await;
-        let stored: Option<InstanceSettings> =
-            settings::load_readable(&settings_of(instance)).await;
-        let Some(mut own) = stored else {
-            log::warn!(
-                "did not note {what} of {}: its settings cannot be read",
-                instance.id
-            );
-            return;
+        let path = settings_of(instance);
+        let noted = {
+            let _saving = self.saving.lock().await;
+            match settings::load_for(Write::Unasked, &path).await {
+                Ok(stored) => {
+                    let noting = changed(&path, stored, |own| {
+                        change(own);
+                        Ok(())
+                    });
+                    noting.await.map(drop)
+                }
+                Err(error) => Err(GameError::UnreadableSettings(error)),
+            }
         };
-        change(&mut own);
-        if let Err(error) = save_own(instance, &own).await {
-            log::warn!("could not note {what} of {}: {error}", instance.id);
+        if let Err(error) = noted {
+            let why = with_causes(&error);
+            log::warn!("did not note {what} of {}: {why}", instance.id);
         }
     }
 
     /// The least finished files that count as updates and as a project's newest. Everything until chosen otherwise.
     pub async fn release_level(&self) -> ReleaseLevel {
-        let _saving = self.saving.lock().await;
-        let launcher: LauncherSettings = settings::load(&self.settings).await;
-        launcher.preferences.update_releases
+        self.read_launcher().await.preferences.update_releases
     }
 
     /// The size of the window's text and controls, as the window is built. 100 percent until chosen otherwise.
     pub async fn interface_scale(&self) -> InterfaceScale {
-        let _saving = self.saving.lock().await;
-        let launcher: LauncherSettings = settings::load(&self.settings).await;
-        launcher.interface_scale
+        self.read_launcher().await.interface_scale
     }
 
     /// The colours of the window. Dark until chosen otherwise.
     pub async fn theme(&self) -> Theme {
-        let _saving = self.saving.lock().await;
-        let launcher: LauncherSettings = settings::load(&self.settings).await;
-        launcher.preferences.theme
+        self.read_launcher().await.preferences.theme
     }
 
     /// Which notices the player wants and whether they reach the desktop. All on until chosen otherwise.
     pub async fn notifications(&self) -> Notifications {
-        let _saving = self.saving.lock().await;
-        let launcher: LauncherSettings = settings::load(&self.settings).await;
-        launcher.notifications()
+        self.read_launcher().await.notifications()
     }
 
     /// Whether a new version of the launcher is offered or installed at start. Offered until chosen otherwise.
     pub async fn launcher_updates(&self) -> LauncherUpdates {
-        let _saving = self.saving.lock().await;
-        let launcher: LauncherSettings = settings::load(&self.settings).await;
-        launcher.preferences.launcher_updates
+        self.read_launcher().await.preferences.launcher_updates
     }
 
     /// What the launcher does with its window around a run of the game, as the player set it.
     pub async fn during_game(&self) -> DuringGame {
-        let _saving = self.saving.lock().await;
-        let launcher: LauncherSettings = settings::load(&self.settings).await;
-        DuringGame::of(&launcher)
+        DuringGame::of(&self.read_launcher().await)
     }
 
     /// Whether the worlds played in this instance are backed up once its game has ended, and how many backups of a world stay.
     pub async fn auto_backups(&self, instance: &Instance) -> AutoBackups {
-        let _saving = self.saving.lock().await;
-        let (launcher, own) = self.settings(instance).await;
+        let (launcher, own) = self.read(instance).await;
         AutoBackups::of(&launcher, &own)
     }
 
@@ -198,41 +179,85 @@ impl Game {
         }
     }
 
-    pub(crate) async fn settings(
-        &self,
-        instance: &Instance,
-    ) -> (LauncherSettings, InstanceSettings) {
+    /// The launcher's settings as stored, the defaults where the file gives none. Writes nothing.
+    pub(crate) async fn read_launcher(&self) -> LauncherSettings {
+        let _saving = self.saving.lock().await;
+        settings::load(&self.settings).await
+    }
+
+    /// The settings of this instance as stored, the defaults where its file gives none. Writes nothing.
+    pub(crate) async fn read_own(&self, instance: &Instance) -> InstanceSettings {
+        let _saving = self.saving.lock().await;
+        settings::load(&settings_of(instance)).await
+    }
+
+    /// `read_launcher` and `read_own` in one go, so no change lands between the two.
+    pub(crate) async fn read(&self, instance: &Instance) -> (LauncherSettings, InstanceSettings) {
+        let _saving = self.saving.lock().await;
         let launcher = settings::load(&self.settings).await;
         let own = settings::load(&settings_of(instance)).await;
         (launcher, own)
     }
 
-    pub(crate) async fn settings_to_change(
+    /// Lets `change` at the launcher's settings and stores them when they are no longer what the file holds. Answers with what is stored now. When `change` refuses, nothing is written.
+    pub(crate) async fn change_launcher(
         &self,
-        instance: &Instance,
-    ) -> Result<(LauncherSettings, InstanceSettings), GameError> {
-        let own = settings::load_to_change(&settings_of(instance))
+        write: Write,
+        change: impl FnOnce(&mut LauncherSettings) -> Result<(), GameError>,
+    ) -> Result<LauncherSettings, GameError> {
+        let _saving = self.saving.lock().await;
+        let stored = settings::load_for(write, &self.settings)
             .await
             .map_err(GameError::UnreadableSettings)?;
-        let launcher = self.launcher_settings_to_change().await?;
-        Ok((launcher, own))
+        changed(&self.settings, stored, change).await
     }
 
-    pub(crate) async fn launcher_settings_to_change(&self) -> Result<LauncherSettings, GameError> {
-        settings::load_to_change(&self.settings)
+    /// Removes the file of the launcher's settings, so the defaults serve.
+    pub(crate) async fn forget_launcher(&self) -> Result<(), GameError> {
+        let _saving = self.saving.lock().await;
+        settings::remove(&self.settings)
             .await
-            .map_err(GameError::UnreadableSettings)
+            .map_err(GameError::Settings)
     }
+
+    /// Lets `change` at the settings of this instance, for a change the player asked for, and stores them when they are no longer what the file holds. `change` sees the launcher's settings and cannot change them. Answers with both as they are stored now.
+    pub(crate) async fn change_own(
+        &self,
+        instance: &Instance,
+        change: impl FnOnce(&LauncherSettings, &mut InstanceSettings),
+    ) -> Result<(LauncherSettings, InstanceSettings), GameError> {
+        let path = settings_of(instance);
+        let _saving = self.saving.lock().await;
+        let stored = settings::load_for(Write::Asked, &path)
+            .await
+            .map_err(GameError::UnreadableSettings)?;
+        let launcher: LauncherSettings = settings::load_for(Write::Asked, &self.settings)
+            .await
+            .map_err(GameError::UnreadableSettings)?;
+        let own = changed(&path, stored, |own| {
+            change(&launcher, own);
+            Ok(())
+        })
+        .await?;
+        Ok((launcher, own))
+    }
+}
+
+async fn changed<S: Stored>(
+    path: &Path,
+    stored: S,
+    change: impl FnOnce(&mut S) -> Result<(), GameError>,
+) -> Result<S, GameError> {
+    let mut settings = stored.clone();
+    change(&mut settings)?;
+    if settings != stored {
+        settings::store(path, &settings)
+            .await
+            .map_err(GameError::Settings)?;
+    }
+    Ok(settings)
 }
 
 pub(crate) fn settings_of(instance: &Instance) -> PathBuf {
     instance.folder().join(SETTINGS_FILE)
-}
-
-pub(crate) async fn save_own(instance: &Instance, own: &InstanceSettings) -> io::Result<()> {
-    let path = settings_of(instance);
-    if *own == InstanceSettings::default() {
-        return settings::remove(&path).await;
-    }
-    settings::save(&path, own).await
 }

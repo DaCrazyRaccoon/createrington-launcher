@@ -2,13 +2,7 @@ use launcher_install::Instance;
 use serde::Serialize;
 
 use crate::{
-    game::{settings_of, Game},
-    game_window::WindowSize,
-    hooks::Hook,
-    java::JavaInfo,
-    memory,
-    overridable::Own,
-    settings::{self, InstanceSettings},
+    game::Game, game_window::WindowSize, hooks::Hook, java::JavaInfo, memory, overridable::Own,
     texts::Text,
 };
 
@@ -47,7 +41,7 @@ impl Game {
         let total_mb = memory::total_memory_mb();
         let mut overrides = Overrides::default();
         for instance in instances {
-            let own: InstanceSettings = settings::load(&settings_of(instance)).await;
+            let own = self.read_own(instance).await;
             let memory_mb = memory::settings(None, own.custom_memory_mb, total_mb).custom_mb;
             overrides.memory.extend(named(instance, memory_mb));
             if let Some(path) = &own.java_path {
