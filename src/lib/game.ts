@@ -9,8 +9,6 @@ export type { CrashCause } from "./generated/CrashCause";
 export type { GameFailure } from "./generated/GameFailure";
 export type { GameExit, MemorySettings, Playtime };
 
-const GAME_RUNNING_EVENT = "game-running";
-
 export function startGame(
   instance: string,
   server: string | null = null,
@@ -31,7 +29,7 @@ export function getRunningGame(): Promise<string | null> {
 export function onRunningGame(
   listener: (instance: string | null) => void,
 ): () => void {
-  return follow<string | null>(GAME_RUNNING_EVENT, getRunningGame, listener);
+  return follow<string | null>("game-running", getRunningGame, listener);
 }
 
 export function stopGame(instance: string): Promise<boolean> {

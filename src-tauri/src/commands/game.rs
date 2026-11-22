@@ -15,12 +15,13 @@ use launcher_install::{InstallFailure, Installers, InstanceId, Instances};
 use launcher_presence::{Activity, Presence};
 use launcher_saves::Saves;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 use super::{presence::shown_modpack, usable_instance};
-use crate::{notify, window};
-
-const BACKING_UP_EVENT: &str = "backing-up";
+use crate::{
+    events::{self, EventName},
+    notify, window,
+};
 
 /// Told to the window once the game has ended and its worlds are about to be backed up, so it can say so until the run ends.
 #[derive(Debug, Clone, Serialize)]
@@ -70,9 +71,7 @@ pub(crate) async fn game_start(
                     instance: id,
                     worlds,
                 };
-                if let Err(error) = app.emit(BACKING_UP_EVENT, event) {
-                    log::warn!("the window could not be told about the backup: {error}");
-                }
+                events::tell(&app, EventName::BackingUp, event);
             };
             let wanted = settings.auto_backups(instance).await;
             wanted

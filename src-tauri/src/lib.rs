@@ -30,6 +30,7 @@ use crate::{
         shortcuts::PendingLaunch,
         update::{PendingUpdate, ShortcutStart, UpdateProgress},
     },
+    events::EventName,
 };
 
 const MEMBERSHIP_FILE: &str = "membership.json";
@@ -96,8 +97,9 @@ pub fn run() {
                     .try_state::<Installers>()
                     .is_some_and(|installers| !installers.running().is_empty())
             });
-            tauri::async_runtime::spawn(plugins::forward_membership(
+            tauri::async_runtime::spawn(events::forward_known(
                 app.handle().clone(),
+                EventName::Membership,
                 auth.membership_changes(),
             ));
             app.manage(auth);

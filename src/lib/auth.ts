@@ -9,9 +9,6 @@ import { invoke } from "./invoke";
 export type { AuthFailure } from "./generated/AuthFailure";
 export type { Account, Accounts, Membership, Profile, SignInStep };
 
-const MEMBERSHIP_EVENT = "membership";
-const SIGN_IN_STEP_EVENT = "sign-in-step";
-
 export function isMember(membership: Membership): boolean {
   return membership === "member";
 }
@@ -60,11 +57,11 @@ export function isSamePlayer(uuid: string, other: string): boolean {
 export function onMembershipChange(
   listener: (membership: Membership) => void,
 ): () => void {
-  return onEvent<Membership>(MEMBERSHIP_EVENT, listener);
+  return onEvent<Membership>("membership", listener);
 }
 
 export function onSignInStep(
   listener: (step: SignInStep | null) => void,
 ): () => void {
-  return follow<SignInStep | null>(SIGN_IN_STEP_EVENT, getSignInStep, listener);
+  return follow<SignInStep | null>("sign-in-step", getSignInStep, listener);
 }

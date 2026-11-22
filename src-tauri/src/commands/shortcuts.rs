@@ -14,8 +14,6 @@ use tokio::sync::oneshot;
 
 use crate::window;
 
-pub(crate) const LAUNCH_EVENT: &str = "launch-request";
-
 pub(crate) struct PendingLaunch(Mutex<Option<LaunchRequest>>);
 
 impl PendingLaunch {
