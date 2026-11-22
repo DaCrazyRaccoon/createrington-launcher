@@ -37,7 +37,7 @@ import { VersionChangelogDialog } from "@/components/version-changelog-dialog";
 import { DetailDescription } from "@/components/content-detail/detail-description";
 import { DetailGallery } from "@/components/content-detail/detail-gallery";
 import { DetailHeader } from "@/components/content-detail/detail-header";
-import { FailureStrip } from "@/components/content-detail/detail-status";
+import { FailureStrip } from "@/components/content-detail/failure-strip";
 import { DetailVersions } from "@/components/content-detail/detail-versions";
 
 export interface DetailWording {

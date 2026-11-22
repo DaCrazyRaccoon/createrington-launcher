@@ -11,10 +11,7 @@ import { ContentIcon, SitePill } from "@/components/content-tiles";
 import { InfoCard } from "@/components/ui/info-card";
 import { Muted } from "@/components/ui/muted";
 import type { DetailWording } from "@/components/content-detail/content-detail";
-import {
-  Installed,
-  Installing,
-} from "@/components/content-detail/detail-status";
+import { Installed, Installing } from "@/components/install-status";
 
 const KIND_LABELS: Record<ContentKind, string> = {
   mod: "Mod",

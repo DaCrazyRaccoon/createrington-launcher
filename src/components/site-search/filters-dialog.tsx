@@ -76,18 +76,18 @@ const PACK_LOADERS: { id: string; label: string }[] = [
 ];
 
 function Categories({
-  add,
+  search,
   draft,
   onToggle,
 }: {
-  add: Narrowable;
+  search: Narrowable;
   draft: Narrowing;
   onToggle: (id: string) => void;
 }) {
-  if (add.categoriesFailed || !add.categoryList) {
+  if (search.categoriesFailed || !search.categoryList) {
     return (
       <p className="text-muted-foreground text-[13px]">
-        {add.categoriesFailed
+        {search.categoriesFailed
           ? "Categories are not available."
           : "Loading categories"}
       </p>
@@ -96,7 +96,7 @@ function Categories({
   const full = draft.categories.length >= CATEGORIES_MAX;
   return (
     <div className="columns-3 gap-x-4">
-      {categoryGroups(add.categoryList).map((group) => (
+      {categoryGroups(search.categoryList).map((group) => (
         <div key={group[0].id} className="break-inside-avoid">
           {group.map((category) => {
             const checked = draft.categories.includes(category.id);
@@ -127,28 +127,30 @@ function Categories({
 }
 
 export function FiltersDialog({
-  add,
+  search,
   open,
   onClose,
 }: {
-  add: Narrowable;
+  search: Narrowable;
   open: boolean;
   onClose: () => void;
 }) {
-  const [draft, setDraft] = useState(add.narrowing);
+  const [draft, setDraft] = useState(search.narrowing);
   const [opened, setOpened] = useState(false);
   if (open !== opened) {
     setOpened(open);
-    if (open) setDraft(add.narrowing);
+    if (open) setDraft(search.narrowing);
   }
-  const count = useResultCount(open, draft, add.countWith);
-  const modrinth = add.site === "modrinth";
-  const modpacks = add.kind === "modpack";
-  const drafted = activeFilters(filtersFor(draft, null, add.site, add.kind));
-  const target = add.target ? ` for ${targetLabel(add.target)}` : "";
+  const count = useResultCount(open, draft, search.countWith);
+  const modrinth = search.site === "modrinth";
+  const modpacks = search.kind === "modpack";
+  const drafted = activeFilters(
+    filtersFor(draft, null, search.site, search.kind),
+  );
+  const target = search.target ? ` for ${targetLabel(search.target)}` : "";
   const versions = [
     { id: ANY, label: "Any" },
-    ...(add.minecraftVersions ?? []).map((id) => ({ id, label: id })),
+    ...(search.minecraftVersions ?? []).map((id) => ({ id, label: id })),
   ];
   const edit = (patch: Partial<Narrowing>) =>
     setDraft((now) => ({ ...now, ...patch }));
@@ -176,7 +178,7 @@ export function FiltersDialog({
         <DialogTop stacked className="gap-1">
           <DialogTitle className="text-base">Filters</DialogTitle>
           <DialogDescription className="text-[13px]">
-            {KIND_NAMES[add.kind]} on {SITE_LABELS[add.site]}
+            {KIND_NAMES[search.kind]} on {SITE_LABELS[search.site]}
             {target}
           </DialogDescription>
         </DialogTop>
@@ -203,7 +205,7 @@ export function FiltersDialog({
           )}
           {modrinth && (
             <div className="grid grid-cols-2 gap-x-6 gap-y-4">
-              {add.kind === "mod" && (
+              {search.kind === "mod" && (
                 <Choice
                   label="Environment"
                   value={draft.environment ?? ANY}
@@ -245,7 +247,7 @@ export function FiltersDialog({
                 {draft.categories.length} of {CATEGORIES_MAX} picked
               </span>
             </div>
-            <Categories add={add} draft={draft} onToggle={toggle} />
+            <Categories search={search} draft={draft} onToggle={toggle} />
           </div>
         </div>
         <div className="border-border flex shrink-0 items-center gap-2 border-t px-5 pt-3 pb-4">
@@ -265,7 +267,7 @@ export function FiltersDialog({
             className="w-44 tabular-nums"
             disabled={count.loading}
             onClick={() => {
-              add.narrow(draft);
+              search.narrow(draft);
               onClose();
             }}
           >
@@ -278,7 +280,7 @@ export function FiltersDialog({
               <>
                 Apply
                 {count.total !== null && (
-                  <span>({resultCount(count.total, add.site)})</span>
+                  <span>({resultCount(count.total, search.site)})</span>
                 )}
               </>
             )}

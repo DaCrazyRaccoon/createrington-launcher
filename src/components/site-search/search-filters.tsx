@@ -23,8 +23,8 @@ const SORTS: { id: ContentSort; label: string }[] = [
   { id: "updated", label: "Updated" },
 ];
 
-export function SortMenu({ add }: { add: Narrowable }) {
-  const label = SORTS.find((sort) => sort.id === add.sort)?.label ?? "";
+export function SortMenu({ search }: { search: Narrowable }) {
+  const label = SORTS.find((sort) => sort.id === search.sort)?.label ?? "";
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -38,9 +38,9 @@ export function SortMenu({ add }: { add: Narrowable }) {
         {SORTS.map((sort) => (
           <DropdownMenuCheckboxItem
             key={sort.id}
-            checked={add.sort === sort.id}
+            checked={search.sort === sort.id}
             className="text-[13px]"
-            onSelect={() => add.setSort(sort.id)}
+            onSelect={() => search.setSort(sort.id)}
           >
             {sort.label}
           </DropdownMenuCheckboxItem>
@@ -50,15 +50,15 @@ export function SortMenu({ add }: { add: Narrowable }) {
   );
 }
 
-export function FiltersButton({ add }: { add: Narrowable }) {
+export function FiltersButton({ search }: { search: Narrowable }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <FilterButton
-        aria-label={`Filters, ${add.filterCount} active`}
+        aria-label={`Filters, ${search.filterCount} active`}
         className="w-27"
         onClick={() => {
-          if (add.categoriesFailed) add.retryCategories();
+          if (search.categoriesFailed) search.retryCategories();
           setOpen(true);
         }}
       >
@@ -68,15 +68,19 @@ export function FiltersButton({ add }: { add: Narrowable }) {
           aria-hidden="true"
           className={cn(
             "grid h-4.5 min-w-4.5 place-items-center rounded-full px-[5px] text-[11px] font-semibold tabular-nums",
-            add.filterCount === 0
+            search.filterCount === 0
               ? "bg-muted text-muted-foreground"
               : "bg-primary text-primary-foreground",
           )}
         >
-          {add.filterCount}
+          {search.filterCount}
         </span>
       </FilterButton>
-      <FiltersDialog add={add} open={open} onClose={() => setOpen(false)} />
+      <FiltersDialog
+        search={search}
+        open={open}
+        onClose={() => setOpen(false)}
+      />
     </>
   );
 }
