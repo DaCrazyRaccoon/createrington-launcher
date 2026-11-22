@@ -14,7 +14,7 @@ import {
 import type { Narrowable } from "@/pages/modpack/contents/hooks/use-add-content";
 import type { ContentSort } from "@/lib/contents";
 import { FilterButton } from "@/components/ui/filter-button";
-import { FiltersDialog } from "@/pages/modpack/contents/components/FiltersDialog";
+import { FiltersDialog } from "@/components/site-search/filters-dialog";
 
 const SORTS: { id: ContentSort; label: string }[] = [
   { id: "relevance", label: "Relevance" },

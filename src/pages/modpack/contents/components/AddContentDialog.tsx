@@ -28,7 +28,7 @@ import {
 } from "@/lib/settings";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { ConfirmationStep } from "@/pages/modpack/contents/components/ConfirmationStep";
-import { ContentDetail } from "@/pages/modpack/contents/components/ContentDetail";
+import { ContentDetail } from "@/components/content-detail/content-detail";
 import { ImportContentTab } from "@/pages/modpack/contents/components/ImportContentTab";
 import { ManualDownloadDialog } from "@/pages/modpack/contents/components/ManualDownloadDialog";
 import { SearchContentTab } from "@/pages/modpack/contents/components/SearchContentTab";

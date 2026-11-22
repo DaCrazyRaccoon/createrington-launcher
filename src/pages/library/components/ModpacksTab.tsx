@@ -20,7 +20,7 @@ import { SegmentTab } from "@/components/ui/tabs";
 import {
   FiltersButton,
   SortMenu,
-} from "@/pages/modpack/contents/components/SearchFilters";
+} from "@/components/site-search/search-filters";
 import {
   FeaturedRows,
   type FeaturedFailure,

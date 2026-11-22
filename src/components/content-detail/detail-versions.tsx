@@ -1,6 +1,6 @@
 import { Button, Skeleton } from "@createrington/ui";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import type { ContentDetail as Detail } from "@/pages/modpack/contents/hooks/use-content-detail";
+import type { ContentDetail as Detail } from "@/hooks/use-content-detail";
 import {
   fileVersion,
   formatCount,
@@ -20,12 +20,12 @@ import { ListRow } from "@/components/ui/list-row";
 import { Muted } from "@/components/ui/muted";
 import { Notice } from "@/components/ui/notice";
 import { Pill } from "@/components/ui/pill";
-import type { DetailWording } from "@/pages/modpack/contents/components/ContentDetail";
+import type { DetailWording } from "@/components/content-detail/content-detail";
 import {
   FailureStrip,
   Installed,
   Installing,
-} from "@/pages/modpack/contents/components/detail/DetailStatus";
+} from "@/components/content-detail/detail-status";
 
 const LOADING_ROWS = 6;
 const VERSION_ROW = "grid-cols-[minmax(0,1fr)_auto_5.75rem] gap-3 px-5";

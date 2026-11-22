@@ -4,7 +4,7 @@ import {
   DialogTitle,
   Skeleton,
 } from "@createrington/ui";
-import type { Changelog } from "@/pages/modpack/hooks/use-version-changelog";
+import type { Changelog } from "@/hooks/use-version-changelog";
 import {
   formatDate,
   formatSize,

@@ -28,7 +28,7 @@ import { Notice } from "@/components/ui/notice";
 import {
   FiltersButton,
   SortMenu,
-} from "@/pages/modpack/contents/components/SearchFilters";
+} from "@/components/site-search/search-filters";
 
 const LOADING_ROWS = 8;
 const ROW = "grid-cols-[minmax(0,1fr)_5.5rem_8.5rem]";

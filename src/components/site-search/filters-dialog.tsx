@@ -10,7 +10,7 @@ import {
 } from "@createrington/ui";
 import { LoaderCircle } from "lucide-react";
 import type { Narrowable } from "@/pages/modpack/contents/hooks/use-add-content";
-import { useResultCount } from "@/pages/modpack/contents/hooks/use-result-count";
+import { useResultCount } from "@/hooks/use-result-count";
 import {
   activeFilters,
   CATEGORIES_MAX,

@@ -3,8 +3,8 @@ import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
 import type { MainAction } from "@/hooks/use-main-action";
 import { fileVersion, LOADER_LABELS } from "@/lib/contents";
 import type { PackVersion } from "@/lib/modpacks";
-import { VersionChangelogDialog } from "@/pages/modpack/components/VersionChangelogDialog";
-import { useVersionChangelog } from "@/pages/modpack/hooks/use-version-changelog";
+import { VersionChangelogDialog } from "@/components/version-changelog-dialog";
+import { useVersionChangelog } from "@/hooks/use-version-changelog";
 import {
   VersionsTable,
   type VersionRow,

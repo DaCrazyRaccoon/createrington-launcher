@@ -1,5 +1,5 @@
 import { Button, Skeleton } from "@createrington/ui";
-import type { ContentDetail as Detail } from "@/pages/modpack/contents/hooks/use-content-detail";
+import type { ContentDetail as Detail } from "@/hooks/use-content-detail";
 import type { ProjectSource } from "@/lib/contents";
 import { formatOf } from "@/lib/richText";
 import { RichText } from "@/components/rich-text";
