@@ -82,6 +82,88 @@ pub(crate) fn moving_structure_nbt() -> Vec<u8> {
     packed(root)
 }
 
+/// A structure of blocks that are drawn from their block data, packed: a girder that ends on a stone with a strut on it, a second strut three blocks east with a beam between the two, a bogey that names its style, a dyed belt under an andesite casing with a cover, a copycat beam that copies stone, and a shaft in a bracket.
+pub(crate) fn code_drawn_structure_nbt() -> Vec<u8> {
+    let strut = |toward: i32| {
+        compound(&[
+            entry(STRING, "id", &string("createmoregirder:girder_strut")),
+            entry(
+                LIST,
+                "Connections",
+                &connections(&[([toward, 0, 0], Some(3), None)]),
+            ),
+        ])
+    };
+    let bogey = compound(&[
+        entry(STRING, "id", &string("create:bogey")),
+        entry(
+            COMPOUND,
+            "BogeyData",
+            &compound(&[entry(STRING, "BogeyStyle", &string("create:standard"))]),
+        ),
+    ]);
+    let belt = compound(&[
+        entry(STRING, "id", &string("create:belt")),
+        entry(STRING, "Casing", &string("ANDESITE")),
+        entry(BYTE, "Covered", &[1]),
+        entry(STRING, "Dye", &string("RED")),
+    ]);
+    let copying = compound(&[entry(
+        COMPOUND,
+        "MimickedState",
+        &compound(&[entry(STRING, "Name", &string("minecraft:stone"))]),
+    )]);
+    let held = compound(&[entry(
+        COMPOUND,
+        "Bracket",
+        &compound(&[
+            entry(STRING, "Name", &string("create:metal_bracket")),
+            entry(
+                COMPOUND,
+                "Properties",
+                &compound(&[entry(STRING, "type", &string("shaft"))]),
+            ),
+        ]),
+    )]);
+    let palette = list_of_compounds(&[
+        state("create:small_bogey", &[("axis", "z")]),
+        state(
+            "create:belt",
+            &[
+                ("slope", "horizontal"),
+                ("part", "start"),
+                ("facing", "north"),
+            ],
+        ),
+        state("createmoregirder:andesite_truss_strut", &[("facing", "up")]),
+        state(
+            "createmoregirder:copycat_beam",
+            &[("x", "false"), ("z", "true")],
+        ),
+        state("minecraft:stone", &[]),
+        state(
+            "createmoregirder:andesite_truss",
+            &[("x", "true"), ("z", "false")],
+        ),
+        state("create:shaft", &[("axis", "x")]),
+    ]);
+    let blocks = list_of_compounds(&[
+        block([0, 0, 0], 4, false),
+        block([1, 0, 0], 5, false),
+        copycat([1, 1, 0], 2, &strut(3)),
+        copycat([4, 1, 0], 2, &strut(-3)),
+        copycat([0, 0, 2], 0, &bogey),
+        copycat([2, 0, 2], 1, &belt),
+        copycat([4, 0, 2], 3, &copying),
+        copycat([0, 1, 2], 6, &held),
+    ]);
+    let mut root = vec![COMPOUND, 0, 0];
+    root.extend(entry(LIST, "size", &ints(&[5, 2, 3])));
+    root.extend(entry(LIST, "palette", &palette));
+    root.extend(entry(LIST, "blocks", &blocks));
+    packed(root)
+}
+
 fn doubles(values: &[(&str, f64)]) -> Vec<u8> {
     let mut bytes = Vec::new();
     for (name, value) in values {
