@@ -10,7 +10,7 @@ use launcher_core::{
 use launcher_install::{Installers, Instance, Instances, Loader, ReleaseGame};
 
 use super::{log_files::LAUNCHER_LOG, Game};
-use crate::{memory, share::LogShare};
+use crate::{mask::Mask, memory};
 
 const LOG_LINES: usize = 200;
 
@@ -20,7 +20,7 @@ impl Game {
         &self,
         installers: &Installers,
         instances: &Instances,
-        share: &LogShare,
+        mask: &Mask,
     ) -> String {
         let java = match installers.java_runtimes().await {
             Ok(runtimes) => runtimes
@@ -79,7 +79,7 @@ impl Game {
             launcher_log: tail(self.logs.join(LAUNCHER_LOG)).await,
             game_log,
         };
-        share.masked(&Diagnostics::of(collected).text(LOG_LINES))
+        mask.masked(&Diagnostics::of(collected).text(LOG_LINES))
     }
 
     /// Writes `diagnostics` as a text file at `path`.
@@ -87,10 +87,10 @@ impl Game {
         &self,
         installers: &Installers,
         instances: &Instances,
-        share: &LogShare,
+        mask: &Mask,
         path: &Path,
     ) -> io::Result<()> {
-        let text = self.diagnostics(installers, instances, share).await;
+        let text = self.diagnostics(installers, instances, mask).await;
         tokio::fs::write(path, text).await
     }
 }

@@ -6,7 +6,7 @@ use launcher_core::{
     link,
     notes::{self, ReleaseNotes},
 };
-use launcher_game::{LogShare, UiReport};
+use launcher_game::{Mask, UiReport};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
@@ -83,8 +83,8 @@ pub(crate) fn window_show(app: AppHandle) {
 }
 
 #[tauri::command]
-pub(crate) fn log_frontend(share: State<'_, LogShare>, report: UiReport) {
-    report.write(&share);
+pub(crate) fn log_frontend(mask: State<'_, Mask>, report: UiReport) {
+    report.write(&mask);
 }
 
 #[tauri::command]
