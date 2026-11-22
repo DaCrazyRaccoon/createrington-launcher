@@ -16,6 +16,7 @@ use crate::{
     error::{GameError, SettingsError},
     game_window::{GameWindow, WindowSize},
     hooks::Hook,
+    java::JavaProblem,
     jvm_settings::{JavaSetting, JvmContext},
     stored::LastView,
     testing::{
@@ -698,7 +699,12 @@ async fn a_java_picked_in_settings_that_cannot_start_the_game_yields_to_the_laun
         .play(&instance, &profile, player("matej"), None, || {})
         .await;
     assert!(
-        matches!(refused, Err(GameError::Settings(SettingsError::Java(_)))),
+        matches!(
+            refused,
+            Err(GameError::Settings(SettingsError::JavaUnusable(
+                JavaProblem::Unrunnable | JavaProblem::NotJava
+            )))
+        ),
         "{refused:?}"
     );
 }

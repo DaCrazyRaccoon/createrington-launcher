@@ -33,7 +33,7 @@ pub use game_window::{
     DuringGame, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeRefused,
 };
 pub use hooks::{Hook, HookFailure, HookRefused, HookSettings, LauncherHooks};
-pub use java::JavaInfo;
+pub use java::{JavaInfo, JavaProblem};
 pub use jvm::{EnvironmentRefused, FlagRefused};
 pub use jvm_settings::{JavaSetting, JvmContext, JvmSettings, LauncherJvm, OtherJava};
 pub use logs::LogsUsage;

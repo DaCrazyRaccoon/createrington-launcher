@@ -12,6 +12,7 @@ const PROBE_WAIT: Duration = Duration::from_secs(15);
 const VERSION: &str = "-version";
 const RELEASE_FILE: &str = "release";
 const IMPLEMENTOR_KEY: &str = "IMPLEMENTOR=";
+const JAVA_8_ONLY: u32 = 8;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -29,6 +30,17 @@ pub struct JavaInfo {
 }
 
 impl JavaInfo {
+    /// This Java when it can run a game that asks for the major version `needed`: no older one, and for a game of Java 8 that one alone.
+    pub(crate) fn fitting(self, needed: u32) -> Result<Self, JavaProblem> {
+        if self.major < needed {
+            return Err(JavaProblem::TooOld { java: self, needed });
+        }
+        match needed == JAVA_8_ONLY && self.major != needed {
+            true => Err(JavaProblem::Java8Only { java: self }),
+            false => Ok(self),
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn for_tests(version: &str, major: u32) -> Self {
         Self {
@@ -42,13 +54,35 @@ impl JavaInfo {
 
 /// Why a program cannot be the game's Java. The text is what the player reads.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub(crate) enum JavaProblem {
+pub enum JavaProblem {
     #[error("The file is not there any more.")]
     Missing,
     #[error("Could not run the program.")]
     Unrunnable,
     #[error("The program did not answer as Java does.")]
     NotJava,
+    /// The Java answered and is older than the major version the game asks for.
+    #[error(
+        "Java {} is too old for this version of Minecraft, which asks for Java {needed}.",
+        .java.version
+    )]
+    TooOld { java: JavaInfo, needed: u32 },
+    /// The Java answered and is a later one than Java 8, the only one the game runs on.
+    #[error(
+        "Java {} cannot run this version of Minecraft, which runs on Java 8 only.",
+        .java.version
+    )]
+    Java8Only { java: JavaInfo },
+}
+
+impl JavaProblem {
+    /// The Java that answered, when the problem is that it does not fit the game.
+    pub fn java(&self) -> Option<&JavaInfo> {
+        match self {
+            Self::Missing | Self::Unrunnable | Self::NotJava => None,
+            Self::TooOld { java, .. } | Self::Java8Only { java } => Some(java),
+        }
+    }
 }
 
 struct Probed {
@@ -211,6 +245,31 @@ mod tests {
                 "vendor": null
             })
         );
+    }
+
+    #[test]
+    fn an_older_java_does_not_fit_and_a_newer_one_does_except_for_java_8_versions() {
+        let java = JavaInfo::for_tests("17.0.15", 17);
+        assert_eq!(java.clone().fitting(17), Ok(java.clone()));
+        let too_old = java.clone().fitting(21).unwrap_err();
+        assert_eq!(too_old.java(), Some(&java));
+        assert_eq!(
+            too_old.to_string(),
+            "Java 17.0.15 is too old for this version of Minecraft, which asks for Java 21."
+        );
+        assert_eq!(too_old, JavaProblem::TooOld { java, needed: 21 });
+
+        let newer = JavaInfo::for_tests("21.0.8", 21);
+        assert_eq!(newer.clone().fitting(17), Ok(newer.clone()));
+        let not_eight = newer.clone().fitting(8).unwrap_err();
+        assert_eq!(
+            not_eight.to_string(),
+            "Java 21.0.8 cannot run this version of Minecraft, which runs on Java 8 only."
+        );
+        assert_eq!(not_eight, JavaProblem::Java8Only { java: newer });
+        let eight = JavaInfo::for_tests("1.8.0_461", 8);
+        assert_eq!(eight.clone().fitting(8), Ok(eight));
+        assert_eq!(JavaProblem::Missing.java(), None);
     }
 
     #[tokio::test]

@@ -6,6 +6,7 @@ use super::*;
 use crate::{
     error::GameFailureKind,
     game_window::WhilePlaying,
+    java::JavaProblem,
     jvm_settings::JavaSetting,
     notices::LauncherUpdates,
     preferences::{ReduceMotion, StartPage, Theme},
@@ -514,7 +515,10 @@ async fn a_refused_launcher_change_stores_none_of_the_others() {
         matches!(environment, Err(SettingsError::Environment(_))),
         "{environment:?}"
     );
-    assert!(matches!(java, Err(SettingsError::Java(_))), "{java:?}");
+    assert!(
+        matches!(java, Err(SettingsError::JavaRefused(JavaProblem::Missing))),
+        "{java:?}"
+    );
     assert!(
         matches!(size, Err(SettingsError::WindowSize(_))),
         "{size:?}"
@@ -879,7 +883,10 @@ async fn a_refused_change_stores_none_of_the_others() {
         matches!(environment, Err(SettingsError::Environment(_))),
         "{environment:?}"
     );
-    assert!(matches!(java, Err(SettingsError::Java(_))), "{java:?}");
+    assert!(
+        matches!(java, Err(SettingsError::JavaRefused(JavaProblem::Missing))),
+        "{java:?}"
+    );
     assert!(!instance_file.exists());
     assert!(!settings.content_management(&instance).await);
 }
