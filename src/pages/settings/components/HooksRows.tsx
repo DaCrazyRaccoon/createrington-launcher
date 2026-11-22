@@ -2,7 +2,7 @@ import { Fragment } from "react";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { TypedRow } from "@/pages/settings/components/TypedRow";
 import { HOOK_KEYS, HOOK_ROWS, HOOK_VARIABLES } from "@/lib/hooks";
-import { textOwners, type Overrides } from "@/lib/settings";
+import { ownersOf, typedText, type Overrides } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { SettingBlock, SettingsSection } from "@/components/ui/setting-rows";
 
@@ -35,9 +35,7 @@ export function HooksRows({
             text={HOOK_KEYS[hook].text}
             on={HOOK_KEYS[hook].on}
             values={values}
-            owners={
-              overrides ? textOwners(overrides[HOOK_KEYS[hook].text]) : null
-            }
+            owners={ownersOf(overrides?.[HOOK_KEYS[hook].text], typedText)}
             form={form}
             disabled={playing}
             onOpenOptions={onOpenOptions}

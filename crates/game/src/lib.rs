@@ -11,29 +11,26 @@ mod jvm_settings;
 mod logs;
 mod memory;
 mod notices;
+mod overridable;
 mod overrides;
 mod preferences;
 mod process_tree;
 mod settings;
 mod share;
 mod sources;
+mod texts;
 mod ui_log;
 mod window;
 
-pub use backups::{
-    AutoBackupSettings, AutoBackups, BackupsKept, BackupsKeptChoice, BackupsKeptSetting,
-    BackupsMade, SwitchChoice,
-};
-pub use changes::{
-    InstanceOptions, JavaChoice, LauncherChange, LauncherValues, MemoryChoice, OptionsChange,
-};
+pub use backups::{AutoBackupSettings, AutoBackups, BackupsKept, BackupsKeptSetting, BackupsMade};
+pub use changes::{InstanceOptions, LauncherChange, LauncherValues, OptionsChange};
 pub use crash::CrashCause;
 pub use error::{GameError, GameFailure, GameFailureKind};
 pub use game::{
     Around, Game, GameExit, Player, Playtime, QuickPlay, StartSettings, WindowSettings,
 };
 pub use game_window::{
-    DuringGame, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeChoice, WindowSizeRefused,
+    DuringGame, GameWindowSettings, WhilePlaying, WindowSize, WindowSizeRefused,
 };
 pub use hooks::{Hook, HookFailure, HookRefused, HookSettings, LauncherHooks};
 pub use java::JavaInfo;
@@ -42,13 +39,16 @@ pub use jvm_settings::{JavaSetting, JvmContext, JvmSettings, LauncherJvm, OtherJ
 pub use logs::LogsUsage;
 pub use memory::MemorySettings;
 pub use notices::{LauncherUpdates, Notice, Notifications};
-pub use overrides::{Overrides, OwnCount, OwnJava, OwnMemory, OwnSwitch, OwnText, OwnWindowSize};
+pub use overridable::{Choice, Own};
+pub use overrides::{Overrides, PickedJava};
 pub use preferences::{
-    InterfaceScale, InterfaceScaleSetting, Opening, ReduceMotion, StartPage, Theme,
+    InterfaceScale, InterfaceScaleSetting, Opening, Preferences, PreferencesChange, ReduceMotion,
+    StartPage, Theme,
 };
 pub use settings::{LastView, ParallelDownloadsSetting};
 pub use share::{LogShare, ShareError};
 pub use sources::{ContentSite, SitesHidden};
+pub use texts::TextsChange;
 pub use ui_log::{UiLevel, UiReport, UiSource};
 
 #[cfg(test)]

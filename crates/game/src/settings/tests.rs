@@ -1,6 +1,15 @@
+use launcher_api::ReleaseLevel;
 use launcher_testing::Scratch;
 
 use super::*;
+use crate::{
+    game_window::WhilePlaying,
+    hooks::Hook,
+    notices::{LauncherUpdates, Notice},
+    preferences::{ReduceMotion, StartPage, Theme},
+    sources::ContentSite,
+    texts::Text,
+};
 
 #[test]
 fn a_bug_report_names_only_whether_typed_text_is_set() {
@@ -112,23 +121,26 @@ async fn preferences_are_stored_unless_the_default_and_unknown_ones_read_as_the_
     let dir = Scratch::new("settings-preferences");
     let path = dir.join("settings.json");
     let chosen = LauncherSettings {
-        start_page: StartPage::Library,
-        servers_shown: false,
-        schematics_shown: false,
-        createrington_packs_shown: false,
-        curseforge_shown: false,
-        default_site: ContentSite::Modrinth,
-        update_releases: ReleaseLevel::Beta,
-        content_updates_on_start: true,
-        launcher_updates: LauncherUpdates::Automatic,
-        release_notes_shown: false,
-        update_notifications: false,
-        desktop_notifications: false,
-        system_window_frame: true,
-        verbose_logging: true,
         interface_scale: InterfaceScale::nearest(120.0),
-        reduce_motion: ReduceMotion::On,
-        theme: Theme::Light,
+        preferences: Preferences {
+            start_page: StartPage::Library,
+            servers_shown: false,
+            schematics_shown: false,
+            createrington_packs_shown: false,
+            curseforge_shown: false,
+            default_site: ContentSite::Modrinth,
+            update_releases: ReleaseLevel::Beta,
+            content_updates_on_start: true,
+            launcher_updates: LauncherUpdates::Automatic,
+            release_notes_shown: false,
+            update_notifications: false,
+            desktop_notifications: false,
+            system_window_frame: true,
+            verbose_logging: true,
+            reduce_motion: ReduceMotion::On,
+            theme: Theme::Light,
+            ..Preferences::default()
+        },
         ..LauncherSettings::default()
     };
     save(&path, &chosen).await.unwrap();
@@ -166,13 +178,14 @@ async fn preferences_are_stored_unless_the_default_and_unknown_ones_read_as_the_
     .unwrap();
     let read: LauncherSettings = load(&path).await;
     assert_eq!(read.memory_mb, Some(4096));
-    assert_eq!(read.start_page, StartPage::LastOpened);
     assert_eq!(read.interface_scale.percent(), 140);
-    assert_eq!(read.reduce_motion, ReduceMotion::System);
-    assert_eq!(read.theme, Theme::Dark);
-    assert_eq!(read.default_site, ContentSite::Curseforge);
-    assert_eq!(read.update_releases, ReleaseLevel::Alpha);
-    assert_eq!(read.launcher_updates, LauncherUpdates::Ask);
+    let chosen = read.preferences;
+    assert_eq!(chosen.start_page, StartPage::LastOpened);
+    assert_eq!(chosen.reduce_motion, ReduceMotion::System);
+    assert_eq!(chosen.theme, Theme::Dark);
+    assert_eq!(chosen.default_site, ContentSite::Curseforge);
+    assert_eq!(chosen.update_releases, ReleaseLevel::Alpha);
+    assert_eq!(chosen.launcher_updates, LauncherUpdates::Ask);
 }
 
 #[tokio::test]
@@ -337,10 +350,13 @@ async fn jvm_settings_are_stored_unless_the_default_and_unknown_ones_read_as_the
     let path = dir.join("launcher.json");
     let chosen = InstanceSettings {
         java_path: Some(PathBuf::from("C:\\Java\\bin\\javaw.exe")),
-        extra_jvm_flags: "-XX:+UseStringDeduplication".into(),
-        extra_jvm_flags_on: Some(false),
-        environment: "MESA_GL_VERSION_OVERRIDE=4.5".into(),
-        environment_on: Some(false),
+        texts: Texts {
+            extra_jvm_flags: "-XX:+UseStringDeduplication".into(),
+            extra_jvm_flags_on: Some(false),
+            environment: "MESA_GL_VERSION_OVERRIDE=4.5".into(),
+            environment_on: Some(false),
+            ..Texts::default()
+        },
         ..InstanceSettings::default()
     };
     save(&path, &chosen).await.unwrap();
@@ -371,40 +387,11 @@ async fn jvm_settings_are_stored_unless_the_default_and_unknown_ones_read_as_the
     .unwrap();
     let read: InstanceSettings = load(&path).await;
     assert_eq!(read.unknown["garbageCollector"], "zgc");
-    assert_eq!(read.extra_jvm_flags_on, None);
-    assert!(!read.uses_own_flags());
-    assert!(!read.uses_own_environment());
+    assert_eq!(read.unknown.len(), 1);
+    assert_eq!(read.texts.extra_jvm_flags_on, None);
+    assert_eq!(read.texts.in_use(Text::Flags), None);
+    assert_eq!(read.texts.in_use(Text::Environment), None);
     assert_eq!(read.custom_memory_mb, Some(6144));
-}
-
-#[test]
-fn own_flags_follow_the_text_unless_the_file_says_and_a_choice_the_text_says_is_not_written() {
-    let typed = |text: &str, on: Option<bool>| InstanceSettings {
-        extra_jvm_flags: text.to_owned(),
-        extra_jvm_flags_on: on,
-        environment: text.to_owned(),
-        environment_on: on,
-        ..InstanceSettings::default()
-    };
-    assert!(!typed("", None).uses_own_flags());
-    assert!(typed("-XX:+UseZGC", None).uses_own_flags());
-    assert!(typed("", Some(true)).uses_own_flags());
-    assert!(!typed("-XX:+UseZGC", Some(false)).uses_own_flags());
-    assert!(typed("A=1", None).uses_own_environment());
-    assert!(!typed("A=1", Some(false)).uses_own_environment());
-
-    let mut said = typed("-XX:+UseZGC", Some(true));
-    said.tidy();
-    assert_eq!(said, typed("-XX:+UseZGC", None));
-    let mut none = typed("", Some(true));
-    none.tidy();
-    assert_eq!(none, typed("", Some(true)));
-    let mut off = typed("-XX:+UseZGC", Some(false));
-    off.tidy();
-    assert_eq!(off, typed("-XX:+UseZGC", Some(false)));
-    let mut empty = typed("", Some(false));
-    empty.tidy();
-    assert_eq!(empty, typed("", None));
 }
 
 #[tokio::test]
@@ -413,9 +400,12 @@ async fn launcher_jvm_settings_are_stored_unless_the_default() {
     let path = dir.join("settings.json");
     let chosen = LauncherSettings {
         java_path: Some(PathBuf::from("C:\\Java\\bin\\javaw.exe")),
-        extra_jvm_flags: "-XX:+UseZGC".into(),
-        environment: "A=1".into(),
-        environment_on: true,
+        texts: Texts {
+            extra_jvm_flags: "-XX:+UseZGC".into(),
+            environment: "A=1".into(),
+            environment_on: true,
+            ..Texts::default()
+        },
         ..LauncherSettings::default()
     };
     save(&path, &chosen).await.unwrap();
@@ -445,9 +435,12 @@ async fn game_window_settings_are_stored_unless_the_default_and_a_size_out_of_ra
     let chosen = LauncherSettings {
         window_size: Some(size),
         window_size_on: true,
-        fullscreen: true,
-        while_playing: WhilePlaying::Closed,
-        back_after_game: false,
+        preferences: Preferences {
+            fullscreen: true,
+            while_playing: WhilePlaying::Closed,
+            back_after_game: false,
+            ..Preferences::default()
+        },
         ..LauncherSettings::default()
     };
     save(&launcher, &chosen).await.unwrap();
@@ -490,8 +483,8 @@ async fn game_window_settings_are_stored_unless_the_default_and_a_size_out_of_ra
     let read: LauncherSettings = load(&launcher).await;
     assert_eq!(read.window_size, None);
     assert!(read.window_size_on);
-    assert_eq!(read.while_playing, WhilePlaying::Minimised);
-    assert!(read.back_after_game);
+    assert_eq!(read.preferences.while_playing, WhilePlaying::Minimised);
+    assert!(read.preferences.back_after_game);
     std::fs::write(&instance, br#"{"windowSize":"big","fullscreen":true}"#).unwrap();
     let read: InstanceSettings = load(&instance).await;
     assert_eq!(read.window_size, None);
@@ -504,8 +497,11 @@ async fn backup_settings_are_stored_unless_the_default_and_a_count_is_read_withi
     let launcher = dir.join("settings.json");
     let instance = dir.join("launcher.json");
     let chosen = LauncherSettings {
-        backups_on_exit: true,
         backups_kept: BackupsKept::nearest(3),
+        preferences: Preferences {
+            backups_on_exit: true,
+            ..Preferences::default()
+        },
         ..LauncherSettings::default()
     };
     save(&launcher, &chosen).await.unwrap();
@@ -539,7 +535,7 @@ async fn backup_settings_are_stored_unless_the_default_and_a_count_is_read_withi
 
     std::fs::write(&launcher, br#"{"backupsOnExit":true,"backupsKept":999}"#).unwrap();
     let read: LauncherSettings = load(&launcher).await;
-    assert!(read.backups_on_exit);
+    assert!(read.preferences.backups_on_exit);
     assert_eq!(read.backups_kept.count(), 20);
     std::fs::write(&launcher, br#"{"backupsKept":"many"}"#).unwrap();
     let read: LauncherSettings = load(&launcher).await;
@@ -563,4 +559,132 @@ async fn removing_a_file_that_is_not_there_is_fine() {
     remove(&path).await.unwrap();
 
     assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn every_launcher_setting_is_read_from_its_name_and_written_back_under_it() {
+    let dir = Scratch::new("settings-every-name");
+    let path = dir.join("settings.json");
+    let stored: Value = serde_json::from_str(
+        r#"{
+        "format": 1,
+        "memoryMb": 6144,
+        "javaPath": "C:\\Java\\bin\\javaw.exe",
+        "extraJvmFlags": "-XX:+UseZGC",
+        "extraJvmFlagsOn": true,
+        "environment": "A=1",
+        "environmentOn": true,
+        "preLaunch": "sync.exe pull",
+        "preLaunchOn": true,
+        "wrapper": "gamemoderun",
+        "wrapperOn": true,
+        "postExit": "sync.exe push",
+        "postExitOn": true,
+        "windowSize": { "width": 1280, "height": 720 },
+        "windowSizeOn": true,
+        "fullscreen": true,
+        "whilePlaying": "closed",
+        "backAfterGame": false,
+        "backupsOnExit": true,
+        "backupsKept": 3,
+        "discordPresence": false,
+        "discordShowsModpack": false,
+        "discordShowsServer": true,
+        "parallelDownloads": 32,
+        "lastView": { "kind": "instance", "id": "a1b2" },
+        "startPage": "library",
+        "serversShown": false,
+        "savesShown": false,
+        "screenshotsShown": false,
+        "schematicsShown": false,
+        "createringtonPacksShown": false,
+        "curseforgeShown": false,
+        "modrinthShown": false,
+        "defaultSite": "modrinth",
+        "updateReleases": "beta",
+        "contentUpdatesOnStart": true,
+        "launcherUpdates": "automatic",
+        "releaseNotesShown": false,
+        "finishedNotifications": false,
+        "updateNotifications": false,
+        "crashNotifications": false,
+        "failureNotifications": false,
+        "desktopNotifications": false,
+        "systemWindowFrame": true,
+        "verboseLogging": true,
+        "interfaceScale": 120,
+        "reduceMotion": "on",
+        "theme": "light",
+        "ofANewerLauncher": [1, 2]
+    }"#,
+    )
+    .unwrap();
+    std::fs::write(&path, stored.to_string()).unwrap();
+
+    let read: LauncherSettings = load(&path).await;
+    save(&path, &read).await.unwrap();
+
+    let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(written, stored);
+    assert_eq!(read.unknown.len(), 1);
+    assert_eq!(
+        read.texts.in_use(Text::Hook(Hook::PostExit)),
+        Some("sync.exe push")
+    );
+    assert_eq!(read.preferences.theme, Theme::Light);
+    assert!(!read.preferences.modrinth_shown && read.preferences.verbose_logging);
+    assert!(!read.notifications().wants(Notice::Crash));
+}
+
+#[tokio::test]
+async fn every_instance_setting_is_read_from_its_name_and_written_back_under_it() {
+    let dir = Scratch::new("settings-every-own-name");
+    let path = dir.join("launcher.json");
+    let stored = serde_json::json!({
+        "format": 1,
+        "customMemoryMb": 6144,
+        "contentManagement": true,
+        "lastPlayedAt": 1_700_000_000,
+        "playedSeconds": 90,
+        "javaPath": "C:\\Java\\bin\\javaw.exe",
+        "extraJvmFlags": "-XX:+UseZGC",
+        "extraJvmFlagsOn": false,
+        "environment": "A=1",
+        "environmentOn": false,
+        "preLaunch": "sync.exe pull",
+        "preLaunchOn": false,
+        "wrapper": "gamemoderun",
+        "wrapperOn": false,
+        "postExitOn": true,
+        "windowSize": { "width": 1280, "height": 720 },
+        "fullscreen": false,
+        "backupsOnExit": false,
+        "backupsKept": 8,
+        "ofANewerLauncher": "kept"
+    });
+    std::fs::write(&path, stored.to_string()).unwrap();
+
+    let read: InstanceSettings = load(&path).await;
+    save(&path, &read).await.unwrap();
+
+    let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(written, stored);
+    assert_eq!(read.unknown.len(), 1);
+    assert_eq!(read.texts.in_use(Text::Hook(Hook::PostExit)), Some(""));
+    assert_eq!(read.texts.in_use(Text::Hook(Hook::Wrapper)), None);
+    assert_eq!(read.fullscreen, Some(false));
+}
+
+#[test]
+fn a_setting_at_its_default_is_left_out_of_the_file() {
+    assert!(is_default(&None::<u64>));
+    assert!(is_default(&String::new()));
+    assert!(is_default(&BackupsKept::nearest(5)));
+    assert!(is_default(&LastView::Library));
+    assert!(!is_default(&Some(false)));
+    assert!(!is_default(&InterfaceScale::nearest(120.0)));
+    assert_eq!(
+        serde_json::to_value(LauncherSettings::default()).unwrap(),
+        serde_json::json!({})
+    );
 }

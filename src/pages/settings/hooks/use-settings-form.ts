@@ -17,6 +17,7 @@ import {
 } from "@/lib/gameWindow";
 import type { GameFailureKind } from "@/lib/generated/GameFailureKind";
 import {
+  choiceOf,
   getLauncherSettings,
   resetLauncherSettings,
   saveLauncherSettings,
@@ -194,12 +195,7 @@ function changeOf(
   if (sized && size === null) throw SIZE_REFUSED;
   return {
     ...launcher,
-    java:
-      java === undefined
-        ? undefined
-        : java === null
-          ? { kind: "launcher" }
-          : { kind: "own", path: java },
+    java: java === undefined ? undefined : choiceOf(java),
     windowSize: size ?? undefined,
     windowSizeOn: size ? !isGamesOwnSize(size) : undefined,
   };

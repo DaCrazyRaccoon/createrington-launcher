@@ -22,7 +22,7 @@ impl Game {
     pub async fn opening(&self) -> Opening {
         let _saving = self.saving.lock().await;
         let launcher: LauncherSettings = settings::load(&self.settings).await;
-        Opening::of(launcher.last_view, launcher.start_page)
+        Opening::of(launcher.last_view, launcher.preferences.start_page)
     }
 
     /// Stores what the window shows now, for the next start. The window stores this by itself, so settings that hold nothing valid are refused like ones that cannot be read, and stay where they are.
@@ -149,7 +149,7 @@ impl Game {
     pub async fn release_level(&self) -> ReleaseLevel {
         let _saving = self.saving.lock().await;
         let launcher: LauncherSettings = settings::load(&self.settings).await;
-        launcher.update_releases
+        launcher.preferences.update_releases
     }
 
     /// The size of the window's text and controls, as the window is built. 100 percent until chosen otherwise.
@@ -163,7 +163,7 @@ impl Game {
     pub async fn theme(&self) -> Theme {
         let _saving = self.saving.lock().await;
         let launcher: LauncherSettings = settings::load(&self.settings).await;
-        launcher.theme
+        launcher.preferences.theme
     }
 
     /// Which notices the player wants and whether they reach the desktop. All on until chosen otherwise.
@@ -177,7 +177,7 @@ impl Game {
     pub async fn launcher_updates(&self) -> LauncherUpdates {
         let _saving = self.saving.lock().await;
         let launcher: LauncherSettings = settings::load(&self.settings).await;
-        launcher.launcher_updates
+        launcher.preferences.launcher_updates
     }
 
     /// What the launcher does with its window around a run of the game, as the player set it.
@@ -202,10 +202,10 @@ impl Game {
         StartSettings {
             window: WindowSettings {
                 interface_scale: launcher.interface_scale,
-                theme: launcher.theme,
-                system_window_frame: launcher.system_window_frame,
+                theme: launcher.preferences.theme,
+                system_window_frame: launcher.preferences.system_window_frame,
             },
-            verbose_logging: launcher.verbose_logging,
+            verbose_logging: launcher.preferences.verbose_logging,
             parallel_downloads: launcher.parallel_downloads,
             set_aside,
         }

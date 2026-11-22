@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::settings::{InstanceSettings, LauncherSettings};
+use crate::{
+    overridable::in_effect,
+    settings::{InstanceSettings, LauncherSettings},
+};
 
 /// How many automatic backups of one world stay, within the range a player can choose. A count outside the range is moved to its nearest end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -23,10 +26,6 @@ impl BackupsKept {
 
     pub fn count(self) -> u32 {
         self.0
-    }
-
-    pub(crate) fn is_default(&self) -> bool {
-        self.0 == Self::DEFAULT
     }
 }
 
@@ -83,8 +82,8 @@ pub struct AutoBackups {
 impl AutoBackups {
     pub(crate) fn of(launcher: &LauncherSettings, own: &InstanceSettings) -> Self {
         Self {
-            on: own.backups_on_exit.unwrap_or(launcher.backups_on_exit),
-            kept: own.backups_kept.unwrap_or(launcher.backups_kept).count(),
+            on: in_effect(own.backups_on_exit, launcher.preferences.backups_on_exit),
+            kept: in_effect(own.backups_kept, launcher.backups_kept).count(),
         }
     }
 }
@@ -103,46 +102,10 @@ pub struct AutoBackupSettings {
 impl AutoBackupSettings {
     pub(crate) fn of(launcher: &LauncherSettings, own: &InstanceSettings) -> Self {
         Self {
-            launcher_on: launcher.backups_on_exit,
+            launcher_on: launcher.preferences.backups_on_exit,
             launcher_kept: launcher.backups_kept.into(),
             on: own.backups_on_exit,
             kept: own.backups_kept.map(BackupsKept::count),
-        }
-    }
-}
-
-/// Where an instance takes a switch from: the launcher, or a choice of its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum SwitchChoice {
-    Launcher,
-    Custom { on: bool },
-}
-
-impl SwitchChoice {
-    pub(crate) fn own(self) -> Option<bool> {
-        match self {
-            Self::Launcher => None,
-            Self::Custom { on } => Some(on),
-        }
-    }
-}
-
-/// Where an instance takes the count of automatic backups it keeps from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum BackupsKeptChoice {
-    Launcher,
-    Custom { count: u32 },
-}
-
-impl BackupsKeptChoice {
-    pub(crate) fn own(self) -> Option<BackupsKept> {
-        match self {
-            Self::Launcher => None,
-            Self::Custom { count } => Some(BackupsKept::nearest(count.into())),
         }
     }
 }
@@ -163,27 +126,24 @@ pub struct BackupsMade {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::preferences::Preferences;
 
     #[test]
     fn a_count_is_moved_into_the_range() {
         assert_eq!(BackupsKept::nearest(0).count(), 1);
         assert_eq!(BackupsKept::nearest(7).count(), 7);
         assert_eq!(BackupsKept::nearest(999).count(), 20);
-        assert!(BackupsKept::nearest(5).is_default());
-        assert_eq!(BackupsKeptChoice::Launcher.own(), None);
-        assert_eq!(
-            BackupsKeptChoice::Custom { count: 50 }.own(),
-            Some(BackupsKept::nearest(20))
-        );
-        assert_eq!(SwitchChoice::Launcher.own(), None);
-        assert_eq!(SwitchChoice::Custom { on: true }.own(), Some(true));
+        assert_eq!(BackupsKept::nearest(5), BackupsKept::default());
     }
 
     #[test]
     fn the_instances_own_choices_come_before_the_launchers() {
         let launcher = LauncherSettings {
-            backups_on_exit: true,
             backups_kept: BackupsKept::nearest(3),
+            preferences: Preferences {
+                backups_on_exit: true,
+                ..Preferences::default()
+            },
             ..LauncherSettings::default()
         };
         let none = InstanceSettings::default();

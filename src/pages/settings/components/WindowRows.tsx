@@ -22,7 +22,7 @@ import {
   WHILE_PLAYING,
   type WhilePlaying,
 } from "@/lib/gameWindow";
-import type { Overrides } from "@/lib/settings";
+import { ownersOf, switchText, type Overrides } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { WindowSizeFields } from "@/components/window-size-fields";
 import { Hint } from "@/components/ui/hint";
@@ -30,8 +30,6 @@ import { IconButton } from "@/components/ui/icon-button";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
 const ROWS = SETTINGS.game;
-const ON = "On";
-const OFF = "Off";
 const ONLY_MINIMISED = "Only when the launcher is minimised while playing";
 
 interface WindowRowsProps {
@@ -58,12 +56,7 @@ function SizeRow({ form, overrides, playing, onOpenOptions }: WindowRowsProps) {
       setting={ROWS.windowSize}
       hint={problem ?? (values.fullscreen ? SIZE_HINT_FULLSCREEN : SIZE_HINT)}
       problem={problem !== null}
-      owners={
-        overrides?.windowSize.map(({ instance, size }) => ({
-          instance,
-          value: sizeText(size),
-        })) ?? null
-      }
+      owners={ownersOf(overrides?.windowSize, sizeText)}
       onOpenOptions={onOpenOptions}
     >
       <div className="flex items-center gap-2">
@@ -113,12 +106,7 @@ export function WindowRows(props: WindowRowsProps) {
         <SizeRow {...props} />
         <OverriddenRow
           setting={ROWS.fullscreen}
-          owners={
-            overrides?.fullscreen.map(({ instance, on }) => ({
-              instance,
-              value: on ? ON : OFF,
-            })) ?? null
-          }
+          owners={ownersOf(overrides?.fullscreen, switchText)}
           onOpenOptions={onOpenOptions}
           control={
             <Switch

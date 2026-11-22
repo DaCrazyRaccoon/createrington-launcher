@@ -1,7 +1,130 @@
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use launcher_api::ReleaseLevel;
+use serde::{de::DeserializeOwned, Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
-use crate::settings::LastView;
+use crate::{
+    game_window::WhilePlaying, notices::LauncherUpdates, settings::LastView, sources::ContentSite,
+};
+
+macro_rules! plain_settings {
+    ($(
+        $(#[$attribute:meta])*
+        $setting:ident: $kind:ty = $default:expr,
+    )*) => {
+        /// The launcher settings the window shows exactly as they are stored, each declared once in `plain_settings!` with its type and its default. The file holds the ones the player chose, the window gets them all.
+        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+        #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+        #[serde(rename_all = "camelCase", default)]
+        pub struct Preferences {
+            $(
+                $(#[$attribute])*
+                pub $setting: $kind,
+            )*
+        }
+
+        impl Default for Preferences {
+            fn default() -> Self {
+                Self {
+                    $($setting: $default,)*
+                }
+            }
+        }
+
+        /// The ones of `Preferences` the player changed. A field left out keeps what is stored.
+        #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+        #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+        #[serde(rename_all = "camelCase")]
+        pub struct PreferencesChange {
+            $(
+                #[cfg_attr(feature = "bindings", ts(optional))]
+                pub $setting: Option<$kind>,
+            )*
+        }
+
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Chosen<'a> {
+            $(
+                #[serde(skip_serializing_if = "Option::is_none")]
+                $setting: Option<&'a $kind>,
+            )*
+        }
+
+        impl Preferences {
+            /// Takes over every setting `change` names.
+            pub(crate) fn apply(&mut self, change: PreferencesChange) {
+                $(
+                    if let Some(chosen) = change.$setting {
+                        self.$setting = chosen;
+                    }
+                )*
+            }
+
+            /// Writes the settings that are not at their default, so the file holds only what the player chose.
+            pub(crate) fn write_chosen<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                let defaults = Self::default();
+                Chosen {
+                    $($setting: (self.$setting != defaults.$setting).then_some(&self.$setting),)*
+                }
+                .serialize(serializer)
+            }
+        }
+    };
+}
+
+plain_settings! {
+    /// Whether the game of every instance without a choice of its own starts in fullscreen.
+    fullscreen: bool = false,
+    #[serde(deserialize_with = "readable")]
+    while_playing: WhilePlaying = WhilePlaying::default(),
+    /// Whether the window minimised for the game comes back once the game closes.
+    back_after_game: bool = true,
+    /// Whether the worlds played are backed up once the game of every instance without a choice of its own has ended. Off until the player turns it on.
+    backups_on_exit: bool = false,
+    discord_presence: bool = true,
+    /// Whether Discord is told the modpack's name and icon.
+    discord_shows_modpack: bool = true,
+    /// Whether Discord is told the server the launcher started the game on. Off until the player turns it on: the address may be a private one.
+    discord_shows_server: bool = false,
+    #[serde(deserialize_with = "readable")]
+    start_page: StartPage = StartPage::default(),
+    servers_shown: bool = true,
+    saves_shown: bool = true,
+    screenshots_shown: bool = true,
+    schematics_shown: bool = true,
+    /// Whether the Add instance window offers the Createrington packs.
+    createrington_packs_shown: bool = true,
+    /// Whether the Add content and Add instance windows offer CurseForge. Never off together with `modrinth_shown`.
+    curseforge_shown: bool = true,
+    /// Whether the Add content and Add instance windows offer Modrinth.
+    modrinth_shown: bool = true,
+    /// The site the Add content and Add instance windows open on.
+    #[serde(deserialize_with = "readable")]
+    default_site: ContentSite = ContentSite::default(),
+    /// The least finished files that count as updates and as a project's newest. Everything until chosen otherwise.
+    #[serde(deserialize_with = "readable")]
+    update_releases: ReleaseLevel = ReleaseLevel::default(),
+    /// Whether the open modpack's content is checked for updates as soon as the launcher opens it, instead of once its Contents page is opened. Off until the player turns it on.
+    content_updates_on_start: bool = false,
+    #[serde(deserialize_with = "readable")]
+    launcher_updates: LauncherUpdates = LauncherUpdates::default(),
+    /// Whether the release notes open by themselves after an update.
+    release_notes_shown: bool = true,
+    finished_notifications: bool = true,
+    update_notifications: bool = true,
+    crash_notifications: bool = true,
+    failure_notifications: bool = true,
+    /// Whether a wanted notice also becomes a desktop notification while the window is in the background.
+    desktop_notifications: bool = true,
+    /// Whether the window wears the system's frame instead of the launcher's own title bar.
+    system_window_frame: bool = false,
+    /// Whether the launcher's own debug lines are written to its log.
+    verbose_logging: bool = false,
+    #[serde(deserialize_with = "readable")]
+    reduce_motion: ReduceMotion = ReduceMotion::default(),
+    #[serde(deserialize_with = "readable")]
+    theme: Theme = Theme::default(),
+}
 
 /// What the window shows when the launcher opens.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -12,12 +135,6 @@ pub enum StartPage {
     #[default]
     LastOpened,
     Library,
-}
-
-impl StartPage {
-    pub(crate) fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
 }
 
 /// Whether the fades and slides of the window play: as the system asks, always reduced, or always played.
@@ -31,12 +148,6 @@ pub enum ReduceMotion {
     Off,
 }
 
-impl ReduceMotion {
-    pub(crate) fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
 /// The colours of the window: dark, pure black for OLED screens, light, or as the system is set.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -47,12 +158,6 @@ pub enum Theme {
     Oled,
     Light,
     System,
-}
-
-impl Theme {
-    pub(crate) fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
 }
 
 /// The size of the window's text and controls in percent, a step of the range a player can choose.
@@ -87,10 +192,6 @@ impl InterfaceScale {
     /// The zoom of the window's page, 1 at 100 percent.
     pub fn factor(self) -> f64 {
         f64::from(self.0) / 100.0
-    }
-
-    pub(crate) fn is_default(&self) -> bool {
-        self.0 == Self::DEFAULT
     }
 }
 

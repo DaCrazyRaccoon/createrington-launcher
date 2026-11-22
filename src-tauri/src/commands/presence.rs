@@ -5,10 +5,10 @@ use tauri::State;
 
 pub(crate) fn presence_setting(values: &LauncherValues) -> Setting {
     Setting {
-        on: values.discord_presence,
+        on: values.preferences.discord_presence,
         detail: Detail {
-            modpack: values.discord_shows_modpack,
-            server: values.discord_shows_server,
+            modpack: values.preferences.discord_shows_modpack,
+            server: values.preferences.discord_shows_server,
         },
     }
 }

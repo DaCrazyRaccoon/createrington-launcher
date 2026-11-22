@@ -7,9 +7,9 @@ import { BackupRows } from "@/pages/settings/components/BackupRows";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import { TypedRow } from "@/pages/settings/components/TypedRow";
 import { WindowRows } from "@/pages/settings/components/WindowRows";
-import { javaName } from "@/lib/jvm";
+import { javaName, type PickedJava } from "@/lib/jvm";
 import { gigabytes } from "@/lib/memory";
-import { textOwners, type Overrides } from "@/lib/settings";
+import { ownersOf, typedText, type Overrides } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { knownJavas, optionsWith } from "@/lib/javaOptions";
 import { JavaSelect } from "@/components/java-select";
@@ -25,6 +25,10 @@ const LAUNCHER_JAVA = "Launcher's Java";
 const FLAGS_EXAMPLE =
   "-XX:+UseStringDeduplication -Dfml.earlyWindowControl=false";
 const ENVIRONMENT_EXAMPLE = "MESA_GL_VERSION_OVERRIDE=4.5";
+
+function pickedName({ path, java }: PickedJava): string {
+  return java ? javaName(java) : path;
+}
 
 interface GameRowsProps {
   form: SettingsForm;
@@ -46,10 +50,9 @@ export function GameRows({
   const javaOptions = optionsWith(
     knownJavas(
       stored.jvm.java,
-      overrides?.java.map(({ instance, path, java }) => ({
-        path,
+      overrides?.java.map(({ instance, value }) => ({
+        ...value,
         instance: instance.name,
-        java,
       })) ?? [],
     ),
     values.java,
@@ -66,12 +69,7 @@ export function GameRows({
       <SettingsSection>
         <OverriddenRow
           setting={ROWS.memory}
-          owners={
-            overrides?.memory.map(({ instance, memoryMb }) => ({
-              instance,
-              value: gigabytes(memoryMb),
-            })) ?? null
-          }
+          owners={ownersOf(overrides?.memory, gigabytes)}
           onOpenOptions={onOpenOptions}
           control={
             <MemorySlider
@@ -90,12 +88,7 @@ export function GameRows({
           setting={ROWS.java}
           hint={javaProblem ?? undefined}
           problem={javaProblem !== null}
-          owners={
-            overrides?.java.map(({ instance, path, java }) => ({
-              instance,
-              value: java ? javaName(java) : path,
-            })) ?? null
-          }
+          owners={ownersOf(overrides?.java, pickedName)}
           onOpenOptions={onOpenOptions}
           control={
             <JavaSelect
@@ -116,7 +109,7 @@ export function GameRows({
           text="extraFlags"
           on="extraFlagsOn"
           values={values}
-          owners={overrides ? textOwners(overrides.flags) : null}
+          owners={ownersOf(overrides?.flags, typedText)}
           form={form}
           disabled={playing}
           onOpenOptions={onOpenOptions}
@@ -127,7 +120,7 @@ export function GameRows({
           text="environment"
           on="environmentOn"
           values={values}
-          owners={overrides ? textOwners(overrides.environment) : null}
+          owners={ownersOf(overrides?.environment, typedText)}
           form={form}
           disabled={playing}
           onOpenOptions={onOpenOptions}

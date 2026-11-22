@@ -1,3 +1,4 @@
+import type { Choice } from "./generated/Choice";
 import type { ContentSite } from "./generated/ContentSite";
 import type { InstanceOptions } from "./generated/InstanceOptions";
 import type { LauncherChange } from "./generated/LauncherChange";
@@ -5,7 +6,7 @@ import type { LauncherUpdates } from "./generated/LauncherUpdates";
 import type { LauncherValues } from "./generated/LauncherValues";
 import type { OptionsChange } from "./generated/OptionsChange";
 import type { Overrides } from "./generated/Overrides";
-import type { OwnText } from "./generated/OwnText";
+import type { Own } from "./generated/Own";
 import type { Page } from "./generated/Page";
 import type { ReduceMotion } from "./generated/ReduceMotion";
 import type { ReleaseLevel } from "./generated/ReleaseLevel";
@@ -14,6 +15,7 @@ import { invokeFor } from "./instances";
 import { invoke } from "./invoke";
 
 export type {
+  Choice,
   ContentSite,
   InstanceOptions,
   LauncherChange,
@@ -21,6 +23,7 @@ export type {
   LauncherValues,
   OptionsChange,
   Overrides,
+  Own,
   ReduceMotion,
   ReleaseLevel,
   StartPage,
@@ -106,14 +109,30 @@ export function hiddenPages(
 }
 
 const NONE = "None";
+const ON = "On";
+const OFF = "Off";
 
-export function textOwners(
-  entries: OwnText[],
-): { instance: OwnText["instance"]; value: string }[] {
-  return entries.map(({ instance, text }) => ({
+export function typedText(text: string): string {
+  return text === "" ? NONE : text;
+}
+
+export function switchText(on: boolean): string {
+  return on ? ON : OFF;
+}
+
+export function ownersOf<T>(
+  entries: Own<T>[] | undefined,
+  text: (value: T) => string,
+): Own<string>[] | null {
+  if (!entries) return null;
+  return entries.map(({ instance, value }) => ({
     instance,
-    value: text === "" ? NONE : text,
+    value: text(value),
   }));
+}
+
+export function choiceOf<T>(own: T | null): Choice<T> {
+  return own === null ? { kind: "launcher" } : { kind: "custom", value: own };
 }
 
 export function getOverrides(): Promise<Overrides> {

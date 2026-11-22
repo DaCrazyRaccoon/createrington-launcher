@@ -17,6 +17,7 @@ use tokio::{
 use crate::{
     jvm,
     settings::{InstanceSettings, LauncherSettings},
+    texts::{text_in_effect, Text},
 };
 
 const OUTPUT_KEPT: usize = 4 * 1024;
@@ -88,13 +89,15 @@ pub struct LauncherHooks {
 
 impl LauncherHooks {
     pub(crate) fn of(launcher: &LauncherSettings) -> Self {
+        let [pre_launch, wrapper, post_exit] =
+            Hook::ALL.map(|hook| launcher.texts.typed(Text::Hook(hook)));
         Self {
-            pre_launch: launcher.pre_launch.clone(),
-            pre_launch_on: launcher.pre_launch_on,
-            wrapper: launcher.wrapper.clone(),
-            wrapper_on: launcher.wrapper_on,
-            post_exit: launcher.post_exit.clone(),
-            post_exit_on: launcher.post_exit_on,
+            pre_launch: pre_launch.text.to_owned(),
+            pre_launch_on: pre_launch.on,
+            wrapper: wrapper.text.to_owned(),
+            wrapper_on: wrapper.on,
+            post_exit: post_exit.text.to_owned(),
+            post_exit_on: post_exit.on,
         }
     }
 }
@@ -118,17 +121,22 @@ pub struct HookSettings {
 
 impl HookSettings {
     pub(crate) fn of(launcher: &LauncherSettings, own: &InstanceSettings) -> Self {
-        let launchers = Hooks::of(launcher, &InstanceSettings::default());
+        let launchers = |hook| {
+            let in_use = launcher.texts.in_use(Text::Hook(hook));
+            in_use.unwrap_or_default().to_owned()
+        };
+        let [pre_launch, wrapper, post_exit] =
+            Hook::ALL.map(|hook| own.texts.typed(Text::Hook(hook)));
         Self {
-            launcher_pre_launch: launchers.pre_launch,
-            launcher_wrapper: launchers.wrapper,
-            launcher_post_exit: launchers.post_exit,
-            pre_launch: own.pre_launch.clone(),
-            pre_launch_on: own.uses_own_hook(Hook::PreLaunch),
-            wrapper: own.wrapper.clone(),
-            wrapper_on: own.uses_own_hook(Hook::Wrapper),
-            post_exit: own.post_exit.clone(),
-            post_exit_on: own.uses_own_hook(Hook::PostExit),
+            launcher_pre_launch: launchers(Hook::PreLaunch),
+            launcher_wrapper: launchers(Hook::Wrapper),
+            launcher_post_exit: launchers(Hook::PostExit),
+            pre_launch: pre_launch.text.to_owned(),
+            pre_launch_on: pre_launch.on,
+            wrapper: wrapper.text.to_owned(),
+            wrapper_on: wrapper.on,
+            post_exit: post_exit.text.to_owned(),
+            post_exit_on: post_exit.on,
         }
     }
 }
@@ -143,11 +151,7 @@ pub(crate) struct Hooks {
 
 impl Hooks {
     pub(crate) fn of(launcher: &LauncherSettings, own: &InstanceSettings) -> Self {
-        let pick = |hook| match (own.uses_own_hook(hook), launcher.is_hook_on(hook)) {
-            (true, _) => own.hook(hook).to_owned(),
-            (false, true) => launcher.hook(hook).to_owned(),
-            (false, false) => String::new(),
-        };
+        let pick = |hook| text_in_effect(&launcher.texts, &own.texts, Text::Hook(hook)).to_owned();
         Self {
             pre_launch: pick(Hook::PreLaunch),
             wrapper: pick(Hook::Wrapper),
@@ -410,7 +414,7 @@ mod tests {
     use launcher_testing::Scratch;
 
     use super::*;
-    use crate::testing::hook_script;
+    use crate::{testing::hook_script, texts::Texts};
 
     fn variables() -> Vec<(&'static str, String)> {
         vec![
@@ -471,17 +475,23 @@ mod tests {
     #[test]
     fn the_hooks_in_effect_are_the_instances_own_else_the_launchers_when_on() {
         let launcher = LauncherSettings {
-            pre_launch: "pre".into(),
-            pre_launch_on: true,
-            wrapper: "wrap".into(),
-            wrapper_on: false,
-            post_exit: "post".into(),
-            post_exit_on: true,
+            texts: Texts {
+                pre_launch: "pre".into(),
+                pre_launch_on: true,
+                wrapper: "wrap".into(),
+                wrapper_on: false,
+                post_exit: "post".into(),
+                post_exit_on: true,
+                ..Texts::default()
+            },
             ..LauncherSettings::default()
         };
         let own = InstanceSettings {
-            pre_launch: "own-pre".into(),
-            post_exit_on: Some(true),
+            texts: Texts {
+                pre_launch: "own-pre".into(),
+                post_exit_on: Some(true),
+                ..Texts::default()
+            },
             ..InstanceSettings::default()
         };
         let hooks = Hooks::of(&launcher, &own);

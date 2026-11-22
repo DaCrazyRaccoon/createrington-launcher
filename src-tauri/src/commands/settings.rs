@@ -87,9 +87,9 @@ pub(crate) async fn launcher_settings_save(
     presence: State<'_, Presence>,
     installers: State<'_, Installers>,
 ) -> Result<LauncherValues, GameFailure> {
-    let switches = change.discord_presence.is_some()
-        || change.discord_shows_modpack.is_some()
-        || change.discord_shows_server.is_some();
+    let switches = change.preferences.discord_presence.is_some()
+        || change.preferences.discord_shows_modpack.is_some()
+        || change.preferences.discord_shows_server.is_some();
     let applied = Applied::of(&change);
     let saving = game.save_launcher_settings(change);
     let saved = match switches {
@@ -119,8 +119,8 @@ impl Applied {
         Self {
             downloads: change.parallel_downloads.is_some(),
             scales: change.interface_scale.is_some(),
-            colours: change.theme.is_some(),
-            frames: change.system_window_frame.is_some(),
+            colours: change.preferences.theme.is_some(),
+            frames: change.preferences.system_window_frame.is_some(),
         }
     }
 }
@@ -143,13 +143,13 @@ pub(super) fn apply(
         }
     }
     if applied.colours {
-        if let Err(error) = window::paint_theme(window, saved.theme) {
+        if let Err(error) = window::paint_theme(window, saved.preferences.theme) {
             log::warn!("could not colour the window: {error}");
         }
     }
-    crate::plugins::set_verbose(saved.verbose_logging);
+    crate::plugins::set_verbose(saved.preferences.verbose_logging);
     if applied.frames {
-        if let Err(error) = window.set_decorations(saved.system_window_frame) {
+        if let Err(error) = window.set_decorations(saved.preferences.system_window_frame) {
             log::warn!("could not change the window frame: {error}");
         }
     }

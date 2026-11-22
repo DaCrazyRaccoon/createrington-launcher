@@ -1,8 +1,15 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import type { Session } from "@/hooks/use-session";
 import type { Profile } from "@/lib/auth";
-import type { LauncherChange, LauncherValues, Overrides } from "@/lib/settings";
+import type { Instance } from "@/lib/instances";
+import type {
+  LauncherChange,
+  LauncherValues,
+  Overrides,
+  Own,
+} from "@/lib/settings";
+import type { SettingsSection } from "@/lib/settingsSearch";
 import { deferred, fails, type Commands } from "@/test/backend";
 import { renderWith } from "@/test/render";
 import { useSettingsForm } from "./hooks/use-settings-form";
@@ -106,12 +113,42 @@ const NO_OVERRIDES: Overrides = {
   backupsKept: [],
 };
 
-function Settings() {
+const PACK: Instance = {
+  id: "a1b2",
+  name: "All the Mods",
+  origin: { source: "createrington", slug: "createrington" },
+  createdAt: 0,
+  project: null,
+};
+
+function own<T>(value: T): Own<T>[] {
+  return [{ instance: PACK, value }];
+}
+
+const OVERRIDES: Overrides = {
+  memory: own(6144),
+  java: own({ path: "D:/jdk/bin/javaw.exe", java: null }),
+  flags: own("-XX:+UseZGC"),
+  environment: own(""),
+  preLaunch: own("sync.exe pull"),
+  wrapper: own("gamemoderun"),
+  postExit: own(""),
+  windowSize: own({ width: 1280, height: 720 }),
+  fullscreen: own(true),
+  backupsOnExit: own(false),
+  backupsKept: own(3),
+};
+
+function Settings({
+  section = "notifications",
+}: {
+  section?: SettingsSection;
+}) {
   const form = useSettingsForm();
   return (
     <SettingsDialog
       open
-      section="notifications"
+      section={section}
       info={null}
       form={form}
       profile={PROFILE}
@@ -205,4 +242,51 @@ describe("SettingsDialog", () => {
     expect(isBarShown()).toBe(true);
     expect(finished.getAttribute("aria-checked")).toBe("false");
   });
+
+  test.each<[SettingsSection, string[]]>([
+    [
+      "game",
+      [
+        "6 GB",
+        "D:/jdk/bin/javaw.exe",
+        "-XX:+UseZGC",
+        "None",
+        "1280 × 720",
+        "On",
+        "Off",
+        "3 backups",
+      ],
+    ],
+    ["hooks", ["sync.exe pull", "gamemoderun", "None"]],
+  ])(
+    "the %s section names each instance with its own value as the row shows it",
+    async (section, values) => {
+      const { user } = renderWith(<Settings section={section} />, {
+        launcher_settings_get: STORED,
+        curseforge_key_status: "none",
+        launcher_overrides_get: OVERRIDES,
+      });
+      const owners = await screen.findAllByRole("button", {
+        name: "1 instance uses its own value",
+      });
+
+      const shown: string[] = [];
+      for (const owner of owners) {
+        await user.click(owner);
+        const list = await screen.findByRole("dialog", {
+          name: /^Instances with their own/,
+        });
+        const row = within(list).getByRole("button", { name: /All the Mods/ });
+        shown.push((row.textContent ?? "").replace(PACK.name, ""));
+        await user.keyboard("{Escape}");
+        await waitFor(() =>
+          expect(
+            screen.queryByRole("dialog", { name: /^Instances with their own/ }),
+          ).toBeNull(),
+        );
+      }
+
+      expect(shown).toEqual(values);
+    },
+  );
 });

@@ -1,9 +1,15 @@
 use launcher_testing::Scratch;
 
+use launcher_api::ReleaseLevel;
+
 use super::*;
 use crate::{
     error::GameFailureKind,
+    game_window::WhilePlaying,
     jvm_settings::JavaSetting,
+    notices::LauncherUpdates,
+    preferences::{ReduceMotion, StartPage, Theme},
+    sources::ContentSite,
     testing::{game_in, instance_in, other_instance_in},
 };
 
@@ -68,72 +74,81 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
     let game = game_in(&dir);
     let settings_file = dir.join("settings.json");
     let defaults = game.launcher_settings().await;
-    assert!(defaults.discord_presence);
-    assert!(defaults.discord_shows_modpack && !defaults.discord_shows_server);
+    assert!(defaults.preferences.discord_presence);
+    assert!(
+        defaults.preferences.discord_shows_modpack && !defaults.preferences.discord_shows_server
+    );
     assert_eq!(game.start_settings().await.parallel_downloads.count(), 16);
 
     let stored = game
         .save_launcher_settings(LauncherChange {
             memory_mb: None,
             java: None,
-            extra_flags: Some(" -XX:+UseZGC ".into()),
-            extra_flags_on: None,
-            environment: Some("A=1".into()),
-            environment_on: Some(true),
-            pre_launch: Some(" sync.exe pull \"$INST_DIR\" ".into()),
-            pre_launch_on: Some(true),
-            wrapper: Some("gamemoderun".into()),
-            wrapper_on: None,
-            post_exit: None,
-            post_exit_on: Some(true),
+            texts: TextsChange {
+                extra_flags: Some(" -XX:+UseZGC ".into()),
+                extra_flags_on: None,
+                environment: Some("A=1".into()),
+                environment_on: Some(true),
+                pre_launch: Some(" sync.exe pull \"$INST_DIR\" ".into()),
+                pre_launch_on: Some(true),
+                wrapper: Some("gamemoderun".into()),
+                wrapper_on: None,
+                post_exit: None,
+                post_exit_on: Some(true),
+            },
             window_size: Some(WindowSize {
                 width: 1280,
                 height: 720,
             }),
             window_size_on: Some(true),
-            fullscreen: Some(true),
-            while_playing: Some(WhilePlaying::Open),
-            back_after_game: Some(false),
-            backups_on_exit: Some(true),
+            preferences: PreferencesChange {
+                fullscreen: Some(true),
+                while_playing: Some(WhilePlaying::Open),
+                back_after_game: Some(false),
+                backups_on_exit: Some(true),
+                discord_presence: Some(false),
+                discord_shows_modpack: Some(false),
+                discord_shows_server: Some(true),
+                start_page: Some(StartPage::Library),
+                servers_shown: Some(false),
+                saves_shown: Some(true),
+                screenshots_shown: Some(false),
+                schematics_shown: None,
+                createrington_packs_shown: Some(false),
+                curseforge_shown: Some(false),
+                modrinth_shown: None,
+                default_site: Some(ContentSite::Modrinth),
+                update_releases: Some(ReleaseLevel::Release),
+                content_updates_on_start: Some(true),
+                launcher_updates: Some(LauncherUpdates::Automatic),
+                release_notes_shown: Some(false),
+                finished_notifications: Some(false),
+                update_notifications: Some(false),
+                crash_notifications: Some(false),
+                failure_notifications: Some(false),
+                desktop_notifications: Some(false),
+                system_window_frame: Some(true),
+                verbose_logging: Some(true),
+                reduce_motion: Some(ReduceMotion::Off),
+                theme: Some(Theme::System),
+            },
             backups_kept: Some(50),
-            discord_presence: Some(false),
-            discord_shows_modpack: Some(false),
-            discord_shows_server: Some(true),
             parallel_downloads: Some(32),
-            start_page: Some(StartPage::Library),
-            servers_shown: Some(false),
-            saves_shown: Some(true),
-            screenshots_shown: Some(false),
-            schematics_shown: None,
-            createrington_packs_shown: Some(false),
-            curseforge_shown: Some(false),
-            modrinth_shown: None,
-            default_site: Some(ContentSite::Modrinth),
-            update_releases: Some(ReleaseLevel::Release),
-            content_updates_on_start: Some(true),
-            launcher_updates: Some(LauncherUpdates::Automatic),
-            release_notes_shown: Some(false),
-            finished_notifications: Some(false),
-            update_notifications: Some(false),
-            crash_notifications: Some(false),
-            failure_notifications: Some(false),
-            desktop_notifications: Some(false),
-            system_window_frame: Some(true),
-            verbose_logging: Some(true),
             interface_scale: Some(126),
-            reduce_motion: Some(ReduceMotion::Off),
-            theme: Some(Theme::System),
         })
         .await
         .unwrap();
 
-    assert_eq!(stored.theme, Theme::System);
-    assert!(!stored.curseforge_shown && stored.modrinth_shown);
-    assert_eq!(stored.default_site, ContentSite::Modrinth);
-    assert_eq!(stored.update_releases, ReleaseLevel::Release);
-    assert!(stored.content_updates_on_start);
+    assert_eq!(stored.preferences.theme, Theme::System);
+    assert!(!stored.preferences.curseforge_shown && stored.preferences.modrinth_shown);
+    assert_eq!(stored.preferences.default_site, ContentSite::Modrinth);
+    assert_eq!(stored.preferences.update_releases, ReleaseLevel::Release);
+    assert!(stored.preferences.content_updates_on_start);
     assert_eq!(game.release_level().await, ReleaseLevel::Release);
-    assert_eq!(stored.launcher_updates, LauncherUpdates::Automatic);
+    assert_eq!(
+        stored.preferences.launcher_updates,
+        LauncherUpdates::Automatic
+    );
     assert_eq!(game.launcher_updates().await, LauncherUpdates::Automatic);
     let notifications = game.notifications().await;
     assert!(
@@ -150,10 +165,10 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
             height: 720
         })
     );
-    assert!(stored.window_size_on && stored.fullscreen);
-    assert_eq!(stored.while_playing, WhilePlaying::Open);
-    assert!(!stored.back_after_game);
-    assert!(stored.backups_on_exit);
+    assert!(stored.window_size_on && stored.preferences.fullscreen);
+    assert_eq!(stored.preferences.while_playing, WhilePlaying::Open);
+    assert!(!stored.preferences.back_after_game);
+    assert!(stored.preferences.backups_on_exit);
     assert_eq!(stored.backups_kept.count, 20);
     assert_eq!(stored.jvm.extra_flags, "-XX:+UseZGC");
     assert!(!stored.jvm.extra_flags_on);
@@ -172,14 +187,18 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
             problem: None
         }
     );
-    assert!(!stored.discord_presence);
-    assert!(!stored.discord_shows_modpack && stored.discord_shows_server);
+    assert!(!stored.preferences.discord_presence);
+    assert!(!stored.preferences.discord_shows_modpack && stored.preferences.discord_shows_server);
     assert_eq!(stored.parallel_downloads.count, 32);
-    assert_eq!(stored.start_page, StartPage::Library);
-    assert!(!stored.servers_shown && stored.saves_shown && !stored.screenshots_shown);
-    assert!(stored.schematics_shown);
+    assert_eq!(stored.preferences.start_page, StartPage::Library);
+    assert!(
+        !stored.preferences.servers_shown
+            && stored.preferences.saves_shown
+            && !stored.preferences.screenshots_shown
+    );
+    assert!(stored.preferences.schematics_shown);
     assert_eq!(stored.interface_scale.percent, 130);
-    assert_eq!(stored.reduce_motion, ReduceMotion::Off);
+    assert_eq!(stored.preferences.reduce_motion, ReduceMotion::Off);
     assert_eq!(game.launcher_settings().await, stored);
     assert_eq!(game.interface_scale().await.percent(), 130);
     assert!(game.opening().await.library);
@@ -231,62 +250,69 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
     );
     let refused = game_in(&dir)
         .save_launcher_settings(LauncherChange {
-            modrinth_shown: Some(false),
+            preferences: PreferencesChange {
+                modrinth_shown: Some(false),
+                ..PreferencesChange::default()
+            },
             ..LauncherChange::default()
         })
         .await
         .unwrap_err();
     assert_eq!(refused.kind(), GameFailureKind::SitesHidden);
-    assert!(game.launcher_settings().await.modrinth_shown);
+    assert!(game.launcher_settings().await.preferences.modrinth_shown);
 
     game_in(&dir)
         .save_launcher_settings(LauncherChange {
             memory_mb: None,
-            java: Some(JavaChoice::Launcher),
-            extra_flags: Some(String::new()),
-            extra_flags_on: Some(false),
-            environment: Some(String::new()),
-            environment_on: Some(false),
-            pre_launch: Some(String::new()),
-            pre_launch_on: Some(false),
-            wrapper: Some(String::new()),
-            wrapper_on: Some(false),
-            post_exit: Some(String::new()),
-            post_exit_on: Some(false),
+            java: Some(Choice::Launcher),
+            texts: TextsChange {
+                extra_flags: Some(String::new()),
+                extra_flags_on: Some(false),
+                environment: Some(String::new()),
+                environment_on: Some(false),
+                pre_launch: Some(String::new()),
+                pre_launch_on: Some(false),
+                wrapper: Some(String::new()),
+                wrapper_on: Some(false),
+                post_exit: Some(String::new()),
+                post_exit_on: Some(false),
+            },
             window_size: None,
             window_size_on: Some(false),
-            fullscreen: Some(false),
-            while_playing: Some(WhilePlaying::Minimised),
-            back_after_game: Some(true),
-            backups_on_exit: Some(false),
+            preferences: PreferencesChange {
+                fullscreen: Some(false),
+                while_playing: Some(WhilePlaying::Minimised),
+                back_after_game: Some(true),
+                backups_on_exit: Some(false),
+                discord_presence: Some(true),
+                discord_shows_modpack: Some(true),
+                discord_shows_server: Some(false),
+                start_page: Some(StartPage::LastOpened),
+                servers_shown: Some(true),
+                saves_shown: None,
+                screenshots_shown: Some(true),
+                schematics_shown: Some(true),
+                createrington_packs_shown: Some(true),
+                curseforge_shown: Some(true),
+                modrinth_shown: Some(true),
+                default_site: Some(ContentSite::Curseforge),
+                update_releases: Some(ReleaseLevel::Alpha),
+                content_updates_on_start: Some(false),
+                launcher_updates: Some(LauncherUpdates::Ask),
+                release_notes_shown: Some(true),
+                finished_notifications: Some(true),
+                update_notifications: Some(true),
+                crash_notifications: Some(true),
+                failure_notifications: Some(true),
+                desktop_notifications: Some(true),
+                system_window_frame: Some(false),
+                verbose_logging: Some(false),
+                reduce_motion: Some(ReduceMotion::System),
+                theme: Some(Theme::Dark),
+            },
             backups_kept: Some(5),
-            discord_presence: Some(true),
-            discord_shows_modpack: Some(true),
-            discord_shows_server: Some(false),
             parallel_downloads: Some(16),
-            start_page: Some(StartPage::LastOpened),
-            servers_shown: Some(true),
-            saves_shown: None,
-            screenshots_shown: Some(true),
-            schematics_shown: Some(true),
-            createrington_packs_shown: Some(true),
-            curseforge_shown: Some(true),
-            modrinth_shown: Some(true),
-            default_site: Some(ContentSite::Curseforge),
-            update_releases: Some(ReleaseLevel::Alpha),
-            content_updates_on_start: Some(false),
-            launcher_updates: Some(LauncherUpdates::Ask),
-            release_notes_shown: Some(true),
-            finished_notifications: Some(true),
-            update_notifications: Some(true),
-            crash_notifications: Some(true),
-            failure_notifications: Some(true),
-            desktop_notifications: Some(true),
-            system_window_frame: Some(false),
-            verbose_logging: Some(false),
             interface_scale: Some(100),
-            reduce_motion: Some(ReduceMotion::System),
-            theme: Some(Theme::Dark),
         })
         .await
         .unwrap();
@@ -308,7 +334,10 @@ async fn an_instance_takes_the_launchers_window_unless_it_has_its_own() {
     };
     game.save_launcher_settings(LauncherChange {
         window_size: Some(size),
-        fullscreen: Some(true),
+        preferences: PreferencesChange {
+            fullscreen: Some(true),
+            ..PreferencesChange::default()
+        },
         ..LauncherChange::default()
     })
     .await
@@ -334,11 +363,13 @@ async fn an_instance_takes_the_launchers_window_unless_it_has_its_own() {
             &instance,
             NO_CONTEXT,
             OptionsChange {
-                window_size: Some(WindowSizeChoice::Custom {
-                    width: 1920,
-                    height: 1080,
+                window_size: Some(Choice::Custom {
+                    value: WindowSize {
+                        width: 1920,
+                        height: 1080,
+                    },
                 }),
-                fullscreen: Some(SwitchChoice::Custom { on: false }),
+                fullscreen: Some(Choice::Custom { value: false }),
                 ..OptionsChange::default()
             },
         )
@@ -364,9 +395,11 @@ async fn an_instance_takes_the_launchers_window_unless_it_has_its_own() {
             NO_CONTEXT,
             OptionsChange {
                 content_management: Some(true),
-                window_size: Some(WindowSizeChoice::Custom {
-                    width: 100,
-                    height: 100,
+                window_size: Some(Choice::Custom {
+                    value: WindowSize {
+                        width: 100,
+                        height: 100,
+                    },
                 }),
                 ..OptionsChange::default()
             },
@@ -383,8 +416,8 @@ async fn an_instance_takes_the_launchers_window_unless_it_has_its_own() {
             &instance,
             NO_CONTEXT,
             OptionsChange {
-                window_size: Some(WindowSizeChoice::Launcher),
-                fullscreen: Some(SwitchChoice::Launcher),
+                window_size: Some(Choice::Launcher),
+                fullscreen: Some(Choice::Launcher),
                 ..OptionsChange::default()
             },
         )
@@ -404,30 +437,48 @@ async fn a_refused_launcher_change_stores_none_of_the_others() {
 
     let flags = game
         .save_launcher_settings(LauncherChange {
-            discord_presence: Some(false),
-            extra_flags: Some("-Xmx4G".into()),
+            preferences: PreferencesChange {
+                discord_presence: Some(false),
+                ..PreferencesChange::default()
+            },
+            texts: TextsChange {
+                extra_flags: Some("-Xmx4G".into()),
+                ..TextsChange::default()
+            },
             ..LauncherChange::default()
         })
         .await;
     let environment = game
         .save_launcher_settings(LauncherChange {
-            discord_presence: Some(false),
-            environment: Some("not a pair".into()),
+            preferences: PreferencesChange {
+                discord_presence: Some(false),
+                ..PreferencesChange::default()
+            },
+            texts: TextsChange {
+                environment: Some("not a pair".into()),
+                ..TextsChange::default()
+            },
             ..LauncherChange::default()
         })
         .await;
     let java = game
         .save_launcher_settings(LauncherChange {
-            discord_presence: Some(false),
-            java: Some(JavaChoice::Own {
-                path: dir.join("missing").join("javaw.exe"),
+            preferences: PreferencesChange {
+                discord_presence: Some(false),
+                ..PreferencesChange::default()
+            },
+            java: Some(Choice::Custom {
+                value: dir.join("missing").join("javaw.exe"),
             }),
             ..LauncherChange::default()
         })
         .await;
     let size = game
         .save_launcher_settings(LauncherChange {
-            discord_presence: Some(false),
+            preferences: PreferencesChange {
+                discord_presence: Some(false),
+                ..PreferencesChange::default()
+            },
             window_size: Some(WindowSize {
                 width: 1280,
                 height: 20000,
@@ -444,7 +495,7 @@ async fn a_refused_launcher_change_stores_none_of_the_others() {
     assert!(matches!(java, Err(GameError::Java(_))), "{java:?}");
     assert!(matches!(size, Err(GameError::WindowSize(_))), "{size:?}");
     assert!(!settings_file.exists());
-    assert!(game.launcher_settings().await.discord_presence);
+    assert!(game.launcher_settings().await.preferences.discord_presence);
 }
 
 #[tokio::test]
@@ -454,10 +505,13 @@ async fn an_instance_takes_the_launchers_flags_unless_it_has_its_own_which_may_b
     let instance = instance_in(&dir).await;
     let instance_file = instance.folder().join("launcher.json");
     game.save_launcher_settings(LauncherChange {
-        extra_flags: Some("-XX:+UseZGC".into()),
-        extra_flags_on: Some(true),
-        environment: Some("A=1".into()),
-        environment_on: Some(true),
+        texts: TextsChange {
+            extra_flags: Some("-XX:+UseZGC".into()),
+            extra_flags_on: Some(true),
+            environment: Some("A=1".into()),
+            environment_on: Some(true),
+            ..TextsChange::default()
+        },
         ..LauncherChange::default()
     })
     .await
@@ -473,8 +527,11 @@ async fn an_instance_takes_the_launchers_flags_unless_it_has_its_own_which_may_b
             &instance,
             NO_CONTEXT,
             OptionsChange {
-                extra_flags: Some("-Dfoo=bar".into()),
-                extra_flags_on: Some(true),
+                texts: TextsChange {
+                    extra_flags: Some("-Dfoo=bar".into()),
+                    extra_flags_on: Some(true),
+                    ..TextsChange::default()
+                },
                 ..OptionsChange::default()
             },
         )
@@ -493,8 +550,11 @@ async fn an_instance_takes_the_launchers_flags_unless_it_has_its_own_which_may_b
             &instance,
             NO_CONTEXT,
             OptionsChange {
-                extra_flags: Some(String::new()),
-                environment_on: Some(true),
+                texts: TextsChange {
+                    extra_flags: Some(String::new()),
+                    environment_on: Some(true),
+                    ..TextsChange::default()
+                },
                 ..OptionsChange::default()
             },
         )
@@ -513,8 +573,11 @@ async fn an_instance_takes_the_launchers_flags_unless_it_has_its_own_which_may_b
             &instance,
             NO_CONTEXT,
             OptionsChange {
-                extra_flags_on: Some(false),
-                environment_on: Some(false),
+                texts: TextsChange {
+                    extra_flags_on: Some(false),
+                    environment_on: Some(false),
+                    ..TextsChange::default()
+                },
                 ..OptionsChange::default()
             },
         )
@@ -532,13 +595,16 @@ async fn a_launcher_change_that_changes_nothing_writes_no_file() {
 
     let stored = game
         .save_launcher_settings(LauncherChange {
-            discord_presence: Some(true),
+            preferences: PreferencesChange {
+                discord_presence: Some(true),
+                ..PreferencesChange::default()
+            },
             ..LauncherChange::default()
         })
         .await
         .unwrap();
 
-    assert!(stored.discord_presence);
+    assert!(stored.preferences.discord_presence);
     assert!(!dir.join("settings.json").exists());
 }
 
@@ -549,8 +615,11 @@ async fn a_reset_forgets_every_launcher_setting_and_leaves_an_instance_its_own()
     let instance = instance_in(&dir).await;
     let settings_file = dir.join("settings.json");
     game.save_launcher_settings(LauncherChange {
-        discord_presence: Some(false),
-        theme: Some(Theme::System),
+        preferences: PreferencesChange {
+            discord_presence: Some(false),
+            theme: Some(Theme::System),
+            ..PreferencesChange::default()
+        },
         ..LauncherChange::default()
     })
     .await
@@ -560,8 +629,8 @@ async fn a_reset_forgets_every_launcher_setting_and_leaves_an_instance_its_own()
 
     let reset = game.reset_launcher_settings().await.unwrap();
 
-    assert!(reset.discord_presence);
-    assert_eq!(reset.theme, Theme::Dark);
+    assert!(reset.preferences.discord_presence);
+    assert_eq!(reset.preferences.theme, Theme::Dark);
     assert_eq!(game.launcher_settings().await, reset);
     assert!(!settings_file.exists());
     assert_eq!(game.memory(&instance).await.in_effect_mb(), 2048);
@@ -626,25 +695,29 @@ async fn every_option_is_stored_in_one_write() {
             NO_CONTEXT,
             OptionsChange {
                 content_management: Some(true),
-                memory: Some(MemoryChoice::Custom { memory_mb: min_mb }),
-                java: Some(JavaChoice::Launcher),
-                extra_flags: Some("  -XX:+UseStringDeduplication ".into()),
-                extra_flags_on: Some(false),
-                environment: Some("MESA_GL_VERSION_OVERRIDE=4.5".into()),
-                environment_on: Some(false),
-                pre_launch: Some(" sync.exe pull ".into()),
-                pre_launch_on: Some(true),
-                wrapper: Some("gamemoderun".into()),
-                wrapper_on: Some(false),
-                post_exit: None,
-                post_exit_on: Some(true),
-                window_size: Some(WindowSizeChoice::Custom {
-                    width: 1280,
-                    height: 720,
+                memory: Some(Choice::Custom { value: min_mb }),
+                java: Some(Choice::Launcher),
+                texts: TextsChange {
+                    extra_flags: Some("  -XX:+UseStringDeduplication ".into()),
+                    extra_flags_on: Some(false),
+                    environment: Some("MESA_GL_VERSION_OVERRIDE=4.5".into()),
+                    environment_on: Some(false),
+                    pre_launch: Some(" sync.exe pull ".into()),
+                    pre_launch_on: Some(true),
+                    wrapper: Some("gamemoderun".into()),
+                    wrapper_on: Some(false),
+                    post_exit: None,
+                    post_exit_on: Some(true),
+                },
+                window_size: Some(Choice::Custom {
+                    value: WindowSize {
+                        width: 1280,
+                        height: 720,
+                    },
                 }),
-                fullscreen: Some(SwitchChoice::Custom { on: true }),
-                backups_on_exit: Some(SwitchChoice::Custom { on: true }),
-                backups_kept: Some(BackupsKeptChoice::Custom { count: 0 }),
+                fullscreen: Some(Choice::Custom { value: true }),
+                backups_on_exit: Some(Choice::Custom { value: true }),
+                backups_kept: Some(Choice::Custom { value: 0 }),
             },
         )
         .await
@@ -705,7 +778,7 @@ async fn every_option_is_stored_in_one_write() {
             &instance,
             NO_CONTEXT,
             OptionsChange {
-                memory: Some(MemoryChoice::Launcher),
+                memory: Some(Choice::Launcher),
                 ..OptionsChange::default()
             },
         )
@@ -728,7 +801,10 @@ async fn a_refused_change_stores_none_of_the_others() {
             NO_CONTEXT,
             OptionsChange {
                 content_management: Some(true),
-                extra_flags: Some("-Xmx4G".into()),
+                texts: TextsChange {
+                    extra_flags: Some("-Xmx4G".into()),
+                    ..TextsChange::default()
+                },
                 ..OptionsChange::default()
             },
         )
@@ -739,7 +815,10 @@ async fn a_refused_change_stores_none_of_the_others() {
             NO_CONTEXT,
             OptionsChange {
                 content_management: Some(true),
-                environment: Some("not a pair".into()),
+                texts: TextsChange {
+                    environment: Some("not a pair".into()),
+                    ..TextsChange::default()
+                },
                 ..OptionsChange::default()
             },
         )
@@ -750,8 +829,8 @@ async fn a_refused_change_stores_none_of_the_others() {
             NO_CONTEXT,
             OptionsChange {
                 content_management: Some(true),
-                java: Some(JavaChoice::Own {
-                    path: dir.join("missing").join("javaw.exe"),
+                java: Some(Choice::Custom {
+                    value: dir.join("missing").join("javaw.exe"),
                 }),
                 ..OptionsChange::default()
             },
@@ -770,34 +849,70 @@ async fn a_refused_change_stores_none_of_the_others() {
 
 #[test]
 fn changes_read_what_the_window_sends() {
-    let launcher: LauncherChange =
-        serde_json::from_value(serde_json::json!({ "parallelDownloads": 8 })).unwrap();
+    let launcher: LauncherChange = serde_json::from_value(serde_json::json!({
+        "parallelDownloads": 8,
+        "wrapper": "gamemoderun",
+        "theme": "light",
+        "discordPresence": false
+    }))
+    .unwrap();
     assert_eq!(
         launcher,
         LauncherChange {
             parallel_downloads: Some(8),
+            texts: TextsChange {
+                wrapper: Some("gamemoderun".into()),
+                ..TextsChange::default()
+            },
+            preferences: PreferencesChange {
+                theme: Some(Theme::Light),
+                discord_presence: Some(false),
+                ..PreferencesChange::default()
+            },
             ..LauncherChange::default()
         }
     );
 
     let options: OptionsChange = serde_json::from_value(serde_json::json!({
-        "memory": { "kind": "custom", "memoryMb": 6144 },
-        "java": { "kind": "own", "path": "C:\\Java\\bin\\javaw.exe" },
+        "memory": { "kind": "custom", "value": 6144 },
+        "java": { "kind": "custom", "value": "C:\\Java\\bin\\javaw.exe" },
         "extraFlagsOn": false
     }))
     .unwrap();
     assert_eq!(
         options,
         OptionsChange {
-            memory: Some(MemoryChoice::Custom { memory_mb: 6144 }),
-            java: Some(JavaChoice::Own {
-                path: PathBuf::from("C:\\Java\\bin\\javaw.exe")
+            memory: Some(Choice::Custom { value: 6144 }),
+            java: Some(Choice::Custom {
+                value: PathBuf::from("C:\\Java\\bin\\javaw.exe")
             }),
-            extra_flags_on: Some(false),
+            texts: TextsChange {
+                extra_flags_on: Some(false),
+                ..TextsChange::default()
+            },
             ..OptionsChange::default()
         }
     );
     let launcher_java: OptionsChange =
         serde_json::from_value(serde_json::json!({ "java": { "kind": "launcher" } })).unwrap();
-    assert_eq!(launcher_java.java, Some(JavaChoice::Launcher));
+    assert_eq!(launcher_java.java, Some(Choice::Launcher));
+}
+
+#[tokio::test]
+async fn the_window_gets_every_launcher_setting_in_one_flat_record_defaults_included() {
+    let dir = Scratch::new("launcher-values-wire");
+    let game = game_in(&dir);
+
+    let sent = serde_json::to_value(game.launcher_settings().await).unwrap();
+
+    let fields = sent.as_object().unwrap();
+    assert!(!fields.contains_key("preferences"));
+    assert_eq!(fields.len(), 37);
+    assert_eq!(sent["discordPresence"], true);
+    assert_eq!(sent["discordShowsServer"], false);
+    assert_eq!(sent["theme"], "dark");
+    assert_eq!(sent["whilePlaying"], "minimised");
+    assert_eq!(sent["windowSize"], serde_json::Value::Null);
+    assert_eq!(sent["backupsKept"]["count"], 5);
+    assert_eq!(sent["hooks"]["wrapperOn"], false);
 }
