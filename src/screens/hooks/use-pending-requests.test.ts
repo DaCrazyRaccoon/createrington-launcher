@@ -4,19 +4,9 @@ import type { MainAction } from "@/hooks/use-main-action";
 import { showFailure } from "@/lib/toasts";
 import { renderHookWith } from "@/test/render";
 import type { OwnedInstanceState } from "@/screens/hooks/use-instance-state";
-import {
-  usePendingRequests,
-  type PendingJoin,
-  type PendingRun,
-} from "./use-pending-requests";
-import type { LaunchRequest } from "@/lib/shortcuts";
+import { usePendingRequests, type Pending } from "./use-pending-requests";
 
 vi.mock("@/lib/toasts", () => ({ showFailure: vi.fn() }));
-
-type Pending =
-  | ({ kind: "join" } & PendingJoin)
-  | ({ kind: "run" } & PendingRun)
-  | ({ kind: "launch" } & LaunchRequest);
 
 interface Setup {
   pending: Pending | null;
@@ -47,7 +37,6 @@ function start(setup: Setup) {
         launch,
         ...now.action,
       } as MainAction;
-      const pending = now.pending;
       usePendingRequests({
         state: {
           action,
@@ -56,12 +45,8 @@ function start(setup: Setup) {
           library: { playing: now.playing ?? null },
         } as unknown as OwnedInstanceState,
         go,
-        pendingJoin: pending?.kind === "join" ? pending : null,
-        pendingRun: pending?.kind === "run" ? pending : null,
-        pendingLaunch: pending?.kind === "launch" ? pending : null,
-        onJoined: onDone,
-        onRan: onDone,
-        onLaunched: onDone,
+        pending: now.pending,
+        onPendingDone: onDone,
         onReady,
       });
     },

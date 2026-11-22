@@ -6,15 +6,10 @@ import { showFailure } from "@/lib/toasts";
 import { showWindow } from "@/lib/window";
 import type { OwnedInstanceState } from "@/screens/hooks/use-instance-state";
 
-export interface PendingJoin {
-  instance: string;
-  server: string;
-}
-
-export interface PendingRun {
-  instance: string;
-  intent: Exclude<OpenIntent, "open">;
-}
+export type Pending =
+  | { kind: "join"; instance: string; server: string }
+  | { kind: "run"; instance: string; intent: Exclude<OpenIntent, "open"> }
+  | ({ kind: "launch" } & LaunchRequest);
 
 type QuietStage = "starting" | "installing" | "playing";
 
@@ -26,45 +21,35 @@ const ANOTHER_GAME = {
 interface PendingRequestsInput {
   state: OwnedInstanceState;
   go: (page: Page) => void;
-  pendingJoin: PendingJoin | null;
-  pendingRun: PendingRun | null;
-  pendingLaunch: LaunchRequest | null;
-  onLaunched: () => void;
+  pending: Pending | null;
+  onPendingDone: () => void;
   onReady: (ready: boolean) => void;
-  onJoined: () => void;
-  onRan: () => void;
 }
 
 export function usePendingRequests({
   state,
   go,
-  pendingJoin,
-  pendingRun,
-  pendingLaunch,
-  onLaunched,
+  pending,
+  onPendingDone,
   onReady,
-  onJoined,
-  onRan,
 }: PendingRequestsInput) {
   const { action, latest } = state;
   const instance = state.instance.id;
   const playing = state.library.playing;
   const quietLaunch = useRef<QuietStage | null>(null);
+  const here = pending?.instance === instance ? pending : null;
+  const run = here?.kind === "run" ? here : null;
+  const join = here?.kind === "join" ? here : null;
+  const launch = here?.kind === "launch" ? here : null;
 
   const runHere =
-    pendingRun?.instance === instance &&
-    action.settled &&
-    action.checked &&
-    !action.busy;
-  const runsNow =
-    runHere &&
-    pendingRun !== null &&
-    runsAtOnce(pendingRun.intent, action.action);
+    run !== null && action.settled && action.checked && !action.busy;
+  const runsNow = runHere && runsAtOnce(run.intent, action.action);
   useEffect(() => {
     if (!runHere) return;
-    onRan();
+    onPendingDone();
     if (runsNow) latest.current?.run();
-  }, [runHere, runsNow, onRan, latest]);
+  }, [runHere, runsNow, onPendingDone, latest]);
 
   useLayoutEffect(() => {
     if (!action.ready) return;
@@ -73,26 +58,24 @@ export function usePendingRequests({
   }, [action.ready, onReady]);
 
   const joinHere =
-    pendingJoin?.instance === instance && action.settled && !action.busy
-      ? pendingJoin.server
-      : null;
+    join !== null && action.settled && !action.busy ? join.server : null;
   useEffect(() => {
     if (joinHere === null) return;
-    onJoined();
+    onPendingDone();
     latest.current?.join(joinHere);
-  }, [joinHere, onJoined, latest]);
+  }, [joinHere, onPendingDone, latest]);
 
   const launchHere =
-    pendingLaunch?.instance === instance &&
+    launch !== null &&
     action.settled &&
     action.checked &&
     (action.playing || !action.busy);
   const launchStarts = launchHere && !action.playing && playing === null;
   const launchBlocked = launchHere && !action.playing && playing !== null;
-  const launchServer = pendingLaunch?.server ?? null;
-  const launchWorld = pendingLaunch?.world ?? null;
+  const launchServer = launch?.server ?? null;
+  const launchWorld = launch?.world ?? null;
   const launchCheckFailed =
-    pendingLaunch?.instance === instance &&
+    launch !== null &&
     action.settled &&
     !action.checked &&
     !action.busy &&
@@ -100,10 +83,10 @@ export function usePendingRequests({
 
   useEffect(() => {
     if (!launchCheckFailed) return;
-    onLaunched();
+    onPendingDone();
     go("overview");
     showWindow().catch(() => undefined);
-  }, [launchCheckFailed, onLaunched, go]);
+  }, [launchCheckFailed, onPendingDone, go]);
 
   useEffect(() => {
     const stage = quietLaunch.current;
@@ -123,7 +106,7 @@ export function usePendingRequests({
 
   useEffect(() => {
     if (!launchHere) return;
-    onLaunched();
+    onPendingDone();
     go("overview");
     if (launchStarts) {
       quietLaunch.current = "starting";
@@ -138,7 +121,7 @@ export function usePendingRequests({
     launchBlocked,
     launchServer,
     launchWorld,
-    onLaunched,
+    onPendingDone,
     go,
     latest,
   ]);

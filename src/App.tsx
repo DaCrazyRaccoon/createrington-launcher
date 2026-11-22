@@ -1,9 +1,6 @@
 import { useCallback, useState } from "react";
 import { MainScreen } from "@/screens/MainScreen";
-import type {
-  PendingJoin,
-  PendingRun,
-} from "@/screens/hooks/use-pending-requests";
+import type { Pending } from "@/screens/hooks/use-pending-requests";
 import { InstancesFailedScreen } from "@/screens/InstancesFailedScreen";
 import { RequiredUpdateScreen } from "@/screens/RequiredUpdateScreen";
 import { SignInScreen } from "@/screens/SignInScreen";
@@ -15,7 +12,6 @@ import { useLauncherUpdate } from "@/hooks/use-launcher-update";
 import { useSession } from "@/hooks/use-session";
 import { isGameRunning } from "@/lib/game";
 import { markMainRendered } from "@/lib/perf";
-import type { LaunchRequest } from "@/lib/shortcuts";
 import { showFailure } from "@/lib/toasts";
 import { screenOf } from "@/lib/update";
 import { showWindow } from "@/lib/window";
@@ -30,11 +26,7 @@ function App() {
   const info = useLauncherInfo();
   const update = useLauncherUpdate();
   const [mainReady, setMainReady] = useState(false);
-  const [pendingJoin, setPendingJoin] = useState<PendingJoin | null>(null);
-  const [pendingRun, setPendingRun] = useState<PendingRun | null>(null);
-  const [pendingLaunch, setPendingLaunch] = useState<LaunchRequest | null>(
-    null,
-  );
+  const [pending, setPending] = useState<Pending | null>(null);
   const profile =
     session.view.status === "signed-in" ? session.view.profile : null;
   const instances = useInstances(profile !== null);
@@ -42,8 +34,15 @@ function App() {
     if (ready) markMainRendered();
     setMainReady(ready);
   }, []);
-  const clearPendingRun = useCallback(() => setPendingRun(null), []);
-  const clearPendingLaunch = useCallback(() => setPendingLaunch(null), []);
+  const clearPending = useCallback(() => setPending(null), []);
+
+  function openFor(request: Pending | null, instance: string) {
+    setPending(request);
+    return instances.pick(instance).then((found) => {
+      if (!found) setPending((now) => (now === request ? null : now));
+      return found !== null;
+    });
+  }
 
   useLaunchRequest({
     ready: profile !== null && instances.picked !== null,
@@ -53,10 +52,9 @@ function App() {
         .catch(() => false)
         .then((running) => {
           if (running) return;
-          setPendingLaunch(request);
-          return instances.pick(request.instance).then((found) => {
+          const launch: Pending = { kind: "launch", ...request };
+          return openFor(launch, request.instance).then((found) => {
             if (found) return;
-            setPendingLaunch(null);
             showFailure(SHORTCUT_GONE);
             showWindow().catch(() => undefined);
           });
@@ -104,25 +102,17 @@ function App() {
           onInstanceRemoved={instances.reload}
           onInstanceDescribed={instances.refresh}
           onReady={markReady}
-          pendingJoin={pendingJoin}
-          pendingRun={pendingRun}
-          pendingLaunch={pendingLaunch}
-          onLaunched={clearPendingLaunch}
-          onOpenElsewhere={(instance, intent) => {
-            setPendingRun(intent === "open" ? null : { instance, intent });
-            return instances.pick(instance).then((found) => {
-              if (!found) setPendingRun(null);
-              return found !== null;
-            });
-          }}
-          onRan={clearPendingRun}
-          onJoinElsewhere={(instance, server) => {
-            setPendingJoin({ instance, server });
-            void instances.pick(instance).then((found) => {
-              if (!found) setPendingJoin(null);
-            });
-          }}
-          onJoined={() => setPendingJoin(null)}
+          pending={pending}
+          onPendingDone={clearPending}
+          onOpenElsewhere={(instance, intent) =>
+            openFor(
+              intent === "open" ? null : { kind: "run", instance, intent },
+              instance,
+            )
+          }
+          onJoinElsewhere={(instance, server) =>
+            void openFor({ kind: "join", instance, server }, instance)
+          }
         />
       )}
     </>
