@@ -113,7 +113,7 @@ impl Settings {
         picked: &Path,
         profile: Option<&LaunchProfile>,
     ) -> Result<PathBuf, SettingsError> {
-        let path = java::preferred(picked);
+        let path = java::preferred(picked).await;
         match self.fit(&path, profile).await {
             Ok(_) => Ok(path),
             Err(problem) => Err(SettingsError::JavaRefused(problem)),

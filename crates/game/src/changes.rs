@@ -166,7 +166,7 @@ impl Settings {
     /// The launcher settings the Settings window shows.
     pub async fn launcher_settings(&self) -> LauncherValues {
         let launcher = self.read_launcher().await;
-        self.launcher_values(&launcher, memory::total_memory_mb())
+        self.launcher_values(&launcher, memory::total_memory_mb().await)
             .await
     }
 
@@ -174,7 +174,10 @@ impl Settings {
     pub async fn reset_launcher_settings(&self) -> Result<LauncherValues, SettingsError> {
         self.forget_launcher().await?;
         Ok(self
-            .launcher_values(&LauncherSettings::default(), memory::total_memory_mb())
+            .launcher_values(
+                &LauncherSettings::default(),
+                memory::total_memory_mb().await,
+            )
             .await)
     }
 
@@ -195,7 +198,7 @@ impl Settings {
             &launcher,
             &own,
             context,
-            memory::total_memory_mb(),
+            memory::total_memory_mb().await,
         )
         .await
     }
@@ -239,7 +242,7 @@ impl Settings {
         change.texts.check()?;
         change.window_size.map(checked).transpose()?;
 
-        let total_mb = memory::total_memory_mb();
+        let total_mb = memory::total_memory_mb().await;
         let launcher = self
             .change_launcher(Write::Asked, |launcher| {
                 apply(launcher, change, java_path, total_mb);
@@ -269,7 +272,7 @@ impl Settings {
             .map(|choice| choice.own().map(checked).transpose())
             .transpose()?;
 
-        let total_mb = memory::total_memory_mb();
+        let total_mb = memory::total_memory_mb().await;
         let (launcher, own) = self
             .change_own(instance, |launcher, own| {
                 own.texts.pin();

@@ -85,7 +85,7 @@ impl<'a> Launch<'a> {
         let memory_mb = memory::settings(
             launcher.memory_mb,
             own.custom_memory_mb,
-            memory::total_memory_mb(),
+            memory::total_memory_mb().await,
         )
         .in_effect_mb();
         let jvm = game

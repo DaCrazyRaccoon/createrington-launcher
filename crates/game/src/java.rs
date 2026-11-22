@@ -192,7 +192,7 @@ async fn vendor_of(executable: &Path) -> Option<String> {
 }
 
 /// The executable to run the game with when `picked` is a Java: on Windows the `javaw` next to a picked `java`, which opens no console window.
-pub(crate) fn preferred(picked: &Path) -> PathBuf {
+pub(crate) async fn preferred(picked: &Path) -> PathBuf {
     if !cfg!(windows) {
         return picked.to_owned();
     }
@@ -203,7 +203,8 @@ pub(crate) fn preferred(picked: &Path) -> PathBuf {
         return picked.to_owned();
     }
     let windowless = picked.with_file_name("javaw.exe");
-    match windowless.is_file() {
+    let found = tokio::fs::metadata(&windowless).await;
+    match found.is_ok_and(|found| found.is_file()) {
         true => windowless,
         false => picked.to_owned(),
     }
@@ -292,15 +293,15 @@ mod tests {
     }
 
     #[cfg(windows)]
-    #[test]
-    fn picked_java_exe_becomes_the_javaw_next_to_it() {
+    #[tokio::test]
+    async fn picked_java_exe_becomes_the_javaw_next_to_it() {
         let dir = Scratch::new("java-preferred");
         let java = dir.join("java.exe");
         std::fs::write(&java, "").unwrap();
-        assert_eq!(preferred(&java), java);
+        assert_eq!(preferred(&java).await, java);
         let javaw = dir.join("javaw.exe");
         std::fs::write(&javaw, "").unwrap();
-        assert_eq!(preferred(&java), javaw);
-        assert_eq!(preferred(&javaw), javaw);
+        assert_eq!(preferred(&java).await, javaw);
+        assert_eq!(preferred(&javaw).await, javaw);
     }
 }
