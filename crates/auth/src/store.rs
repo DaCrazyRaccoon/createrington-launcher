@@ -29,7 +29,7 @@ pub enum Token {
 
 impl Token {
     /// Every token of an account, the Microsoft refresh token last: cleared in this order, no token is left behind without the one it was derived from.
-    pub const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 5] = [
         Self::App,
         Self::Minecraft,
         Self::Xsts,
@@ -38,7 +38,7 @@ impl Token {
     ];
 
     /// The tokens derived from the Microsoft refresh token, in the order a start tries them.
-    pub const DERIVED: [Self; 3] = [Self::Minecraft, Self::Xsts, Self::Xbox];
+    pub(crate) const DERIVED: [Self; 3] = [Self::Minecraft, Self::Xsts, Self::Xbox];
 
     fn entry(self) -> &'static str {
         match self {

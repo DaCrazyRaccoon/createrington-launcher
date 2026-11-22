@@ -237,7 +237,7 @@ pub enum XstsError {
 }
 
 impl XstsError {
-    pub fn from_xerr(code: u64) -> Self {
+    pub(crate) fn from_xerr(code: u64) -> Self {
         match code {
             2148916233 => Self::NoXboxProfile,
             2148916235 => Self::RegionNotSupported,

@@ -67,11 +67,12 @@ impl Versioned for Stored {
 }
 
 impl Accounts {
-    pub fn is_empty(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
         self.accounts.is_empty()
     }
 
-    pub fn find(&self, uuid: &str) -> Option<&Account> {
+    pub(crate) fn find(&self, uuid: &str) -> Option<&Account> {
         let uuid = plain_uuid(uuid);
         self.accounts.iter().find(|account| account.uuid == uuid)
     }
