@@ -31,7 +31,6 @@ import {
   LoadingRows,
   PackRow,
 } from "@/pages/library/components/PackRow";
-import type { FeaturedEntry } from "@/pages/library/hooks/use-library";
 import type {
   AddInstance,
   PackSite,
@@ -77,7 +76,7 @@ export function ModpacksTab({
 }: {
   add: AddInstance;
   content: ContentPreferences;
-  featured: FeaturedEntry[] | null;
+  featured: FeaturedPack[] | null;
   featuredFailed: boolean;
   membership: Membership;
   noCurseforge: boolean;

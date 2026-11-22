@@ -66,7 +66,7 @@ pub struct RemovePlan {
 
 /// A newer file of an installed entry's project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentUpdate {
     pub path: String,
@@ -658,7 +658,7 @@ impl<'a> ContentManager<'a> {
     }
 
     /// For every entry whose project lives on `source`'s site, the newer file finished enough for `level` when there is one: from the cache first, asked of the site for entries the cache has never answered for at this level or, with `refresh`, answered more than a day ago. A site that does not answer leaves the cached answers and marks them stale.
-    pub async fn content_updates(
+    pub(crate) async fn content_updates(
         self,
         source: &impl ContentSource,
         refresh: bool,

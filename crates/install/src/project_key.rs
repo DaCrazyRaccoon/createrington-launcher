@@ -8,7 +8,7 @@ pub struct ProjectKey {
 }
 
 impl ProjectKey {
-    pub fn of(project: &Project) -> Self {
+    pub(crate) fn of(project: &Project) -> Self {
         Self {
             source: project.source.clone(),
             id: project.id.clone(),
@@ -16,7 +16,7 @@ impl ProjectKey {
     }
 
     /// The CurseForge project with this ID, as a pack's manifest numbers it.
-    pub fn curseforge(id: u64) -> Self {
+    pub(crate) fn curseforge(id: u64) -> Self {
         Self {
             source: ProjectSource::Curseforge,
             id: id.to_string(),

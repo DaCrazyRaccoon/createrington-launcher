@@ -23,8 +23,7 @@ use crate::{error::blocking, thumbs::Thumbnails};
 pub use error::{ScreenshotsError, ScreenshotsFailure, ScreenshotsFailureKind};
 pub use name::Taken;
 
-/// The folder of an instance the game writes screenshots to.
-pub const SCREENSHOTS_DIR: &str = "screenshots";
+const SCREENSHOTS_DIR: &str = "screenshots";
 const THUMBNAILS_DIR: &str = "thumbnails";
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const PICTURE_EXTENSION: &str = "png";
@@ -34,7 +33,7 @@ const UNNAMED: &str = "screenshot";
 
 /// One screenshot of an instance, as the page lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Screenshot {
     /// The file name, which tells the screenshots of one instance apart.
@@ -80,7 +79,7 @@ impl Screenshots {
     }
 
     /// The screenshots folder of an instance, whether it exists or not.
-    pub fn folder(instance: &Instance) -> PathBuf {
+    pub(crate) fn folder(instance: &Instance) -> PathBuf {
         instance.folder().join(SCREENSHOTS_DIR)
     }
 

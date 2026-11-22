@@ -2,26 +2,26 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Marks that something which must not run twice is running. Asking about it never changes it.
 #[derive(Debug, Default)]
-pub struct Busy(AtomicBool);
+pub(crate) struct Busy(AtomicBool);
 
 /// Held by the one that runs. Dropping it lets the next one in.
 #[derive(Debug)]
-pub struct Claimed<'a>(&'a AtomicBool);
+pub(crate) struct Claimed<'a>(&'a AtomicBool);
 
 impl Busy {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
     /// `None` while another claim is held.
-    pub fn claim(&self) -> Option<Claimed<'_>> {
+    pub(crate) fn claim(&self) -> Option<Claimed<'_>> {
         self.0
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .ok()
             .map(|_| Claimed(&self.0))
     }
 
-    pub fn is_claimed(&self) -> bool {
+    pub(crate) fn is_claimed(&self) -> bool {
         self.0.load(Ordering::Acquire)
     }
 }

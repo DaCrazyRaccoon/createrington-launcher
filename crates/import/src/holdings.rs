@@ -76,7 +76,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, as the import lists them.
-    pub const ALL: [Kind; 12] = [
+    pub(crate) const ALL: [Kind; 12] = [
         Kind::Worlds,
         Kind::Options,
         Kind::Servers,
@@ -92,7 +92,7 @@ impl Kind {
     ];
 
     /// The kind an entry of a game folder belongs to, by its name. `None` for one the import leaves out.
-    pub fn of_entry(name: &str) -> Option<Kind> {
+    pub(crate) fn of_entry(name: &str) -> Option<Kind> {
         let lower = name.to_lowercase();
         let kind = match lower.as_str() {
             "saves" => Kind::Worlds,

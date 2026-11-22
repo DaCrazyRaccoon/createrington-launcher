@@ -12,7 +12,7 @@ use crate::{
 
 /// A project as a search lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 pub struct ProjectHit {
     #[serde(flatten)]
     pub project: Project,

@@ -11,7 +11,6 @@ import {
   LoadingRows,
   PackRow,
 } from "@/pages/library/components/PackRow";
-import type { FeaturedEntry } from "@/pages/library/hooks/use-library";
 
 export interface FeaturedFailure {
   slug: string;
@@ -53,7 +52,7 @@ export function FeaturedRows({
   failure,
   onInstall,
 }: {
-  featured: FeaturedEntry[] | null;
+  featured: FeaturedPack[] | null;
   failed: boolean;
   membership: Membership;
   search: string;

@@ -1,10 +1,11 @@
 import { follow } from "./events";
+import type { ShellFailure } from "./generated/ShellFailure";
 import type { UpdateDownload } from "./generated/UpdateDownload";
 import type { UpdateOffer } from "./generated/UpdateOffer";
 import { invoke } from "./invoke";
 import { megabytes } from "./mainAction";
 
-export type { UpdateDownload, UpdateOffer };
+export type { ShellFailure, UpdateDownload, UpdateOffer };
 
 export function checkForUpdate(): Promise<UpdateOffer | null> {
   return invoke<UpdateOffer | null>("update_check");

@@ -11,7 +11,6 @@ function jvm(part: Partial<JvmSettings>): JvmSettings {
     extraFlagsOn: false,
     environment: "",
     environmentOn: false,
-    neededMajor: null,
     ...part,
   };
 }

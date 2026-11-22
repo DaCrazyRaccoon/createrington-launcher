@@ -37,7 +37,7 @@ pub(super) const SWEEP_INSPECTIONS: &str = "DELETE FROM inspections WHERE seen_a
 
 /// What one file of an instance said about itself when it was last read, with the size and modification time it had then: the same file is not read again.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CachedInspection {
+pub(crate) struct CachedInspection {
     /// Relative to the instance, with forward slashes.
     pub path: String,
     pub size: u64,
@@ -82,7 +82,7 @@ pub(crate) struct IdentityAnswer {
 
 impl ProjectCache {
     /// What every file of the instance at `instance` said about itself when this inspector last read it. What an older inspector read is left out. A cache that fails is logged and answers with nothing.
-    pub async fn lookup_inspections(&self, instance: &str) -> Vec<CachedInspection> {
+    pub(crate) async fn lookup_inspections(&self, instance: &str) -> Vec<CachedInspection> {
         let instance = instance.to_owned();
         self.read(move |connection| {
             let mut lookup = connection.prepare(LOOKUP_INSPECTIONS)?;
@@ -114,7 +114,7 @@ impl ProjectCache {
     }
 
     /// Keeps what these files of the instance at `instance` said about themselves, notes that every file among `listed` is still there, and forgets every other file of the instance. A cache that fails is logged.
-    pub async fn remember_inspections(
+    pub(crate) async fn remember_inspections(
         &self,
         instance: &str,
         inspections: Vec<CachedInspection>,

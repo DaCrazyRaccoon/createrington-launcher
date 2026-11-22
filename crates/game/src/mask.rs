@@ -23,7 +23,7 @@ impl Mask {
     }
 
     /// The text with access tokens, the name of the system's user and the name in folder paths masked.
-    pub fn masked(&self, text: &str) -> String {
+    pub(crate) fn masked(&self, text: &str) -> String {
         scrubbed(text, &self.user_names)
     }
 }

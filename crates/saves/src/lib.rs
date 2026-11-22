@@ -23,12 +23,9 @@ use crate::{
 };
 
 pub use error::{SavesError, SavesFailure, SavesFailureKind};
-pub use launcher_nbt::NbtError;
 
-/// The folder of an instance the game keeps its worlds in.
-pub const SAVES_DIR: &str = "saves";
-/// The folder of an instance the game writes its own world backups to, and the launcher too.
-pub const BACKUPS_DIR: &str = "backups";
+const SAVES_DIR: &str = "saves";
+const BACKUPS_DIR: &str = "backups";
 const ZIP: &str = ".zip";
 const AUTO_SUFFIX: &str = ".auto.zip";
 const ICON: &str = "icon.png";
@@ -62,7 +59,7 @@ impl GameMode {
 
 /// One world of an instance, as the page lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct World {
     /// The folder under `saves`, which tells the worlds of one instance apart and which the game opens it by.

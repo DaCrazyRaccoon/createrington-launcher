@@ -1,8 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-pub const MSA_AUTHORITY: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
-pub const MSA_SCOPE: &str = "XboxLive.signin offline_access";
-
 const DEFAULT_API_BASE_URL: &str = "http://localhost:5001";
 const APPLY_PATH: &str = "/apply-to-join";
 const UPDATE_CHECK_PATH: &str = "/api/launcher/updates/{{target}}-{{arch}}/{{current_version}}";
@@ -19,7 +16,7 @@ pub enum Channel {
 
 impl Channel {
     /// The channel as `LAUNCHER_CHANNEL` names it.
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Dev => "dev",
             Self::Staging => "staging",
@@ -27,8 +24,8 @@ impl Channel {
         }
     }
 
-    /// The release notes file this channel ships, relative to `release-notes/`.
-    pub fn notes_file(self) -> Option<&'static str> {
+    #[cfg(test)]
+    pub(crate) fn notes_file(self) -> Option<&'static str> {
         match self {
             Self::Dev => None,
             Self::Staging => Some("testers.json"),

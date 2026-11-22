@@ -19,7 +19,7 @@ use crate::{
     progress::Progress,
 };
 
-pub use launcher_core::state::Versioned;
+pub(crate) use launcher_core::state::Versioned;
 
 /// A record in a format that only a newer launcher knows. This launcher does not read it, rewrite it or remove it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,7 +29,7 @@ pub struct Newer {
 
 /// A record of a part that launchers of different versions share.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Shared<T> {
+pub(crate) struct Shared<T> {
     pub record: T,
     /// A newer launcher wrote it. This launcher uses the part as it is and never installs it again.
     pub newer: bool,
@@ -37,7 +37,7 @@ pub struct Shared<T> {
 
 impl<T> Shared<T> {
     /// The same record seen through `part`, still marked as the newer launcher's when it was.
-    pub fn map<U>(self, part: impl FnOnce(T) -> U) -> Shared<U> {
+    pub(crate) fn map<U>(self, part: impl FnOnce(T) -> U) -> Shared<U> {
         Shared {
             record: part(self.record),
             newer: self.newer,
@@ -55,12 +55,12 @@ pub struct InstalledFile {
 }
 
 /// Records that a part is completely installed, in the format of this launcher. Written last, after every file of the part passed its check.
-pub async fn write<T: Versioned>(path: &Path, record: &T) -> io::Result<()> {
+pub(crate) async fn write<T: Versioned>(path: &Path, record: &T) -> io::Result<()> {
     write_in_place(path, &state::to_compact(record)?).await
 }
 
 /// The record of a completed install. `None` when the marker is missing or unreadable: the part is not installed. A record in a newer format is not read at all.
-pub async fn read<T: Versioned>(path: &Path) -> Result<Option<T>, Newer> {
+pub(crate) async fn read<T: Versioned>(path: &Path) -> Result<Option<T>, Newer> {
     let Some((format, json)) = stored(path).await else {
         return Ok(None);
     };
@@ -71,7 +71,7 @@ pub async fn read<T: Versioned>(path: &Path) -> Result<Option<T>, Newer> {
 }
 
 /// Like `read`, for a part in the shared folder. A record in a newer format is still used when this launcher finds in it what it reads from its own.
-pub async fn read_shared<T: Versioned>(path: &Path) -> Result<Option<Shared<T>>, Newer> {
+pub(crate) async fn read_shared<T: Versioned>(path: &Path) -> Result<Option<Shared<T>>, Newer> {
     let Some((format, json)) = stored(path).await else {
         return Ok(None);
     };
@@ -89,7 +89,7 @@ pub async fn read_shared<T: Versioned>(path: &Path) -> Result<Option<Shared<T>>,
 }
 
 /// Reads a record of a shared part again, for a change to it: a file that is gone, cannot be read or is no longer a record is an error that says why, since the record was there, instead of `None`. The caller changes nothing for a record it did not get.
-pub async fn reread_shared<T: Versioned>(path: &Path) -> Result<Shared<T>, InstallError> {
+pub(crate) async fn reread_shared<T: Versioned>(path: &Path) -> Result<Shared<T>, InstallError> {
     let (format, json) = read_stored(path)
         .await
         .map_err(|unread| InstallError::Disk(unread.into_io(path)))?;
@@ -109,7 +109,7 @@ pub async fn reread_shared<T: Versioned>(path: &Path) -> Result<Shared<T>, Insta
 }
 
 /// Refuses a record in a newer format without reading it. A file that is missing or unreadable passes.
-pub async fn refuse_newer<T: Versioned>(path: &Path) -> Result<(), Newer> {
+pub(crate) async fn refuse_newer<T: Versioned>(path: &Path) -> Result<(), Newer> {
     match stored(path).await {
         Some((format, _)) if format > T::FORMAT => Err(newer::<T>(path, format)),
         _ => Ok(()),
@@ -235,7 +235,7 @@ impl Recorded {
 }
 
 /// Takes the marker away before an installed part is changed. A missing marker is fine.
-pub async fn remove(path: &Path) -> io::Result<()> {
+pub(crate) async fn remove(path: &Path) -> io::Result<()> {
     missing_is_fine(fs::remove_file(path).await)
 }
 

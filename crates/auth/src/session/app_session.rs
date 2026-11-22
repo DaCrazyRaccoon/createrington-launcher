@@ -27,7 +27,7 @@ impl Auth {
     /// app is asked again only after a growing hold, or at the next restore; until then this
     /// is `None`. An error means the app refuses this build, or that the sign-in has run out
     /// and the player has to sign in again.
-    pub async fn app_access_token(&self) -> Result<Option<String>, AuthError> {
+    pub(crate) async fn app_access_token(&self) -> Result<Option<String>, AuthError> {
         Ok(self.app_access().await?.map(|(token, _)| token))
     }
 

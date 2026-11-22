@@ -17,7 +17,7 @@ pub struct Taken {
 
 impl Taken {
     /// Reads `2026-10-07_18.32.11.png`, with the `_1` the game appends to a second shot in the same second. Any other name has no date.
-    pub fn from_name(name: &str) -> Option<Self> {
+    pub(crate) fn from_name(name: &str) -> Option<Self> {
         let bytes = name.as_bytes();
         if bytes.len() < 19 {
             return None;

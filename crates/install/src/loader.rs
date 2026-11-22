@@ -140,7 +140,7 @@ pub struct Loader {
 
 impl Loader {
     /// Reads the name a CurseForge pack manifest gives its loader, like `neoforge-21.1.249`, `forge-47.4.10`, `fabric-0.16.5` or `quilt-0.29.2`. A loader this launcher does not install is an error, so it is never taken for a pack without a loader. A Forge name that carries the Minecraft version too, like Forge's Maven name `forge-1.20.1-47.4.10`, is refused rather than read as a version.
-    pub fn parse(id: &str) -> Result<Self, InstallError> {
+    pub(crate) fn parse(id: &str) -> Result<Self, InstallError> {
         LoaderKind::ALL
             .iter()
             .copied()
@@ -158,7 +158,7 @@ impl Loader {
     }
 
     /// The name a CurseForge pack manifest gives the loader, which `parse` reads back.
-    pub fn id(&self) -> String {
+    pub(crate) fn id(&self) -> String {
         format!("{}-{}", self.kind.family().id(), self.version)
     }
 }

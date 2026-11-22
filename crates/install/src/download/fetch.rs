@@ -155,7 +155,7 @@ impl Window {
 }
 
 /// Downloads files to disk and lets none into place that does not match its hash. A file of the app or of a content site is only asked for on the hosts of its source, see `Hosts`.
-pub struct Downloader {
+pub(crate) struct Downloader {
     clients: Clients,
     waits: Waits,
     pace: Pace,
@@ -164,7 +164,7 @@ pub struct Downloader {
 
 impl Downloader {
     /// `app` is where this build's storage files come from. An address of it that cannot be read leaves the storage files to the sandbox alone.
-    pub fn new(app: AppHost) -> Result<Self, reqwest::Error> {
+    pub(crate) fn new(app: AppHost) -> Result<Self, reqwest::Error> {
         let builder = || client_builder().read_timeout(READ_TIMEOUT);
         let address = Url::parse(&app.base_url)
             .inspect_err(|error| {
@@ -187,7 +187,7 @@ impl Downloader {
     }
 
     /// Chooses how many files the batches from now on download at once. A batch under way keeps its count.
-    pub fn set_parallel(&self, count: ParallelDownloads) {
+    pub(crate) fn set_parallel(&self, count: ParallelDownloads) {
         self.parallel.store(count.count(), Ordering::Relaxed);
     }
 
@@ -238,7 +238,7 @@ impl Downloader {
     }
 
     /// Brings every file into place. A file that is already there with the right hash is not downloaded again.
-    pub async fn fetch(
+    pub(crate) async fn fetch(
         &self,
         downloads: Vec<Download>,
         progress: &Progress,
@@ -248,7 +248,7 @@ impl Downloader {
     }
 
     /// Like `fetch`, and gives up as soon as `stop` completes: the files under way are dropped and their parts removed before the batch ends with `Cancelled`, so nothing of them is left when the caller goes on.
-    pub async fn fetch_unless(
+    pub(crate) async fn fetch_unless(
         &self,
         downloads: Vec<Download>,
         progress: &Progress,

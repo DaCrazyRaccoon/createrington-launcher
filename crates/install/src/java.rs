@@ -26,7 +26,7 @@ pub struct JavaRuntime {
 
 impl JavaRuntime {
     /// The program that runs the game. On Windows the one that opens no console window.
-    pub fn executable(&self) -> PathBuf {
+    pub(crate) fn executable(&self) -> PathBuf {
         let name = if cfg!(windows) { "javaw.exe" } else { "java" };
         self.home.join("bin").join(name)
     }

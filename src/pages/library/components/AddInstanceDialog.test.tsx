@@ -5,12 +5,11 @@ import type { Instance } from "@/lib/instances";
 import type { PackHits } from "@/lib/modpacks";
 import type { FeaturedPack } from "@/lib/packs";
 import { DEFAULT_CONTENT } from "@/lib/settings";
-import type { FeaturedEntry } from "@/pages/library/hooks/use-library";
 import { deferred, fails, type Args, type Commands } from "@/test/backend";
 import { renderWith } from "@/test/render";
 import { AddInstanceDialog } from "./AddInstanceDialog";
 
-const CREATERINGTON: FeaturedEntry = {
+const CREATERINGTON: FeaturedPack = {
   slug: "createrington",
   name: "Createrington",
   summary: "The server's own modpack",
@@ -22,7 +21,6 @@ const CREATERINGTON: FeaturedEntry = {
     loaderVersion: "21.1.249",
   },
   instance: null,
-  entry: null,
 };
 
 const NO_HITS: PackHits = {

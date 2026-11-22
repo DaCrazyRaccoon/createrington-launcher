@@ -28,7 +28,7 @@ impl Membership {
     }
 
     /// The app answered: the verdict is worth remembering.
-    pub fn is_definite(self) -> bool {
+    pub(crate) fn is_definite(self) -> bool {
         self != Self::Unknown
     }
 }

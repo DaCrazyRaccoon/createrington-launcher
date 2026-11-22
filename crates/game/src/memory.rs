@@ -19,7 +19,7 @@ pub struct MemorySettings {
 
 impl MemorySettings {
     /// What the game of this instance starts with: its own setting, else the launcher's.
-    pub fn in_effect_mb(&self) -> u64 {
+    pub(crate) fn in_effect_mb(&self) -> u64 {
         self.custom_mb.unwrap_or(self.launcher_mb)
     }
 }

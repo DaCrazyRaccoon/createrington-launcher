@@ -13,7 +13,7 @@ macro_rules! plain_settings {
     )*) => {
         /// The launcher settings the window shows exactly as they are stored, each declared once in `plain_settings!` with its type and its default. The file holds the ones the player chose, the window gets them all.
         #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-        #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+        #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
         #[serde(rename_all = "camelCase", default)]
         pub struct Preferences {
             $(
@@ -32,7 +32,7 @@ macro_rules! plain_settings {
 
         /// The ones of `Preferences` the player changed. A field left out keeps what is stored.
         #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-        #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+        #[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
         #[serde(rename_all = "camelCase")]
         pub struct PreferencesChange {
             $(
@@ -167,13 +167,13 @@ pub struct InterfaceScale(u32);
 
 impl InterfaceScale {
     /// The scale a launcher starts with.
-    pub const DEFAULT: u32 = 100;
+    pub(crate) const DEFAULT: u32 = 100;
     /// The smallest scale a player can choose.
-    pub const LEAST: u32 = 80;
+    pub(crate) const LEAST: u32 = 80;
     /// The largest scale a player can choose.
-    pub const MOST: u32 = 150;
+    pub(crate) const MOST: u32 = 150;
     /// The steps between the scales a player can choose.
-    pub const STEP: u32 = 10;
+    pub(crate) const STEP: u32 = 10;
 
     /// The scale within the range and on a step nearest to `wanted`.
     pub fn nearest(wanted: f64) -> Self {
@@ -185,7 +185,7 @@ impl InterfaceScale {
         Self(stepped.clamp(f64::from(Self::LEAST), f64::from(Self::MOST)) as u32)
     }
 
-    pub fn percent(self) -> u32 {
+    pub(crate) fn percent(self) -> u32 {
         self.0
     }
 

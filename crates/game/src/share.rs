@@ -34,7 +34,7 @@ pub enum ShareError {
 }
 
 impl ShareError {
-    pub fn kind(&self) -> GameFailureKind {
+    pub(crate) fn kind(&self) -> GameFailureKind {
         match self {
             Self::NoLog => GameFailureKind::NoLog,
             Self::Read(_) => GameFailureKind::LogRead,
@@ -83,7 +83,7 @@ impl LogShare {
     }
 
     /// Uploads the log and answers with the address it can be read at. Access tokens, the name of the system's user and the name in folder paths are masked before anything leaves the machine, and a log over the service's limits keeps its start and its end.
-    pub async fn share(&self, log: &Path) -> Result<String, ShareError> {
+    pub(crate) async fn share(&self, log: &Path) -> Result<String, ShareError> {
         let content = prepared(log, self.mask.clone()).await?;
         let upload = Upload {
             content: &content,

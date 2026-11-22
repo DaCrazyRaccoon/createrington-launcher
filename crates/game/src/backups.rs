@@ -15,18 +15,18 @@ pub struct BackupsKept(u32);
 
 impl BackupsKept {
     /// The count a launcher starts with.
-    pub const DEFAULT: u32 = 5;
+    pub(crate) const DEFAULT: u32 = 5;
     /// The fewest automatic backups of a world a player can keep.
-    pub const LEAST: u32 = 1;
+    pub(crate) const LEAST: u32 = 1;
     /// The most automatic backups of a world a player can keep.
-    pub const MOST: u32 = 20;
+    pub(crate) const MOST: u32 = 20;
 
     /// The count within the range nearest to `wanted`.
-    pub fn nearest(wanted: u64) -> Self {
+    pub(crate) fn nearest(wanted: u64) -> Self {
         Self(wanted.clamp(Self::LEAST.into(), Self::MOST.into()) as u32)
     }
 
-    pub fn count(self) -> u32 {
+    pub(crate) fn count(self) -> u32 {
         self.0
     }
 }

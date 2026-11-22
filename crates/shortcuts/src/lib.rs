@@ -99,7 +99,7 @@ pub fn file_name(name: &str) -> Option<String> {
 }
 
 /// Where a shortcut picked at `path` is written: the path with the shortcut extension added when it has none. A path with another extension is refused, since a save dialog may answer the program behind an existing shortcut.
-pub fn place(path: &Path) -> Result<PathBuf, ShortcutError> {
+pub(crate) fn place(path: &Path) -> Result<PathBuf, ShortcutError> {
     let extension = EXTENSION.ok_or(ShortcutError::Unsupported)?;
     match path.extension() {
         None => {

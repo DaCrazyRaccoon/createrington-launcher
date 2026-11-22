@@ -47,7 +47,6 @@ pub enum SavesError {
 
 /// What a `SavesError` is to the window, which branches on it: its own reasons, or the kind of the install trouble underneath.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum SavesFailureKind {
     Folder,
@@ -100,7 +99,6 @@ pub(crate) async fn blocking<T: Send + 'static>(
 
 /// What the UI receives when a request about worlds or backups fails. Carries no path.
 #[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct SavesFailure {
     pub kind: SavesFailureKind,
     pub message: String,

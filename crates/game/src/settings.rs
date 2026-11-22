@@ -86,7 +86,8 @@ impl Settings {
     }
 
     /// The launcher's memory setting and this instance's own, when it has one.
-    pub async fn memory(&self, instance: &Instance) -> MemorySettings {
+    #[cfg(test)]
+    pub(crate) async fn memory(&self, instance: &Instance) -> MemorySettings {
         let (launcher, own) = self.read(instance).await;
         memory::settings(
             launcher.memory_mb,
@@ -116,7 +117,8 @@ impl Settings {
     }
 
     /// Whether the player may add, update, switch off and delete the content of this instance. Off until it is turned on.
-    pub async fn content_management(&self, instance: &Instance) -> bool {
+    #[cfg(test)]
+    pub(crate) async fn content_management(&self, instance: &Instance) -> bool {
         self.read_own(instance).await.content_management
     }
 
@@ -183,7 +185,8 @@ impl Settings {
     }
 
     /// The size of the window's text and controls, as the window is built. 100 percent until chosen otherwise.
-    pub async fn interface_scale(&self) -> InterfaceScale {
+    #[cfg(test)]
+    pub(crate) async fn interface_scale(&self) -> InterfaceScale {
         self.read_launcher().await.interface_scale
     }
 

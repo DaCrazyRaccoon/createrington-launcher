@@ -85,7 +85,7 @@ pub enum Origin {
 
 impl Origin {
     /// The slug of the pack the app offers for the instance. `None` for an instance without a pack.
-    pub fn pack_slug(&self) -> Option<&str> {
+    pub(crate) fn pack_slug(&self) -> Option<&str> {
         match self {
             Self::Createrington { slug } => Some(slug),
             Self::Custom { .. } | Self::Modrinth { .. } | Self::Curseforge { .. } => None,
@@ -93,7 +93,7 @@ impl Origin {
     }
 
     /// The site of the modpack an instance installs from the pack file it keeps, and the project's ID there when the site knows the file. `None` for every other instance.
-    pub fn pack_site(&self) -> Option<(ProjectSource, Option<&str>)> {
+    pub(crate) fn pack_site(&self) -> Option<(ProjectSource, Option<&str>)> {
         match self {
             Self::Modrinth { project_id, .. } => {
                 Some((ProjectSource::Modrinth, project_id.as_deref()))
@@ -106,7 +106,7 @@ impl Origin {
     }
 
     /// The ID of the pack file's version on its site, as `pack_site` names the site. `None` when the site does not know the file, and for every other instance.
-    pub fn pack_version_id(&self) -> Option<&str> {
+    pub(crate) fn pack_version_id(&self) -> Option<&str> {
         match self {
             Self::Modrinth { version_id, .. } => version_id.as_deref(),
             Self::Curseforge { file_id, .. } => file_id.as_deref(),

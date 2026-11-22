@@ -197,7 +197,6 @@ async fn projects_are_asked_for_in_groups_of_a_hundred() {
             },
         ]
     );
-    assert_eq!(found.unknown_project_ids, ["2", "101"]);
     let requests = sent(&site);
     assert_eq!(requests.len(), 2);
     assert!(requests[0].starts_with("POST /api/launcher/content/projects "));
@@ -217,7 +216,6 @@ async fn files_are_asked_for_by_their_ids_in_groups_of_a_thousand_and_read() {
     assert_eq!(found.files.len(), 1);
     assert_eq!(found.files[0].id, "6641610");
     assert_eq!(found.files[0].file_name, "create-1.21.1-6.0.6.jar");
-    assert_eq!(found.unknown_file_ids, ["2", "1001"]);
     let requests = sent(&site);
     assert_eq!(requests.len(), 2);
     assert!(requests[0].starts_with("POST /api/launcher/content/files "));
@@ -245,7 +243,6 @@ async fn fingerprints_are_asked_about_in_groups_of_a_thousand_and_matched_to_a_p
     assert_eq!(found.matches[0].fingerprint, 4_294_967_295);
     assert_eq!(found.matches[0].project.name, "Create");
     assert_eq!(found.matches[0].file.id, "6641610");
-    assert_eq!(found.unmatched_fingerprints, [7, 1001]);
     let requests = sent(&site);
     assert_eq!(requests.len(), 2);
     assert!(requests[0].starts_with("POST /api/launcher/content/fingerprints "));

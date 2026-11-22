@@ -7,6 +7,7 @@ import {
   installUpdate,
   onUpdateProgress,
   updatesAtStart,
+  type ShellFailure,
   type UpdateDownload,
 } from "@/lib/update";
 
@@ -49,7 +50,8 @@ export function useLauncherUpdate(): LauncherUpdate {
       (now) => now && { ...now, installing: true, progress: null, error: null },
     );
     installUpdate().catch((error: unknown) => {
-      if (isFailure(error) && error.kind === "update-running") return;
+      if (isFailure<ShellFailure>(error) && error.kind === "update-running")
+        return;
       starting.current = false;
       setStartSettled(true);
       setAvailable(

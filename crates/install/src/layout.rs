@@ -21,7 +21,7 @@ impl Layout {
     }
 
     /// The local data folder itself.
-    pub fn root(&self) -> &Path {
+    pub(crate) fn root(&self) -> &Path {
         &self.root
     }
 
@@ -31,7 +31,7 @@ impl Layout {
     }
 
     /// The folder every instance has its game folder in.
-    pub fn instances(&self) -> PathBuf {
+    pub(crate) fn instances(&self) -> PathBuf {
         self.root.join(INSTANCES_DIR)
     }
 
@@ -51,12 +51,12 @@ impl Layout {
     }
 
     /// The history of what was downloaded.
-    pub fn downloads(&self) -> PathBuf {
+    pub(crate) fn downloads(&self) -> PathBuf {
         self.data().join(DOWNLOADS_FILE)
     }
 
     /// The cache of what the app and the content sites said about projects.
-    pub fn projects(&self) -> PathBuf {
+    pub(crate) fn projects(&self) -> PathBuf {
         self.cache().join(PROJECTS_FILE)
     }
 

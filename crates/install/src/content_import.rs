@@ -52,7 +52,7 @@ pub struct ImportFile {
 
 /// What adding one picked file does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(
     tag = "verdict",
     rename_all = "kebab-case",

@@ -165,7 +165,6 @@ impl From<ShellError> for ShellFailure {
 }
 
 #[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(untagged)]
 pub(crate) enum OpenFailure {
     Install(InstallFailure),

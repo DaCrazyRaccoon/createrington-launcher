@@ -31,7 +31,6 @@ import { ImportPickStep } from "@/pages/library/components/ImportPickStep";
 import { ImportTab } from "@/pages/library/components/ImportTab";
 import type { FeaturedFailure } from "@/pages/library/components/FeaturedRows";
 import { ModpacksTab } from "@/pages/library/components/ModpacksTab";
-import type { FeaturedEntry } from "@/pages/library/hooks/use-library";
 import {
   useAddInstance,
   type AddInstance,
@@ -42,7 +41,7 @@ import { usePackFile } from "@/pages/library/hooks/use-pack-file";
 
 interface AddInstanceDialogProps {
   open: boolean;
-  featured: FeaturedEntry[] | null;
+  featured: FeaturedPack[] | null;
   featuredFailed: boolean;
   membership: Membership;
   curseforge: CurseforgeAccess | null;

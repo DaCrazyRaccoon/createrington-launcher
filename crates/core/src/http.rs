@@ -1,7 +1,6 @@
 use std::time::Duration;
 
-/// How the launcher names itself to every server it asks: the project, its version and where its makers are found, in the form Modrinth asks of a client.
-pub const USER_AGENT: &str = concat!(
+const USER_AGENT: &str = concat!(
     "matejhozlar/createrington-launcher/",
     env!("CARGO_PKG_VERSION"),
     " (createrington.com)"

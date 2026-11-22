@@ -1,7 +1,7 @@
 use std::fmt;
 
 /// The port a Minecraft server listens on when none is given.
-pub const DEFAULT_PORT: u16 = 25565;
+pub(crate) const DEFAULT_PORT: u16 = 25565;
 
 /// A server address as a player types it or the game stores it: a host, and a port when it is not the default one.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -68,16 +68,16 @@ impl ServerAddress {
     }
 
     /// The address as the game writes it and this launcher stores it: `host`, or `host:port` for another port than the default. Every server is told apart by it.
-    pub fn key(&self) -> String {
+    pub(crate) fn key(&self) -> String {
         self.to_string()
     }
 
-    pub fn port_or_default(&self) -> u16 {
+    pub(crate) fn port_or_default(&self) -> u16 {
         self.port.unwrap_or(DEFAULT_PORT)
     }
 
     /// Whether a DNS service record may decide where the server really listens, as the game asks when no port was given.
-    pub fn uses_srv(&self) -> bool {
+    pub(crate) fn uses_srv(&self) -> bool {
         self.port.is_none() && self.host.parse::<std::net::IpAddr>().is_err()
     }
 }

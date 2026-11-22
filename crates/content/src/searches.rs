@@ -69,7 +69,7 @@ impl Searches {
     }
 
     /// A memo that keeps each answer for `keep_for`.
-    pub fn kept_for(keep_for: Duration) -> Self {
+    pub(crate) fn kept_for(keep_for: Duration) -> Self {
         Self {
             remembered: Mutex::new(Vec::new()),
             keep_for,

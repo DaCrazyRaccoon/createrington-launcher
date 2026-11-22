@@ -7,9 +7,6 @@ publish.workspace = true
 [lints]
 workspace = true
 
-[features]
-bindings = ["dep:ts-rs", "launcher-game/bindings", "launcher-install/bindings"]
-
 [dependencies]
 image = { workspace = true, features = ["gif", "ico", "jpeg", "png", "webp"] }
 launcher-core = { path = "../core", features = ["http"] }
@@ -20,7 +17,6 @@ reqwest.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "rt"] }
-ts-rs = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = ["Win32_System_Com", "Win32_UI_Shell"] }

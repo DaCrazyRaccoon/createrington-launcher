@@ -30,7 +30,7 @@ pub enum Choice<T> {
 
 impl<T> Choice<T> {
     /// The instance's own value, `None` when it takes the launcher's.
-    pub fn own(self) -> Option<T> {
+    pub(crate) fn own(self) -> Option<T> {
         match self {
             Self::Launcher => None,
             Self::Custom { value } => Some(value),

@@ -3,13 +3,11 @@ use serde::{Deserialize, Serialize};
 use super::{CONTENT_PROJECTS_MAX, CONTENT_TIMEOUT, PROJECTS_PATH};
 use crate::{client::ApiClient, error::ApiError, pack::Project};
 
-/// The projects the app found by ID. An ID it does not know, or that is not a mod, a resource pack, a shader or a modpack, comes back in `unknown_project_ids`.
+/// The projects the app found by ID. An ID it does not know, or that is not a mod, a resource pack, a shader or a modpack, is left out.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContentProjects {
     pub projects: Vec<Project>,
-    #[serde(default)]
-    pub unknown_project_ids: Vec<String>,
 }
 
 /// Where a project links to beside its page, as CurseForge lists them. Each is `None` when the project names none.
@@ -76,7 +74,6 @@ impl ApiClient {
                 .post_as(PROJECTS_PATH, access_token, &body, CONTENT_TIMEOUT)
                 .await?;
             found.projects.extend(part.projects);
-            found.unknown_project_ids.extend(part.unknown_project_ids);
         }
         Ok(found)
     }

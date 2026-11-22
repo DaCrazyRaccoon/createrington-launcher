@@ -26,8 +26,6 @@ pub enum GameError {
     /// The pre-launch command failed, so the game was not started, or the wrapper could not start it.
     #[error(transparent)]
     Hook(#[from] HookFailure),
-    #[error("Your sign-in has expired. Sign in again to play.")]
-    SignedOut,
     #[error(transparent)]
     Install(#[from] InstallError),
     #[error("Could not prepare the game folder. Check that the disk is not full.")]
@@ -130,12 +128,11 @@ pub enum GameFailureKind {
 }
 
 impl GameError {
-    pub fn kind(&self) -> GameFailureKind {
+    pub(crate) fn kind(&self) -> GameFailureKind {
         match self {
             Self::AlreadyRunning => GameFailureKind::AlreadyRunning,
             Self::Settings(error) => error.kind(),
             Self::Hook(_) => GameFailureKind::Hook,
-            Self::SignedOut => GameFailureKind::SignedOut,
             Self::Install(error) => GameFailureKind::Install(error.kind()),
             Self::Folder(_) => GameFailureKind::Folder,
             Self::Start(_) => GameFailureKind::Start,
@@ -148,7 +145,7 @@ impl GameError {
 }
 
 impl SettingsError {
-    pub fn kind(&self) -> GameFailureKind {
+    pub(crate) fn kind(&self) -> GameFailureKind {
         match self {
             Self::JavaRefused(_) | Self::JavaUnusable(_) => GameFailureKind::Java,
             Self::Flag(_) => GameFailureKind::Flag,

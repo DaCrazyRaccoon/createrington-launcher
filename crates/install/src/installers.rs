@@ -167,7 +167,7 @@ impl Installers {
     }
 
     /// What a modpack has to run on for this launcher to install it: NeoForge, Forge, Fabric or Quilt, on a version among `minecraft_versions`.
-    pub async fn pack_fit(&self) -> Result<PackFit, InstallError> {
+    pub(crate) async fn pack_fit(&self) -> Result<PackFit, InstallError> {
         self.shared.pack_fit().await
     }
 
@@ -191,7 +191,7 @@ impl Installers {
     }
 
     /// Whether a repair of any instance is on. It rewrites what the game runs on, so no game starts meanwhile.
-    pub fn is_repairing(&self) -> bool {
+    pub(crate) fn is_repairing(&self) -> bool {
         let installers: Vec<Arc<Installer>> = self.installers().values().cloned().collect();
         installers.iter().any(|installer| installer.is_repairing())
     }

@@ -77,22 +77,22 @@ impl<'a> Modpack<'a> {
         Ok(outcome)
     }
 
-    /// Checks every installed file against its hash and installs again whatever is damaged. The files the pack ships next to its mods go back to the pack's version, except the ones that belong to the player.
-    pub async fn repair(
+    #[cfg(test)]
+    pub(crate) async fn repair(
         self,
         source: &(impl PackSource + AppContent),
     ) -> Result<InstallOutcome, InstallError> {
         self.repair_when(source, || Ok(())).await
     }
 
-    /// Repairs as `repair` does, once `allowed` lets it. `allowed` is asked after the repair counts in `Installers::repairing`, so a game that asks `Installers::game_allowed` before it starts cannot start next to this repair.
+    /// Checks every installed file against its hash and installs again whatever is damaged, once `allowed` lets it. The files the pack ships next to its mods go back to the pack's version, except the ones that belong to the player. `allowed` is asked after the repair counts in `Installers::repairing`, so a game that asks `Installers::game_allowed` before it starts cannot start next to this repair.
     pub async fn repair_when(
         self,
         source: &(impl PackSource + AppContent),
         allowed: impl FnOnce() -> Result<(), InstallError>,
     ) -> Result<InstallOutcome, InstallError> {
         let (running, progress) = self.installer.begin(Stop::Possible)?;
-        self.installer.mark_repair(true);
+        self.installer.mark_repair();
         if let Err(refused) = allowed() {
             self.installer.end(running);
             return Err(refused);
@@ -105,7 +105,7 @@ impl<'a> Modpack<'a> {
     }
 
     /// Deletes the game folder of the modpack with everything in it: the pack's files and the player's own worlds, settings and screenshots. What the game runs on stays in the shared folder. Cannot be cancelled.
-    pub async fn remove(self) -> Result<(), InstallError> {
+    pub(crate) async fn remove(self) -> Result<(), InstallError> {
         let (running, _progress) = self.installer.begin(Stop::TooLate)?;
         self.installer.update_step(Some(Step::Remove));
         let result = pack::remove(self.installer.instance.folder()).await;

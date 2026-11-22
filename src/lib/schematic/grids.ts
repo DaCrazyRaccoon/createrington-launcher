@@ -38,7 +38,6 @@ export interface Grid {
   cells: number[];
   appear: Float32Array | null;
   keyOf: (x: number, y: number, z: number) => number;
-  inside: (x: number, y: number, z: number) => boolean;
   paletteAt: (x: number, y: number, z: number) => number;
   opaqueAt: OpaqueAt;
   wetAt: OpaqueAt;
@@ -114,7 +113,6 @@ export function layOut(
     cells,
     appear: null,
     keyOf,
-    inside,
     paletteAt: (x, y, z) =>
       inside(x, y, z) ? paletteGrid[keyOf(x, y, z)] : EMPTY,
     opaqueAt: (x, y, z) => inside(x, y, z) && opaqueGrid[keyOf(x, y, z)] === 1,

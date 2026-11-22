@@ -223,7 +223,6 @@ export function LibraryPage({
               title={SHELF_TITLES[id]}
               items={items[id]}
               view={view}
-              failure={null}
             />
           ))}
           {loaded && shelves.length === 0 && (

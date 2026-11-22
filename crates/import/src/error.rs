@@ -23,7 +23,6 @@ pub enum ImportError {
 
 /// What an `ImportError` is to the window, which branches on it: its own reasons, or the kind of the install trouble underneath.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum ImportFailureKind {
     Unreadable,
@@ -33,7 +32,7 @@ pub enum ImportFailureKind {
 }
 
 impl ImportError {
-    pub fn kind(&self) -> ImportFailureKind {
+    pub(crate) fn kind(&self) -> ImportFailureKind {
         match self {
             Self::Unreadable { .. } => ImportFailureKind::Unreadable,
             Self::Gone => ImportFailureKind::Gone,
@@ -44,7 +43,6 @@ impl ImportError {
 
 /// What the UI receives when listing or importing fails. Carries no path.
 #[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct ImportFailure {
     pub kind: ImportFailureKind,
     pub message: String,

@@ -22,7 +22,7 @@ mod search;
 mod versions;
 
 /// Modrinth's public API.
-pub const MODRINTH_API: &str = "https://api.modrinth.com/v2";
+pub(crate) const MODRINTH_API: &str = "https://api.modrinth.com/v2";
 const SITE: &str = "https://modrinth.com";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const SEARCH_MAX_LIMIT: u32 = 100;

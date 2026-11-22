@@ -725,7 +725,7 @@ impl Auth {
         Ok(self.active_profile().await)
     }
 
-    pub async fn profile(&self) -> Option<Profile> {
+    pub(crate) async fn profile(&self) -> Option<Profile> {
         self.session
             .read()
             .await
@@ -734,7 +734,7 @@ impl Auth {
     }
 
     /// The Minecraft access token for launching the game, while it is still valid.
-    pub async fn access_token(&self) -> Option<String> {
+    pub(crate) async fn access_token(&self) -> Option<String> {
         self.session
             .read()
             .await
