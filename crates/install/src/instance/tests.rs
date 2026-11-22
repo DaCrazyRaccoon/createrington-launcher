@@ -586,7 +586,6 @@ async fn a_copied_folder_is_an_instance_of_its_own() {
     assert_eq!(instances.find(&listed[1].id).await.unwrap(), listed[1]);
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 #[tokio::test]
 async fn a_copy_whose_name_comes_first_does_not_take_the_place_of_the_original() {
     let root = Scratch::new("instance-copy-first");
