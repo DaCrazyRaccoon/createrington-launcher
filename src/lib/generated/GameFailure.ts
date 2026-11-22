@@ -3,7 +3,7 @@ import type { GameFailureKind } from "./GameFailureKind";
 import type { HookFailure } from "./HookFailure";
 
 /**
- * What the UI receives when the game cannot be started. Carries no token and no path.
+ * What the UI receives when the game cannot be started, a setting is refused or a log is not shared. Carries no token and no path.
  */
 export type GameFailure = {
   kind: GameFailureKind;
