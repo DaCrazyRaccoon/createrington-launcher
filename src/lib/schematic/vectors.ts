@@ -12,6 +12,8 @@ export interface Bounds {
   high: Vec3;
 }
 
+export const WHOLE_BLOCK: Box = { min: [0, 0, 0], max: [1, 1, 1] };
+
 export function transformed(point: Vec3, by: mat4): Vec3 {
   const moved = vec3.transformMat4(vec3.create(), point, by);
   return [moved[0], moved[1], moved[2]];

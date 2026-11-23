@@ -4,7 +4,7 @@ import type { Resources } from "deepslate/render";
 import type { SchematicView } from "../schematics";
 import { copycatBoxes, isCopycat } from "./copycats";
 import { variantTransform } from "./parts";
-import { transformed, type Box, type Vec3 } from "./vectors";
+import { transformed, WHOLE_BLOCK, type Box, type Vec3 } from "./vectors";
 
 interface ModelElements {
   elements?: { from: number[]; to: number[] }[];
@@ -12,7 +12,6 @@ interface ModelElements {
 
 const NO_COLLISION =
   /(^|_)(grass|fern|torch|rail|sign|banner|button|lever|pressure_plate|wire|tripwire|hook|vine|vines|kelp|seagrass|water|lava|bush|lily_pad|roots|sprouts|fungus|mushroom|wart|leaf_litter|cobweb|ladder|scaffolding|tulip|orchid|dandelion|poppy|bluet|allium|lilac|peony|cornflower|daisy|lily_of_the_valley|torchflower|pitcher_plant|sunflower|bamboo|sugar_cane|wheat|carrots|potatoes|beetroots|cocoa|stem|flower|pickle|fire|portal|light|structure_void|barrier|air)$/;
-export const WHOLE_BLOCK: Box = { min: [0, 0, 0], max: [1, 1, 1] };
 
 function insideBlock({ min, max }: Box): Box | null {
   const low = min.map((value) => Math.max(0, value)) as Box["min"];
