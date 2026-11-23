@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Switch } from "@createrington/ui";
 import {
   Check,
@@ -9,6 +9,7 @@ import {
   RotateCcw,
   Share2,
 } from "lucide-react";
+import { useCopied } from "@/hooks/use-copied";
 import { openLogFolder } from "@/lib/logs";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { showFailure, showSaved } from "@/lib/toasts";
@@ -32,34 +33,25 @@ import {
 
 const ROWS = SETTINGS.troubleshooting;
 
-const COPIED_FOR_MS = 2000;
-
 interface TroubleshootingRowsProps {
   form: SettingsForm;
   busy: boolean;
 }
 
 function CopyDiagnosticsButton() {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const { copied, flash } = useCopied();
 
   function copy() {
     getDiagnostics()
       .then((text) => navigator.clipboard.writeText(text))
-      .then(() => {
-        setCopied(true);
-        clearTimeout(timer.current);
-        timer.current = setTimeout(() => setCopied(false), COPIED_FOR_MS);
-      })
+      .then(() => flash())
       .catch(showFailure);
   }
 
   return (
     <SettingAction onClick={copy}>
-      {copied ? <Check /> : <Copy />}
-      {copied ? "Copied" : "Copy"}
+      {copied === null ? <Copy /> : <Check />}
+      {copied === null ? "Copy" : "Copied"}
     </SettingAction>
   );
 }

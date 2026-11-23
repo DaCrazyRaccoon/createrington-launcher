@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button, cn } from "@createrington/ui";
 import {
   Check,
@@ -8,6 +8,7 @@ import {
   FolderOpen,
   Trash2,
 } from "lucide-react";
+import { useCopied } from "@/hooks/use-copied";
 import type { ScreenshotRow } from "@/lib/screenshots";
 import { CloseButton } from "@/components/ui/close-button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -26,7 +27,6 @@ interface ScreenshotViewerProps {
   onReveal: () => void;
 }
 
-const COPIED_MS = 1500;
 const STEP_BUTTON = "w-12 [&_svg]:size-7";
 
 export function ScreenshotViewer({
@@ -40,18 +40,12 @@ export function ScreenshotViewer({
   onDelete,
   onReveal,
 }: ScreenshotViewerProps) {
-  const [copiedOf, setCopiedOf] = useState<string | null>(null);
+  const { copied: copiedOf, flash } = useCopied();
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const hasPrevious = position > 1;
   const hasNext = position < count;
   const copied = copiedOf === screenshot.name;
-
-  useEffect(() => {
-    if (copiedOf === null) return;
-    const timer = setTimeout(() => setCopiedOf(null), COPIED_MS);
-    return () => clearTimeout(timer);
-  }, [copiedOf]);
 
   async function copy() {
     if (busy) return;
@@ -59,7 +53,7 @@ export function ScreenshotViewer({
     setBusy(true);
     const done = await onCopy();
     setBusy(false);
-    if (done) setCopiedOf(name);
+    if (done) flash(name);
   }
 
   async function remove() {
