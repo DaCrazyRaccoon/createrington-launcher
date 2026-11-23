@@ -11,6 +11,7 @@ import type { LogShare } from "@/hooks/use-log-share";
 import type { MainAction } from "@/hooks/use-main-action";
 import { openInstanceFolder } from "@/lib/instances";
 import type { Modpack } from "@/lib/modpack";
+import { GAME_SETTINGS } from "@/lib/gameSettings";
 import { showFailure } from "@/lib/toasts";
 import { LogShareResult } from "@/components/log-share-result";
 import { SaveBar } from "@/components/save-bar";
@@ -34,6 +35,7 @@ interface OptionsPageProps {
   gameElsewhere: boolean;
 }
 
+const MEMORY = GAME_SETTINGS.memory.name;
 const PLAYING_HINT = "Another instance is being played";
 const UNREAD = "The options of this instance could not be read.";
 
@@ -89,14 +91,14 @@ export function OptionsPage({
           {stored && values && (
             <SettingsSection title="Game">
               <OverrideRow
-                name="Memory allocation"
+                name={MEMORY}
                 hint="How much memory Minecraft may use in this instance"
                 own={values.memoryOwn}
                 disabled={action.playing}
                 onChoose={(own) => form.choose("memory", own)}
               >
                 <MemorySlider
-                  label="Memory allocation"
+                  label={MEMORY}
                   memoryMb={values.memoryOwn ? values.customMb : launcherMb}
                   range={stored.memory}
                   disabled={!values.memoryOwn || action.playing}

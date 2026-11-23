@@ -10,21 +10,25 @@ import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
 import { TypedRow } from "@/pages/modpack/options/components/TypedRow";
 import { problemOf } from "@/lib/draft";
 import { isJvmDefault } from "@/lib/gameForm";
-import { javaName, type JvmSettings } from "@/lib/jvm";
+import {
+  ENVIRONMENT_EXAMPLE,
+  FLAGS_EXAMPLE,
+  javaName,
+  LAUNCHER_JAVA,
+  type JvmSettings,
+} from "@/lib/jvm";
+import { GAME_SETTINGS } from "@/lib/gameSettings";
 import { knownJavas, optionsWith } from "@/lib/javaOptions";
 import { Select } from "@/components/ui/select";
 import { JavaSelect } from "@/components/java-select";
 import { SettingAction, SettingRow } from "@/components/ui/setting-rows";
 
+const ROWS = GAME_SETTINGS;
 const LAUNCHER = "launcher";
 const JAVA_HINT = "The Java that starts the game";
-const LAUNCHER_JAVA = "Launcher's Java";
 const NOT_INSTALLED = "Installed with the modpack";
 const FLAGS_HINT = "Added after the launcher's own flags";
-const FLAGS_EXAMPLE =
-  "-XX:+UseStringDeduplication -Dfml.earlyWindowControl=false";
 const ENVIRONMENT_HINT = "NAME=value pairs the game starts with";
-const ENVIRONMENT_EXAMPLE = "MESA_GL_VERSION_OVERRIDE=4.5";
 
 interface JvmRowsProps {
   settings: JvmSettings;
@@ -55,7 +59,7 @@ function JavaRow({ settings, form, disabled }: JvmRowsProps) {
 
   return (
     <OverrideRow
-      name="Java runtime"
+      name={ROWS.java.name}
       hint={problem ?? JAVA_HINT}
       problem={problem !== null}
       own={own}
@@ -64,7 +68,7 @@ function JavaRow({ settings, form, disabled }: JvmRowsProps) {
     >
       {own ? (
         <JavaSelect
-          label="Java runtime"
+          label={ROWS.java.name}
           options={options}
           chosen={chosen}
           disabled={disabled}
@@ -76,7 +80,7 @@ function JavaRow({ settings, form, disabled }: JvmRowsProps) {
         <Select value={LAUNCHER} disabled>
           <SelectTrigger
             size="sm"
-            aria-label="Java runtime"
+            aria-label={ROWS.java.name}
             className="w-75 max-w-full"
           >
             <SelectValue />
@@ -97,7 +101,7 @@ export function JvmRows({ settings, form, disabled }: JvmRowsProps) {
     <>
       <JavaRow settings={settings} form={form} disabled={disabled} />
       <TypedRow
-        name="Java arguments"
+        name={ROWS.flags.name}
         hint={FLAGS_HINT}
         example={FLAGS_EXAMPLE}
         launcherValue={settings.launcherFlags}
@@ -106,7 +110,7 @@ export function JvmRows({ settings, form, disabled }: JvmRowsProps) {
         disabled={disabled}
       />
       <TypedRow
-        name="Environment variables"
+        name={ROWS.environment.name}
         hint={ENVIRONMENT_HINT}
         example={ENVIRONMENT_EXAMPLE}
         launcherValue={settings.launcherEnvironment}

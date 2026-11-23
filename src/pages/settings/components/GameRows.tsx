@@ -6,7 +6,13 @@ import { TypedRow } from "@/pages/settings/components/TypedRow";
 import { WindowRows } from "@/pages/settings/components/WindowRows";
 import { problemOf } from "@/lib/draft";
 import { isJvmDefault, NO_JVM_EXTRAS } from "@/lib/gameForm";
-import { javaName, type PickedJava } from "@/lib/jvm";
+import {
+  ENVIRONMENT_EXAMPLE,
+  FLAGS_EXAMPLE,
+  javaName,
+  LAUNCHER_JAVA,
+  type PickedJava,
+} from "@/lib/jvm";
 import { gigabytes } from "@/lib/memory";
 import { ownersOf, typedText, type Overrides } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
@@ -20,10 +26,6 @@ import {
 } from "@/components/ui/setting-rows";
 
 const ROWS = SETTINGS.game;
-const LAUNCHER_JAVA = "Launcher's Java";
-const FLAGS_EXAMPLE =
-  "-XX:+UseStringDeduplication -Dfml.earlyWindowControl=false";
-const ENVIRONMENT_EXAMPLE = "MESA_GL_VERSION_OVERRIDE=4.5";
 
 function pickedName({ path, java }: PickedJava): string {
   return java ? javaName(java) : path;

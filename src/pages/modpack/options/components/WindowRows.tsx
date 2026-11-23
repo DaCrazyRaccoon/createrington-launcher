@@ -9,11 +9,11 @@ import {
   sizeHintOf,
   type GameWindowSettings,
 } from "@/lib/gameWindow";
+import { GAME_SETTINGS } from "@/lib/gameSettings";
 import { useRevealFocus } from "@/hooks/use-reveal-focus";
 import { WindowSizeFields } from "@/components/window-size-fields";
 
-const SIZE_NAME = "Window size";
-const FULLSCREEN_NAME = "Fullscreen";
+const ROWS = GAME_SETTINGS;
 
 interface WindowRowsProps {
   settings: GameWindowSettings;
@@ -35,7 +35,7 @@ function SizeRow({ settings, form, disabled }: WindowRowsProps) {
 
   return (
     <OverrideRow
-      name={SIZE_NAME}
+      name={ROWS.windowSize.name}
       hint={problem ?? sizeHintOf(fullscreen)}
       problem={problem !== null}
       own={own}
@@ -77,8 +77,8 @@ export function WindowRows(props: WindowRowsProps) {
     <>
       <SizeRow {...props} />
       <OverrideRow
-        name={FULLSCREEN_NAME}
-        hint="Start the game in fullscreen"
+        name={ROWS.fullscreen.name}
+        hint={ROWS.fullscreen.hint}
         own={own}
         disabled={disabled}
         onChoose={(next) => form.choose("fullscreen", next)}
@@ -91,7 +91,7 @@ export function WindowRows(props: WindowRowsProps) {
           }
           disabled={disabled || !own}
           className="disabled:cursor-default"
-          aria-label={FULLSCREEN_NAME}
+          aria-label={ROWS.fullscreen.name}
           onCheckedChange={(on) => draft.change({ fullscreen: on })}
         />
       </OverrideRow>
