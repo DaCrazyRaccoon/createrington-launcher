@@ -150,14 +150,18 @@ export function TroubleshootingRows({ form, busy }: TroubleshootingRowsProps) {
             <SaveDiagnosticsButton />
           </div>
         </SettingRow>
-        <SettingRow setting={ROWS.verboseLogging}>
-          <Switch
-            checked={form.draft.values?.verboseLogging ?? false}
-            disabled={!form.draft.values}
-            aria-label={ROWS.verboseLogging.name}
-            onCheckedChange={(on) => form.draft.change({ verboseLogging: on })}
-          />
-        </SettingRow>
+        {!form.failed && (
+          <SettingRow setting={ROWS.verboseLogging}>
+            <Switch
+              checked={form.draft.values?.verboseLogging ?? false}
+              disabled={!form.draft.values}
+              aria-label={ROWS.verboseLogging.name}
+              onCheckedChange={(on) =>
+                form.draft.change({ verboseLogging: on })
+              }
+            />
+          </SettingRow>
+        )}
         <SettingRow setting={ROWS.launcherLog}>
           <SettingAction
             disabled={share.state.status === "sharing"}
@@ -180,16 +184,18 @@ export function TroubleshootingRows({ form, busy }: TroubleshootingRowsProps) {
             Reinstall
           </BusyButton>
         </SettingRow>
-        <SettingRow setting={ROWS.reset}>
-          <SettingAction
-            tone="destructive"
-            disabled={resetting || !form.stored}
-            onClick={() => setConfirmingReset(true)}
-          >
-            <RotateCcw />
-            Reset
-          </SettingAction>
-        </SettingRow>
+        {!form.failed && (
+          <SettingRow setting={ROWS.reset}>
+            <SettingAction
+              tone="destructive"
+              disabled={resetting || !form.stored}
+              onClick={() => setConfirmingReset(true)}
+            >
+              <RotateCcw />
+              Reset
+            </SettingAction>
+          </SettingRow>
+        )}
       </SettingsSection>
       <AlertDialog open={confirmingReset} onOpenChange={setConfirmingReset}>
         <AlertDialogContent>

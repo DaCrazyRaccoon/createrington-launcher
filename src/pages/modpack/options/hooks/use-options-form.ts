@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useLatest } from "@/hooks/use-latest";
+import { useLoaded } from "@/hooks/use-loaded";
 import { isFailure } from "@/lib/failure";
 import type { GameFailure } from "@/lib/game";
 import {
@@ -68,7 +69,10 @@ export type OverrideRow =
 
 export interface OptionsForm {
   stored: InstanceOptions | null;
+  failed: boolean;
+  error: unknown;
   draft: Draft<OptionsValues>;
+  retry: () => void;
   choose: (row: OverrideRow, own: boolean) => void;
   reset: () => void;
   turnFlagsOff: () => void;
@@ -205,32 +209,19 @@ export function useOptionsForm(
   removals: number,
   launcher: LauncherValues | null,
 ): OptionsForm {
-  const [stored, setStored] = useState<InstanceOptions | null>(null);
-  const [shown, setShown] = useState(instance);
-  const request = useRef(0);
+  const shown = useLatest(instance);
   const launcherMb = launcher?.memory.launcherMb ?? null;
   const launcherKey = launcher ? launcherKeyOf(launcher) : null;
-
-  if (instance !== shown) {
-    setShown(instance);
-    setStored(null);
-  }
-
-  useEffect(() => {
-    const current = ++request.current;
-    getOptions(instance)
-      .then((loaded) => {
-        if (current === request.current) setStored(loaded);
-      })
-      .catch(() => {
-        if (current === request.current) setStored(null);
-      });
-  }, [instance, removals, launcherKey]);
+  const options = useLoaded(() => getOptions(instance), {
+    key: instance,
+    reloadOn: [removals, launcherKey],
+  });
+  const stored = options.failed ? null : options.value;
 
   function save(change: OptionsChange): Promise<void> {
-    const current = request.current;
-    return saveOptions(instance, change).then((answer) => {
-      if (current === request.current) setStored(answer);
+    const of = instance;
+    return saveOptions(of, change).then((answer) => {
+      if (shown.current === of) options.change(() => answer);
     });
   }
 
@@ -255,7 +246,10 @@ export function useOptionsForm(
 
   return {
     stored,
+    failed: options.failed,
+    error: options.error,
     draft,
+    retry: options.retry,
     choose(row, own) {
       const [ownField, ...valueFields] = ROWS[row];
       const dropped = Object.fromEntries(

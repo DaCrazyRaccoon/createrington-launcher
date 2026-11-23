@@ -13,7 +13,7 @@ import {
   type ContentUpdateRow,
   type RemovePlan,
 } from "@/lib/contents";
-import { isFailure } from "@/lib/failure";
+import { failureText, hasKind } from "@/lib/failure";
 import type { Contents } from "@/pages/modpack/contents/hooks/use-contents";
 import { usePendingRows } from "@/pages/modpack/contents/hooks/use-pending-rows";
 
@@ -86,7 +86,7 @@ export function useContentActions(
   }
 
   const fail = useCallback((error: unknown) => {
-    setFailure(isFailure(error) ? error.message : UNKNOWN_FAILURE);
+    setFailure(failureText(error, UNKNOWN_FAILURE));
   }, []);
 
   const track = useCallback(
@@ -132,7 +132,7 @@ export function useContentActions(
       };
       const refuse = (cause: unknown) => {
         turn.drop();
-        if (isFailure(cause) && cause.kind === "cancelled") return;
+        if (hasKind(cause, "cancelled")) return;
         fail(cause);
       };
       const download = () => {
@@ -150,7 +150,7 @@ export function useContentActions(
           })
           .catch((refusal: unknown) => {
             if (!isShown()) return;
-            if (!isFailure(refusal) || refusal.kind !== "content-manual") {
+            if (!hasKind(refusal, "content-manual")) {
               refuse(refusal);
               return;
             }

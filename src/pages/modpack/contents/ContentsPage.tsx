@@ -1,8 +1,8 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, Tabs } from "@createrington/ui";
 import { FileUp, Plus } from "lucide-react";
 import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
-import type { ContentUpdatesByPath } from "@/pages/modpack/contents/hooks/use-content-updates";
+import type { ContentUpdates } from "@/pages/modpack/contents/hooks/use-content-updates";
 import type { Contents } from "@/pages/modpack/contents/hooks/use-contents";
 import type { MainAction } from "@/hooks/use-main-action";
 import {
@@ -14,6 +14,8 @@ import {
   type ContentRow,
   type PackFolder,
 } from "@/lib/contents";
+import { isCutOff } from "@/lib/cutOff";
+import { failureText } from "@/lib/failure";
 import type { ContentPreferences } from "@/lib/settings";
 import {
   AddContentDialog,
@@ -25,6 +27,7 @@ import { ContentTable } from "@/pages/modpack/contents/components/ContentTable";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { DeleteContentDialog } from "@/pages/modpack/contents/components/DeleteContentDialog";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
+import { Hint } from "@/components/ui/hint";
 import { PagePanel } from "@/components/ui/page-panel";
 import { SearchField } from "@/components/ui/search-field";
 import { Count } from "@/components/ui/count";
@@ -36,7 +39,7 @@ import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 interface ContentsPageProps {
   instance: string;
   contents: Contents;
-  updates: ContentUpdatesByPath;
+  updates: ContentUpdates;
   actions: ContentActions;
   action: Pick<MainAction, "contentLocked" | "joinContent">;
   managed: boolean;
@@ -55,11 +58,44 @@ const TABS: { id: Kind; label: string }[] = [
 ];
 
 const ROW_WINDOW = { rowHeight: 57, headerHeight: 40, overscan: 8 };
+const STALE = "The list could not be refreshed and shows what it held before.";
+const UNCHECKED = "The updates could not be checked.";
 
 const TABS_SLOT =
   "order-2 h-10 basis-full justify-start @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
 const TOOLS_SLOT =
   "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[830px]:order-none @min-[830px]:ml-0 @min-[830px]:flex-none";
+
+function ListNotice({
+  onRetry,
+  children,
+}: {
+  onRetry: () => void;
+  children: string;
+}) {
+  const text = useRef<HTMLSpanElement>(null);
+
+  return (
+    <div
+      role="status"
+      className="border-border text-muted-foreground flex shrink-0 items-center justify-between gap-4 border-b px-6 py-2 text-[13px]"
+    >
+      <Hint text={children} side="bottom" when={() => isCutOff(text.current)}>
+        <span ref={text} className="min-w-0 truncate">
+          {children}
+        </span>
+      </Hint>
+      <Button
+        variant="outline"
+        size="sm"
+        className="shrink-0"
+        onClick={onRetry}
+      >
+        Try again
+      </Button>
+    </div>
+  );
+}
 
 export function ContentsPage({
   instance,
@@ -202,19 +238,19 @@ export function ContentsPage({
             )
           }
         >
-          {contents.stale && (
-            <div className="border-border text-muted-foreground flex shrink-0 items-center justify-between gap-4 border-b px-6 py-2 text-[13px]">
-              <span>
-                The list could not be refreshed and shows what it held before.
-              </span>
-              <Button variant="outline" size="sm" onClick={contents.retry}>
-                Try again
-              </Button>
-            </div>
+          {contents.stale ? (
+            <ListNotice onRetry={contents.retry}>{STALE}</ListNotice>
+          ) : (
+            updates.failed &&
+            !contents.failed && (
+              <ListNotice onRetry={updates.retry}>
+                {`${UNCHECKED} ${failureText(updates.error, "")}`.trim()}
+              </ListNotice>
+            )
           )}
           <DataTableScroller ref={setScroller}>
             {contents.failed ? (
-              <ErrorState onRetry={contents.retry}>
+              <ErrorState error={contents.error} onRetry={contents.retry}>
                 The contents could not be read.
               </ErrorState>
             ) : !contents.loading && contents.items.length === 0 ? (
@@ -227,7 +263,7 @@ export function ContentsPage({
                 loading={contents.loading}
                 windowed={{ scroller, ...ROW_WINDOW }}
                 rowKeyOf={rowKeyOf}
-                updates={updates}
+                updates={updates.byPath}
                 actions={actions}
                 blocked={blocked}
                 managed={managed}

@@ -139,6 +139,11 @@ const OVERRIDES: Overrides = {
   backupsKept: own(3),
 };
 
+const UNREADABLE = {
+  kind: "settings-unreadable",
+  message: "Could not read the stored settings.",
+};
+
 function Settings({
   section = "notifications",
 }: {
@@ -289,4 +294,52 @@ describe("SettingsDialog", () => {
       expect(shown).toEqual(values);
     },
   );
+
+  test("says in the words Rust gave that the settings could not be read, and reads them again", async () => {
+    const { user, backend } = renderWith(<Settings />, {
+      launcher_settings_get: fails(UNREADABLE),
+      curseforge_key_status: "none",
+      launcher_overrides_get: NO_OVERRIDES,
+    });
+
+    const problem = await screen.findByRole("alert");
+    expect(problem.textContent).toContain(UNREADABLE.message);
+    expect(screen.queryByRole("switch")).toBeNull();
+
+    backend.answer("launcher_settings_get", STORED);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(
+      await screen.findByRole("switch", { name: "Finished installs" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("a section that also works without the settings keeps only those rows under the problem", async () => {
+    renderWith(<Settings section="troubleshooting" />, {
+      launcher_settings_get: fails(UNREADABLE),
+      curseforge_key_status: "none",
+      launcher_overrides_get: NO_OVERRIDES,
+    });
+
+    const problem = await screen.findByRole("alert");
+    expect(problem.textContent).toContain(UNREADABLE.message);
+    expect(screen.getByText("Log folder")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reinstall" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  test("a section whose rows all need the settings shows only the problem", async () => {
+    renderWith(<Settings section="integrations" />, {
+      launcher_settings_get: fails(UNREADABLE),
+      curseforge_key_status: "none",
+      launcher_overrides_get: NO_OVERRIDES,
+    });
+
+    const problem = await screen.findByRole("alert");
+    expect(problem.textContent).toContain(UNREADABLE.message);
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByText("Turn on Rich Presence first")).toBeNull();
+  });
 });

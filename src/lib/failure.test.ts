@@ -1,7 +1,38 @@
 import { describe, expect, test } from "vitest";
-import { retryAtOf, retryLabel } from "./failure";
+import { failureText, hasKind, retryAtOf, retryLabel } from "./failure";
 
 const NOW = 1_700_000_000_000;
+
+describe("failureText", () => {
+  test("a failure from Rust is told in its own words", () => {
+    const refused = { kind: "disk-full", message: "The disk is full." };
+    expect(failureText(refused, "Not saved.")).toBe("The disk is full.");
+  });
+
+  test("anything else is told in the caller's words", () => {
+    expect(failureText(new Error("boom"), "Not saved.")).toBe("Not saved.");
+    expect(failureText("boom", "Not saved.")).toBe("Not saved.");
+    expect(failureText({ kind: "disk" }, "Not saved.")).toBe("Not saved.");
+    expect(failureText(null, "Not saved.")).toBe("Not saved.");
+    expect(failureText(undefined, "Not saved.")).toBe("Not saved.");
+  });
+});
+
+describe("hasKind", () => {
+  test("a failure of the kind asked for has it", () => {
+    expect(hasKind({ kind: "cancelled", message: "x" }, "cancelled")).toBe(
+      true,
+    );
+  });
+
+  test("a failure of another kind and anything else does not", () => {
+    expect(hasKind({ kind: "network", message: "x" }, "cancelled")).toBe(false);
+    expect(hasKind({ kind: "cancelled" }, "cancelled")).toBe(false);
+    expect(hasKind(new Error("cancelled"), "cancelled")).toBe(false);
+    expect(hasKind("cancelled", "cancelled")).toBe(false);
+    expect(hasKind(null, "cancelled")).toBe(false);
+  });
+});
 
 describe("retryAtOf", () => {
   test("a failure that names a wait is retried once it has passed", () => {

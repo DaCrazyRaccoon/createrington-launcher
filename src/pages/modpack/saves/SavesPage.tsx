@@ -236,7 +236,7 @@ export function SavesPage({
         <PagePanel label="Saves">
           <DataTableScroller ref={scroller}>
             {saves.failed ? (
-              <ErrorState onRetry={saves.retry}>
+              <ErrorState error={saves.error} onRetry={saves.retry}>
                 The worlds could not be read.
               </ErrorState>
             ) : loading ? (

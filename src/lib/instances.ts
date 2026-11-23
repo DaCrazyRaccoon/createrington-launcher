@@ -1,4 +1,4 @@
-import { isFailure, type Failure } from "./failure";
+import { hasKind, type Failure } from "./failure";
 import type { Instance } from "./generated/Instance";
 import type { InstanceProject } from "./generated/InstanceProject";
 import type { Origin } from "./generated/Origin";
@@ -85,7 +85,7 @@ export function invokeFor<T>(
   args?: Record<string, unknown>,
 ): Promise<T> {
   return invoke<T>(command, { ...args, instance }).catch((error: unknown) => {
-    if (isFailure(error) && error.kind === "unknown-instance") {
+    if (hasKind(error, "unknown-instance")) {
       goneListeners.forEach((listener) => listener(instance));
     }
     throw error;

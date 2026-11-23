@@ -185,7 +185,11 @@ export function VersionsTable<Source>({
           {instead ? (
             <div className="flex justify-center px-4 py-8">{instead}</div>
           ) : list.failed ? (
-            <ErrorState retryAt={list.retryAt} onRetry={list.retry}>
+            <ErrorState
+              error={list.error}
+              retryAt={list.retryAt}
+              onRetry={list.retry}
+            >
               The versions could not be loaded.
             </ErrorState>
           ) : !list.loading && total === 0 ? (

@@ -164,7 +164,7 @@ export function ServersPage({ notice, onJoin }: ServersPageProps) {
         <PagePanel label="Servers">
           <DataTableScroller ref={scroller}>
             {servers.failed ? (
-              <ErrorState onRetry={servers.retry}>
+              <ErrorState error={servers.error} onRetry={servers.retry}>
                 The servers could not be read.
               </ErrorState>
             ) : loading ? (

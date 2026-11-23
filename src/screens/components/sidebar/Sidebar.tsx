@@ -67,7 +67,7 @@ export function Sidebar({
   const { modpack, action, library, session, hidden } = state;
   const { collapsed, toggle } = useSidebar();
   const instance = state.instance.id;
-  const contentUpdates = state.updates.size;
+  const contentUpdates = state.updates.byPath.size;
   const offer = offerOf(update);
   const updateFailure = failureOf(offer);
   const inLibrary = navigation.inLibrary;

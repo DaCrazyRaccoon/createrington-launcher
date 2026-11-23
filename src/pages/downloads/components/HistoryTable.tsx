@@ -160,7 +160,7 @@ export function HistoryTable({
       className={chosen > 0 ? "pb-18" : undefined}
     >
       {downloads.failed && history.length === 0 ? (
-        <ErrorState onRetry={downloads.retry}>
+        <ErrorState error={downloads.error} onRetry={downloads.retry}>
           The downloads could not be read.
         </ErrorState>
       ) : !downloads.loading && history.length === 0 ? (

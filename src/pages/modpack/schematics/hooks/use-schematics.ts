@@ -15,6 +15,7 @@ import { showFailure } from "@/lib/toasts";
 export interface Schematics {
   rows: SchematicRow[] | null;
   failed: boolean;
+  error: unknown;
   adding: boolean;
   retry: () => void;
   add: () => void;
@@ -40,6 +41,7 @@ export function useSchematics(
   return {
     rows: list.value,
     failed: list.failed,
+    error: list.error,
     adding,
     retry: list.retry,
     add() {

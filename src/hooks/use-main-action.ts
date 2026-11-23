@@ -53,6 +53,7 @@ import {
   type Refusal,
   type Retry,
 } from "@/lib/mainAction";
+import { showFailure } from "@/lib/toasts";
 
 export interface MainActionInput {
   instance: string;
@@ -342,7 +343,7 @@ export function useMainAction(input: MainActionInput): MainAction {
   function start(started: Start) {
     startedWith.current = started;
     if (refusal === "apply") {
-      openApplyPage().catch(() => undefined);
+      openApplyPage().catch(showFailure);
       return;
     }
     if (refusal === "banned") return;
@@ -446,7 +447,7 @@ export function useMainAction(input: MainActionInput): MainAction {
   }
 
   function cancel() {
-    cancelInstall(instance).catch(() => undefined);
+    cancelInstall(instance).catch(showFailure);
   }
 
   function joinContent() {

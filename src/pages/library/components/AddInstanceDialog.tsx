@@ -9,7 +9,7 @@ import type { Membership } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
 import { firstSite, type ContentPreferences } from "@/lib/settings";
 import { fileVersion, projectKey, type ContentFile } from "@/lib/contents";
-import { isFailure } from "@/lib/failure";
+import { failureText } from "@/lib/failure";
 import type { ImportStarted } from "@/lib/importing";
 import type { Instance } from "@/lib/instances";
 import {
@@ -139,7 +139,7 @@ function AddInstanceBody({
       .catch((error: unknown) =>
         setFailed({
           slug: pack.slug,
-          message: isFailure(error) ? error.message : INSTALL_FAILED,
+          message: failureText(error, INSTALL_FAILED),
         }),
       )
       .finally(() => setCreating(null));

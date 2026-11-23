@@ -37,6 +37,7 @@ const LIST: PackVersionList = {
   loading: false,
   loadingRows: 0,
   failed: false,
+  error: null,
   retryAt: null,
   goTo: () => undefined,
   retry: () => undefined,
@@ -131,5 +132,19 @@ describe("PackVersionsTab", () => {
     expect(
       screen.getByRole("button", { name: "Try again in 2 min" }),
     ).toBeTruthy();
+  });
+
+  test("tells a failed list in the words Rust gave", () => {
+    renderTab({
+      ...LIST,
+      files: [],
+      failed: true,
+      error: { kind: "rate-limited", message: "CurseForge is busy." },
+    });
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "CurseForge is busy.",
+    );
+    expect(screen.queryByText("The versions could not be loaded.")).toBeNull();
   });
 });

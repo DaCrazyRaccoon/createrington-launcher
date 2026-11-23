@@ -18,7 +18,7 @@ import {
   type ChangeKind,
 } from "@/lib/changelog";
 import { isCutOff } from "@/lib/cutOff";
-import { openLink } from "@/lib/links";
+import { openPage } from "@/lib/links";
 import type { PackChange, PackRelease } from "@/lib/releases";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { isWebLink } from "@/lib/webLink";
@@ -124,7 +124,7 @@ function ModRow({ change, kind }: { change: PackChange; kind: ChangeKind }) {
           <button
             type="button"
             className="keep-descenders block max-w-full cursor-pointer truncate text-left text-[13px] font-medium underline-offset-4 hover:underline"
-            onClick={() => openLink(url).catch(() => undefined)}
+            onClick={() => openPage(url)}
           >
             {change.name}
           </button>

@@ -1,6 +1,5 @@
 import type { AuthFailure } from "@/lib/auth";
-import { isFailure } from "@/lib/failure";
-import type { InstallFailure } from "@/lib/install";
+import { hasKind } from "@/lib/failure";
 import { getPackReleases, type PackRelease } from "@/lib/releases";
 import {
   useInstallRounds,
@@ -34,8 +33,7 @@ export function useReleases(
       pageSize: PAGE_SIZE,
       freshForMs: FRESH_FOR_MS,
       onFailure(error) {
-        if (!isFailure<InstallFailure>(error)) return;
-        if (error.kind === "signed-out") {
+        if (hasKind(error, "signed-out")) {
           onRefused({ kind: "session-expired", message: error.message });
         }
       },

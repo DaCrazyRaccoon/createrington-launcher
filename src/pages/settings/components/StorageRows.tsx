@@ -147,9 +147,11 @@ export function StorageRows({ form, open, busy }: StorageRowsProps) {
           </div>
         </SettingRow>
       </SettingsSection>
-      <SettingsSection>
-        <ParallelDownloadsRow form={form} />
-      </SettingsSection>
+      {!form.failed && (
+        <SettingsSection>
+          <ParallelDownloadsRow form={form} />
+        </SettingsSection>
+      )}
       <AlertDialog open={confirmingUnused} onOpenChange={setConfirmingUnused}>
         <AlertDialogContent>
           <AlertDialogHeader>

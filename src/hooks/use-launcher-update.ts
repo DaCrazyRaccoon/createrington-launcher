@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isFailure } from "@/lib/failure";
+import { failureText, hasKind } from "@/lib/failure";
 import { onUpdateRequired } from "@/lib/invoke";
 import { openPage } from "@/lib/links";
 import {
@@ -10,7 +10,6 @@ import {
   progressOf,
   updatesAtStart,
   type AvailableUpdate,
-  type ShellFailure,
   type UpdateStanding,
 } from "@/lib/update";
 
@@ -42,8 +41,7 @@ export function useLauncherUpdate(): LauncherUpdate {
         now && { ...now, state: { status: "installing", progress: null } },
     );
     installUpdate().catch((error: unknown) => {
-      if (isFailure<ShellFailure>(error) && error.kind === "update-running")
-        return;
+      if (hasKind(error, "update-running")) return;
       starting.current = false;
       setStartSettled(true);
       setAvailable(
@@ -52,7 +50,7 @@ export function useLauncherUpdate(): LauncherUpdate {
             ...now,
             state: {
               status: "failed",
-              error: isFailure(error) ? error.message : UNKNOWN_FAILURE,
+              error: failureText(error, UNKNOWN_FAILURE),
             },
           },
       );

@@ -11,7 +11,7 @@ import type { Modpack } from "@/lib/modpack";
 import type { ContentPreferences } from "@/lib/settings";
 import type { Library } from "@/pages/library/hooks/use-library";
 import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
-import type { ContentUpdatesByPath } from "@/pages/modpack/contents/hooks/use-content-updates";
+import type { ContentUpdates } from "@/pages/modpack/contents/hooks/use-content-updates";
 import type { Contents } from "@/pages/modpack/contents/hooks/use-contents";
 import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import type { Saves } from "@/pages/modpack/saves/hooks/use-saves";
@@ -34,7 +34,7 @@ export interface InstanceState {
   releases: Releases;
   packVersions: PackVersionList | null;
   contents: Contents;
-  updates: ContentUpdatesByPath;
+  updates: ContentUpdates;
   content: ContentPreferences;
   contentActions: ContentActions;
   servers: Servers;
