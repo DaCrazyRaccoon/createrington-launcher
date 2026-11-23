@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useInstance } from "@/hooks/use-instance";
-import type { ModpackSection } from "@/hooks/use-navigation";
+import { SECTION_LABELS, type ModpackSection } from "@/lib/sections";
 import { ContentsPage } from "@/pages/modpack/contents/ContentsPage";
 import { OptionsPage } from "@/pages/modpack/options/OptionsPage";
 import { OverviewPage } from "@/pages/modpack/overview/OverviewPage";
@@ -18,16 +18,24 @@ interface ModpackPageProps {
   onOpenScreenshots: () => void;
 }
 
-const TITLES: Record<
-  Exclude<
-    ModpackSection,
-    "overview" | "contents" | "screenshots" | "schematics" | "saves"
-  >,
-  string
-> = {
-  versions: "Versions",
-  options: "Options",
-};
+interface TitledSectionProps {
+  page: ModpackSection;
+  notice: ReactNode;
+  children: ReactNode;
+}
+
+function TitledSection({ page, notice, children }: TitledSectionProps) {
+  return (
+    <TitledPage
+      header={
+        <h1 className="text-base font-semibold">{SECTION_LABELS[page]}</h1>
+      }
+      notice={notice}
+    >
+      {children}
+    </TitledPage>
+  );
+}
 
 export function ModpackPage({
   page,
@@ -41,94 +49,91 @@ export function ModpackPage({
   const gameElsewhere =
     library.playing !== null && library.playing !== instance;
 
-  if (page === "saves") {
-    return (
-      <SavesPage
-        key={instance}
-        instance={instance}
-        saves={state.saves}
-        action={action}
-        gameElsewhere={gameElsewhere}
-        notice={notice}
-      />
-    );
-  }
-  if (page === "screenshots") {
-    return (
-      <ScreenshotsPage
-        instance={instance}
-        screenshots={state.screenshots}
-        notice={notice}
-      />
-    );
-  }
-  if (page === "schematics") {
-    return (
-      <SchematicsPage
-        instance={instance}
-        schematics={state.schematics}
-        notice={notice}
-        onOpenScreenshots={
-          state.hidden.includes("screenshots") ? undefined : onOpenScreenshots
-        }
-      />
-    );
-  }
-  if (page === "contents") {
-    return (
-      <ContentsPage
-        instance={instance}
-        contents={state.contents}
-        updates={state.updates}
-        actions={state.contentActions}
-        action={action}
-        managed={options.stored?.contentManagement === true}
-        content={state.content}
-        notice={notice}
-        onOpenSettings={onOpenKeySettings}
-      />
-    );
-  }
-  if (page === "overview") {
-    return (
-      <OverviewPage
-        instance={instance}
-        modpack={modpack}
-        action={action}
-        notice={notice}
-      />
-    );
-  }
-
-  return (
-    <TitledPage
-      header={<h1 className="text-base font-semibold">{TITLES[page]}</h1>}
-      notice={notice}
-    >
-      {page === "versions" && state.packVersions ? (
-        <PackVersionsTab
-          name={modpack.name}
-          action={action}
-          list={state.packVersions}
-          unavailable={
-            state.instance.origin.source === "curseforge" &&
-            curseforge === "none"
-          }
-          onOpenSettings={onOpenKeySettings}
-        />
-      ) : page === "versions" ? (
-        <VersionsTab action={action} list={state.releases} />
-      ) : (
-        <OptionsPage
+  switch (page) {
+    case "overview":
+      return (
+        <OverviewPage
           instance={instance}
           modpack={modpack}
           action={action}
-          form={options}
-          launcherMb={state.settings.stored?.memory.launcherMb ?? null}
-          share={state.share}
-          gameElsewhere={gameElsewhere}
+          notice={notice}
         />
-      )}
-    </TitledPage>
-  );
+      );
+    case "versions":
+      return (
+        <TitledSection page={page} notice={notice}>
+          {state.packVersions ? (
+            <PackVersionsTab
+              name={modpack.name}
+              action={action}
+              list={state.packVersions}
+              unavailable={
+                state.instance.origin.source === "curseforge" &&
+                curseforge === "none"
+              }
+              onOpenSettings={onOpenKeySettings}
+            />
+          ) : (
+            <VersionsTab action={action} list={state.releases} />
+          )}
+        </TitledSection>
+      );
+    case "contents":
+      return (
+        <ContentsPage
+          instance={instance}
+          contents={state.contents}
+          updates={state.updates}
+          actions={state.contentActions}
+          action={action}
+          managed={options.stored?.contentManagement === true}
+          content={state.content}
+          notice={notice}
+          onOpenSettings={onOpenKeySettings}
+        />
+      );
+    case "saves":
+      return (
+        <SavesPage
+          instance={instance}
+          saves={state.saves}
+          action={action}
+          gameElsewhere={gameElsewhere}
+          notice={notice}
+        />
+      );
+    case "screenshots":
+      return (
+        <ScreenshotsPage
+          instance={instance}
+          screenshots={state.screenshots}
+          notice={notice}
+        />
+      );
+    case "schematics":
+      return (
+        <SchematicsPage
+          instance={instance}
+          schematics={state.schematics}
+          notice={notice}
+          onOpenScreenshots={
+            state.hidden.includes("screenshots") ? undefined : onOpenScreenshots
+          }
+        />
+      );
+    case "options":
+      return (
+        <TitledSection page={page} notice={notice}>
+          <OptionsPage
+            instance={instance}
+            modpack={modpack}
+            action={action}
+            form={options}
+            launcherMb={state.settings.stored?.memory.launcherMb ?? null}
+            share={state.share}
+            gameElsewhere={gameElsewhere}
+          />
+        </TitledSection>
+      );
+  }
 }

@@ -1,4 +1,4 @@
-import { Button, cn, Tabs, TabsList } from "@createrington/ui";
+import { Button, cn, TabsList } from "@createrington/ui";
 import type { Membership } from "@/lib/auth";
 import {
   offeredSites,
@@ -13,7 +13,7 @@ import { Installed, Installing } from "@/components/install-status";
 import { PagingFooter } from "@/components/paging-footer";
 import { HitRow } from "@/components/site-search/project-row";
 import { SearchField } from "@/components/ui/search-field";
-import { SegmentTab } from "@/components/ui/tabs";
+import { SegmentTab, Tabs } from "@/components/ui/tabs";
 import {
   FiltersButton,
   SortMenu,
@@ -99,7 +99,7 @@ export function ModpacksTab({
           <Tabs
             value={add.packSite}
             className="contents"
-            onValueChange={(next) => add.setPackSite(next as PackSite)}
+            onValueChange={add.setPackSite}
           >
             <TabsList aria-label="Site" className="h-8 p-0.5">
               {sites.map((site) => (

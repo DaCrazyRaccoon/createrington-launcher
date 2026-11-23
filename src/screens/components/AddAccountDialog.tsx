@@ -5,8 +5,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  Spinner,
 } from "@createrington/ui";
-import { LoaderCircle } from "lucide-react";
 import { useSignInStep } from "@/screens/hooks/use-sign-in-step";
 import { AlertDialogContent } from "@/components/ui/dialog";
 import { Muted } from "@/components/ui/muted";
@@ -35,7 +35,7 @@ export function AddAccountDialog({ open, onCancel }: AddAccountDialogProps) {
           <AlertDialogDescription>{BROWSER_HINT}</AlertDialogDescription>
         </AlertDialogHeader>
         <Muted>
-          <LoaderCircle className="size-4 shrink-0 animate-spin" />
+          <Spinner className="size-4 shrink-0" />
           {step ? "Signing in" : "Waiting for the browser"}
         </Muted>
         <AlertDialogFooter>

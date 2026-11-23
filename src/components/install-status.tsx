@@ -1,4 +1,5 @@
-import { Check, LoaderCircle } from "lucide-react";
+import { Spinner } from "@createrington/ui";
+import { Check } from "lucide-react";
 import { Muted } from "@/components/ui/muted";
 
 export function Installed({ children }: { children: string }) {
@@ -13,7 +14,7 @@ export function Installed({ children }: { children: string }) {
 export function Installing() {
   return (
     <Muted>
-      <LoaderCircle className="size-3.5 animate-spin" />
+      <Spinner className="size-3.5" />
       Installing
     </Muted>
   );

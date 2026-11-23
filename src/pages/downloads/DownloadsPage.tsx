@@ -1,12 +1,12 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { Button, Tabs } from "@createrington/ui";
+import { Button } from "@createrington/ui";
 import { Trash2 } from "lucide-react";
 import { useInstance } from "@/hooks/use-instance";
 import { PagePanel } from "@/components/ui/page-panel";
 import { TitledPage } from "@/components/page-frame";
 import { SelectionBar } from "@/components/ui/selection-bar";
 import { Count } from "@/components/ui/count";
-import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
+import { Tabs, UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import { ActiveTable } from "@/pages/downloads/components/ActiveTable";
 import { HistoryTable } from "@/pages/downloads/components/HistoryTable";
 
@@ -70,11 +70,7 @@ export function DownloadsPage({ notice }: DownloadsPageProps) {
   );
 
   return (
-    <Tabs
-      value={tab}
-      className="contents"
-      onValueChange={(next) => setTab(next as Tab)}
-    >
+    <Tabs value={tab} className="contents" onValueChange={setTab}>
       <TitledPage
         header={
           <>

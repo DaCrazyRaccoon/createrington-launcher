@@ -16,7 +16,7 @@ import { LogShareResult } from "@/components/log-share-result";
 import { SaveBar } from "@/components/save-bar";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorState } from "@/components/ui/empty-state";
-import { Hint } from "@/components/ui/hint";
+import { Blocked } from "@/components/ui/blocked";
 import { MemorySlider } from "@/components/ui/memory-slider";
 import {
   SettingAction,
@@ -154,17 +154,12 @@ export function OptionsPage({
               name="Repair"
               hint="Checks every game file and downloads the damaged ones again"
             >
-              <Hint text={PLAYING_HINT} side="top" when={() => repairBlocked}>
-                <SettingAction
-                  className="aria-disabled:opacity-50"
-                  disabled={action.busy}
-                  aria-disabled={repairBlocked || undefined}
-                  onClick={repairBlocked ? undefined : action.repair}
-                >
+              <Blocked reason={repairBlocked ? PLAYING_HINT : null}>
+                <SettingAction disabled={action.busy} onClick={action.repair}>
                   <Wrench />
                   Repair
                 </SettingAction>
-              </Hint>
+              </Blocked>
             </SettingRow>
             <SettingRow
               name="Game log"

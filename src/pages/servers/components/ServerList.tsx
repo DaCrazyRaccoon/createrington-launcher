@@ -14,6 +14,7 @@ import {
 } from "@/lib/servers";
 import { trackWidths } from "@/lib/trackWidths";
 import { ContentIcon } from "@/components/content-tiles";
+import { Blocked } from "@/components/ui/blocked";
 import { Hint } from "@/components/ui/hint";
 import { ListRow } from "@/components/ui/list-row";
 import { Pill, type PillTone } from "@/components/ui/pill";
@@ -191,20 +192,13 @@ function JoinButton({
   reason: string | null;
   onJoin: () => void;
 }) {
-  const joinable = reason === null;
   return (
     <div className="flex justify-end">
-      <Hint text={reason ?? ""} side="top" when={() => reason !== null}>
-        <Button
-          variant="outline"
-          size="sm"
-          aria-disabled={!joinable || undefined}
-          className={cn(!joinable && "opacity-50")}
-          onClick={joinable ? onJoin : undefined}
-        >
+      <Blocked reason={reason}>
+        <Button variant="outline" size="sm" onClick={onJoin}>
           Join
         </Button>
-      </Hint>
+      </Blocked>
     </div>
   );
 }

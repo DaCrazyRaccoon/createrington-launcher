@@ -1,5 +1,5 @@
-import { Tabs, TabsList } from "@createrington/ui";
-import { SegmentTab } from "@/components/ui/tabs";
+import { TabsList } from "@createrington/ui";
+import { SegmentTab, Tabs } from "@/components/ui/tabs";
 
 interface ChoicesProps<T extends string> {
   name: string;
@@ -15,11 +15,7 @@ export function Choices<T extends string>({
   onChoose,
 }: ChoicesProps<T>) {
   return (
-    <Tabs
-      value={value}
-      className="contents"
-      onValueChange={(next) => onChoose(next as T)}
-    >
+    <Tabs value={value} className="contents" onValueChange={onChoose}>
       <TabsList aria-label={name} className="h-8 shrink-0 p-0.5">
         {options.map((option) => (
           <SegmentTab key={option.value} value={option.value}>

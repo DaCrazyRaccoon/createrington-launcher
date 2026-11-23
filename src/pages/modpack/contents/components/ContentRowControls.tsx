@@ -8,6 +8,7 @@ import {
   Switch,
 } from "@createrington/ui";
 import { Download, Ellipsis, Trash2 } from "lucide-react";
+import { IconButton } from "@/components/ui/icon-button";
 import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
 import {
   displayName,
@@ -50,14 +51,13 @@ export function ContentRowControls({
         {update ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Actions for ${label}`}
+              <IconButton
+                label={`Actions for ${label}`}
+                className="size-8"
                 disabled={blocked}
               >
                 <Ellipsis />
-              </Button>
+              </IconButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-44">
               <DropdownMenuItem onSelect={() => onUpdate(item, update)}>

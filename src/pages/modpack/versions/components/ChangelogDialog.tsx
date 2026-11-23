@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { cn, Dialog, DialogDescription, DialogTitle } from "@createrington/ui";
 import { useLastShown } from "@/hooks/use-last-shown";
+import { Count } from "@/components/ui/count";
 import { Caption } from "@/components/ui/caption";
 import { DialogContent, DialogTop } from "@/components/ui/dialog";
 import { Pill } from "@/components/ui/pill";
@@ -217,7 +218,8 @@ export function ChangelogDialog({
               <section key={group.kind}>
                 <Caption as="h3" className="mb-2 flex items-center gap-1.5">
                   <group.icon className={cn("size-3.5", group.tone)} />
-                  {group.title} ({changes.length})
+                  {group.title}
+                  <Count>{changes.length}</Count>
                 </Caption>
                 <ul className="grid grid-cols-2 gap-x-5 gap-y-2">
                   {changes.map((change) => (

@@ -1,10 +1,5 @@
 import { useState } from "react";
-import {
-  Dialog,
-  DialogDescription,
-  DialogTitle,
-  Tabs,
-} from "@createrington/ui";
+import { Dialog, DialogDescription, DialogTitle } from "@createrington/ui";
 import type { Membership } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
 import { firstSite, type ContentPreferences } from "@/lib/settings";
@@ -21,7 +16,7 @@ import {
 import type { FeaturedPack } from "@/lib/packs";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { DialogContent, DialogTop } from "@/components/ui/dialog";
-import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
+import { Tabs, UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import {
   ContentDetail,
   type DetailWording,
@@ -171,11 +166,7 @@ function AddInstanceBody({
           Browse modpacks, import an instance of another launcher or a modpack
           file, or set up an instance of your own
         </DialogDescription>
-        <Tabs
-          value={tab}
-          className="contents"
-          onValueChange={(next) => setTab(next as AddTab)}
-        >
+        <Tabs value={tab} className="contents" onValueChange={setTab}>
           <UnderlineTabsList className="ml-7">
             {TABS.map(({ id, label }) => (
               <UnderlineTab key={id} value={id}>

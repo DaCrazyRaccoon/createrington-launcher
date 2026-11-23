@@ -4,6 +4,7 @@ import { trackWidths } from "@/lib/trackWidths";
 import {
   ACTION_BUTTON_WIDTH,
   DataTableHeadRow,
+  EDGE_PADDING,
   DataTableLoadingRow,
   Rows,
   WindowedRows,
@@ -27,9 +28,7 @@ interface DataTableProps<T> {
   rowClassName?: (row: T) => string | undefined;
   actions?: (row: T) => DataTableAction[];
   actionSlots?: 1 | 2;
-  edgePadding?: number;
-  headerClassName?: string;
-  headCellClassName?: string;
+  stickyHead?: boolean;
   loading?: boolean;
   loadingRows?: number;
   rowHeight?: number;
@@ -54,9 +53,7 @@ export function DataTable<T>({
   rowClassName,
   actions,
   actionSlots = 2,
-  edgePadding = CELL_SIDE_PADDING,
-  headerClassName,
-  headCellClassName,
+  stickyHead = false,
   loading = false,
   loadingRows = DEFAULT_LOADING_ROWS,
   rowHeight: plainRowHeight,
@@ -67,10 +64,10 @@ export function DataTable<T>({
   const span = columns.length + (hasActions ? 1 : 0);
   const actionsWidth =
     CELL_SIDE_PADDING +
-    edgePadding +
+    EDGE_PADDING +
     actionSlots * ACTION_BUTTON_WIDTH +
     (actionSlots - 1) * ACTION_GAP;
-  const edgeExtra = edgePadding - CELL_SIDE_PADDING;
+  const edgeExtra = EDGE_PADDING - CELL_SIDE_PADDING;
   const tracks = columns.map((column, index) => {
     const edges =
       Number(index === 0) + Number(!hasActions && index === columns.length - 1);
@@ -83,7 +80,6 @@ export function DataTable<T>({
   const shared = {
     rowKey,
     columns,
-    edgePadding,
     actions,
     rowClassName,
     onRowClick,
@@ -102,12 +98,13 @@ export function DataTable<T>({
           ))}
           {hasActions && <col style={{ width: actionsWidth }} />}
         </colgroup>
-        <TableHeader className={headerClassName ?? "bg-sidebar-accent/50"}>
+        <TableHeader
+          className={stickyHead ? "[&_tr]:border-b-0" : "bg-sidebar-accent/50"}
+        >
           <DataTableHeadRow
             columns={columns}
             hasActions={hasActions}
-            edgePadding={edgePadding}
-            headCellClassName={headCellClassName}
+            sticky={stickyHead}
           />
         </TableHeader>
         <TableBody>
@@ -118,7 +115,6 @@ export function DataTable<T>({
                 columns={columns}
                 hasActions={hasActions}
                 actionSlots={actionSlots}
-                edgePadding={edgePadding}
                 rowHeight={rowHeight}
               />
             ))}

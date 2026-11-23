@@ -1,5 +1,4 @@
 import {
-  Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
@@ -13,6 +12,7 @@ import type {
   SettingsForm,
   SettingsValues,
 } from "@/pages/settings/hooks/use-settings-form";
+import { Select } from "@/components/ui/select";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
 type ShownField =
@@ -57,7 +57,7 @@ export function PreferencesRows({
         <SettingRow setting={ROWS.startPage}>
           <Select
             value={values.startPage}
-            onValueChange={(next) => change({ startPage: next as StartPage })}
+            onValueChange={(next) => change({ startPage: next })}
           >
             <SelectTrigger
               size="sm"

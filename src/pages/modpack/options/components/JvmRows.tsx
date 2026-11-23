@@ -1,5 +1,4 @@
 import {
-  Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
@@ -14,6 +13,7 @@ import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
 import { TypedRow } from "@/pages/modpack/options/components/TypedRow";
 import { javaName, type JvmSettings } from "@/lib/jvm";
 import { knownJavas, optionsWith } from "@/lib/javaOptions";
+import { Select } from "@/components/ui/select";
 import { JavaSelect } from "@/components/java-select";
 import { SettingAction, SettingRow } from "@/components/ui/setting-rows";
 

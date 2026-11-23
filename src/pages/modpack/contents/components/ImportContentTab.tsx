@@ -1,5 +1,5 @@
-import { Button, cn } from "@createrington/ui";
-import { Check, FileUp, LoaderCircle, Plus } from "lucide-react";
+import { Button, cn, Spinner } from "@createrington/ui";
+import { Check, FileUp, Plus } from "lucide-react";
 import { formatSize, type PackFolder } from "@/lib/contents";
 import {
   importSummary,
@@ -124,11 +124,7 @@ function DropZone({
         dragging ? "border-primary bg-primary/5" : "border-border",
       )}
     >
-      {reading ? (
-        <LoaderCircle className="size-9 animate-spin" />
-      ) : (
-        <FileUp className="size-9" />
-      )}
+      {reading ? <Spinner className="size-9" /> : <FileUp className="size-9" />}
       <span className="text-foreground font-medium">
         Drop mods, resource packs or shaders here
       </span>
@@ -224,11 +220,7 @@ export function ImportContentTab({
               disabled={!importing.canAdd || importing.adding || blocked}
               onClick={importing.add}
             >
-              {importing.adding ? (
-                <LoaderCircle className="animate-spin" />
-              ) : (
-                "Add"
-              )}
+              {importing.adding ? <Spinner /> : "Add"}
             </Button>
           </span>
         </Hint>

@@ -26,6 +26,7 @@ import {
   type PlacedBlock,
   type SchematicViewRow,
 } from "@/lib/schematics";
+import { Count } from "@/components/ui/count";
 import { Caption } from "@/components/ui/caption";
 import { CloseButton } from "@/components/ui/close-button";
 import { Hint } from "@/components/ui/hint";
@@ -232,13 +233,9 @@ export function MaterialsList({
       aria-label="Materials"
       className="bg-card ring-edge flex min-h-0 w-66 shrink-0 flex-col overflow-hidden rounded-md ring-1"
     >
-      <div className="border-border flex h-10 shrink-0 items-center gap-1.5 border-b px-3.5">
-        <span className="text-sm font-semibold">Materials</span>
-        {materials && (
-          <span className="text-muted-foreground text-sm tabular-nums">
-            ({materials.length})
-          </span>
-        )}
+      <div className="border-border flex h-10 shrink-0 items-center gap-1.5 border-b px-3.5 text-sm font-semibold">
+        Materials
+        {materials && <Count>{materials.length}</Count>}
       </div>
       <Popover
         open={popover}

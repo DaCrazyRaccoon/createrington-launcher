@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
-import { Button, Tabs } from "@createrington/ui";
+import { Button } from "@createrington/ui";
 import { FileUp, Plus } from "lucide-react";
 import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
 import type { ContentUpdates } from "@/pages/modpack/contents/hooks/use-content-updates";
@@ -33,8 +33,8 @@ import { SearchField } from "@/components/ui/search-field";
 import { Count } from "@/components/ui/count";
 import { ManualDownloadDialog } from "@/pages/modpack/contents/components/ManualDownloadDialog";
 import { Notice } from "@/components/ui/notice";
-import { TitledPage } from "@/components/page-frame";
-import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
+import { TabbedHeader, TitledPage } from "@/components/page-frame";
+import { Tabs, UnderlineTab } from "@/components/ui/tabs";
 
 interface ContentsPageProps {
   instance: string;
@@ -60,11 +60,6 @@ const TABS: { id: Kind; label: string }[] = [
 const ROW_WINDOW = { rowHeight: 57, headerHeight: 40, overscan: 8 };
 const STALE = "The list could not be refreshed and shows what it held before.";
 const UNCHECKED = "The updates could not be checked.";
-
-const TABS_SLOT =
-  "order-2 h-10 basis-full justify-start @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
-const TOOLS_SLOT =
-  "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[830px]:order-none @min-[830px]:ml-0 @min-[830px]:flex-none";
 
 function ListNotice({
   onRetry,
@@ -164,8 +159,8 @@ export function ContentsPage({
     }) ??
       detail);
 
-  function changeTab(next: string) {
-    setTab(next as Kind);
+  function changeTab(next: Kind) {
+    setTab(next);
     scroller?.scrollTo({ top: 0 });
   }
 
@@ -189,38 +184,34 @@ export function ContentsPage({
       <TitledPage
         wraps
         header={
-          <>
-            <h1 className="text-base font-semibold">Contents</h1>
-            <UnderlineTabsList className={TABS_SLOT}>
-              {TABS.map(({ id, label }, index) => (
-                <UnderlineTab key={id} value={id}>
-                  {label}
-                  {!contents.loading && <Count>{counts[index]}</Count>}
-                </UnderlineTab>
-              ))}
-            </UnderlineTabsList>
-            <div className="hidden flex-1 @min-[830px]:block" />
-            <div className={TOOLS_SLOT}>
-              <SearchField
-                value={search}
-                label="Search the contents"
-                className="flex-1"
-                inputClassName="@min-[830px]:w-55"
-                onChange={changeSearch}
-              />
-              {managed && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={contents.loading || contents.failed}
-                  onClick={() => setAdding(true)}
-                >
-                  <Plus />
-                  Add
-                </Button>
-              )}
-            </div>
-          </>
+          <TabbedHeader
+            title="Contents"
+            tabs={TABS.map(({ id, label }, index) => (
+              <UnderlineTab key={id} value={id}>
+                {label}
+                {!contents.loading && <Count>{counts[index]}</Count>}
+              </UnderlineTab>
+            ))}
+          >
+            <SearchField
+              value={search}
+              label="Search the contents"
+              className="flex-1"
+              inputClassName="@min-[830px]:w-55"
+              onChange={changeSearch}
+            />
+            {managed && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={contents.loading || contents.failed}
+                onClick={() => setAdding(true)}
+              >
+                <Plus />
+                Add
+              </Button>
+            )}
+          </TabbedHeader>
         }
         notice={shownNotice}
       >

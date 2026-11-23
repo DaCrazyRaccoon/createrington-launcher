@@ -16,7 +16,8 @@ import {
 } from "lucide-react";
 import { useInstance } from "@/hooks/use-instance";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
-import type { Navigation, Page } from "@/hooks/use-navigation";
+import type { Navigation } from "@/hooks/use-navigation";
+import { SECTION_LABELS, SECTIONS, type ModpackSection } from "@/lib/sections";
 import { failureOf, isInstalling, offerOf } from "@/lib/update";
 import { useSidebar } from "@/screens/hooks/use-sidebar";
 import { AccountMenu } from "@/screens/components/sidebar/AccountMenu";
@@ -24,15 +25,15 @@ import { SidebarAction } from "@/screens/components/sidebar/SidebarAction";
 import { SidebarHead } from "@/screens/components/sidebar/SidebarHead";
 import { SidebarItem } from "@/screens/components/sidebar/SidebarItem";
 
-const SECTIONS: { page: Page; label: string; icon: LucideIcon }[] = [
-  { page: "overview", label: "Overview", icon: LayoutGrid },
-  { page: "versions", label: "Versions", icon: History },
-  { page: "contents", label: "Contents", icon: Package },
-  { page: "saves", label: "Saves", icon: Earth },
-  { page: "screenshots", label: "Screenshots", icon: Images },
-  { page: "schematics", label: "Schematics", icon: DraftingCompass },
-  { page: "options", label: "Options", icon: SlidersHorizontal },
-];
+const SECTION_ICONS: Record<ModpackSection, LucideIcon> = {
+  overview: LayoutGrid,
+  versions: History,
+  contents: Package,
+  saves: Earth,
+  screenshots: Images,
+  schematics: DraftingCompass,
+  options: SlidersHorizontal,
+};
 
 interface SidebarProps {
   navigation: Navigation;
@@ -121,40 +122,39 @@ export function Sidebar({
           aria-label="Sections of this instance"
           className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
         >
-          {SECTIONS.filter((section) => !hidden.includes(section.page)).map(
-            (section) => {
-              const spokenNote =
-                section.page === "versions" && action.behind
-                  ? NEWER_NOTE
-                  : section.page === "contents" && contentUpdates > 0
-                    ? updatesNote(contentUpdates)
-                    : undefined;
-              const newer = spokenNote !== undefined;
-              return (
-                <SidebarItem
-                  key={section.page}
-                  section
-                  icon={
-                    newer && collapsed ? (
-                      <ArrowUp className="text-primary size-[18px]" />
-                    ) : (
-                      <section.icon className="size-[18px]" />
-                    )
-                  }
-                  label={section.label}
-                  spokenNote={spokenNote}
-                  current={navigation.page === section.page}
-                  collapsed={collapsed}
-                  trailing={
-                    newer && (
-                      <ArrowUp className="text-primary mr-1 size-4 shrink-0" />
-                    )
-                  }
-                  onClick={() => navigation.go(section.page)}
-                />
-              );
-            },
-          )}
+          {SECTIONS.filter((page) => !hidden.includes(page)).map((page) => {
+            const Icon = SECTION_ICONS[page];
+            const spokenNote =
+              page === "versions" && action.behind
+                ? NEWER_NOTE
+                : page === "contents" && contentUpdates > 0
+                  ? updatesNote(contentUpdates)
+                  : undefined;
+            const newer = spokenNote !== undefined;
+            return (
+              <SidebarItem
+                key={page}
+                section
+                icon={
+                  newer && collapsed ? (
+                    <ArrowUp className="text-primary size-[18px]" />
+                  ) : (
+                    <Icon className="size-[18px]" />
+                  )
+                }
+                label={SECTION_LABELS[page]}
+                spokenNote={spokenNote}
+                current={navigation.page === page}
+                collapsed={collapsed}
+                trailing={
+                  newer && (
+                    <ArrowUp className="text-primary mr-1 size-4 shrink-0" />
+                  )
+                }
+                onClick={() => navigation.go(page)}
+              />
+            );
+          })}
         </nav>
       )}
 

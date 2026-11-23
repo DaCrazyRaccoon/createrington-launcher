@@ -3,7 +3,6 @@ import {
   Dialog,
   DialogDescription,
   DialogTitle,
-  Tabs,
   TabsContent,
 } from "@createrington/ui";
 import {
@@ -44,6 +43,7 @@ import { useFoundSetting } from "@/pages/settings/hooks/use-found-setting";
 import { useOverrides } from "@/pages/settings/hooks/use-overrides";
 import { useScrollEdges } from "@/pages/settings/hooks/use-scroll-edges";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import { Tabs } from "@/components/ui/tabs";
 import { SaveBar } from "@/components/save-bar";
 import { CloseButton } from "@/components/ui/close-button";
 import { DialogContent } from "@/components/ui/dialog";
@@ -199,7 +199,7 @@ export function SettingsDialog({
           value={section}
           orientation="vertical"
           className="flex min-h-0 flex-1 flex-row gap-0"
-          onValueChange={(next) => onSectionChange(next as SettingsSection)}
+          onValueChange={onSectionChange}
         >
           <div className="bg-sidebar border-border flex w-52 shrink-0 flex-col gap-3 border-r p-2">
             <div className="flex h-12 items-center px-2.5">

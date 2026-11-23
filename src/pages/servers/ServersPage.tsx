@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { Button, cn, DropdownMenuItem, Tabs } from "@createrington/ui";
+import { Button, cn, DropdownMenuItem } from "@createrington/ui";
 import { Copy, Play, RefreshCw, SquareArrowOutUpRight } from "lucide-react";
 import { useInstance } from "@/hooks/use-instance";
 import type { Instance } from "@/lib/instances";
@@ -28,8 +28,8 @@ import {
   LoadingServerList,
   ServerList,
 } from "@/pages/servers/components/ServerList";
-import { TitledPage } from "@/components/page-frame";
-import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
+import { TabbedHeader, TitledPage } from "@/components/page-frame";
+import { Tabs, UnderlineTab } from "@/components/ui/tabs";
 
 interface ServersPageProps {
   notice: ReactNode;
@@ -45,11 +45,6 @@ const TABS: { id: ServerFilter; label: string }[] = [
 
 const BUSY_HINT = "The launcher is busy";
 const PLAYING_HINT = "The game is running";
-
-const TABS_SLOT =
-  "order-2 h-10 basis-full justify-start @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
-const TOOLS_SLOT =
-  "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[830px]:order-none @min-[830px]:ml-0 @min-[830px]:flex-none";
 
 export function ServersPage({ notice, onJoin }: ServersPageProps) {
   const { servers, action } = useInstance();
@@ -109,8 +104,8 @@ export function ServersPage({ notice, onJoin }: ServersPageProps) {
       .catch(showFailure);
   }
 
-  function changeTab(next: string) {
-    setTab(next as ServerFilter);
+  function changeTab(next: ServerFilter) {
+    setTab(next);
     scroller.current?.scrollTo({ top: 0 });
   }
 
@@ -124,40 +119,36 @@ export function ServersPage({ notice, onJoin }: ServersPageProps) {
       <TitledPage
         wraps
         header={
-          <>
-            <h1 className="text-base font-semibold">Servers</h1>
-            <UnderlineTabsList className={TABS_SLOT}>
-              {TABS.map(({ id, label }, index) => (
-                <UnderlineTab key={id} value={id}>
-                  {label}
-                  {rows !== null && <Count>{counts[index]}</Count>}
-                </UnderlineTab>
-              ))}
-            </UnderlineTabsList>
-            <div className="hidden flex-1 @min-[830px]:block" />
-            <div className={TOOLS_SLOT}>
-              <SearchField
-                value={search}
-                label="Search the servers"
-                className="flex-1"
-                inputClassName="@min-[830px]:w-55"
-                onChange={changeSearch}
-              />
-              <Hint text="Refresh" side="bottom">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label="Refresh the servers"
-                  aria-disabled={servers.refreshing || undefined}
-                  onClick={servers.refresh}
-                >
-                  <RefreshCw
-                    className={cn(servers.refreshing && "animate-spin")}
-                  />
-                </Button>
-              </Hint>
-            </div>
-          </>
+          <TabbedHeader
+            title="Servers"
+            tabs={TABS.map(({ id, label }, index) => (
+              <UnderlineTab key={id} value={id}>
+                {label}
+                {rows !== null && <Count>{counts[index]}</Count>}
+              </UnderlineTab>
+            ))}
+          >
+            <SearchField
+              value={search}
+              label="Search the servers"
+              className="flex-1"
+              inputClassName="@min-[830px]:w-55"
+              onChange={changeSearch}
+            />
+            <Hint text="Refresh" side="bottom">
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label="Refresh the servers"
+                aria-disabled={servers.refreshing || undefined}
+                onClick={servers.refresh}
+              >
+                <RefreshCw
+                  className={cn(servers.refreshing && "animate-spin")}
+                />
+              </Button>
+            </Hint>
+          </TabbedHeader>
         }
         notice={notice}
       >

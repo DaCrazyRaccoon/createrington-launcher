@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, cn, Tabs } from "@createrington/ui";
+import { useRef, useState, type ReactNode } from "react";
+import { Button, cn } from "@createrington/ui";
 import { FolderOpen, RefreshCw } from "lucide-react";
+import { useCopied } from "@/hooks/use-copied";
 import type { MainAction } from "@/hooks/use-main-action";
 import { useToday } from "@/hooks/use-today";
 import type { Saves } from "@/pages/modpack/saves/hooks/use-saves";
@@ -19,8 +20,8 @@ import { Hint } from "@/components/ui/hint";
 import { PagePanel } from "@/components/ui/page-panel";
 import { SearchField } from "@/components/ui/search-field";
 import { Count } from "@/components/ui/count";
-import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
-import { TitledPage } from "@/components/page-frame";
+import { Tabs, UnderlineTab } from "@/components/ui/tabs";
+import { TabbedHeader, TitledPage } from "@/components/page-frame";
 import { BackupItem } from "@/pages/modpack/saves/components/BackupItem";
 import { RenameWorldDialog } from "@/pages/modpack/saves/components/RenameWorldDialog";
 import {
@@ -52,12 +53,6 @@ interface SavesPageProps {
 
 const PLAYING_HINT = "The game is running";
 const BUSY_HINT = "The launcher is busy";
-const COPIED_FOR_MS = 2000;
-
-const TABS_SLOT =
-  "order-2 h-10 basis-full justify-start @min-[760px]:order-none @min-[760px]:ml-7 @min-[760px]:h-13 @min-[760px]:basis-auto";
-const TOOLS_SLOT =
-  "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[760px]:order-none @min-[760px]:ml-0 @min-[760px]:flex-none";
 
 export function SavesPage({
   instance,
@@ -72,13 +67,9 @@ export function SavesPage({
   const [renaming, setRenaming] = useState<WorldRow | null>(null);
   const [deletion, setDeletion] = useState<SaveDeletion | null>(null);
   const [restoring, setRestoring] = useState<Restoring | null>(null);
-  const [copied, setCopied] = useState<string | null>(null);
-  const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  );
+  const { copied, flash } = useCopied();
   const scroller = useRef<HTMLDivElement>(null);
 
-  useEffect(() => () => clearTimeout(copiedTimer.current), []);
   const today = useToday();
   const now = new Date(today);
   const { worlds, backups, working } = saves;
@@ -114,8 +105,8 @@ export function SavesPage({
             : null;
   const playLabel = action.busy ? "Play" : action.label;
 
-  function changeTab(next: string) {
-    setTab(next as SavesTab);
+  function changeTab(next: SavesTab) {
+    setTab(next);
     setSearch("");
     setBackupsOf(null);
     scroller.current?.scrollTo({ top: 0 });
@@ -137,11 +128,7 @@ export function SavesPage({
     if (!world.seed) return;
     navigator.clipboard
       .writeText(world.seed)
-      .then(() => {
-        setCopied(world.folder);
-        clearTimeout(copiedTimer.current);
-        copiedTimer.current = setTimeout(() => setCopied(null), COPIED_FOR_MS);
-      })
+      .then(() => flash(world.folder))
       .catch(() => undefined);
   }
 
@@ -176,63 +163,62 @@ export function SavesPage({
       <TitledPage
         wraps
         header={
-          <>
-            <h1 className="text-base font-semibold">Saves</h1>
-            <UnderlineTabsList className={TABS_SLOT}>
-              <UnderlineTab value="worlds">
-                Worlds
-                {worlds !== null && <Count>{worlds.length}</Count>}
-              </UnderlineTab>
-              <UnderlineTab value="backups">
-                Backups
-                {backups !== null && <Count>{backups.length}</Count>}
-              </UnderlineTab>
-            </UnderlineTabsList>
-            <div className="hidden flex-1 @min-[760px]:block" />
-            <div className={TOOLS_SLOT}>
-              {!onWorlds && backupsOf && (
-                <span className="bg-secondary inline-flex h-8 max-w-56 min-w-0 shrink items-center gap-1 rounded-md pr-1 pl-2.5 text-[13px]">
-                  <span className="truncate">Backups of {backupsOf.name}</span>
-                  <ClearButton
-                    label="Show every backup"
-                    onClick={() => setBackupsOf(null)}
-                  />
-                </span>
-              )}
-              <SearchField
-                value={search}
-                label={onWorlds ? "Search the worlds" : "Search the backups"}
-                className="flex-1 @min-[760px]:w-55 @min-[760px]:flex-none"
-                onChange={changeSearch}
-              />
+          <TabbedHeader
+            title="Saves"
+            oneRowFrom={760}
+            tabs={
+              <>
+                <UnderlineTab value="worlds">
+                  Worlds
+                  {worlds !== null && <Count>{worlds.length}</Count>}
+                </UnderlineTab>
+                <UnderlineTab value="backups">
+                  Backups
+                  {backups !== null && <Count>{backups.length}</Count>}
+                </UnderlineTab>
+              </>
+            }
+          >
+            {!onWorlds && backupsOf && (
+              <span className="bg-secondary inline-flex h-8 max-w-56 min-w-0 shrink items-center gap-1 rounded-md pr-1 pl-2.5 text-[13px]">
+                <span className="truncate">Backups of {backupsOf.name}</span>
+                <ClearButton
+                  label="Show every backup"
+                  onClick={() => setBackupsOf(null)}
+                />
+              </span>
+            )}
+            <SearchField
+              value={search}
+              label={onWorlds ? "Search the worlds" : "Search the backups"}
+              className="flex-1 @min-[760px]:w-55 @min-[760px]:flex-none"
+              onChange={changeSearch}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={
+                onWorlds ? "Open the saves folder" : "Open the backups folder"
+              }
+              onClick={() => saves.openFolder(!onWorlds)}
+            >
+              <FolderOpen />
+              Files
+            </Button>
+            <Hint text="Refresh" side="bottom">
               <Button
                 variant="outline"
                 size="sm"
                 aria-label={
-                  onWorlds ? "Open the saves folder" : "Open the backups folder"
+                  onWorlds ? "Refresh the worlds" : "Refresh the backups"
                 }
-                onClick={() => saves.openFolder(!onWorlds)}
+                aria-disabled={saves.refreshing || undefined}
+                onClick={saves.refresh}
               >
-                <FolderOpen />
-                Files
+                <RefreshCw className={cn(saves.refreshing && "animate-spin")} />
               </Button>
-              <Hint text="Refresh" side="bottom">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label={
-                    onWorlds ? "Refresh the worlds" : "Refresh the backups"
-                  }
-                  aria-disabled={saves.refreshing || undefined}
-                  onClick={saves.refresh}
-                >
-                  <RefreshCw
-                    className={cn(saves.refreshing && "animate-spin")}
-                  />
-                </Button>
-              </Hint>
-            </div>
-          </>
+            </Hint>
+          </TabbedHeader>
         }
         notice={notice}
       >

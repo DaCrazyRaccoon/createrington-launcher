@@ -5,8 +5,9 @@ import {
   DialogDescription,
   DialogTitle,
   Skeleton,
+  Spinner,
 } from "@createrington/ui";
-import { ChevronLeft, LoaderCircle } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import {
   becomesLine,
   copiedBytes,
@@ -23,6 +24,7 @@ import {
   type ImportHolding,
 } from "@/lib/importing";
 import { ContentIcon } from "@/components/content-tiles";
+import { IconButton } from "@/components/ui/icon-button";
 import { DialogBottom, DialogNotice, DialogTop } from "@/components/ui/dialog";
 import { SummaryCard } from "@/components/ui/info-card";
 import { Notice } from "@/components/ui/notice";
@@ -108,16 +110,14 @@ export function ImportPickStep({
   return (
     <>
       <DialogTop>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Back to the instances"
-          className="text-muted-foreground -ml-2.5"
+        <IconButton
+          label="Back to the instances"
+          className="-ml-2.5 size-8 [&_svg]:size-[18px]"
           disabled={importing.starting}
           onClick={importing.back}
         >
-          <ChevronLeft className="size-[18px]" />
-        </Button>
+          <ChevronLeft />
+        </IconButton>
         <DialogTitle className="ml-1 truncate text-base font-semibold">
           Import {found.name}
         </DialogTitle>
@@ -186,11 +186,7 @@ export function ImportPickStep({
           disabled={holdings === null || importing.starting}
           onClick={importing.start}
         >
-          {importing.starting ? (
-            <LoaderCircle className="animate-spin" />
-          ) : (
-            "Import"
-          )}
+          {importing.starting ? <Spinner /> : "Import"}
         </Button>
       </DialogBottom>
     </>

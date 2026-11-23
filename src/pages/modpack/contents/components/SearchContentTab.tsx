@@ -1,8 +1,7 @@
-import { Button, cn, Tabs, TabsList } from "@createrington/ui";
+import { Button, cn, TabsList, Spinner } from "@createrington/ui";
 import { Muted } from "@/components/ui/muted";
 import { SearchField } from "@/components/ui/search-field";
-import { SegmentTab } from "@/components/ui/tabs";
-import { LoaderCircle } from "lucide-react";
+import { SegmentTab, Tabs } from "@/components/ui/tabs";
 import {
   isBusyWith,
   type AddContent,
@@ -56,7 +55,7 @@ function RowAction({
           disabled={blocked || state === "planning"}
           onClick={() => onInstall(hit)}
         >
-          {state === "planning" && <LoaderCircle className="animate-spin" />}
+          {state === "planning" && <Spinner />}
           Install
         </Button>
       );
@@ -97,7 +96,7 @@ export function SearchContentTab({
           <Tabs
             value={add.site}
             className="contents"
-            onValueChange={(next) => add.setSite(next as ContentSite)}
+            onValueChange={add.setSite}
           >
             <TabsList aria-label="Site" className="h-8 p-0.5">
               {sites.map((id) => (

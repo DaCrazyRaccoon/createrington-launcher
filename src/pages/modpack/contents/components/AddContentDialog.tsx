@@ -1,12 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Dialog,
-  DialogDescription,
-  DialogTitle,
-  Tabs,
-} from "@createrington/ui";
+import { Dialog, DialogDescription, DialogTitle } from "@createrington/ui";
 import { DialogContent, DialogTop } from "@/components/ui/dialog";
-import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
+import { Tabs, UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import { useInstance } from "@/hooks/use-instance";
 import {
   isBusyWith,
@@ -110,7 +105,7 @@ function AddContentBody({
         onValueChange={(next) => {
           setImportOpen(next === IMPORT_TAB);
           if (next !== IMPORT_TAB && next !== add.kind) {
-            add.setKind(next as ContentKind);
+            add.setKind(next);
           }
         }}
       >

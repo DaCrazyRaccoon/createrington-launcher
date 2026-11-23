@@ -1,26 +1,17 @@
-import { useEffect, useRef, useState } from "react";
 import { Button } from "@createrington/ui";
 import { Check, Copy } from "lucide-react";
+import { useCopied } from "@/hooks/use-copied";
 import type { LogShareState } from "@/hooks/use-log-share";
 import { openPage } from "@/lib/links";
 import { linkLabel } from "@/lib/webLink";
 
-const COPIED_FOR_MS = 2000;
-
 function SharedLink({ url }: { url: string }) {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const { copied, flash } = useCopied();
 
   function handleCopy() {
     navigator.clipboard
       .writeText(url)
-      .then(() => {
-        setCopied(true);
-        clearTimeout(timer.current);
-        timer.current = setTimeout(() => setCopied(false), COPIED_FOR_MS);
-      })
+      .then(() => flash())
       .catch(() => undefined);
   }
 
@@ -34,8 +25,8 @@ function SharedLink({ url }: { url: string }) {
         {linkLabel(url)}
       </button>
       <Button variant="outline" size="xs" className="mb-1" onClick={handleCopy}>
-        {copied ? <Check /> : <Copy />}
-        {copied ? "Copied" : "Copy link"}
+        {copied === null ? <Copy /> : <Check />}
+        {copied === null ? "Copy link" : "Copied"}
       </Button>
     </div>
   );

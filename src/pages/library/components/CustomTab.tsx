@@ -1,5 +1,4 @@
-import { Button, Input } from "@createrington/ui";
-import { LoaderCircle } from "lucide-react";
+import { Button, Input, Spinner } from "@createrington/ui";
 import { LOADER_LABELS } from "@/lib/contents";
 import { LOADER_KINDS } from "@/lib/custom";
 import type { LoaderKind } from "@/lib/install";
@@ -114,11 +113,7 @@ export function CustomTab({
           disabled={!custom.ready}
           onClick={custom.create}
         >
-          {custom.creating ? (
-            <LoaderCircle className="animate-spin" />
-          ) : (
-            "Create"
-          )}
+          {custom.creating ? <Spinner /> : "Create"}
         </Button>
       </DialogBottom>
     </>

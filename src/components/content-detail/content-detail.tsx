@@ -5,7 +5,6 @@ import {
   DialogDescription,
   DialogTitle,
   Skeleton,
-  Tabs,
 } from "@createrington/ui";
 import { ChevronLeft, ExternalLink } from "lucide-react";
 import {
@@ -29,10 +28,11 @@ import type { ReleaseLevel } from "@/lib/settings";
 import { openPage } from "@/lib/links";
 import { linkUrl } from "@/lib/richText";
 import { isWebLink } from "@/lib/webLink";
+import { IconButton } from "@/components/ui/icon-button";
 import { Caption } from "@/components/ui/caption";
 import { DialogBottom, DialogTop } from "@/components/ui/dialog";
 import { Pill } from "@/components/ui/pill";
-import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
+import { Tabs, UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import { VersionChangelogDialog } from "@/components/version-changelog-dialog";
 import { DetailDescription } from "@/components/content-detail/detail-description";
 import { DetailGallery } from "@/components/content-detail/detail-gallery";
@@ -291,15 +291,13 @@ export function ContentDetail({
     <>
       <DialogTop>
         {onBack && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Back to the results"
-            className="text-muted-foreground -ml-2.5"
+          <IconButton
+            label="Back to the results"
+            className="-ml-2.5 size-8 [&_svg]:size-[18px]"
             onClick={onBack}
           >
-            <ChevronLeft className="size-[18px]" />
-          </Button>
+            <ChevronLeft />
+          </IconButton>
         )}
         <DialogTitle
           className={cn("truncate text-base font-semibold", onBack && "ml-1")}
@@ -313,7 +311,7 @@ export function ContentDetail({
         <Tabs
           value={detail.tab}
           className="contents"
-          onValueChange={(next) => detail.setTab(next as DetailTab)}
+          onValueChange={detail.setTab}
         >
           <UnderlineTabsList className="ml-6 shrink-0">
             {TABS.map(({ id, label }) => (

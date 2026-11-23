@@ -1,5 +1,5 @@
-import { Button } from "@createrington/ui";
-import { FolderOpen, LoaderCircle, Save, Trash2 } from "lucide-react";
+import { Button, Spinner } from "@createrington/ui";
+import { FolderOpen, Save, Trash2 } from "lucide-react";
 import { CloseButton } from "@/components/ui/close-button";
 
 interface ViewerHeaderProps {
@@ -43,7 +43,7 @@ export function ViewerHeader({
       {modified !== null && (
         <>
           <span className="text-muted-foreground flex items-center gap-1.5 text-xs tabular-nums">
-            {swapping && <LoaderCircle className="size-3.5 animate-spin" />}
+            {swapping && <Spinner className="size-3.5" />}
             {modified}
           </span>
           <Button

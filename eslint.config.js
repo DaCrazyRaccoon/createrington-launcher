@@ -156,13 +156,23 @@ export default defineConfig([
               message:
                 "Import it from components/ui/dialog: a dialog takes the focus itself when it opens, never its close button.",
             },
+            {
+              name: "@createrington/ui",
+              importNames: ["Tabs", "Select"],
+              message:
+                "Import it from components/ui/tabs or components/ui/select: the wrapper types the value, so onValueChange needs no cast.",
+            },
           ],
         },
       ],
     },
   },
   {
-    files: ["src/components/ui/dialog.tsx"],
+    files: [
+      "src/components/ui/dialog.tsx",
+      "src/components/ui/tabs.tsx",
+      "src/components/ui/select.tsx",
+    ],
     rules: {
       "no-restricted-imports": "off",
     },

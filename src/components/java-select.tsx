@@ -1,11 +1,11 @@
 import {
-  Select,
   SelectContent,
   SelectItem,
   SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@createrington/ui";
+import { Select } from "@/components/ui/select";
 import type { JavaOption } from "@/lib/javaOptions";
 import { chooseJavaFile } from "@/lib/jvm";
 import { showFailure } from "@/lib/toasts";

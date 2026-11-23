@@ -1,5 +1,5 @@
-import { Button, cn, Skeleton } from "@createrington/ui";
-import { ChevronRight, FileUp, LoaderCircle, X } from "lucide-react";
+import { Button, cn, Skeleton, Spinner } from "@createrington/ui";
+import { ChevronRight, FileUp, X } from "lucide-react";
 import { siteLabel } from "@/lib/contents";
 import {
   gameLine,
@@ -14,6 +14,7 @@ import { packGameLine } from "@/lib/modpacks";
 import { useToday } from "@/hooks/use-today";
 import { ContentIcon, PackageTile } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
+import { IconButton } from "@/components/ui/icon-button";
 import { Caption } from "@/components/ui/caption";
 import { DialogBottom, DialogNotice } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -213,16 +214,14 @@ function FilePane({ file }: { file: PackFile }) {
             </span>
           }
           action={
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Choose another file"
-              className="text-muted-foreground"
+            <IconButton
+              label="Choose another file"
+              className="size-8"
               disabled={file.adding}
               onClick={file.clear}
             >
               <X />
-            </Button>
+            </IconButton>
           }
         />
         <p className="text-muted-foreground truncate text-[13px]">
@@ -239,7 +238,7 @@ function FilePane({ file }: { file: PackFile }) {
       )}
     >
       {file.reading ? (
-        <LoaderCircle className="size-9 animate-spin" />
+        <Spinner className="size-9" />
       ) : (
         <FileUp className="size-9" />
       )}
@@ -340,7 +339,7 @@ export function ImportTab({
             disabled={!file.preview || file.adding || unavailable}
             onClick={file.add}
           >
-            {file.adding ? <LoaderCircle className="animate-spin" /> : "Add"}
+            {file.adding ? <Spinner /> : "Add"}
           </Button>
         )}
       </DialogBottom>

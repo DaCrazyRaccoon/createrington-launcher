@@ -19,8 +19,6 @@ import {
 import { StatusBadge } from "@/components/download-tiles";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import {
-  EDGE_PADDING,
-  HEAD_CELL,
   NameCell,
   ROW_HEIGHT,
 } from "@/pages/downloads/components/DownloadCells";
@@ -174,9 +172,7 @@ export function HistoryTable({
           actions={actions}
           actionSlots={1}
           windowed={{ scroller, ...ROW_WINDOW }}
-          edgePadding={EDGE_PADDING}
-          headerClassName="[&_tr]:border-b-0"
-          headCellClassName={HEAD_CELL}
+          stickyHead
           loading={downloads.loading}
           loadingRows={LOADING_ROWS}
         />

@@ -4,7 +4,8 @@ import { cn } from "@createrington/ui";
 const ICON_BUTTON =
   "text-muted-foreground focus-ring-inset inline-flex shrink-0 items-center justify-center rounded-md transition-colors outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0";
 
-const REST = "hover:text-foreground hover:bg-hover";
+const REST =
+  "hover:text-foreground hover:bg-hover aria-expanded:bg-selected aria-expanded:text-foreground";
 const SELECTED = "bg-selected text-foreground";
 const PRESSED = "bg-selected text-primary shadow-sm";
 
