@@ -23,11 +23,7 @@ import {
   type ImportHolding,
 } from "@/lib/importing";
 import { ContentIcon } from "@/components/content-tiles";
-import {
-  DialogBottom as Footer,
-  DialogNotice,
-  DialogTop as Header,
-} from "@/components/ui/dialog";
+import { DialogBottom, DialogNotice, DialogTop } from "@/components/ui/dialog";
 import { SummaryCard } from "@/components/ui/info-card";
 import { Notice } from "@/components/ui/notice";
 import { RowLabel } from "@/components/ui/row";
@@ -111,7 +107,7 @@ export function ImportPickStep({
   const bytes = copiedBytes(importing.sizes, importing.ticked);
   return (
     <>
-      <Header>
+      <DialogTop>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -128,7 +124,7 @@ export function ImportPickStep({
         <DialogDescription className="sr-only">
           Pick what comes along from the {launcherLabel(found)}
         </DialogDescription>
-      </Header>
+      </DialogTop>
       <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 py-4">
         <SummaryCard
           icon={<ContentIcon sources={[found.iconUrl]} className="size-9" />}
@@ -175,7 +171,7 @@ export function ImportPickStep({
           </Notice>
         </DialogNotice>
       )}
-      <Footer>
+      <DialogBottom>
         <p className="text-muted-foreground mr-auto text-xs tabular-nums">
           {holdings === null
             ? ""
@@ -196,7 +192,7 @@ export function ImportPickStep({
             "Import"
           )}
         </Button>
-      </Footer>
+      </DialogBottom>
     </>
   );
 }

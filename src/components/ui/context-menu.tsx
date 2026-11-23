@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@createrington/ui";
+import { useLastShown } from "@/hooks/use-last-shown";
 import type { MenuPoint } from "@/lib/menuPoint";
 
 interface ContextMenuProps {
@@ -19,9 +20,7 @@ export function ContextMenu({
   onClose,
   children,
 }: ContextMenuProps) {
-  const [last, setLast] = useState(at);
-  if (at && at !== last) setLast(at);
-  const shown = at ?? last;
+  const shown = useLastShown(at);
 
   return (
     <DropdownMenu

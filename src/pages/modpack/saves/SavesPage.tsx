@@ -12,6 +12,7 @@ import {
   type WorldRow,
 } from "@/lib/saves";
 import { ClearButton } from "@/components/ui/clear-button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Hint } from "@/components/ui/hint";
@@ -21,10 +22,6 @@ import { Count } from "@/components/ui/count";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import { TitledPage } from "@/components/page-frame";
 import { BackupItem } from "@/pages/modpack/saves/components/BackupItem";
-import {
-  DeleteSaveDialog,
-  type SaveDeletion,
-} from "@/pages/modpack/saves/components/DeleteSaveDialog";
 import { RenameWorldDialog } from "@/pages/modpack/saves/components/RenameWorldDialog";
 import {
   RestoreBackupDialog,
@@ -38,6 +35,12 @@ import {
 import { WorldItem } from "@/pages/modpack/saves/components/WorldItem";
 
 type SavesTab = "worlds" | "backups";
+
+interface SaveDeletion {
+  title: string;
+  description: string;
+  confirm: () => void;
+}
 
 interface SavesPageProps {
   instance: string;
@@ -307,7 +310,15 @@ export function SavesPage({
         onClose={() => setRenaming(null)}
         onRename={(folder, name) => void saves.rename(folder, name)}
       />
-      <DeleteSaveDialog deletion={deletion} onClose={() => setDeletion(null)} />
+      <ConfirmDialog
+        open={deletion !== null}
+        title={deletion?.title}
+        description={deletion?.description}
+        confirmLabel="Delete"
+        tone="destructive"
+        onClose={() => setDeletion(null)}
+        onConfirm={() => deletion?.confirm()}
+      />
       <RestoreBackupDialog
         restoring={restoring}
         onClose={() => setRestoring(null)}

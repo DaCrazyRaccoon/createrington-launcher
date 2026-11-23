@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Dialog } from "@createrington/ui";
+import { useLastShown } from "@/hooks/use-last-shown";
 import {
   detailProjectOf,
   detailsOfInstance,
@@ -38,9 +39,7 @@ export function ContentDetailDialog({
   onDismissFailure,
   onClose,
 }: ContentDetailDialogProps) {
-  const [last, setLast] = useState(item);
-  if (item && item !== last) setLast(item);
-  const shown = item ?? last;
+  const shown = useLastShown(item);
   const project = shown ? detailProjectOf(shown) : null;
   const asked = useMemo(() => detailsOfInstance(instance), [instance]);
 

@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -8,6 +7,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@createrington/ui";
+import { useLastShown } from "@/hooks/use-last-shown";
 import { AlertDialogContent } from "@/components/ui/dialog";
 import type { Backup, Restore, WorldRow } from "@/lib/saves";
 
@@ -28,8 +28,7 @@ export function RestoreBackupDialog({
   onClose,
   onRestore,
 }: RestoreBackupDialogProps) {
-  const [shown, setShown] = useState(restoring);
-  if (restoring !== null && restoring !== shown) setShown(restoring);
+  const shown = useLastShown(restoring);
   const name = shown?.backup.name ?? shown?.backup.folder ?? "";
   const world = shown?.world ?? null;
   const made = (shown?.label ?? "").replace(/^(Today|Yesterday)/, (day) =>
