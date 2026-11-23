@@ -1,9 +1,11 @@
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useRef,
   useState,
   type PointerEvent,
+  type RefObject,
 } from "react";
 import {
   boundsOf,
@@ -18,12 +20,7 @@ import type { Vec3 } from "@/lib/schematic/vectors";
 import type { Solids } from "@/lib/schematic/walking";
 import { blockName, type SchematicView } from "@/lib/schematics";
 import { loadChunk, logError } from "@/lib/uiLog";
-import {
-  pressesControl,
-  isTypingIn,
-  viewerAction,
-  type ViewerAction,
-} from "@/lib/viewerKeys";
+import type { CanvasKeys, ViewerAction } from "@/lib/viewerKeys";
 import { useThemeLook } from "@/hooks/use-theme-look";
 import { PlaybackBar } from "@/pages/modpack/schematics/components/PlaybackBar";
 import { ViewerActions } from "@/pages/modpack/schematics/components/ViewerActions";
@@ -46,7 +43,7 @@ interface SchematicCanvasProps {
   view: SchematicView | null;
   failure: string | null;
   label: string;
-  layered: boolean;
+  keys: RefObject<CanvasKeys | null>;
   highlighted: string | null;
   onHighlight: (name: string | null) => void;
   onOpenScreenshots?: () => void;
@@ -75,7 +72,7 @@ export function SchematicCanvas({
   view,
   failure,
   label,
-  layered,
+  keys,
   highlighted,
   onHighlight,
   onOpenScreenshots,
@@ -252,18 +249,17 @@ export function SchematicCanvas({
     }
   };
 
-  useEffect(() => {
-    if (layered) return;
-    function onKeyDown(event: KeyboardEvent) {
-      if (document.pointerLockElement || isTypingIn(event.target)) return;
-      const action = viewerAction(event);
-      if (!action || pressesControl(action, event.target)) return;
-      event.preventDefault();
-      actions.current(action);
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [layered]);
+  const { holdsPointer, letGoJustNow, holdKey } = rig;
+  useImperativeHandle(
+    keys,
+    () => ({
+      holdsPointer,
+      letGoJustNow,
+      move: holdKey,
+      act: (action) => actions.current(action),
+    }),
+    [holdsPointer, letGoJustNow, holdKey],
+  );
 
   useEffect(() => {
     highlightRef.current = highlighted;

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@createrington/ui";
 import { CircleHelp } from "lucide-react";
+import { VIEWER_KEY_ROWS, VIEWER_KEYS, type KeyRow } from "@/lib/viewerKeys";
 import { ViewerButton } from "@/pages/modpack/schematics/components/ViewerButton";
 import type { CameraMode } from "@/pages/modpack/schematics/hooks/use-schematic-camera";
 
@@ -9,49 +10,33 @@ interface KeysPopoverProps {
   disabled: boolean;
 }
 
-const TITLES: Record<CameraMode, string> = {
-  orbit: "Orbit",
-  flight: "Fly",
-  walk: "Walk",
-};
-
-const MOVES: Record<CameraMode, [string, string][]> = {
+const MOVES: Record<CameraMode, KeyRow[]> = {
   orbit: [
-    ["Turn", "Drag"],
-    ["Zoom", "Scroll"],
+    { what: "Turn", keys: "Drag" },
+    { what: "Zoom", keys: "Scroll" },
   ],
   flight: [
-    ["Take the controls", "Click"],
-    ["Move", "W A S D"],
-    ["Up and down", "Space, Shift"],
-    ["Sprint", "Ctrl"],
-    ["Speed", "Scroll"],
-    ["Let go", "Esc"],
+    { what: "Take the controls", keys: "Click" },
+    { what: "Move", keys: "W A S D" },
+    { what: "Up and down", keys: "Space, Shift" },
+    { what: "Sprint", keys: "Ctrl" },
+    { what: "Speed", keys: "Scroll" },
+    { what: "Let go", keys: "Esc" },
   ],
   walk: [
-    ["Take the controls", "Click"],
-    ["Walk", "W A S D"],
-    ["Jump", "Space"],
-    ["Sprint", "Ctrl"],
-    ["Sneak", "Shift"],
-    ["Let go", "Esc"],
+    { what: "Take the controls", keys: "Click" },
+    { what: "Walk", keys: "W A S D" },
+    { what: "Jump", keys: "Space" },
+    { what: "Sprint", keys: "Ctrl" },
+    { what: "Sneak", keys: "Shift" },
+    { what: "Let go", keys: "Esc" },
   ],
 };
 
-const VIEWER: [string, string][] = [
-  ["Play or pause", "Space"],
-  ["Layer down or up", "[ ]"],
-  ["Orbit, Fly, Walk", "1 2 3"],
-  ["Drag, Pick", "H V"],
-  ["Lighting", "L"],
-  ["Capture", "C"],
-  ["Reset", "R"],
-];
-
-function KeyRows({ rows }: { rows: [string, string][] }) {
+function KeyRows({ rows }: { rows: KeyRow[] }) {
   return (
     <dl className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1.5">
-      {rows.map(([what, keys]) => (
+      {rows.map(({ what, keys }) => (
         <div key={what} className="contents">
           <dt className="text-muted-foreground">{what}</dt>
           <dd className="bg-secondary rounded px-1.5 py-px text-center whitespace-nowrap tabular-nums">
@@ -79,10 +64,10 @@ export function KeysPopover({ mode, disabled }: KeysPopoverProps) {
         align="start"
         className="flex w-64 flex-col gap-3 p-3 text-xs"
       >
-        <span className="font-semibold">{TITLES[mode]}</span>
+        <span className="font-semibold">{VIEWER_KEYS[mode].label}</span>
         <KeyRows rows={MOVES[mode]} />
         <span className="bg-border h-px" />
-        <KeyRows rows={VIEWER} />
+        <KeyRows rows={VIEWER_KEY_ROWS} />
       </PopoverContent>
     </Popover>
   );

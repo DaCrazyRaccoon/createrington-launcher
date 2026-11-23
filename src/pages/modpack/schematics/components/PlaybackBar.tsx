@@ -14,6 +14,7 @@ import {
 } from "@createrington/ui";
 import { ChevronUp, Pause, Play, Repeat, Video } from "lucide-react";
 import type { AnimationKind } from "@/lib/schematic/animation";
+import { VIEWER_KEYS } from "@/lib/viewerKeys";
 import { Hint } from "@/components/ui/hint";
 import { ViewerButton } from "@/pages/modpack/schematics/components/ViewerButton";
 import type { Playback } from "@/pages/modpack/schematics/hooks/use-schematic-playback";
@@ -79,7 +80,11 @@ export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
 
   return (
     <div className="bg-background/85 absolute inset-x-3 bottom-3 flex h-10 items-center gap-2.5 ring-edge rounded-lg px-1.5 ring-1">
-      <Hint text={playback.playing ? "Pause" : "Play"} keys="Space" side="top">
+      <Hint
+        text={playback.playing ? "Pause" : "Play"}
+        keys={VIEWER_KEYS.play.shown}
+        side="top"
+      >
         <Button
           size="icon-sm"
           aria-label={playback.playing ? "Pause" : "Play"}

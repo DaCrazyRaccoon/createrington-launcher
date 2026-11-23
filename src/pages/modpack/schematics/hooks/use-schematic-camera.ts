@@ -19,7 +19,6 @@ import {
   glideOnRelease,
   landed,
   lookedAround,
-  MOVEMENT_KEYS,
   NO_GLIDE,
   pacedBy,
   stepFlight,
@@ -79,6 +78,11 @@ function lockPointer(canvas: HTMLCanvasElement) {
   } catch {
     plainly();
   }
+}
+
+function isHolding(canvas: RefObject<HTMLCanvasElement | null>): boolean {
+  const element = canvas.current;
+  return element !== null && document.pointerLockElement === element;
 }
 
 export function useSchematicCamera({
@@ -204,36 +208,15 @@ export function useSchematicCamera({
       }
       wake();
     }
-    function onKey(event: KeyboardEvent) {
-      const held = document.pointerLockElement === element;
-      if (event.code === "Escape" && event.type === "keydown") {
-        if (held) {
-          document.exitPointerLock();
-          event.stopImmediatePropagation();
-        } else if (performance.now() - m.unlockedAt < RELEASE_GRACE_MS) {
-          event.stopImmediatePropagation();
-        }
-        return;
-      }
-      if (!held || !MOVEMENT_KEYS.has(event.code)) return;
-      event.preventDefault();
-      if (event.type === "keydown") m.keys.add(event.code);
-      else m.keys.delete(event.code);
-      wake();
-    }
     function onBlur() {
       m.keys.clear();
     }
     document.addEventListener("pointerlockchange", onLockChange);
     document.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("keyup", onKey);
     window.addEventListener("blur", onBlur);
     return () => {
       document.removeEventListener("pointerlockchange", onLockChange);
       document.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("keyup", onKey);
       window.removeEventListener("blur", onBlur);
       cancelAnimationFrame(m.frame);
       m.frame = 0;
@@ -242,6 +225,23 @@ export function useSchematicCamera({
       }
     };
   }, [canvas, wake]);
+
+  const holdsPointer = useCallback(() => isHolding(canvas), [canvas]);
+
+  const letGoJustNow = useCallback(
+    () => performance.now() - motion.current.unlockedAt < RELEASE_GRACE_MS,
+    [],
+  );
+
+  const holdKey = useCallback(
+    (code: string, down: boolean) => {
+      const { keys } = motion.current;
+      if (down) keys.add(code);
+      else keys.delete(code);
+      wake();
+    },
+    [wake],
+  );
 
   const fit = useCallback(
     (start: Orbit, at: Vec3, size: Vec3) => {
@@ -385,6 +385,9 @@ export function useSchematicCamera({
   return {
     mode: modeShown,
     locked,
+    holdsPointer,
+    letGoJustNow,
+    holdKey,
     fit,
     setMode,
     reset,
