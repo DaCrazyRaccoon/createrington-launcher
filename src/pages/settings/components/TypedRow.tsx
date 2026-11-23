@@ -6,19 +6,14 @@ import type {
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import type { OwnValue } from "@/pages/settings/components/OwnValues";
 import { problemOf } from "@/lib/draft";
+import { switchOf, type TypedField } from "@/lib/gameForm";
 import type { Setting } from "@/lib/settingsSearch";
 import { useRevealFocus } from "@/hooks/use-reveal-focus";
 
 interface TypedRowProps {
   setting: Setting;
   example: string;
-  text: "extraFlags" | "environment" | "preLaunch" | "wrapper" | "postExit";
-  on:
-    | "extraFlagsOn"
-    | "environmentOn"
-    | "preLaunchOn"
-    | "wrapperOn"
-    | "postExitOn";
+  field: TypedField;
   values: SettingsValues;
   owners: OwnValue[] | null;
   form: SettingsForm;
@@ -29,8 +24,7 @@ interface TypedRowProps {
 export function TypedRow({
   setting,
   example,
-  text,
-  on,
+  field,
   values,
   owners,
   form,
@@ -39,7 +33,8 @@ export function TypedRow({
 }: TypedRowProps) {
   const { draft } = form;
   const { name } = setting;
-  const problem = problemOf(draft.refusal, text);
+  const problem = problemOf(draft.refusal, field);
+  const on = switchOf(field);
   const shown = values[on];
   const [input, reveal] = useRevealFocus(shown);
 
@@ -70,9 +65,9 @@ export function TypedRow({
         className="h-8 font-mono text-xs md:text-xs"
         placeholder={shown ? example : undefined}
         spellCheck={false}
-        value={values[text]}
+        value={values[field]}
         disabled={disabled || !shown}
-        onChange={(event) => draft.change({ [text]: event.target.value })}
+        onChange={(event) => draft.change({ [field]: event.target.value })}
       />
     </OverriddenRow>
   );

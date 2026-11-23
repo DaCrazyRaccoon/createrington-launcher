@@ -4,14 +4,20 @@ import type { GameFailure } from "./game";
 import { SIZE_NOT_WHOLE } from "./gameWindow";
 import type { GameFailureKind } from "./generated/GameFailureKind";
 
-export type GameField =
-  | "extraFlags"
-  | "environment"
-  | "preLaunch"
-  | "wrapper"
-  | "postExit"
-  | "java"
-  | "windowWidth";
+export type TypedField =
+  "extraFlags" | "environment" | "preLaunch" | "wrapper" | "postExit";
+
+type TypedSwitch = `${TypedField}On`;
+
+export type TypedValues = Record<TypedField, string> &
+  Record<TypedSwitch, boolean>;
+
+type GameField = TypedField | "java" | "windowWidth";
+
+type JvmExtras = Pick<
+  TypedValues,
+  "extraFlags" | "extraFlagsOn" | "environment" | "environmentOn"
+>;
 
 const FIELDS: Partial<Record<GameFailureKind, GameField>> = {
   flag: "extraFlags",
@@ -28,7 +34,28 @@ export const SIZE_REFUSED: Refusal<{ windowWidth: string }> = {
   message: SIZE_NOT_WHOLE,
 };
 
+export const NO_JVM_EXTRAS: JvmExtras = {
+  extraFlags: "",
+  extraFlagsOn: false,
+  environment: "",
+  environmentOn: false,
+};
+
+export function switchOf(field: TypedField): TypedSwitch {
+  return `${field}On`;
+}
+
 export function gameFieldOf(error: unknown): GameField | null {
   if (!isFailure<GameFailure>(error)) return null;
   return FIELDS[error.kind] ?? null;
+}
+
+export function isJvmDefault(ownJava: boolean, extras: JvmExtras): boolean {
+  return (
+    !ownJava &&
+    extras.extraFlags === "" &&
+    !extras.extraFlagsOn &&
+    extras.environment === "" &&
+    !extras.environmentOn
+  );
 }

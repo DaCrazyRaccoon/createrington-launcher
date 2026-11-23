@@ -32,10 +32,9 @@ export function HooksRows({
             key={hook}
             setting={ROWS[hook]}
             example={example}
-            text={HOOK_KEYS[hook].text}
-            on={HOOK_KEYS[hook].on}
+            field={HOOK_KEYS[hook].field}
             values={values}
-            owners={ownersOf(overrides?.[HOOK_KEYS[hook].text], typedText)}
+            owners={ownersOf(overrides?.[HOOK_KEYS[hook].field], typedText)}
             form={form}
             disabled={playing}
             onOpenOptions={onOpenOptions}

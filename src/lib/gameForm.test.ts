@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { gameFieldOf, SIZE_REFUSED } from "./gameForm";
+import {
+  gameFieldOf,
+  isJvmDefault,
+  NO_JVM_EXTRAS,
+  SIZE_REFUSED,
+  switchOf,
+} from "./gameForm";
 import { SIZE_NOT_WHOLE } from "./gameWindow";
 
 describe("gameFieldOf", () => {
@@ -28,5 +34,31 @@ describe("SIZE_REFUSED", () => {
       field: "windowWidth",
       message: SIZE_NOT_WHOLE,
     });
+  });
+});
+
+describe("switchOf", () => {
+  test("names the switch of a typed line", () => {
+    expect(switchOf("extraFlags")).toBe("extraFlagsOn");
+    expect(switchOf("postExit")).toBe("postExitOn");
+  });
+});
+
+describe("isJvmDefault", () => {
+  test("is the launcher's Java with no arguments and no variables", () => {
+    expect(isJvmDefault(false, NO_JVM_EXTRAS)).toBe(true);
+  });
+
+  test("is not while a Java of its own is chosen", () => {
+    expect(isJvmDefault(true, NO_JVM_EXTRAS)).toBe(false);
+  });
+
+  test.each([
+    { extraFlags: "-Xss2m" },
+    { extraFlagsOn: true },
+    { environment: "A=1" },
+    { environmentOn: true },
+  ])("is not with %o", (extra) => {
+    expect(isJvmDefault(false, { ...NO_JVM_EXTRAS, ...extra })).toBe(false);
   });
 });

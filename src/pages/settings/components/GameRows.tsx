@@ -1,13 +1,11 @@
 import { RotateCcw } from "lucide-react";
-import {
-  isJvmDefault,
-  type SettingsForm,
-} from "@/pages/settings/hooks/use-settings-form";
+import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { BackupRows } from "@/pages/settings/components/BackupRows";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import { TypedRow } from "@/pages/settings/components/TypedRow";
 import { WindowRows } from "@/pages/settings/components/WindowRows";
 import { problemOf } from "@/lib/draft";
+import { isJvmDefault, NO_JVM_EXTRAS } from "@/lib/gameForm";
 import { javaName, type PickedJava } from "@/lib/jvm";
 import { gigabytes } from "@/lib/memory";
 import { ownersOf, typedText, type Overrides } from "@/lib/settings";
@@ -106,8 +104,7 @@ export function GameRows({
         <TypedRow
           setting={ROWS.flags}
           example={FLAGS_EXAMPLE}
-          text="extraFlags"
-          on="extraFlagsOn"
+          field="extraFlags"
           values={values}
           owners={ownersOf(overrides?.flags, typedText)}
           form={form}
@@ -117,8 +114,7 @@ export function GameRows({
         <TypedRow
           setting={ROWS.environment}
           example={ENVIRONMENT_EXAMPLE}
-          text="environment"
-          on="environmentOn"
+          field="environment"
           values={values}
           owners={ownersOf(overrides?.environment, typedText)}
           form={form}
@@ -128,16 +124,8 @@ export function GameRows({
         <SettingRow setting={ROWS.reset}>
           <SettingAction
             tone="destructive"
-            disabled={playing || isJvmDefault(values)}
-            onClick={() =>
-              draft.change({
-                java: null,
-                extraFlags: "",
-                extraFlagsOn: false,
-                environment: "",
-                environmentOn: false,
-              })
-            }
+            disabled={playing || isJvmDefault(values.java !== null, values)}
+            onClick={() => draft.change({ java: null, ...NO_JVM_EXTRAS })}
           >
             <RotateCcw />
             Reset

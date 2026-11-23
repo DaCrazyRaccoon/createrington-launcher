@@ -93,16 +93,6 @@ export interface SettingsForm {
 
 const SCOPE = "launcher";
 
-export function isJvmDefault(values: SettingsValues): boolean {
-  return (
-    values.java === null &&
-    values.extraFlags === "" &&
-    !values.extraFlagsOn &&
-    values.environment === "" &&
-    !values.environmentOn
-  );
-}
-
 function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
   const { java, extraFlags, extraFlagsOn, environment, environmentOn } =
     stored.jvm;

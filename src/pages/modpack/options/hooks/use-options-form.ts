@@ -1,11 +1,18 @@
 import { useLatest } from "@/hooks/use-latest";
 import { useLoaded } from "@/hooks/use-loaded";
-import { refusal, type Refusal } from "@/lib/draft";
-import { gameFieldOf, SIZE_REFUSED } from "@/lib/gameForm";
-import { parseSize, sizeFields, type WindowSize } from "@/lib/gameWindow";
+import { refusal } from "@/lib/draft";
+import { gameFieldOf } from "@/lib/gameForm";
 import { flagsOffChange, launcherKeyOf } from "@/lib/jvm";
 import {
-  choiceOf,
+  JVM_RESET,
+  optionsChangeOf,
+  optionsRefusalOf,
+  optionsValuesOf,
+  rowChoiceOf,
+  type OptionsValues,
+  type OverrideRow,
+} from "@/lib/optionsForm";
+import {
   getOptions,
   saveOptions,
   type InstanceOptions,
@@ -14,46 +21,6 @@ import {
 } from "@/lib/settings";
 import { showFailure } from "@/lib/toasts";
 import { useDraft, type Draft, type Store } from "@/hooks/use-draft";
-
-export type OptionsValues = {
-  contentManagement: boolean;
-  memoryOwn: boolean;
-  customMb: number;
-  javaOwn: boolean;
-  java: string | null;
-  flagsOwn: boolean;
-  extraFlags: string;
-  environmentOwn: boolean;
-  environment: string;
-  preLaunchOwn: boolean;
-  preLaunch: string;
-  wrapperOwn: boolean;
-  wrapper: string;
-  postExitOwn: boolean;
-  postExit: string;
-  windowOwn: boolean;
-  windowWidth: string;
-  windowHeight: string;
-  fullscreenOwn: boolean;
-  fullscreen: boolean;
-  backupsOwn: boolean;
-  backupsOnExit: boolean;
-  keptOwn: boolean;
-  backupsKept: number;
-};
-
-export type OverrideRow =
-  | "memory"
-  | "java"
-  | "flags"
-  | "environment"
-  | "preLaunch"
-  | "wrapper"
-  | "postExit"
-  | "window"
-  | "fullscreen"
-  | "backups"
-  | "kept";
 
 export interface OptionsForm {
   stored: InstanceOptions | null;
@@ -64,112 +31,6 @@ export interface OptionsForm {
   choose: (row: OverrideRow, own: boolean) => void;
   reset: () => void;
   turnFlagsOff: () => void;
-}
-
-const ROWS = {
-  memory: ["memoryOwn", "customMb"],
-  java: ["javaOwn", "java"],
-  flags: ["flagsOwn", "extraFlags"],
-  environment: ["environmentOwn", "environment"],
-  preLaunch: ["preLaunchOwn", "preLaunch"],
-  wrapper: ["wrapperOwn", "wrapper"],
-  postExit: ["postExitOwn", "postExit"],
-  window: ["windowOwn", "windowWidth", "windowHeight"],
-  fullscreen: ["fullscreenOwn", "fullscreen"],
-  backups: ["backupsOwn", "backupsOnExit"],
-  kept: ["keptOwn", "backupsKept"],
-} as const satisfies Record<
-  OverrideRow,
-  readonly [keyof OptionsValues, ...(keyof OptionsValues)[]]
->;
-
-const NO_JAVA: Refusal<OptionsValues> = {
-  field: "java",
-  message: "Choose a Java, or switch back to Launcher",
-};
-
-export function isJvmDefault(values: OptionsValues): boolean {
-  return (
-    !values.javaOwn &&
-    !values.flagsOwn &&
-    !values.environmentOwn &&
-    values.extraFlags === "" &&
-    values.environment === ""
-  );
-}
-
-function valuesOf(stored: InstanceOptions, launcherMb: number): OptionsValues {
-  const { java, extraFlags, extraFlagsOn, environment, environmentOn } =
-    stored.jvm;
-  return {
-    contentManagement: stored.contentManagement,
-    memoryOwn: stored.memory.customMb !== null,
-    customMb: stored.memory.customMb ?? launcherMb,
-    javaOwn: java.kind === "own",
-    java: java.kind === "own" ? java.path : null,
-    flagsOwn: extraFlagsOn,
-    extraFlags,
-    environmentOwn: environmentOn,
-    environment,
-    preLaunchOwn: stored.hooks.preLaunchOn,
-    preLaunch: stored.hooks.preLaunch,
-    wrapperOwn: stored.hooks.wrapperOn,
-    wrapper: stored.hooks.wrapper,
-    postExitOwn: stored.hooks.postExitOn,
-    postExit: stored.hooks.postExit,
-    windowOwn: stored.window.size !== null,
-    windowWidth: sizeFields(stored.window.size).width,
-    windowHeight: sizeFields(stored.window.size).height,
-    fullscreenOwn: stored.window.fullscreen !== null,
-    fullscreen: stored.window.fullscreen ?? stored.window.launcherFullscreen,
-    backupsOwn: stored.backups.on !== null,
-    backupsOnExit: stored.backups.on ?? stored.backups.launcherOn,
-    keptOwn: stored.backups.kept !== null,
-    backupsKept: stored.backups.kept ?? stored.backups.launcherKept.count,
-  };
-}
-
-function ownSize(full: OptionsValues): WindowSize | null {
-  return full.windowOwn ? parseSize(full.windowWidth, full.windowHeight) : null;
-}
-
-function changeOf(
-  changes: Partial<OptionsValues>,
-  full: OptionsValues,
-): OptionsChange {
-  const touched = (...fields: (keyof OptionsValues)[]) =>
-    fields.some((field) => field in changes);
-  return {
-    contentManagement: changes.contentManagement,
-    memory: touched("memoryOwn", "customMb")
-      ? choiceOf(full.memoryOwn ? full.customMb : null)
-      : undefined,
-    java: touched("javaOwn", "java")
-      ? choiceOf(full.javaOwn ? full.java : null)
-      : undefined,
-    extraFlags: changes.extraFlags,
-    extraFlagsOn: touched("flagsOwn") ? full.flagsOwn : undefined,
-    environment: changes.environment,
-    environmentOn: touched("environmentOwn") ? full.environmentOwn : undefined,
-    preLaunch: changes.preLaunch,
-    preLaunchOn: touched("preLaunchOwn") ? full.preLaunchOwn : undefined,
-    wrapper: changes.wrapper,
-    wrapperOn: touched("wrapperOwn") ? full.wrapperOwn : undefined,
-    postExit: changes.postExit,
-    postExitOn: touched("postExitOwn") ? full.postExitOwn : undefined,
-    windowSize: touched("windowOwn", "windowWidth", "windowHeight")
-      ? choiceOf(ownSize(full))
-      : undefined,
-    fullscreen: touched("fullscreenOwn", "fullscreen")
-      ? choiceOf(full.fullscreenOwn ? full.fullscreen : null)
-      : undefined,
-    backupsOnExit: touched("backupsOwn", "backupsOnExit")
-      ? choiceOf(full.backupsOwn ? full.backupsOnExit : null)
-      : undefined,
-    backupsKept: touched("keptOwn", "backupsKept")
-      ? choiceOf(full.keptOwn ? full.backupsKept : null)
-      : undefined,
-  };
 }
 
 export function useOptionsForm(
@@ -194,18 +55,14 @@ export function useOptionsForm(
   }
 
   const saved =
-    stored && valuesOf(stored, launcherMb ?? stored.memory.launcherMb);
+    stored && optionsValuesOf(stored, launcherMb ?? stored.memory.launcherMb);
 
   const store: Store<OptionsValues> = (changes) => {
     if (!saved) return Promise.resolve();
     const full = { ...saved, ...changes };
-    if (full.javaOwn && full.java === null) {
-      return Promise.reject(NO_JAVA);
-    }
-    if (full.windowOwn && ownSize(full) === null) {
-      return Promise.reject(SIZE_REFUSED);
-    }
-    return save(changeOf(changes, full)).catch((error: unknown) => {
+    const refused = optionsRefusalOf(full);
+    if (refused) return Promise.reject(refused);
+    return save(optionsChangeOf(changes, full)).catch((error: unknown) => {
       throw refusal<OptionsValues>(gameFieldOf(error), error);
     });
   };
@@ -219,23 +76,10 @@ export function useOptionsForm(
     draft,
     retry: options.retry,
     choose(row, own) {
-      const [ownField, ...valueFields] = ROWS[row];
-      const dropped = Object.fromEntries(
-        valueFields.map((field) => [field, undefined]),
-      );
-      draft.change(
-        own ? { [ownField]: true } : { [ownField]: false, ...dropped },
-      );
+      draft.change(rowChoiceOf(row, own));
     },
     reset() {
-      draft.change({
-        javaOwn: false,
-        java: undefined,
-        flagsOwn: false,
-        extraFlags: "",
-        environmentOwn: false,
-        environment: "",
-      });
+      draft.change(JVM_RESET);
     },
     turnFlagsOff() {
       if (!stored) return;

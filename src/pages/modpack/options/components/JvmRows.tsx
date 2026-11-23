@@ -5,13 +5,11 @@ import {
   SelectValue,
 } from "@createrington/ui";
 import { RotateCcw } from "lucide-react";
-import {
-  isJvmDefault,
-  type OptionsForm,
-} from "@/pages/modpack/options/hooks/use-options-form";
+import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
 import { TypedRow } from "@/pages/modpack/options/components/TypedRow";
 import { problemOf } from "@/lib/draft";
+import { isJvmDefault } from "@/lib/gameForm";
 import { javaName, type JvmSettings } from "@/lib/jvm";
 import { knownJavas, optionsWith } from "@/lib/javaOptions";
 import { Select } from "@/components/ui/select";
@@ -103,9 +101,7 @@ export function JvmRows({ settings, form, disabled }: JvmRowsProps) {
         hint={FLAGS_HINT}
         example={FLAGS_EXAMPLE}
         launcherValue={settings.launcherFlags}
-        row="flags"
-        text="extraFlags"
-        own="flagsOwn"
+        field="extraFlags"
         form={form}
         disabled={disabled}
       />
@@ -114,9 +110,7 @@ export function JvmRows({ settings, form, disabled }: JvmRowsProps) {
         hint={ENVIRONMENT_HINT}
         example={ENVIRONMENT_EXAMPLE}
         launcherValue={settings.launcherEnvironment}
-        row="environment"
-        text="environment"
-        own="environmentOwn"
+        field="environment"
         form={form}
         disabled={disabled}
       />
@@ -126,7 +120,7 @@ export function JvmRows({ settings, form, disabled }: JvmRowsProps) {
       >
         <SettingAction
           tone="destructive"
-          disabled={disabled || !values || isJvmDefault(values)}
+          disabled={disabled || !values || isJvmDefault(values.javaOwn, values)}
           onClick={form.reset}
         >
           <RotateCcw />
