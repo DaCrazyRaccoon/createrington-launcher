@@ -1,13 +1,4 @@
 import { useState } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@createrington/ui";
 import { Eraser, Trash2 } from "lucide-react";
 import { sizeLabel } from "@/lib/saves";
 import {
@@ -26,7 +17,7 @@ import { UsageBreakdown } from "@/pages/settings/components/UsageBreakdown";
 import { useCache } from "@/pages/settings/hooks/use-cache";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { useStorage } from "@/pages/settings/hooks/use-storage";
-import { AlertDialogContent } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Muted } from "@/components/ui/muted";
 import {
   SettingAction,
@@ -152,34 +143,26 @@ export function StorageRows({ form, open, busy }: StorageRowsProps) {
           <ParallelDownloadsRow form={form} />
         </SettingsSection>
       )}
-      <AlertDialog open={confirmingUnused} onOpenChange={setConfirmingUnused}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Remove unused game files?</AlertDialogTitle>
-            <AlertDialogDescription>
-              No instance runs on these anymore. An instance that needs one
-              again downloads it.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {unused && (
-            <ul className="flex flex-col gap-1 text-[13px]">
-              {unused.parts.map((part) => (
-                <li key={part}>{partLabel(part)}</li>
-              ))}
-            </ul>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={removeUnusedFiles}>
-              Remove
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirmingUnused}
+        title="Remove unused game files?"
+        description="No instance runs on these anymore. An instance that needs one again downloads it."
+        confirmLabel="Remove"
+        onClose={() => setConfirmingUnused(false)}
+        onConfirm={removeUnusedFiles}
+      >
+        {unused && (
+          <ul className="flex flex-col gap-1 text-[13px]">
+            {unused.parts.map((part) => (
+              <li key={part}>{partLabel(part)}</li>
+            ))}
+          </ul>
+        )}
+      </ConfirmDialog>
       <ClearCacheDialog
         open={confirmingClear}
         usage={cache.usage}
-        onOpenChange={setConfirmingClear}
+        onClose={() => setConfirmingClear(false)}
         onClear={clearCache}
       />
     </>

@@ -1,13 +1,4 @@
 import { useRef, useState, type ReactNode } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@createrington/ui";
 import { Download, FileText, Wrench } from "lucide-react";
 import {
   DataTable,
@@ -15,7 +6,7 @@ import {
   type DataTableAction,
   type DataTableColumn,
 } from "@/components/ui/data-table";
-import { AlertDialogContent } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Hint } from "@/components/ui/hint";
 import { PagePanel } from "@/components/ui/page-panel";
@@ -90,7 +81,6 @@ export function VersionsTable<Source>({
   onOpen,
 }: VersionsTableProps<Source>) {
   const [older, setOlder] = useState<VersionRow<Source> | null>(null);
-  const [confirming, setConfirming] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const total = list.pagination?.total ?? 0;
 
@@ -164,10 +154,7 @@ export function VersionsTable<Source>({
         label: "Install",
         icon: Download,
         disabled: busy,
-        onClick: () => {
-          setOlder(row);
-          setConfirming(true);
-        },
+        onClick: () => setOlder(row),
       },
       changelog,
     ];
@@ -223,26 +210,16 @@ export function VersionsTable<Source>({
           </div>
         )}
       </PagePanel>
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Install {older?.version}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {older && olderNote(older.version)}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (older) onOlder(older.source);
-              }}
-            >
-              Install
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={older !== null}
+        title={`Install ${older?.version}?`}
+        description={older && olderNote(older.version)}
+        confirmLabel="Install"
+        onClose={() => setOlder(null)}
+        onConfirm={() => {
+          if (older) onOlder(older.source);
+        }}
+      />
     </>
   );
 }

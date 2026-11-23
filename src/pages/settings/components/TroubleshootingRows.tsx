@@ -1,14 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  Switch,
-} from "@createrington/ui";
+import { Switch } from "@createrington/ui";
 import {
   Check,
   Copy,
@@ -32,7 +23,7 @@ import { BusyButton } from "@/pages/settings/components/BusyButton";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { useShare } from "@/hooks/use-share";
 import { LogShareResult } from "@/components/log-share-result";
-import { AlertDialogContent } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   SettingAction,
   SettingRow,
@@ -197,23 +188,15 @@ export function TroubleshootingRows({ form, busy }: TroubleshootingRowsProps) {
           </SettingRow>
         )}
       </SettingsSection>
-      <AlertDialog open={confirmingReset} onOpenChange={setConfirmingReset}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Reset all settings?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Every setting goes back to its default. Each instance's own
-              options, your accounts and your CurseForge key stay.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction tone="destructive" onClick={resetSettings}>
-              Reset
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirmingReset}
+        title="Reset all settings?"
+        description="Every setting goes back to its default. Each instance's own options, your accounts and your CurseForge key stay."
+        confirmLabel="Reset"
+        tone="destructive"
+        onClose={() => setConfirmingReset(false)}
+        onConfirm={resetSettings}
+      />
     </>
   );
 }

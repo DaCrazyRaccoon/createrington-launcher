@@ -1,15 +1,5 @@
 import { useState } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  Switch,
-} from "@createrington/ui";
-import { AlertDialogContent } from "@/components/ui/dialog";
+import { Switch } from "@createrington/ui";
 import { FolderOpen, Share2, Trash2, Wrench } from "lucide-react";
 import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { BackupRows } from "@/pages/modpack/options/components/BackupRows";
@@ -24,6 +14,7 @@ import type { Modpack } from "@/lib/modpack";
 import { showFailure } from "@/lib/toasts";
 import { LogShareResult } from "@/components/log-share-result";
 import { SaveBar } from "@/components/save-bar";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorState } from "@/components/ui/empty-state";
 import { Hint } from "@/components/ui/hint";
 import { MemorySlider } from "@/components/ui/memory-slider";
@@ -210,24 +201,15 @@ export function OptionsPage({
         className="left-6 w-[min(calc(100%-3rem),40.75rem)]"
       />
 
-      <AlertDialog open={confirmingRemoval} onOpenChange={setConfirmingRemoval}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Remove {modpack.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This deletes the game folder of the instance for good: its mods,
-              your worlds, settings, screenshots and maps. Java and Minecraft
-              stay installed.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction tone="destructive" onClick={action.remove}>
-              Remove
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirmingRemoval}
+        title={`Remove ${modpack.name}?`}
+        description="This deletes the game folder of the instance for good: its mods, your worlds, settings, screenshots and maps. Java and Minecraft stay installed."
+        confirmLabel="Remove"
+        tone="destructive"
+        onClose={() => setConfirmingRemoval(false)}
+        onConfirm={action.remove}
+      />
     </div>
   );
 }

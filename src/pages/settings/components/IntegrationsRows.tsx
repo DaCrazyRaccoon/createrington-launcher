@@ -1,18 +1,9 @@
 import { useState } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  Switch,
-} from "@createrington/ui";
+import { Switch } from "@createrington/ui";
 import { CurseforgeKeyRow } from "@/pages/settings/components/CurseforgeKeyRow";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { SETTINGS } from "@/lib/settingsSearch";
-import { AlertDialogContent } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Hint } from "@/components/ui/hint";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
@@ -95,26 +86,14 @@ export function IntegrationsRows({ form }: IntegrationsRowsProps) {
       <SettingsSection>
         <CurseforgeKeyRow form={form} />
       </SettingsSection>
-      <AlertDialog open={confirmingServer} onOpenChange={setConfirmingServer}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{ROWS.server.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The address of every server you join from the launcher goes on
-              your Discord profile, where anyone who can see your activity reads
-              it. That includes a private server or a friend's home IP.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => draft.change({ discordShowsServer: true })}
-            >
-              Confirm
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirmingServer}
+        title={`${ROWS.server.name}?`}
+        description="The address of every server you join from the launcher goes on your Discord profile, where anyone who can see your activity reads it. That includes a private server or a friend's home IP."
+        confirmLabel="Confirm"
+        onClose={() => setConfirmingServer(false)}
+        onConfirm={() => draft.change({ discordShowsServer: true })}
+      />
     </>
   );
 }
