@@ -11,6 +11,7 @@ import type {
   SettingsValues,
 } from "@/pages/settings/hooks/use-settings-form";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
+import { problemOf } from "@/lib/draft";
 import {
   GAMES_OWN_SIZE,
   isGamesOwnSize,
@@ -42,11 +43,7 @@ interface WindowRowsProps {
 function SizeRow({ form, overrides, playing, onOpenOptions }: WindowRowsProps) {
   const { draft } = form;
   const values = draft.values;
-  const refusal = draft.refusal;
-  const problem =
-    refusal?.field === "windowWidth" || refusal?.field === "windowHeight"
-      ? refusal.message
-      : null;
+  const problem = problemOf(draft.refusal, "windowWidth");
   if (!values) return null;
   const size = parseSize(values.windowWidth, values.windowHeight);
   const own = size === null || !isGamesOwnSize(size);

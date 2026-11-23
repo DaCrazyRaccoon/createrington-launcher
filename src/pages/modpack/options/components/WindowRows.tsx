@@ -1,6 +1,7 @@
 import { Switch } from "@createrington/ui";
 import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
+import { problemOf } from "@/lib/draft";
 import {
   GAMES_OWN_SIZE,
   SIZE_HINT,
@@ -24,11 +25,7 @@ function SizeRow({ settings, form, disabled }: WindowRowsProps) {
   const { draft } = form;
   const own = draft.values?.windowOwn === true;
   const [width, reveal] = useRevealFocus(own);
-  const refusal = draft.refusal;
-  const problem =
-    refusal?.field === "windowWidth" || refusal?.field === "windowHeight"
-      ? refusal.message
-      : null;
+  const problem = problemOf(draft.refusal, "windowWidth");
   const launcher = sizeFields(settings.launcherSize ?? GAMES_OWN_SIZE);
   const values = draft.values;
   const fullscreen =

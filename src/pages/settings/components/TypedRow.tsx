@@ -5,6 +5,7 @@ import type {
 } from "@/pages/settings/hooks/use-settings-form";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import type { OwnValue } from "@/pages/settings/components/OwnValues";
+import { problemOf } from "@/lib/draft";
 import type { Setting } from "@/lib/settingsSearch";
 import { useRevealFocus } from "@/hooks/use-reveal-focus";
 
@@ -38,7 +39,7 @@ export function TypedRow({
 }: TypedRowProps) {
   const { draft } = form;
   const { name } = setting;
-  const problem = draft.refusal?.field === text ? draft.refusal.message : null;
+  const problem = problemOf(draft.refusal, text);
   const shown = values[on];
   const [input, reveal] = useRevealFocus(shown);
 

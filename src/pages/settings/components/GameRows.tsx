@@ -7,6 +7,7 @@ import { BackupRows } from "@/pages/settings/components/BackupRows";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import { TypedRow } from "@/pages/settings/components/TypedRow";
 import { WindowRows } from "@/pages/settings/components/WindowRows";
+import { problemOf } from "@/lib/draft";
 import { javaName, type PickedJava } from "@/lib/jvm";
 import { gigabytes } from "@/lib/memory";
 import { ownersOf, typedText, type Overrides } from "@/lib/settings";
@@ -57,8 +58,7 @@ export function GameRows({
     ),
     values.java,
   );
-  const refusal =
-    draft.refusal?.field === "java" ? draft.refusal.message : null;
+  const refusal = problemOf(draft.refusal, "java");
   const javaProblem =
     refusal ??
     javaOptions.find((java) => java.path === values.java)?.problem ??

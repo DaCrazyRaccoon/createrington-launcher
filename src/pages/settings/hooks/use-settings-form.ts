@@ -5,17 +5,16 @@ import {
   setCurseforgeKey,
   type KeyStatus,
 } from "@/lib/curseforge";
-import { isFailure } from "@/lib/failure";
-import type { GameFailure } from "@/lib/game";
+import { refusal } from "@/lib/draft";
+import { hasKind } from "@/lib/failure";
+import { gameFieldOf, SIZE_REFUSED } from "@/lib/gameForm";
 import {
   GAMES_OWN_SIZE,
   isGamesOwnSize,
   parseSize,
   sizeFields,
-  SIZE_NOT_WHOLE,
   type WhilePlaying,
 } from "@/lib/gameWindow";
-import type { GameFailureKind } from "@/lib/generated/GameFailureKind";
 import {
   choiceOf,
   getLauncherSettings,
@@ -30,13 +29,7 @@ import {
   type StartPage,
 } from "@/lib/settings";
 import type { Theme } from "@/lib/theme";
-import {
-  refusal,
-  useDraft,
-  type Draft,
-  type Refusal,
-  type Store,
-} from "@/hooks/use-draft";
+import { useDraft, type Draft, type Store } from "@/hooks/use-draft";
 
 export type SettingsValues = {
   memoryMb: number;
@@ -99,22 +92,6 @@ export interface SettingsForm {
 }
 
 const SCOPE = "launcher";
-
-const FIELDS: Partial<Record<GameFailureKind, keyof SettingsValues>> = {
-  flag: "extraFlags",
-  environment: "environment",
-  java: "java",
-  "pre-launch": "preLaunch",
-  wrapper: "wrapper",
-  "post-exit": "postExit",
-  "window-size": "windowWidth",
-  "sites-hidden": "curseforgeShown",
-};
-
-const SIZE_REFUSED: Refusal<SettingsValues> = {
-  field: "windowWidth",
-  message: SIZE_NOT_WHOLE,
-};
 
 export function isJvmDefault(values: SettingsValues): boolean {
   return (
@@ -205,8 +182,9 @@ function changeOf(
 }
 
 function fieldOf(error: unknown): keyof SettingsValues | null {
-  if (!isFailure<GameFailure>(error)) return null;
-  return FIELDS[error.kind] ?? null;
+  return hasKind(error, "sites-hidden")
+    ? "curseforgeShown"
+    : gameFieldOf(error);
 }
 
 function getKeyStatus(): Promise<KeyStatus> {

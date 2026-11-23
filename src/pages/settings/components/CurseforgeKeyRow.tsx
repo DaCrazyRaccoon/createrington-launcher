@@ -1,5 +1,6 @@
 import { Button, Input } from "@createrington/ui";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import { problemOf } from "@/lib/draft";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { SettingBlock, SettingText } from "@/components/ui/setting-rows";
 
@@ -16,8 +17,7 @@ export function CurseforgeKeyRow({
 }: CurseforgeKeyRowProps) {
   const typed = draft.values?.curseforgeKey;
   const held = typed === null;
-  const refusal =
-    draft.refusal?.field === "curseforgeKey" ? draft.refusal.message : null;
+  const refusal = problemOf(draft.refusal, "curseforgeKey");
   const problem = refusal ?? (held && keyStatus === "refused" ? REFUSED : null);
 
   return (

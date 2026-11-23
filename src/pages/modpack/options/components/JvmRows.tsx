@@ -11,6 +11,7 @@ import {
 } from "@/pages/modpack/options/hooks/use-options-form";
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
 import { TypedRow } from "@/pages/modpack/options/components/TypedRow";
+import { problemOf } from "@/lib/draft";
 import { javaName, type JvmSettings } from "@/lib/jvm";
 import { knownJavas, optionsWith } from "@/lib/javaOptions";
 import { Select } from "@/components/ui/select";
@@ -49,8 +50,7 @@ function JavaRow({ settings, form, disabled }: JvmRowsProps) {
   const current = own
     ? (options.find((java) => java.path === chosen) ?? null)
     : null;
-  const refusal =
-    draft.refusal?.field === "java" ? draft.refusal.message : null;
+  const refusal = problemOf(draft.refusal, "java");
   const launcherProblem =
     !own && settings.java.kind === "launcher" ? settings.java.problem : null;
   const problem = refusal ?? current?.problem ?? launcherProblem;

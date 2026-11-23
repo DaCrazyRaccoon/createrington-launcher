@@ -1,14 +1,8 @@
 import { useLatest } from "@/hooks/use-latest";
 import { useLoaded } from "@/hooks/use-loaded";
-import { isFailure } from "@/lib/failure";
-import type { GameFailure } from "@/lib/game";
-import {
-  parseSize,
-  sizeFields,
-  SIZE_NOT_WHOLE,
-  type WindowSize,
-} from "@/lib/gameWindow";
-import type { GameFailureKind } from "@/lib/generated/GameFailureKind";
+import { refusal, type Refusal } from "@/lib/draft";
+import { gameFieldOf, SIZE_REFUSED } from "@/lib/gameForm";
+import { parseSize, sizeFields, type WindowSize } from "@/lib/gameWindow";
 import { flagsOffChange, launcherKeyOf } from "@/lib/jvm";
 import {
   choiceOf,
@@ -19,13 +13,7 @@ import {
   type OptionsChange,
 } from "@/lib/settings";
 import { showFailure } from "@/lib/toasts";
-import {
-  refusal,
-  useDraft,
-  type Draft,
-  type Refusal,
-  type Store,
-} from "@/hooks/use-draft";
+import { useDraft, type Draft, type Store } from "@/hooks/use-draft";
 
 export type OptionsValues = {
   contentManagement: boolean;
@@ -98,21 +86,6 @@ const ROWS = {
 const NO_JAVA: Refusal<OptionsValues> = {
   field: "java",
   message: "Choose a Java, or switch back to Launcher",
-};
-
-const SIZE_REFUSED: Refusal<OptionsValues> = {
-  field: "windowWidth",
-  message: SIZE_NOT_WHOLE,
-};
-
-const FIELDS: Partial<Record<GameFailureKind, keyof OptionsValues>> = {
-  flag: "extraFlags",
-  environment: "environment",
-  java: "java",
-  "pre-launch": "preLaunch",
-  wrapper: "wrapper",
-  "post-exit": "postExit",
-  "window-size": "windowWidth",
 };
 
 export function isJvmDefault(values: OptionsValues): boolean {
@@ -199,11 +172,6 @@ function changeOf(
   };
 }
 
-function fieldOf(error: unknown): keyof OptionsValues | null {
-  if (!isFailure<GameFailure>(error)) return null;
-  return FIELDS[error.kind] ?? null;
-}
-
 export function useOptionsForm(
   instance: string,
   removals: number,
@@ -238,7 +206,7 @@ export function useOptionsForm(
       return Promise.reject(SIZE_REFUSED);
     }
     return save(changeOf(changes, full)).catch((error: unknown) => {
-      throw refusal<OptionsValues>(fieldOf(error), error);
+      throw refusal<OptionsValues>(gameFieldOf(error), error);
     });
   };
 

@@ -4,6 +4,7 @@ import type {
   OverrideRow as OverrideRowId,
 } from "@/pages/modpack/options/hooks/use-options-form";
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
+import { problemOf } from "@/lib/draft";
 import { useRevealFocus } from "@/hooks/use-reveal-focus";
 
 interface TypedRowProps {
@@ -35,7 +36,7 @@ export function TypedRow({
   disabled,
 }: TypedRowProps) {
   const { draft } = form;
-  const problem = draft.refusal?.field === text ? draft.refusal.message : null;
+  const problem = problemOf(draft.refusal, text);
   const custom = draft.values?.[own] === true;
   const [input, reveal] = useRevealFocus(custom);
 
