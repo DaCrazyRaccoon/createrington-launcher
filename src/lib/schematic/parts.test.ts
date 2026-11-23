@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { BlockDefinition, BlockModel, Cull } from "deepslate/render";
+import {
+  BlockDefinition,
+  BlockModel,
+  Cull,
+  SpecialRenderers,
+} from "deepslate/render";
 import { BlockState, Identifier } from "deepslate/core";
 import {
   drawnName,
+  installParts,
   meshPieces,
   objVariantsMesh,
   partsMesh,
@@ -207,6 +213,47 @@ describe("partsTag", () => {
         parts: [{ model: "create:block/shaft", transform: moved(0, 0, 0) }],
       }),
     ).toBeDefined();
+  });
+});
+
+describe("installParts", () => {
+  it("adds a tagged block's parts to what deepslate's special renderers draw", () => {
+    const deepslates = SpecialRenderers.getBlockMesh;
+    const renderers = SpecialRenderers as { getBlockMesh: typeof deepslates };
+    installParts();
+    try {
+      const wheel = "create:block/track/bogey/bogey_wheel";
+      const tag = partsTag({
+        name: "create:small_bogey",
+        properties: {},
+        materials: {},
+        swappedTextures: {},
+        shift: null,
+        partsOnly: false,
+        listedAs: null,
+        parts: [{ model: wheel, transform: moved(2, 3, 4) }],
+      });
+      const bogey = new BlockState(Identifier.parse("create:small_bogey"), {});
+      const all = resources({ [wheel]: TRIANGLE });
+      const drawn = SpecialRenderers.getBlockMesh(bogey, tag, all, Cull.none());
+      expect(corners(drawn)).toEqual([
+        [
+          [2, 3, 4],
+          [2, 4, 5],
+          [2, 4, 4],
+          [2, 4, 4],
+        ],
+      ]);
+      const plain = SpecialRenderers.getBlockMesh(
+        bogey,
+        undefined,
+        all,
+        Cull.none(),
+      );
+      expect(plain.quads).toHaveLength(0);
+    } finally {
+      renderers.getBlockMesh = deepslates;
+    }
   });
 });
 
