@@ -13,6 +13,7 @@ import {
   RadioGroup,
   RadioGroupItem,
 } from "@createrington/ui";
+import { useLastShown } from "@/hooks/use-last-shown";
 import { fileNameProblem } from "@/lib/schematics";
 import { AlertDialogContent } from "@/components/ui/dialog";
 
@@ -41,6 +42,8 @@ export function SaveSchematicDialog({
   onClose,
   onSave,
 }: SaveSchematicDialogProps) {
+  const shownFile = useLastShown(file, open);
+  const shownSummary = useLastShown(summary, open);
   const [where, setWhere] = useState<Where>("new");
   const [name, setName] = useState(suggestion);
   const [wasOpen, setWasOpen] = useState(open);
@@ -72,7 +75,7 @@ export function SaveSchematicDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Save the schematic</AlertDialogTitle>
-          <AlertDialogDescription>{summary}</AlertDialogDescription>
+          <AlertDialogDescription>{shownSummary}</AlertDialogDescription>
         </AlertDialogHeader>
         <RadioGroup
           aria-label="Where to save"
@@ -95,7 +98,7 @@ export function SaveSchematicDialog({
                 Save as a new schematic
               </span>
               <span className="text-muted-foreground text-[13px]">
-                Next to {file}, which stays as it is.
+                Next to {shownFile}, which stays as it is.
               </span>
             </span>
           </Label>
@@ -114,7 +117,7 @@ export function SaveSchematicDialog({
               className="mt-0.5"
             />
             <span className="flex flex-col gap-0.5">
-              <span className="text-sm font-medium">Overwrite {file}</span>
+              <span className="text-sm font-medium">Overwrite {shownFile}</span>
               <span className="text-muted-foreground text-[13px]">
                 The original file is replaced.
               </span>
