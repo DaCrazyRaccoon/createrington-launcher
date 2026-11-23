@@ -4,7 +4,7 @@ import { announce } from "./announce";
 import { FailureToast } from "../components/failure-toast";
 import { FinishedToast, type ToastAction } from "../components/finished-toast";
 import { backedUpText, backupProblemText, type BackupsMade } from "./backups";
-import { isFailure } from "./failure";
+import { failureText } from "./failure";
 import type { Finished } from "./mainAction";
 import { noticeOnDesktop, wantsNotice } from "./notices";
 
@@ -52,11 +52,7 @@ function show(id: string, card: Card) {
 export function showFailure(error: unknown, action?: ToastAction): void {
   const id = `failure-${++count}`;
   const message =
-    typeof error === "string"
-      ? error
-      : isFailure(error)
-        ? error.message
-        : UNKNOWN_FAILURE;
+    typeof error === "string" ? error : failureText(error, UNKNOWN_FAILURE);
   show(id, () =>
     createElement(FailureToast, {
       message,

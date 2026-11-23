@@ -1,3 +1,8 @@
+import type { GameFailure } from "./generated/GameFailure";
+import type { ShellFailure } from "./generated/ShellFailure";
+
+export type FailureKind = (GameFailure | ShellFailure)["kind"];
+
 export interface Failure<Kind extends string = string> {
   kind: Kind;
   message: string;
@@ -14,6 +19,17 @@ export function isFailure<T extends Failure>(error: unknown): error is T {
     "kind" in error &&
     "message" in error
   );
+}
+
+export function hasKind<Kind extends FailureKind>(
+  error: unknown,
+  kind: Kind,
+): error is Failure<Kind> {
+  return isFailure(error) && error.kind === kind;
+}
+
+export function failureText(error: unknown, fallback: string): string {
+  return isFailure(error) ? error.message : fallback;
 }
 
 export function retryAtOf(error: unknown, now = Date.now()): number | null {

@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { projectKey, type ContentFile, type ContentSite } from "@/lib/contents";
-import { isFailure } from "@/lib/failure";
+import { failureText, hasKind } from "@/lib/failure";
 import { useLoaded } from "@/hooks/use-loaded";
 import {
   useSiteSearch,
   type Narrowable,
   type SiteSearch,
 } from "@/hooks/use-site-search";
-import type { InstallFailure } from "@/lib/install";
 import type { Instance } from "@/lib/instances";
 import {
   addPackVersion,
@@ -41,10 +40,6 @@ const ADD_FAILURE = "The modpack could not be added.";
 
 function searchedSiteOf(packSite: PackSite): ContentSite {
   return packSite === "createrington" ? "modrinth" : packSite;
-}
-
-function wasCancelled(error: unknown): boolean {
-  return isFailure<InstallFailure>(error) && error.kind === "cancelled";
 }
 
 export function useAddInstance(
@@ -98,10 +93,10 @@ export function useAddInstance(
         .then((id) => addPackVersion(site, id))
         .then((instance) => onCreated(instance))
         .catch((error: unknown) => {
-          if (mounted.current && !wasCancelled(error)) {
+          if (mounted.current && !hasKind(error, "cancelled")) {
             setInstallFailure({
               key,
-              message: isFailure(error) ? error.message : ADD_FAILURE,
+              message: failureText(error, ADD_FAILURE),
             });
           }
         })

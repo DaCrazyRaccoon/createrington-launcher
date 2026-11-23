@@ -14,7 +14,7 @@ import {
   type ContentPlan,
   type ContentSite,
 } from "@/lib/contents";
-import { isFailure } from "@/lib/failure";
+import { failureText, hasKind } from "@/lib/failure";
 import {
   useSiteSearch,
   type Narrowable,
@@ -65,10 +65,6 @@ const UNKNOWN_FAILURE = "The site could not be asked.";
 const INSTALL_FAILURE = "The content could not be installed.";
 const NONE_INSTALLED: ReadonlySet<string> = new Set();
 const IDLE: AddStep = { kind: "idle" };
-
-function messageOf(error: unknown, fallback: string): string {
-  return isFailure(error) ? error.message : fallback;
-}
 
 function requiredInstalls(plan: ContentPlan): string[] {
   return plan.dependencies
@@ -140,8 +136,8 @@ export function useAddContent({
           refresh();
         })
         .catch((error: unknown) => {
-          if (isFailure(error) && error.kind === "cancelled") return;
-          const message = messageOf(error, INSTALL_FAILURE);
+          if (hasKind(error, "cancelled")) return;
+          const message = failureText(error, INSTALL_FAILURE);
           if (mounted.current) setActionFailure(message);
           else onLostFailure(message);
         })
@@ -201,7 +197,7 @@ export function useAddContent({
         .catch((error: unknown) => {
           if (plans.current !== request) return;
           setStep(IDLE);
-          setActionFailure(messageOf(error, UNKNOWN_FAILURE));
+          setActionFailure(failureText(error, UNKNOWN_FAILURE));
         });
     },
     [start],

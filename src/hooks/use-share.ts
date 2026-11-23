@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { isFailure, type Failure } from "@/lib/failure";
+import { failureText } from "@/lib/failure";
 import { isWebLink } from "@/lib/webLink";
 
 export type ShareState =
@@ -38,10 +38,10 @@ export function useShare(request: () => Promise<string>): Share {
         ),
       )
       .catch((error: unknown) => {
-        const message = isFailure<Failure>(error)
-          ? error.message
-          : UNKNOWN_FAILURE;
-        settle({ status: "failed", message });
+        settle({
+          status: "failed",
+          message: failureText(error, UNKNOWN_FAILURE),
+        });
       });
   }
 

@@ -4,7 +4,7 @@ import {
   type ContentFile,
   type ProjectSource,
 } from "@/lib/contents";
-import { isFailure } from "@/lib/failure";
+import { failureText } from "@/lib/failure";
 
 export interface Changelog {
   file: ContentFile;
@@ -51,7 +51,7 @@ export function useVersionChangelog(): VersionChangelog {
             ? {
                 ...now,
                 loading: false,
-                failure: isFailure(error) ? error.message : UNKNOWN_FAILURE,
+                failure: failureText(error, UNKNOWN_FAILURE),
               }
             : now,
         );

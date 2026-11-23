@@ -12,7 +12,7 @@ import {
   type Narrowing,
   type SearchSource,
 } from "@/lib/contents";
-import { isFailure } from "@/lib/failure";
+import { failureText } from "@/lib/failure";
 import { useLatest } from "@/hooks/use-latest";
 import { useSearchQuery } from "@/hooks/use-search-query";
 
@@ -133,7 +133,7 @@ export function useSiteSearch<Hits>(
         setShown(null);
         setFailure({
           key,
-          message: isFailure(error) ? error.message : UNKNOWN_FAILURE,
+          message: failureText(error, UNKNOWN_FAILURE),
         });
       });
     return () => {

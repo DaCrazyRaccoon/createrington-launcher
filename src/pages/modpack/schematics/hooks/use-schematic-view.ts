@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { isFailure } from "@/lib/failure";
+import { failureText } from "@/lib/failure";
 import {
   viewSchematic,
   type SchematicViewRow,
@@ -50,7 +50,7 @@ export function useSchematicView(
       })
       .catch((error: unknown) => {
         if (stale) return;
-        const failure = isFailure(error) ? error.message : UNKNOWN_FAILURE;
+        const failure = failureText(error, UNKNOWN_FAILURE);
         setLoaded({ of: key, swapped, view: null, failure });
       });
     return () => {

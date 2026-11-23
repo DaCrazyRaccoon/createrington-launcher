@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { isFailure } from "@/lib/failure";
+import { failureText } from "@/lib/failure";
 import type { Instance } from "@/lib/instances";
 import {
   choosePackFile,
@@ -26,10 +26,6 @@ export interface PackFile {
 const READ_FAILURE = "The file could not be read.";
 const ADD_FAILURE = "The modpack could not be added.";
 const NOT_A_PACK = "This file is not a modpack.";
-
-function messageOf(error: unknown, fallback: string): string {
-  return isFailure(error) ? error.message : fallback;
-}
 
 export function usePackFile(
   active: boolean,
@@ -63,7 +59,7 @@ export function usePackFile(
       .catch((error: unknown) => {
         if (picks.current !== pick) return;
         setPath(null);
-        setFailure(messageOf(error, READ_FAILURE));
+        setFailure(failureText(error, READ_FAILURE));
       })
       .finally(() => {
         if (picks.current === pick) setReading(false);
@@ -118,7 +114,7 @@ export function usePackFile(
     setFailure(null);
     importPackFile(path)
       .then((instance) => onCreated(instance))
-      .catch((error: unknown) => setFailure(messageOf(error, ADD_FAILURE)))
+      .catch((error: unknown) => setFailure(failureText(error, ADD_FAILURE)))
       .finally(() => setAdding(false));
   }, [path, adding, onCreated]);
 

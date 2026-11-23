@@ -8,7 +8,7 @@ import type {
   ProjectSource,
 } from "@/lib/contents";
 import type { ReleaseLevel } from "@/lib/settings";
-import { isFailure } from "@/lib/failure";
+import { failureText } from "@/lib/failure";
 import {
   useVersionChangelog,
   type Changelog,
@@ -41,10 +41,6 @@ interface Failed {
 
 const UNKNOWN_FAILURE = "The site could not be asked.";
 const NONE_ANSWERED: ReadonlyMap<number, ContentVersions> = new Map();
-
-function messageOf(error: unknown): string {
-  return isFailure(error) ? error.message : UNKNOWN_FAILURE;
-}
 
 export function useContentDetail(
   asked: DetailSource,
@@ -80,7 +76,7 @@ export function useContentDetail(
         if (!stale) setDetails(found);
       })
       .catch((error: unknown) => {
-        if (!stale) setDetailsFailure(messageOf(error));
+        if (!stale) setDetailsFailure(failureText(error, UNKNOWN_FAILURE));
       });
     return () => {
       stale = true;
@@ -100,7 +96,10 @@ export function useContentDetail(
       })
       .catch((error: unknown) => {
         if (stale) return;
-        setVersionsFailure({ key: versionsKey, message: messageOf(error) });
+        setVersionsFailure({
+          key: versionsKey,
+          message: failureText(error, UNKNOWN_FAILURE),
+        });
       });
     return () => {
       stale = true;

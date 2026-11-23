@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { isFailure } from "@/lib/failure";
+import { failureText } from "@/lib/failure";
 
 export type DraftValues = Record<string, string | number | boolean | null>;
 
@@ -31,7 +31,7 @@ export function refusal<T extends DraftValues>(
   field: keyof T | null,
   error: unknown,
 ): Refusal<T> {
-  return { field, message: isFailure(error) ? error.message : NOT_SAVED };
+  return { field, message: failureText(error, NOT_SAVED) };
 }
 
 function isRefusal<T extends DraftValues>(error: unknown): error is Refusal<T> {
