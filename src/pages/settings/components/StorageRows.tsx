@@ -15,7 +15,7 @@ import { ClearCacheDialog } from "@/pages/settings/components/ClearCacheDialog";
 import { ParallelDownloadsRow } from "@/pages/settings/components/ParallelDownloadsRow";
 import { UsageBreakdown } from "@/pages/settings/components/UsageBreakdown";
 import { useCache } from "@/pages/settings/hooks/use-cache";
-import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { useStorage } from "@/pages/settings/hooks/use-storage";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Muted } from "@/components/ui/muted";
@@ -29,7 +29,6 @@ import {
 const ROWS = SETTINGS.storage;
 
 interface StorageRowsProps {
-  form: SettingsForm;
   open: boolean;
   busy: boolean;
 }
@@ -42,7 +41,8 @@ function Aside({ bytes }: { bytes: number | null }) {
   return bytes === null ? null : <Muted>{freeable(bytes)}</Muted>;
 }
 
-export function StorageRows({ form, open, busy }: StorageRowsProps) {
+export function StorageRows({ open, busy }: StorageRowsProps) {
+  const { form } = useSettings();
   const storage = useStorage(open);
   const cache = useCache(open);
   const [confirmingUnused, setConfirmingUnused] = useState(false);
@@ -140,7 +140,7 @@ export function StorageRows({ form, open, busy }: StorageRowsProps) {
       </SettingsSection>
       {!form.failed && (
         <SettingsSection>
-          <ParallelDownloadsRow form={form} />
+          <ParallelDownloadsRow />
         </SettingsSection>
       )}
       <ConfirmDialog

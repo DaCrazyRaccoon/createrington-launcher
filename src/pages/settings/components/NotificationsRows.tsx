@@ -1,9 +1,7 @@
 import { Switch } from "@createrington/ui";
 import { SETTINGS } from "@/lib/settingsSearch";
-import type {
-  SettingsForm,
-  SettingsValues,
-} from "@/pages/settings/hooks/use-settings-form";
+import { useSettings } from "@/pages/settings/hooks/use-settings";
+import type { SettingsValues } from "@/lib/settingsForm";
 import { Blocked } from "@/components/ui/blocked";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
@@ -28,13 +26,8 @@ const NOTICES: {
 
 const DESKTOP_ONLY_HINT = "Shown only as a desktop notification";
 
-interface NotificationsRowsProps {
-  form: SettingsForm;
-}
-
-export function NotificationsRows({
-  form: { stored, draft },
-}: NotificationsRowsProps) {
+export function NotificationsRows() {
+  const { stored, draft } = useSettings().form;
   const values = draft.values;
   if (!stored || !values) return null;
   const change = (patch: Partial<SettingsValues>) => draft.change(patch);

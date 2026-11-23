@@ -9,7 +9,13 @@ import type {
   Overrides,
   Own,
 } from "@/lib/settings";
-import type { SettingsSection } from "@/lib/settingsSearch";
+import {
+  SETTINGS,
+  type Setting,
+  type SettingsSection,
+} from "@/lib/settingsSearch";
+import type { LogsUsage, StorageUsage } from "@/lib/storage";
+import type { CacheUsage } from "@/lib/troubleshooting";
 import { deferred, fails, type Commands } from "@/test/backend";
 import { renderWith } from "@/test/render";
 import { useSettingsForm } from "./hooks/use-settings-form";
@@ -146,8 +152,10 @@ const UNREADABLE = {
 
 function Settings({
   section = "notifications",
+  onOpenOptions = () => undefined,
 }: {
   section?: SettingsSection;
+  onOpenOptions?: (instance: string) => void;
 }) {
   const form = useSettingsForm();
   return (
@@ -162,7 +170,7 @@ function Settings({
       busy={false}
       downloading={false}
       onSectionChange={() => undefined}
-      onOpenOptions={() => undefined}
+      onOpenOptions={onOpenOptions}
       onSignOut={() => undefined}
       onClose={() => undefined}
     />
@@ -180,6 +188,35 @@ async function renderSettings(commands: Commands = {}) {
     name: "Finished installs",
   });
   return { ...rendered, finished };
+}
+
+const USAGE = {
+  storage_usage: {
+    instances: [],
+    java: 0,
+    minecraft: 0,
+    loaders: 0,
+    cache: 0,
+    data: 0,
+    total: 0,
+    unused: { parts: [], freed: 0 },
+  } satisfies StorageUsage,
+  logs_usage: { total: 0, old: 0 } satisfies LogsUsage,
+  instances_list: [],
+  cache_usage: {
+    projects: 0,
+    webview: 0,
+    leftovers: 0,
+    previews: 0,
+    total: 0,
+    webviewClearing: false,
+  } satisfies CacheUsage,
+};
+
+function rowsMissing(section: SettingsSection): string[] {
+  return Object.values<Setting>(SETTINGS[section])
+    .filter(({ id }) => !document.querySelector(`[data-setting="${id}"]`))
+    .map(({ id }) => id);
 }
 
 function isBarShown(): boolean {
@@ -341,5 +378,99 @@ describe("SettingsDialog", () => {
     expect(problem.textContent).toContain(UNREADABLE.message);
     expect(screen.queryByRole("switch")).toBeNull();
     expect(screen.queryByText("Turn on Rich Presence first")).toBeNull();
+  });
+
+  test.each(Object.keys(SETTINGS) as SettingsSection[])(
+    "the %s section has a row for every setting the search can jump to",
+    async (section) => {
+      renderWith(<Settings section={section} />, {
+        launcher_settings_get: STORED,
+        curseforge_key_status: "none",
+        launcher_overrides_get: NO_OVERRIDES,
+        ...USAGE,
+      });
+
+      await waitFor(() => expect(rowsMissing(section)).toEqual([]));
+    },
+  );
+
+  test("a typed line opens with its switch, and Save sends the text with the switch", async () => {
+    const { user, backend } = renderWith(<Settings section="hooks" />, {
+      launcher_settings_get: STORED,
+      curseforge_key_status: "none",
+      launcher_overrides_get: NO_OVERRIDES,
+      launcher_settings_save: {
+        ...STORED,
+        hooks: { ...STORED.hooks, wrapper: "gamemoderun", wrapperOn: true },
+      },
+    });
+    const line = await screen.findByRole<HTMLInputElement>("textbox", {
+      name: "Wrapper command",
+    });
+    expect(line.disabled).toBe(true);
+
+    await user.click(
+      screen.getByRole("switch", { name: "Wrapper command on" }),
+    );
+    await user.type(line, "gamemoderun");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(backend.argsOf("launcher_settings_save")).toHaveLength(1),
+    );
+    const [{ change }] = backend.argsOf("launcher_settings_save") as {
+      change: LauncherChange;
+    }[];
+    expect(change).toEqual({ wrapper: "gamemoderun", wrapperOn: true });
+  });
+
+  test("a refused line says why on its own row", async () => {
+    const { user } = renderWith(<Settings section="game" />, {
+      launcher_settings_get: STORED,
+      curseforge_key_status: "none",
+      launcher_overrides_get: NO_OVERRIDES,
+      launcher_settings_save: fails({
+        kind: "flag",
+        message: "-Xmx is set by the memory slider.",
+      }),
+    });
+    const line = await screen.findByRole("textbox", { name: "Java arguments" });
+
+    await user.click(screen.getByRole("switch", { name: "Java arguments on" }));
+    await user.type(line, "-Xmx8G");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(line.getAttribute("aria-invalid")).toBe("true"));
+    expect(
+      screen
+        .getByRole("textbox", { name: "Environment variables" })
+        .getAttribute("aria-invalid"),
+    ).toBeNull();
+  });
+
+  test("an instance with its own value opens its Options from the row", async () => {
+    const opened: string[] = [];
+    const { user } = renderWith(
+      <Settings section="hooks" onOpenOptions={(id) => opened.push(id)} />,
+      {
+        launcher_settings_get: STORED,
+        curseforge_key_status: "none",
+        launcher_overrides_get: {
+          ...NO_OVERRIDES,
+          wrapper: own("gamemoderun"),
+        },
+      },
+    );
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "1 instance uses its own value",
+      }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: /All the Mods/ }),
+    );
+
+    expect(opened).toEqual([PACK.id]);
   });
 });

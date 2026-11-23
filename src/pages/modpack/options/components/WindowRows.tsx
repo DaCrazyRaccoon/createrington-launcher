@@ -1,18 +1,19 @@
 import { Switch } from "@createrington/ui";
 import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
+import { problemOf } from "@/lib/draft";
+import { sizePatchOf } from "@/lib/gameForm";
 import {
   GAMES_OWN_SIZE,
-  SIZE_HINT,
-  SIZE_HINT_FULLSCREEN,
   sizeFields,
+  sizeHintOf,
   type GameWindowSettings,
 } from "@/lib/gameWindow";
+import { GAME_SETTINGS } from "@/lib/gameSettings";
 import { useRevealFocus } from "@/hooks/use-reveal-focus";
 import { WindowSizeFields } from "@/components/window-size-fields";
 
-const SIZE_NAME = "Window size";
-const FULLSCREEN_NAME = "Fullscreen";
+const ROWS = GAME_SETTINGS;
 
 interface WindowRowsProps {
   settings: GameWindowSettings;
@@ -24,11 +25,7 @@ function SizeRow({ settings, form, disabled }: WindowRowsProps) {
   const { draft } = form;
   const own = draft.values?.windowOwn === true;
   const [width, reveal] = useRevealFocus(own);
-  const refusal = draft.refusal;
-  const problem =
-    refusal?.field === "windowWidth" || refusal?.field === "windowHeight"
-      ? refusal.message
-      : null;
+  const problem = problemOf(draft.refusal, "windowWidth");
   const launcher = sizeFields(settings.launcherSize ?? GAMES_OWN_SIZE);
   const values = draft.values;
   const fullscreen =
@@ -38,8 +35,8 @@ function SizeRow({ settings, form, disabled }: WindowRowsProps) {
 
   return (
     <OverrideRow
-      name={SIZE_NAME}
-      hint={problem ?? (fullscreen ? SIZE_HINT_FULLSCREEN : SIZE_HINT)}
+      name={ROWS.windowSize.name}
+      hint={problem ?? sizeHintOf(fullscreen)}
       problem={problem !== null}
       own={own}
       disabled={disabled}
@@ -64,11 +61,7 @@ function SizeRow({ settings, form, disabled }: WindowRowsProps) {
         problem={problem !== null}
         widthRef={width}
         onChange={(side, value) =>
-          draft.change({
-            windowWidth: side === "width" ? value : (values?.windowWidth ?? ""),
-            windowHeight:
-              side === "height" ? value : (values?.windowHeight ?? ""),
-          })
+          draft.change(sizePatchOf(values, side, value))
         }
       />
     </OverrideRow>
@@ -84,8 +77,8 @@ export function WindowRows(props: WindowRowsProps) {
     <>
       <SizeRow {...props} />
       <OverrideRow
-        name={FULLSCREEN_NAME}
-        hint="Start the game in fullscreen"
+        name={ROWS.fullscreen.name}
+        hint={ROWS.fullscreen.hint}
         own={own}
         disabled={disabled}
         onChoose={(next) => form.choose("fullscreen", next)}
@@ -98,7 +91,7 @@ export function WindowRows(props: WindowRowsProps) {
           }
           disabled={disabled || !own}
           className="disabled:cursor-default"
-          aria-label={FULLSCREEN_NAME}
+          aria-label={ROWS.fullscreen.name}
           onCheckedChange={(on) => draft.change({ fullscreen: on })}
         />
       </OverrideRow>

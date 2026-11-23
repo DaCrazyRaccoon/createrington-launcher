@@ -5,27 +5,30 @@ import {
   SelectValue,
 } from "@createrington/ui";
 import { RotateCcw } from "lucide-react";
-import {
-  isJvmDefault,
-  type OptionsForm,
-} from "@/pages/modpack/options/hooks/use-options-form";
+import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
 import { TypedRow } from "@/pages/modpack/options/components/TypedRow";
-import { javaName, type JvmSettings } from "@/lib/jvm";
+import { problemOf } from "@/lib/draft";
+import { isJvmDefault } from "@/lib/gameForm";
+import {
+  ENVIRONMENT_EXAMPLE,
+  FLAGS_EXAMPLE,
+  javaName,
+  LAUNCHER_JAVA,
+  type JvmSettings,
+} from "@/lib/jvm";
+import { GAME_SETTINGS } from "@/lib/gameSettings";
 import { knownJavas, optionsWith } from "@/lib/javaOptions";
 import { Select } from "@/components/ui/select";
 import { JavaSelect } from "@/components/java-select";
 import { SettingAction, SettingRow } from "@/components/ui/setting-rows";
 
+const ROWS = GAME_SETTINGS;
 const LAUNCHER = "launcher";
 const JAVA_HINT = "The Java that starts the game";
-const LAUNCHER_JAVA = "Launcher's Java";
 const NOT_INSTALLED = "Installed with the modpack";
 const FLAGS_HINT = "Added after the launcher's own flags";
-const FLAGS_EXAMPLE =
-  "-XX:+UseStringDeduplication -Dfml.earlyWindowControl=false";
 const ENVIRONMENT_HINT = "NAME=value pairs the game starts with";
-const ENVIRONMENT_EXAMPLE = "MESA_GL_VERSION_OVERRIDE=4.5";
 
 interface JvmRowsProps {
   settings: JvmSettings;
@@ -49,15 +52,14 @@ function JavaRow({ settings, form, disabled }: JvmRowsProps) {
   const current = own
     ? (options.find((java) => java.path === chosen) ?? null)
     : null;
-  const refusal =
-    draft.refusal?.field === "java" ? draft.refusal.message : null;
+  const refusal = problemOf(draft.refusal, "java");
   const launcherProblem =
     !own && settings.java.kind === "launcher" ? settings.java.problem : null;
   const problem = refusal ?? current?.problem ?? launcherProblem;
 
   return (
     <OverrideRow
-      name="Java runtime"
+      name={ROWS.java.name}
       hint={problem ?? JAVA_HINT}
       problem={problem !== null}
       own={own}
@@ -66,7 +68,7 @@ function JavaRow({ settings, form, disabled }: JvmRowsProps) {
     >
       {own ? (
         <JavaSelect
-          label="Java runtime"
+          label={ROWS.java.name}
           options={options}
           chosen={chosen}
           disabled={disabled}
@@ -78,7 +80,7 @@ function JavaRow({ settings, form, disabled }: JvmRowsProps) {
         <Select value={LAUNCHER} disabled>
           <SelectTrigger
             size="sm"
-            aria-label="Java runtime"
+            aria-label={ROWS.java.name}
             className="w-75 max-w-full"
           >
             <SelectValue />
@@ -99,24 +101,20 @@ export function JvmRows({ settings, form, disabled }: JvmRowsProps) {
     <>
       <JavaRow settings={settings} form={form} disabled={disabled} />
       <TypedRow
-        name="Java arguments"
+        name={ROWS.flags.name}
         hint={FLAGS_HINT}
         example={FLAGS_EXAMPLE}
         launcherValue={settings.launcherFlags}
-        row="flags"
-        text="extraFlags"
-        own="flagsOwn"
+        field="extraFlags"
         form={form}
         disabled={disabled}
       />
       <TypedRow
-        name="Environment variables"
+        name={ROWS.environment.name}
         hint={ENVIRONMENT_HINT}
         example={ENVIRONMENT_EXAMPLE}
         launcherValue={settings.launcherEnvironment}
-        row="environment"
-        text="environment"
-        own="environmentOwn"
+        field="environment"
         form={form}
         disabled={disabled}
       />
@@ -126,7 +124,7 @@ export function JvmRows({ settings, form, disabled }: JvmRowsProps) {
       >
         <SettingAction
           tone="destructive"
-          disabled={disabled || !values || isJvmDefault(values)}
+          disabled={disabled || !values || isJvmDefault(values.javaOwn, values)}
           onClick={form.reset}
         >
           <RotateCcw />

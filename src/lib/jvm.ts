@@ -13,6 +13,11 @@ import { hooksKey } from "./hooks";
 
 export type { JavaInfo, JavaSetting, JvmSettings, OtherJava, PickedJava };
 
+export const LAUNCHER_JAVA = "Launcher's Java";
+export const FLAGS_EXAMPLE =
+  "-XX:+UseStringDeduplication -Dfml.earlyWindowControl=false";
+export const ENVIRONMENT_EXAMPLE = "MESA_GL_VERSION_OVERRIDE=4.5";
+
 export function chooseJavaFile(): Promise<string | null> {
   return open({ multiple: false, directory: false, title: "Choose a Java" });
 }

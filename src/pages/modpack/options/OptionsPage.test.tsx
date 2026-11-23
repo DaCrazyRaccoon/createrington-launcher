@@ -1,9 +1,16 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { LogShare } from "@/hooks/use-log-share";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Modpack } from "@/lib/modpack";
-import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
+import type { InstanceOptions, OptionsChange } from "@/lib/settings";
+import { SETTINGS } from "@/lib/settingsSearch";
+import {
+  useOptionsForm,
+  type OptionsForm,
+} from "@/pages/modpack/options/hooks/use-options-form";
+import { fails, type Commands } from "@/test/backend";
+import { OPTIONS } from "@/test/options";
 import { renderWith } from "@/test/render";
 import { OptionsPage } from "./OptionsPage";
 
@@ -53,6 +60,39 @@ function renderPage(form: Partial<OptionsForm>) {
   );
 }
 
+function Options() {
+  const form = useOptionsForm("pack", 0, null);
+  return (
+    <OptionsPage
+      instance="pack"
+      modpack={MODPACK}
+      action={ACTION}
+      form={form}
+      launcherMb={null}
+      share={SHARE}
+      gameElsewhere={false}
+    />
+  );
+}
+
+async function renderOptions(
+  stored: InstanceOptions = OPTIONS,
+  commands: Commands = {},
+) {
+  const rendered = renderWith(<Options />, {
+    options_get: stored,
+    ...commands,
+  });
+  await screen.findByRole("tablist", { name: SETTINGS.game.memory.name });
+  return rendered;
+}
+
+function choiceOf(row: string, choice: "Launcher" | "Custom"): HTMLElement {
+  return within(screen.getByRole("tablist", { name: row })).getByRole("tab", {
+    name: choice,
+  });
+}
+
 describe("OptionsPage", () => {
   test("says in the words Rust gave that the options could not be read, and reads them again", async () => {
     const retry = vi.fn();
@@ -94,5 +134,138 @@ describe("OptionsPage", () => {
         .getByRole("switch", { name: "Content management" })
         .hasAttribute("disabled"),
     ).toBe(true);
+  });
+
+  test("names each row that also has a launcher setting as Settings names it", async () => {
+    await renderOptions();
+    const game = SETTINGS.game;
+    const hooks = SETTINGS.hooks;
+
+    for (const { name } of [
+      game.memory,
+      game.java,
+      game.flags,
+      game.environment,
+      game.windowSize,
+      game.fullscreen,
+      game.backups,
+      game.backupsKept,
+      hooks["pre-launch"],
+      hooks.wrapper,
+      hooks["post-exit"],
+    ]) {
+      expect(screen.getByRole("tablist", { name })).toBeTruthy();
+    }
+  });
+
+  test("a typed line shows the launcher's text until Custom opens it for the instance's own", async () => {
+    const { user } = await renderOptions({
+      ...OPTIONS,
+      jvm: { ...OPTIONS.jvm, launcherFlags: "-XX:+UseZGC" },
+    });
+    const line = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "Java arguments",
+    });
+    expect(line.value).toBe("-XX:+UseZGC");
+    expect(line.disabled).toBe(true);
+
+    await user.click(choiceOf("Java arguments", "Custom"));
+
+    expect(line.disabled).toBe(false);
+    expect(line.value).toBe("");
+  });
+
+  test("Save sends a typed line with its switch and nothing else", async () => {
+    const { user, backend } = await renderOptions(OPTIONS, {
+      options_save: {
+        ...OPTIONS,
+        jvm: { ...OPTIONS.jvm, extraFlags: "-Xss2m", extraFlagsOn: true },
+      },
+    });
+
+    await user.click(choiceOf("Java arguments", "Custom"));
+    await user.type(
+      screen.getByRole("textbox", { name: "Java arguments" }),
+      "-Xss2m",
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(backend.argsOf("options_save")).toHaveLength(1));
+    const [{ change }] = backend.argsOf("options_save") as {
+      change: OptionsChange;
+    }[];
+    expect(change).toEqual({ extraFlags: "-Xss2m", extraFlagsOn: true });
+  });
+
+  test("Launcher on a typed line forgets what was typed and leaves nothing to save", async () => {
+    const { user } = await renderOptions();
+    const line = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "Pre-launch command",
+    });
+
+    await user.click(choiceOf("Pre-launch command", "Custom"));
+    await user.type(line, "sync.exe pull");
+    expect(screen.getByText("You have unsaved changes")).toBeTruthy();
+    await user.click(choiceOf("Pre-launch command", "Launcher"));
+
+    expect(line.value).toBe("");
+    expect(line.disabled).toBe(true);
+    expect(
+      screen.getByRole("button", { name: "Save" }).closest("[inert]"),
+    ).not.toBeNull();
+  });
+
+  test("a refused line says why on its own row", async () => {
+    const { user } = await renderOptions(OPTIONS, {
+      options_save: fails({
+        kind: "environment",
+        message: "A variable is written as NAME=value.",
+      }),
+    });
+
+    await user.click(choiceOf("Environment variables", "Custom"));
+    const line = screen.getByRole("textbox", { name: "Environment variables" });
+    await user.type(line, "broken");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(line.getAttribute("aria-invalid")).toBe("true"));
+    expect(
+      screen.getAllByText("A variable is written as NAME=value.").length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen
+        .getByRole("textbox", { name: "Java arguments" })
+        .getAttribute("aria-invalid"),
+    ).toBeNull();
+  });
+
+  test("Reset goes back to the launcher's Java, arguments and variables", async () => {
+    const { user, backend } = await renderOptions(
+      {
+        ...OPTIONS,
+        jvm: {
+          ...OPTIONS.jvm,
+          extraFlags: "-Xss2m",
+          extraFlagsOn: true,
+          environment: "A=1",
+          environmentOn: true,
+        },
+      },
+      { options_save: OPTIONS },
+    );
+
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(backend.argsOf("options_save")).toHaveLength(1));
+    const [{ change }] = backend.argsOf("options_save") as {
+      change: OptionsChange;
+    }[];
+    expect(change).toEqual({
+      extraFlags: "",
+      extraFlagsOn: false,
+      environment: "",
+      environmentOn: false,
+    });
   });
 });

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Switch } from "@createrington/ui";
 import { CurseforgeKeyRow } from "@/pages/settings/components/CurseforgeKeyRow";
-import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Blocked } from "@/components/ui/blocked";
@@ -9,10 +9,6 @@ import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
 const ROWS = SETTINGS.integrations;
 const PRESENCE_OFF = "Turn on Rich Presence first";
-
-interface IntegrationsRowsProps {
-  form: SettingsForm;
-}
 
 interface PresenceSwitchProps {
   presence: boolean;
@@ -34,8 +30,8 @@ function PresenceSwitch({
   );
 }
 
-export function IntegrationsRows({ form }: IntegrationsRowsProps) {
-  const { draft } = form;
+export function IntegrationsRows() {
+  const { draft } = useSettings().form;
   const values = draft.values;
   const presence = values?.discordPresence ?? false;
   const [confirmingServer, setConfirmingServer] = useState(false);
@@ -74,7 +70,7 @@ export function IntegrationsRows({ form }: IntegrationsRowsProps) {
         </SettingRow>
       </SettingsSection>
       <SettingsSection>
-        <CurseforgeKeyRow form={form} />
+        <CurseforgeKeyRow />
       </SettingsSection>
       <ConfirmDialog
         open={confirmingServer}

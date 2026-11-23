@@ -1,7 +1,8 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test } from "vitest";
-import { useDraft, type Draft, type Refusal } from "./use-draft";
+import type { Refusal } from "@/lib/draft";
+import { useDraft, type Draft } from "./use-draft";
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

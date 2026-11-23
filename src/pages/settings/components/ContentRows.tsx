@@ -9,10 +9,8 @@ import { SITE_LABELS } from "@/lib/contents";
 import type { ContentSite, ReleaseLevel } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { Choices } from "@/pages/settings/components/Choices";
-import type {
-  SettingsForm,
-  SettingsValues,
-} from "@/pages/settings/hooks/use-settings-form";
+import { useSettings } from "@/pages/settings/hooks/use-settings";
+import type { SettingsValues } from "@/lib/settingsForm";
 import { Select } from "@/components/ui/select";
 import { Blocked } from "@/components/ui/blocked";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
@@ -39,11 +37,8 @@ const SITE_SOURCES: { field: SiteField; setting: ContentSite }[] = [
 
 const LAST_SITE_HINT = "Keep CurseForge or Modrinth shown";
 
-interface ContentRowsProps {
-  form: SettingsForm;
-}
-
-export function ContentRows({ form: { stored, draft } }: ContentRowsProps) {
+export function ContentRows() {
+  const { stored, draft } = useSettings().form;
   const values = draft.values;
   if (!stored || !values) return null;
   const change = (patch: Partial<SettingsValues>) => draft.change(patch);

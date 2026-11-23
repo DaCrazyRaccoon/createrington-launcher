@@ -21,7 +21,7 @@ import {
   shareLauncherLog,
 } from "@/lib/troubleshooting";
 import { BusyButton } from "@/pages/settings/components/BusyButton";
-import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { useShare } from "@/hooks/use-share";
 import { LogShareResult } from "@/components/log-share-result";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -34,7 +34,6 @@ import {
 const ROWS = SETTINGS.troubleshooting;
 
 interface TroubleshootingRowsProps {
-  form: SettingsForm;
   busy: boolean;
 }
 
@@ -77,7 +76,8 @@ function SaveDiagnosticsButton() {
   );
 }
 
-export function TroubleshootingRows({ form, busy }: TroubleshootingRowsProps) {
+export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
+  const { form } = useSettings();
   const share = useShare(shareLauncherLog);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [removingJava, setRemovingJava] = useState(false);

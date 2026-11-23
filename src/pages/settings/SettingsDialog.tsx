@@ -42,6 +42,10 @@ import { ScrollFade } from "@/pages/settings/components/ScrollFade";
 import { useFoundSetting } from "@/pages/settings/hooks/use-found-setting";
 import { useOverrides } from "@/pages/settings/hooks/use-overrides";
 import { useScrollEdges } from "@/pages/settings/hooks/use-scroll-edges";
+import {
+  SettingsContext,
+  useSettings,
+} from "@/pages/settings/hooks/use-settings";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { Tabs } from "@/components/ui/tabs";
 import { SaveBar } from "@/components/save-bar";
@@ -100,18 +104,18 @@ interface SettingsDialogProps {
 function Section({
   id,
   notice,
-  form,
-  partly = false,
+  needs = "all",
   onClose,
   children,
 }: {
   id: SettingsSection;
   notice?: string | false;
-  form?: SettingsForm;
-  partly?: boolean;
+  needs?: "all" | "some" | "none";
   onClose: () => void;
   children: ReactNode;
 }) {
+  const { form } = useSettings();
+  const unread = form.failed && needs !== "none";
   const label = SECTIONS.find((section) => section.id === id)?.label;
   const [area, edges] = useScrollEdges<HTMLDivElement>();
 
@@ -132,12 +136,12 @@ function Section({
               {notice}
             </Note>
           )}
-          {form?.failed && (
+          {unread && (
             <ErrorState error={form.error} onRetry={form.retry}>
               {UNREAD}
             </ErrorState>
           )}
-          {(!form?.failed || partly) && children}
+          {(!unread || needs === "some") && children}
         </div>
       </div>
     </TabsContent>
@@ -217,75 +221,67 @@ export function SettingsDialog({
             />
             {info && <AboutFooter info={info} />}
           </div>
-          <div
-            ref={content}
-            className="group/bar relative flex min-w-0 flex-1 flex-col"
-            data-bar={draft.changed || draft.saving ? "shown" : "hidden"}
+          <SettingsContext.Provider
+            value={{ form, overrides, playing, onOpenOptions }}
           >
-            <Section id="account" onClose={onClose}>
-              <AccountRows
-                profile={profile}
-                accounts={session.accounts}
-                downloading={downloading}
-                adding={session.adding}
-                onSwitch={session.switchTo}
-                onAdd={session.addAccount}
-                onSignOut={onSignOut}
-              />
-            </Section>
-            <Section
-              id="game"
-              notice={playing && GAME_PLAYING}
-              form={form}
-              onClose={onClose}
+            <div
+              ref={content}
+              className="group/bar relative flex min-w-0 flex-1 flex-col"
+              data-bar={draft.changed || draft.saving ? "shown" : "hidden"}
             >
-              <GameRows
-                form={form}
-                overrides={overrides}
-                playing={playing}
-                onOpenOptions={onOpenOptions}
+              <Section id="account" needs="none" onClose={onClose}>
+                <AccountRows
+                  profile={profile}
+                  accounts={session.accounts}
+                  downloading={downloading}
+                  adding={session.adding}
+                  onSwitch={session.switchTo}
+                  onAdd={session.addAccount}
+                  onSignOut={onSignOut}
+                />
+              </Section>
+              <Section
+                id="game"
+                notice={playing && GAME_PLAYING}
+                onClose={onClose}
+              >
+                <GameRows />
+              </Section>
+              <Section
+                id="hooks"
+                notice={playing && HOOKS_PLAYING}
+                onClose={onClose}
+              >
+                <HooksRows />
+              </Section>
+              <Section id="content" onClose={onClose}>
+                <ContentRows />
+              </Section>
+              <Section id="appearance" onClose={onClose}>
+                <AppearanceRows />
+              </Section>
+              <Section id="preferences" onClose={onClose}>
+                <PreferencesRows />
+              </Section>
+              <Section id="notifications" onClose={onClose}>
+                <NotificationsRows />
+              </Section>
+              <Section id="integrations" onClose={onClose}>
+                <IntegrationsRows />
+              </Section>
+              <Section id="storage" needs="some" onClose={onClose}>
+                <StorageRows open={open} busy={busy} />
+              </Section>
+              <Section id="troubleshooting" needs="some" onClose={onClose}>
+                <TroubleshootingRows busy={busy} />
+              </Section>
+              <SaveBar
+                draft={draft}
+                fade="from-background"
+                className="inset-x-7"
               />
-            </Section>
-            <Section
-              id="hooks"
-              notice={playing && HOOKS_PLAYING}
-              form={form}
-              onClose={onClose}
-            >
-              <HooksRows
-                form={form}
-                overrides={overrides}
-                playing={playing}
-                onOpenOptions={onOpenOptions}
-              />
-            </Section>
-            <Section id="content" form={form} onClose={onClose}>
-              <ContentRows form={form} />
-            </Section>
-            <Section id="appearance" form={form} onClose={onClose}>
-              <AppearanceRows form={form} />
-            </Section>
-            <Section id="preferences" form={form} onClose={onClose}>
-              <PreferencesRows form={form} />
-            </Section>
-            <Section id="notifications" form={form} onClose={onClose}>
-              <NotificationsRows form={form} />
-            </Section>
-            <Section id="integrations" form={form} onClose={onClose}>
-              <IntegrationsRows form={form} />
-            </Section>
-            <Section id="storage" form={form} partly onClose={onClose}>
-              <StorageRows form={form} open={open} busy={busy} />
-            </Section>
-            <Section id="troubleshooting" form={form} partly onClose={onClose}>
-              <TroubleshootingRows form={form} busy={busy} />
-            </Section>
-            <SaveBar
-              draft={draft}
-              fade="from-background"
-              className="inset-x-7"
-            />
-          </div>
+            </div>
+          </SettingsContext.Provider>
         </Tabs>
       </DialogContent>
     </Dialog>
