@@ -1,12 +1,6 @@
-import type {
-  ComponentProps,
-  HTMLAttributes,
-  KeyboardEvent,
-  MouseEvent,
-} from "react";
+import type { ComponentProps, HTMLAttributes } from "react";
 import { cn } from "@createrington/ui";
-
-const INTERACTIVE = "button, a, [role=menuitem]";
+import { rowOpening } from "@/lib/rowOpening";
 
 const LIST_ROW = "border-border grid h-14 items-center border-b outline-none";
 const OPENS =
@@ -25,29 +19,16 @@ export function ListRow({
   className,
   ...props
 }: ListRowProps) {
-  const opens = onOpen !== undefined;
-
-  function click(event: MouseEvent<HTMLElement>) {
-    if ((event.target as Element).closest(INTERACTIVE)) return;
-    onOpen?.();
-  }
-
-  function keyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.target !== event.currentTarget) return;
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onOpen?.();
-    }
-  }
+  const opening = onOpen ? rowOpening(onOpen) : undefined;
 
   return (
     <Tag
-      role={opens ? "button" : undefined}
-      tabIndex={opens ? 0 : undefined}
-      aria-label={opens ? label : undefined}
-      className={cn(LIST_ROW, opens && OPENS, className)}
-      onClick={opens ? click : undefined}
-      onKeyDown={opens ? keyDown : undefined}
+      role={opening ? "button" : undefined}
+      tabIndex={opening ? 0 : undefined}
+      aria-label={opening ? label : undefined}
+      className={cn(LIST_ROW, opening && OPENS, className)}
+      onClick={opening?.onClick}
+      onKeyDown={opening?.onKeyDown}
       {...props}
     />
   );

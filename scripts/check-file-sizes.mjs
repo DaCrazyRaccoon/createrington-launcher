@@ -26,9 +26,7 @@ const KINDS = [
   },
 ];
 
-const OVER_TODAY = {
-  "src/components/ui/data-table-rows.tsx": "#660",
-};
+const OVER_TODAY = {};
 
 const problems = [];
 let read = 0;

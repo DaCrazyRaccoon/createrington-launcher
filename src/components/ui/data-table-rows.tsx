@@ -18,12 +18,11 @@ import {
 } from "@createrington/ui";
 import type { LucideIcon } from "lucide-react";
 import { useVirtualRows } from "@/hooks/use-virtual-rows";
+import { rowOpening } from "@/lib/rowOpening";
 import { Hint } from "@/components/ui/hint";
 
 export const ACTION_BUTTON_WIDTH = 38;
 export const EDGE_PADDING = 24;
-const INTERACTIVE_SELECTOR =
-  "button, a, input, select, textarea, [role=menuitem], [role=checkbox], [data-row-action]";
 
 const STICKY_HEAD_CELL =
   "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
@@ -259,21 +258,11 @@ function DataTableRowInner<T>({
   onRowContextMenu,
 }: DataTableRowProps<T>) {
   const hasActions = Boolean(actions);
-
-  function handleRowClick(event: MouseEvent<HTMLTableRowElement>) {
-    const target = event.target as Element;
-    if (!event.currentTarget.contains(target)) return;
-    if (target.closest(INTERACTIVE_SELECTOR)) return;
-    onRowClick?.(row);
-  }
+  const opening = onRowClick ? rowOpening(() => onRowClick(row)) : undefined;
 
   function handleRowKeyDown(event: KeyboardEvent<HTMLTableRowElement>) {
+    opening?.onKeyDown(event);
     if (event.target !== event.currentTarget) return;
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onRowClick?.(row);
-      return;
-    }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
     const forward = event.key === "ArrowDown";
@@ -292,10 +281,10 @@ function DataTableRowInner<T>({
     <TableRow
       data-row-key={rowKey}
       style={rowHeight ? { height: rowHeight } : undefined}
-      tabIndex={onRowClick ? 0 : undefined}
-      className={rowClassesOf(Boolean(onRowClick), rowClassName?.(row))}
-      onClick={onRowClick ? handleRowClick : undefined}
-      onKeyDown={onRowClick ? handleRowKeyDown : undefined}
+      tabIndex={opening ? 0 : undefined}
+      className={rowClassesOf(Boolean(opening), rowClassName?.(row))}
+      onClick={opening?.onClick}
+      onKeyDown={opening ? handleRowKeyDown : undefined}
       onContextMenu={
         onRowContextMenu ? (event) => onRowContextMenu(row, event) : undefined
       }
