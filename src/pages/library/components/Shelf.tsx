@@ -19,7 +19,7 @@ function LoadingTile() {
     <div className="flex min-w-0 items-center gap-3 p-2">
       <Skeleton className="size-13 shrink-0 rounded-md" />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <div className="flex h-[1.25em] items-center text-sm">
+        <div className="flex h-5 items-center">
           <Skeleton className="h-3.5 w-32" />
         </div>
         <div className="flex h-4 items-center">
