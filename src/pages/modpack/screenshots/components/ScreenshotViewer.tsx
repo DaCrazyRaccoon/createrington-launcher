@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { ScreenshotRow } from "@/lib/screenshots";
 import { CloseButton } from "@/components/ui/close-button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { IconButton } from "@/components/ui/icon-button";
 import { ViewerShell } from "@/components/viewer-shell";
 
@@ -41,6 +42,7 @@ export function ScreenshotViewer({
 }: ScreenshotViewerProps) {
   const [copiedOf, setCopiedOf] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const hasPrevious = position > 1;
   const hasNext = position < count;
   const copied = copiedOf === screenshot.name;
@@ -73,6 +75,7 @@ export function ScreenshotViewer({
       previous={hasPrevious ? () => onStep(position - 2) : null}
       next={hasNext ? () => onStep(position) : null}
       onClose={onClose}
+      layered={confirming}
     >
       <div className="flex h-13 shrink-0 items-center gap-3 pr-3 pl-6">
         <div className="flex min-w-0 flex-1 flex-col">
@@ -105,7 +108,9 @@ export function ScreenshotViewer({
           tone="destructive"
           size="sm"
           aria-disabled={busy || undefined}
-          onClick={remove}
+          onClick={() => {
+            if (!busy) setConfirming(true);
+          }}
         >
           <Trash2 />
           Delete
@@ -143,6 +148,15 @@ export function ScreenshotViewer({
           <ChevronRight />
         </IconButton>
       </div>
+      <ConfirmDialog
+        open={confirming}
+        title="Delete this screenshot?"
+        description={`${screenshot.name} goes to the recycle bin.`}
+        confirmLabel="Delete"
+        tone="destructive"
+        onClose={() => setConfirming(false)}
+        onConfirm={() => void remove()}
+      />
     </ViewerShell>
   );
 }
