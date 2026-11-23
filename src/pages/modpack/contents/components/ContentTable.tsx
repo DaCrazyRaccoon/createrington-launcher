@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
-import { cn, Skeleton } from "@createrington/ui";
-import { ArrowUp, LoaderCircle } from "lucide-react";
+import { cn, Skeleton, Spinner } from "@createrington/ui";
+import { ArrowUp } from "lucide-react";
 import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
 import type { ContentUpdatesByPath } from "@/pages/modpack/contents/hooks/use-content-updates";
 import {
@@ -65,7 +65,7 @@ function VersionCell({
   if (updating) {
     return (
       <span className="text-muted-foreground flex items-center gap-1.5">
-        <LoaderCircle className="size-3.5 shrink-0 animate-spin" />
+        <Spinner className="size-3.5 shrink-0" />
         Updating
       </span>
     );

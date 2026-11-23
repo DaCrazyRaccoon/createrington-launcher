@@ -1,5 +1,5 @@
-import { Button, cn, Skeleton } from "@createrington/ui";
-import { ChevronRight, FileUp, LoaderCircle, X } from "lucide-react";
+import { Button, cn, Skeleton, Spinner } from "@createrington/ui";
+import { ChevronRight, FileUp, X } from "lucide-react";
 import { siteLabel } from "@/lib/contents";
 import {
   gameLine,
@@ -238,7 +238,7 @@ function FilePane({ file }: { file: PackFile }) {
       )}
     >
       {file.reading ? (
-        <LoaderCircle className="size-9 animate-spin" />
+        <Spinner className="size-9" />
       ) : (
         <FileUp className="size-9" />
       )}
@@ -339,7 +339,7 @@ export function ImportTab({
             disabled={!file.preview || file.adding || unavailable}
             onClick={file.add}
           >
-            {file.adding ? <LoaderCircle className="animate-spin" /> : "Add"}
+            {file.adding ? <Spinner /> : "Add"}
           </Button>
         )}
       </DialogBottom>

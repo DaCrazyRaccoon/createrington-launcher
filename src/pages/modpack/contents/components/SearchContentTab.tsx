@@ -1,8 +1,7 @@
-import { Button, cn, Tabs, TabsList } from "@createrington/ui";
+import { Button, cn, Tabs, TabsList, Spinner } from "@createrington/ui";
 import { Muted } from "@/components/ui/muted";
 import { SearchField } from "@/components/ui/search-field";
 import { SegmentTab } from "@/components/ui/tabs";
-import { LoaderCircle } from "lucide-react";
 import {
   isBusyWith,
   type AddContent,
@@ -56,7 +55,7 @@ function RowAction({
           disabled={blocked || state === "planning"}
           onClick={() => onInstall(hit)}
         >
-          {state === "planning" && <LoaderCircle className="animate-spin" />}
+          {state === "planning" && <Spinner />}
           Install
         </Button>
       );

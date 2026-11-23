@@ -6,8 +6,9 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
   Skeleton,
+  Spinner,
 } from "@createrington/ui";
-import { Earth, Ellipsis, LoaderCircle } from "lucide-react";
+import { Earth, Ellipsis } from "lucide-react";
 import type { SaveWork } from "@/pages/modpack/saves/hooks/use-saves";
 import { isCutOff } from "@/lib/cutOff";
 import { trackWidths } from "@/lib/trackWidths";
@@ -141,7 +142,7 @@ export function TwoLines({
 export function Working({ work }: { work: SaveWork }) {
   return (
     <>
-      <LoaderCircle className="size-3 shrink-0 animate-spin" />
+      <Spinner className="size-3 shrink-0" />
       <span className="truncate">{WORK_LINES[work]}</span>
     </>
   );

@@ -5,8 +5,9 @@ import {
   DialogDescription,
   DialogTitle,
   Skeleton,
+  Spinner,
 } from "@createrington/ui";
-import { ChevronLeft, LoaderCircle } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import {
   becomesLine,
   copiedBytes,
@@ -185,11 +186,7 @@ export function ImportPickStep({
           disabled={holdings === null || importing.starting}
           onClick={importing.start}
         >
-          {importing.starting ? (
-            <LoaderCircle className="animate-spin" />
-          ) : (
-            "Import"
-          )}
+          {importing.starting ? <Spinner /> : "Import"}
         </Button>
       </DialogBottom>
     </>

@@ -1,5 +1,4 @@
-import { Button } from "@createrington/ui";
-import { LoaderCircle } from "lucide-react";
+import { Button, Spinner } from "@createrington/ui";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { useProgressAnnouncement } from "@/hooks/use-progress-announcement";
 import type { Session } from "@/hooks/use-session";
@@ -50,7 +49,7 @@ export function SignInScreen({ session, info, update }: SignInScreenProps) {
       {waiting && (
         <>
           <p className="text-foreground/85 flex items-center gap-2.5 text-[15px] leading-relaxed">
-            <LoaderCircle className="size-4 shrink-0 animate-spin" />
+            <Spinner className="size-4 shrink-0" />
             {BROWSER_HINT}
           </p>
           <Button

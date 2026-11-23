@@ -7,8 +7,8 @@ import {
   DialogDescription,
   DialogTitle,
   Switch,
+  Spinner,
 } from "@createrington/ui";
-import { LoaderCircle } from "lucide-react";
 import type { Narrowable } from "@/hooks/use-site-search";
 import { useResultCount } from "@/hooks/use-result-count";
 import {
@@ -273,10 +273,7 @@ export function FiltersDialog({
             }}
           >
             {count.loading ? (
-              <LoaderCircle
-                aria-label="Counting results"
-                className="animate-spin"
-              />
+              <Spinner aria-hidden={false} aria-label="Counting results" />
             ) : (
               <>
                 Apply
