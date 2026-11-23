@@ -21,12 +21,8 @@ import {
 import { Pill } from "@/components/ui/pill";
 import { ContentRowControls } from "@/pages/modpack/contents/components/ContentRowControls";
 
-const EDGE_PADDING = 24;
 const LOADING_ROWS = 8;
 const CONTROLS_WIDTH = 114;
-
-const HEAD_CELL =
-  "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
 
 function NameCell({ item }: { item: ContentRow }) {
   const site = siteOf(item);
@@ -222,9 +218,7 @@ export function ContentTable({
       rowClassName={rowClass}
       onRowClick={onOpen}
       windowed={windowed}
-      edgePadding={EDGE_PADDING}
-      headerClassName="[&_tr]:border-b-0"
-      headCellClassName={HEAD_CELL}
+      stickyHead
       loading={loading}
       loadingRows={LOADING_ROWS}
     />

@@ -50,11 +50,6 @@ const FULL_DATE: Intl.DateTimeFormatOptions = {
   minute: "2-digit",
 };
 
-const EDGE_PADDING = 24;
-
-const HEAD_CELL =
-  "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
-
 function ReleasedCell({ releasedAt }: { releasedAt: string | null }) {
   const date = releaseDate(releasedAt);
   if (!date) return null;
@@ -188,9 +183,7 @@ export function VersionsTable<Source>({
               rowKey={(row) => row.id}
               actions={rowActions}
               actionSlots={2}
-              edgePadding={EDGE_PADDING}
-              headerClassName="[&_tr]:border-b-0"
-              headCellClassName={HEAD_CELL}
+              stickyHead
               loading={list.loading}
               loadingRows={list.loadingRows}
               onRowClick={(row) => onOpen(row.source)}

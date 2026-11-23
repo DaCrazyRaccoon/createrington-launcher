@@ -21,8 +21,12 @@ import { useVirtualRows } from "@/hooks/use-virtual-rows";
 import { Hint } from "@/components/ui/hint";
 
 export const ACTION_BUTTON_WIDTH = 38;
+export const EDGE_PADDING = 24;
 const INTERACTIVE_SELECTOR =
   "button, a, input, select, textarea, [role=menuitem], [role=checkbox], [data-row-action]";
+
+const STICKY_HEAD_CELL =
+  "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
 
 const ALIGN_CLASSES = {
   left: "text-left",
@@ -104,18 +108,19 @@ function ActionButton({ action }: { action: DataTableAction }) {
   );
 }
 
+const ACTIONS_EDGE: CSSProperties = { paddingRight: EDGE_PADDING };
+
 function edgeStyleOf(
   index: number,
   count: number,
   hasActions: boolean,
-  edgePadding: number,
 ): CSSProperties | undefined {
   const first = index === 0;
   const last = !hasActions && index === count - 1;
   if (!first && !last) return undefined;
   return {
-    paddingLeft: first ? edgePadding : undefined,
-    paddingRight: last ? edgePadding : undefined,
+    paddingLeft: first ? EDGE_PADDING : undefined,
+    paddingRight: last ? EDGE_PADDING : undefined,
   };
 }
 
@@ -143,26 +148,25 @@ function rowClassesOf(clickable: boolean, extra: string | undefined) {
 interface DataTableHeadRowProps<T> {
   columns: DataTableColumn<T>[];
   hasActions: boolean;
-  edgePadding: number;
-  headCellClassName?: string;
+  sticky: boolean;
 }
 
 export function DataTableHeadRow<T>({
   columns,
   hasActions,
-  edgePadding,
-  headCellClassName,
+  sticky,
 }: DataTableHeadRowProps<T>) {
+  const look = sticky ? STICKY_HEAD_CELL : undefined;
   return (
     <TableRow>
       {columns.map((column, index) => (
         <TableHead
           key={column.key}
-          style={edgeStyleOf(index, columns.length, hasActions, edgePadding)}
+          style={edgeStyleOf(index, columns.length, hasActions)}
           className={cn(
             "px-4",
             ALIGN_CLASSES[column.align ?? "left"],
-            headCellClassName,
+            look,
             column.headClassName,
           )}
         >
@@ -170,10 +174,7 @@ export function DataTableHeadRow<T>({
         </TableHead>
       ))}
       {hasActions && (
-        <TableHead
-          style={{ paddingRight: edgePadding }}
-          className={cn("px-4", headCellClassName)}
-        >
+        <TableHead style={ACTIONS_EDGE} className={cn("px-4", look)}>
           <span className="sr-only">Actions</span>
         </TableHead>
       )}
@@ -185,7 +186,6 @@ interface DataTableLoadingRowProps<T> {
   columns: DataTableColumn<T>[];
   hasActions: boolean;
   actionSlots: number;
-  edgePadding: number;
   rowHeight?: number;
 }
 
@@ -193,7 +193,6 @@ export function DataTableLoadingRow<T>({
   columns,
   hasActions,
   actionSlots,
-  edgePadding,
   rowHeight,
 }: DataTableLoadingRowProps<T>) {
   return (
@@ -201,7 +200,7 @@ export function DataTableLoadingRow<T>({
       {columns.map((column, position) => (
         <TableCell
           key={column.key}
-          style={edgeStyleOf(position, columns.length, hasActions, edgePadding)}
+          style={edgeStyleOf(position, columns.length, hasActions)}
           className={cellClassesOf(column)}
         >
           {column.skeleton ? (
@@ -220,7 +219,7 @@ export function DataTableLoadingRow<T>({
         </TableCell>
       ))}
       {hasActions && (
-        <TableCell style={{ paddingRight: edgePadding }} className="px-4">
+        <TableCell style={ACTIONS_EDGE} className="px-4">
           <div className="flex justify-end gap-2">
             {Array.from({ length: actionSlots }, (_, slot) => (
               <Skeleton
@@ -241,7 +240,6 @@ interface DataTableRowProps<T> {
   row: T;
   index: number;
   columns: DataTableColumn<T>[];
-  edgePadding: number;
   actions?: (row: T) => DataTableAction[];
   rowClassName?: (row: T) => string | undefined;
   rowHeight?: number;
@@ -254,7 +252,6 @@ function DataTableRowInner<T>({
   row,
   index,
   columns,
-  edgePadding,
   actions,
   rowClassName,
   rowHeight,
@@ -309,12 +306,7 @@ function DataTableRowInner<T>({
         return (
           <TableCell
             key={column.key}
-            style={edgeStyleOf(
-              position,
-              columns.length,
-              hasActions,
-              edgePadding,
-            )}
+            style={edgeStyleOf(position, columns.length, hasActions)}
             className={cellClassesOf(column)}
           >
             {empty ? (
@@ -328,7 +320,7 @@ function DataTableRowInner<T>({
         );
       })}
       {actions && (
-        <TableCell style={{ paddingRight: edgePadding }} className="px-4">
+        <TableCell style={ACTIONS_EDGE} className="px-4">
           <div className="flex justify-end gap-2">
             <Late>
               {actions(row).map((action) => (
