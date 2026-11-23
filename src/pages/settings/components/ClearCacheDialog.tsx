@@ -28,6 +28,7 @@ export function ClearCacheDialog({
       title="Clear the cache?"
       description={`The web cache is in use by the window, so it ${WEBVIEW_LATER}.`}
       confirmLabel="Clear"
+      tone="destructive"
       onClose={onClose}
       onConfirm={onClear}
     >

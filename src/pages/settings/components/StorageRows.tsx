@@ -148,6 +148,7 @@ export function StorageRows({ form, open, busy }: StorageRowsProps) {
         title="Remove unused game files?"
         description="No instance runs on these anymore. An instance that needs one again downloads it."
         confirmLabel="Remove"
+        tone="destructive"
         onClose={() => setConfirmingUnused(false)}
         onConfirm={removeUnusedFiles}
       >
