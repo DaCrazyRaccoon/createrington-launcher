@@ -4,7 +4,7 @@ import type {
   SettingsForm,
   SettingsValues,
 } from "@/pages/settings/hooks/use-settings-form";
-import { Hint } from "@/components/ui/hint";
+import { Blocked } from "@/components/ui/blocked";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
 type NoticeField =
@@ -55,19 +55,13 @@ export function NotificationsRows({
           const unseen = desktopOnly && !values.desktopNotifications;
           return (
             <SettingRow key={field} setting={ROWS[setting]}>
-              <Hint text={DESKTOP_ONLY_HINT} side="top" when={() => unseen}>
-                <span className="inline-flex">
-                  <Switch
-                    checked={values[field]}
-                    aria-label={ROWS[setting].name}
-                    aria-disabled={unseen || undefined}
-                    className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                    onCheckedChange={(on) => {
-                      if (!unseen) change({ [field]: on });
-                    }}
-                  />
-                </span>
-              </Hint>
+              <Blocked reason={unseen ? DESKTOP_ONLY_HINT : null} wrapped>
+                <Switch
+                  checked={values[field]}
+                  aria-label={ROWS[setting].name}
+                  onCheckedChange={(on) => change({ [field]: on })}
+                />
+              </Blocked>
             </SettingRow>
           );
         })}

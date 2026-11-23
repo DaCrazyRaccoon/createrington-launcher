@@ -25,6 +25,7 @@ import {
 import { ownersOf, switchText, type Overrides } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { WindowSizeFields } from "@/components/window-size-fields";
+import { Blocked } from "@/components/ui/blocked";
 import { Hint } from "@/components/ui/hint";
 import { IconButton } from "@/components/ui/icon-button";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
@@ -145,19 +146,13 @@ export function WindowRows(props: WindowRowsProps) {
           </Select>
         </SettingRow>
         <SettingRow setting={ROWS.afterGame}>
-          <Hint text={ONLY_MINIMISED} side="top" when={() => !minimised}>
-            <span className="inline-flex">
-              <Switch
-                checked={values.backAfterGame}
-                aria-disabled={!minimised || undefined}
-                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                aria-label={ROWS.afterGame.name}
-                onCheckedChange={(on) => {
-                  if (minimised) change({ backAfterGame: on });
-                }}
-              />
-            </span>
-          </Hint>
+          <Blocked reason={minimised ? null : ONLY_MINIMISED} wrapped>
+            <Switch
+              checked={values.backAfterGame}
+              aria-label={ROWS.afterGame.name}
+              onCheckedChange={(on) => change({ backAfterGame: on })}
+            />
+          </Blocked>
         </SettingRow>
       </SettingsSection>
     </>

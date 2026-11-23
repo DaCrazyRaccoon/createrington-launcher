@@ -4,7 +4,7 @@ import { CurseforgeKeyRow } from "@/pages/settings/components/CurseforgeKeyRow";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Hint } from "@/components/ui/hint";
+import { Blocked } from "@/components/ui/blocked";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
 const ROWS = SETTINGS.integrations;
@@ -28,19 +28,9 @@ function PresenceSwitch({
   onChange,
 }: PresenceSwitchProps) {
   return (
-    <Hint text={PRESENCE_OFF} side="top" when={() => !presence}>
-      <span className="inline-flex">
-        <Switch
-          checked={checked}
-          aria-label={label}
-          aria-disabled={!presence || undefined}
-          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-          onCheckedChange={(on) => {
-            if (presence) onChange(on);
-          }}
-        />
-      </span>
-    </Hint>
+    <Blocked reason={presence ? null : PRESENCE_OFF} wrapped>
+      <Switch checked={checked} aria-label={label} onCheckedChange={onChange} />
+    </Blocked>
   );
 }
 

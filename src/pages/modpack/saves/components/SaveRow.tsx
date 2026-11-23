@@ -11,6 +11,7 @@ import { Earth, Ellipsis, LoaderCircle } from "lucide-react";
 import type { SaveWork } from "@/pages/modpack/saves/hooks/use-saves";
 import { isCutOff } from "@/lib/cutOff";
 import { trackWidths } from "@/lib/trackWidths";
+import { Blocked } from "@/components/ui/blocked";
 import { Hint } from "@/components/ui/hint";
 import { ListRow } from "@/components/ui/list-row";
 import { StillImage } from "@/components/ui/still-image";
@@ -156,20 +157,18 @@ export function RowButton({
   reason: string | null;
   onClick: () => void;
 }) {
-  const usable = reason === null;
   return (
-    <Hint text={reason ?? ""} side="top" when={() => reason !== null}>
+    <Blocked reason={reason}>
       <Button
         variant="outline"
         size="sm"
         aria-label={`${label} ${name}`}
-        aria-disabled={!usable || undefined}
-        className={cn("min-w-24", !usable && "opacity-50")}
-        onClick={usable ? onClick : undefined}
+        className="min-w-24"
+        onClick={onClick}
       >
         {label}
       </Button>
-    </Hint>
+    </Blocked>
   );
 }
 

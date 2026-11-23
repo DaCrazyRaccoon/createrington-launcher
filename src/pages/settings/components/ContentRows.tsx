@@ -14,7 +14,7 @@ import type {
   SettingsForm,
   SettingsValues,
 } from "@/pages/settings/hooks/use-settings-form";
-import { Hint } from "@/components/ui/hint";
+import { Blocked } from "@/components/ui/blocked";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
 type SiteField = "curseforgeShown" | "modrinthShown";
@@ -103,19 +103,13 @@ export function ContentRows({ form: { stored, draft } }: ContentRowsProps) {
           const last = values[field] && shownSites === 1;
           return (
             <SettingRow key={field} setting={ROWS[setting]}>
-              <Hint text={LAST_SITE_HINT} side="top" when={() => last}>
-                <span className="inline-flex">
-                  <Switch
-                    checked={values[field]}
-                    aria-label={ROWS[setting].name}
-                    aria-disabled={last || undefined}
-                    className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                    onCheckedChange={(on) => {
-                      if (!last) change({ [field]: on });
-                    }}
-                  />
-                </span>
-              </Hint>
+              <Blocked reason={last ? LAST_SITE_HINT : null} wrapped>
+                <Switch
+                  checked={values[field]}
+                  aria-label={ROWS[setting].name}
+                  onCheckedChange={(on) => change({ [field]: on })}
+                />
+              </Blocked>
             </SettingRow>
           );
         })}
