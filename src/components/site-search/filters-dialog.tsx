@@ -27,7 +27,7 @@ import {
   type Narrowing,
 } from "@/lib/contents";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import { DialogContent, DialogTop } from "@/components/ui/dialog";
+import { DialogBottom, DialogContent, DialogTop } from "@/components/ui/dialog";
 import { RowLabel } from "@/components/ui/row";
 import { Choice } from "@/components/filter-fields";
 
@@ -250,7 +250,7 @@ export function FiltersDialog({
             <Categories search={search} draft={draft} onToggle={toggle} />
           </div>
         </div>
-        <div className="border-border flex shrink-0 items-center gap-2 border-t px-5 pt-3 pb-4">
+        <DialogBottom>
           <Button
             variant="ghost"
             size="sm"
@@ -260,10 +260,11 @@ export function FiltersDialog({
           >
             Clear all
           </Button>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" size="sm" onClick={onClose}>
             Cancel
           </Button>
           <Button
+            size="sm"
             className="w-44 tabular-nums"
             disabled={count.loading}
             onClick={() => {
@@ -285,7 +286,7 @@ export function FiltersDialog({
               </>
             )}
           </Button>
-        </div>
+        </DialogBottom>
       </DialogContent>
     </Dialog>
   );
