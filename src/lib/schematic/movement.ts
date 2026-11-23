@@ -72,7 +72,7 @@ export const MIN_PACE = 0.1;
 export const MAX_PACE = 8;
 export const FLY_SPEED = 10.9;
 export const SPRINT = 2;
-export const STILL = 0.002;
+const STILL = 0.002;
 export const HELD_STILL_MS = 80;
 
 const TURN_PER_PIXEL = 0.01;

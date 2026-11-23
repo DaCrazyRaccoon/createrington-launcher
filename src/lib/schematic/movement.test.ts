@@ -5,16 +5,19 @@ import {
   FLY_SPEED,
   glideOfDrag,
   glideOnRelease,
+  HELD_STILL_MS,
   landed,
   lookedAround,
   MAX_GLIDE,
   MAX_LOOK,
   MAX_PACE,
   MAX_PITCH,
+  MAX_ZOOM_OUT,
   MIN_DISTANCE,
   MIN_PACE,
   NO_GLIDE,
   pacedBy,
+  SPRINT,
   stepFlight,
   stepOrbit,
   stepWalk,
@@ -218,9 +221,10 @@ describe("stepFlight", () => {
     );
   });
 
-  it("doubles its pace with Ctrl and scales with the wheel's pace", () => {
+  it("sprints with Ctrl and scales with the wheel's pace", () => {
     const sprint = flown(keys("KeyW", "ControlLeft"), 1, 300);
-    expect(sprint.velocity[2]).toBeCloseTo(-2 * FLY_SPEED, 2);
+    expect(SPRINT).toBeGreaterThan(1);
+    expect(sprint.velocity[2]).toBeCloseTo(-SPRINT * FLY_SPEED, 2);
     const slow = flown(keys("KeyW"), 0.5, 300);
     expect(slow.velocity[2]).toBeCloseTo(-FLY_SPEED / 2, 2);
   });
@@ -373,7 +377,9 @@ describe("glideOnRelease", () => {
   });
 
   it("does not glide when the hand rested before letting go", () => {
-    expect(glideOnRelease({ yaw: 2, pitch: -1 }, 200)).toEqual(NO_GLIDE);
+    const glide = { yaw: 2, pitch: -1 };
+    expect(glideOnRelease(glide, HELD_STILL_MS + 1)).toEqual(NO_GLIDE);
+    expect(glideOnRelease(glide, HELD_STILL_MS)).toEqual(glide);
   });
 });
 
@@ -394,9 +400,10 @@ describe("zoomedBy", () => {
     expect(zoomedBy(20, -100, 20)).toBeLessThan(20);
   });
 
-  it("stays between its nearest and four times the fitted distance", () => {
+  it("stays between its nearest and a few times the fitted distance", () => {
     expect(zoomedBy(20, -100000, 20)).toBe(MIN_DISTANCE);
-    expect(zoomedBy(20, 100000, 20)).toBe(80);
+    expect(zoomedBy(20, 100000, 20)).toBe(20 * MAX_ZOOM_OUT);
+    expect(zoomedBy(20, 100000, 50)).toBe(50 * MAX_ZOOM_OUT);
   });
 });
 
