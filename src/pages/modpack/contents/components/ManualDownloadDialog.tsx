@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   Button,
   Dialog,
@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@createrington/ui";
 import { ExternalLink, FolderOpen } from "lucide-react";
+import { useLastShown } from "@/hooks/use-last-shown";
 import {
   openContentFolder,
   replacedFileOf,
@@ -61,9 +62,7 @@ export function ManualDownloadDialog({
   onInstallElsewhere,
   onClose,
 }: ManualDownloadDialogProps) {
-  const [last, setLast] = useState(plan);
-  if (plan && plan !== last) setLast(plan);
-  const shown = plan ?? last;
+  const shown = useLastShown(plan);
   if (!shown) return null;
 
   const { file, project, folder } = shown;

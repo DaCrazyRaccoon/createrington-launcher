@@ -6,6 +6,7 @@ import {
   DialogTitle,
 } from "@createrington/ui";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useLastShown } from "@/hooks/use-last-shown";
 import type { ProjectDetails } from "@/lib/contents";
 import { pictureUrl } from "@/lib/richText";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
@@ -20,9 +21,7 @@ function PictureDialog({
   shown: number | null;
   onShow: (index: number | null) => void;
 }) {
-  const [last, setLast] = useState(shown);
-  if (shown !== null && shown !== last) setLast(shown);
-  const index = shown ?? last;
+  const index = useLastShown(shown);
   if (index === null || !pictures[index]) return null;
   const several = pictures.length > 1;
   const move = (step: number) =>

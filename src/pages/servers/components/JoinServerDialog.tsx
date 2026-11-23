@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   Button,
   Dialog,
@@ -6,6 +5,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@createrington/ui";
+import { useLastShown } from "@/hooks/use-last-shown";
 import type { Instance } from "@/lib/instances";
 import { modpackOf } from "@/lib/modpack";
 import type { ServerRow } from "@/lib/servers";
@@ -43,9 +43,7 @@ export function JoinServerDialog({
   onPick,
   onClose,
 }: JoinServerDialogProps) {
-  const [last, setLast] = useState(server);
-  if (server && server !== last) setLast(server);
-  const shown = server ?? last;
+  const shown = useLastShown(server);
   if (!shown) return null;
 
   const choices = shown.instances

@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { cn, Dialog, DialogDescription, DialogTitle } from "@createrington/ui";
+import { useLastShown } from "@/hooks/use-last-shown";
 import { Caption } from "@/components/ui/caption";
 import { DialogContent, DialogTop } from "@/components/ui/dialog";
 import { Pill } from "@/components/ui/pill";
@@ -161,8 +162,7 @@ export function ChangelogDialog({
   latest,
   onClose,
 }: ChangelogDialogProps) {
-  const [shown, setShown] = useState(release);
-  if (release && release !== shown) setShown(release);
+  const shown = useLastShown(release);
   if (!shown) return null;
 
   const changelog = shown.changelog;
