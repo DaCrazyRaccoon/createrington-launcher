@@ -1,9 +1,9 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import { InstanceContext, type InstanceState } from "@/hooks/use-instance";
 import type { Modpack } from "@/lib/modpack";
 import { DEFAULT_CONTENT } from "@/lib/settings";
-import type { LibraryEntry } from "@/pages/library/hooks/use-library";
+import type { Library, LibraryEntry } from "@/pages/library/hooks/use-library";
 import { renderWith } from "@/test/render";
 import { LibraryPage } from "./LibraryPage";
 
@@ -42,16 +42,21 @@ const HAS_TO_APPLY: LibraryEntry = {
   label: "Apply to join",
 };
 
-function renderPage(entry: LibraryEntry) {
+function renderPage(entry: LibraryEntry, more: Partial<Library> = {}) {
   const onRun = vi.fn();
+  const library: Library = {
+    entries: [entry],
+    featured: [],
+    featuredFailed: false,
+    failed: false,
+    error: null,
+    playing: null,
+    retry: () => undefined,
+    refresh: () => undefined,
+    ...more,
+  };
   const state = {
-    library: {
-      entries: [entry],
-      featured: [],
-      featuredFailed: false,
-      playing: null,
-      refresh: () => undefined,
-    },
+    library,
     profile: { membership: "not-a-member" },
     curseforge: "app",
     content: DEFAULT_CONTENT,
@@ -73,6 +78,55 @@ function renderPage(entry: LibraryEntry) {
   );
   return { ...rendered, onRun };
 }
+
+describe("LibraryPage, the list", () => {
+  test("shows the instances once they are read", () => {
+    renderPage(PLAYED);
+
+    const shelf = screen.getByRole("region", { name: "Installed" });
+    expect(shelf.getAttribute("aria-busy")).toBe("false");
+    expect(
+      within(shelf).getByRole("button", { name: "Open Createrington" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("holds the place of the instances while they are being read", () => {
+    renderPage(PLAYED, { entries: null });
+
+    const shelf = screen.getByRole("region", { name: "Installed" });
+    expect(shelf.getAttribute("aria-busy")).toBe("true");
+    expect(within(shelf).queryByRole("button")).toBeNull();
+    expect(screen.queryByText("The library is empty")).toBeNull();
+  });
+
+  test("says in the words Rust gave that the instances could not be read, and asks again", async () => {
+    const retry = vi.fn();
+    const { user } = renderPage(PLAYED, {
+      entries: null,
+      failed: true,
+      error: { kind: "disk", message: "The instances folder is locked." },
+      retry,
+    });
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "The instances folder is locked.",
+    );
+    expect(screen.queryByRole("region", { name: "Installed" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  test("says so in its own words when the failure is not one Rust named", () => {
+    renderPage(PLAYED, { entries: null, failed: true, error: new Error("x") });
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "The library could not be read.",
+    );
+  });
+});
 
 describe("LibraryPage, the Continue banner", () => {
   test("runs the instance that was played last", async () => {

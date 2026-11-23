@@ -21,7 +21,7 @@ import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
 import { whenLabel } from "@/lib/when";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { DataTableScroller } from "@/components/ui/data-table";
-import { EmptyState } from "@/components/ui/empty-state";
+import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
 import { TitledPage } from "@/components/page-frame";
 import { SearchField } from "@/components/ui/search-field";
@@ -65,6 +65,7 @@ const EMPTY: Record<LibraryFilter, string> = {
 };
 
 const NO_MATCH = "Nothing in the library matches the search";
+const UNREAD = "The library could not be read.";
 const NOT_PLAYED = "Not played yet";
 const MS_PER_SECOND = 1000;
 
@@ -217,16 +218,30 @@ export function LibraryPage({
             onSort={setSort}
             onView={setView}
           />
-          {shelves.map((id) => (
-            <Shelf
-              key={id}
-              title={SHELF_TITLES[id]}
-              items={items[id]}
-              view={view}
-            />
-          ))}
-          {loaded && shelves.length === 0 && (
+          {library.failed ? (
+            <ErrorState error={library.error} onRetry={library.retry}>
+              {UNREAD}
+            </ErrorState>
+          ) : !loaded ? (
+            SHELVES[filter].map((id) => (
+              <Shelf
+                key={id}
+                title={SHELF_TITLES[id]}
+                items={null}
+                view={view}
+              />
+            ))
+          ) : shelves.length === 0 ? (
             <EmptyState>{searching ? NO_MATCH : EMPTY[filter]}</EmptyState>
+          ) : (
+            shelves.map((id) => (
+              <Shelf
+                key={id}
+                title={SHELF_TITLES[id]}
+                items={items[id]}
+                view={view}
+              />
+            ))
           )}
         </DataTableScroller>
       </PagePanel>
