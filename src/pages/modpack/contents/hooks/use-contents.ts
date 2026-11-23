@@ -7,9 +7,15 @@ export interface Contents {
   twins: ReadonlySet<string>;
   loading: boolean;
   failed: boolean;
+  error: unknown;
   stale: boolean;
   retry: () => void;
   reload: () => void;
+}
+
+interface Refused {
+  round: number;
+  error: unknown;
 }
 
 interface Loaded {
@@ -26,13 +32,13 @@ export function useContents(
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [round, setRound] = useState(0);
   const [attempt, setAttempt] = useState(0);
-  const [failedRound, setFailedRound] = useState<number | null>(null);
+  const [refused, setRefused] = useState<Refused | null>(null);
   const [listed, setListed] = useState(instance);
 
   if (instance !== listed) {
     setListed(instance);
     setLoaded(null);
-    setFailedRound(null);
+    setRefused(null);
     setRound(round + 1);
   }
 
@@ -52,7 +58,7 @@ export function useContents(
   }
 
   useEffect(() => {
-    if (!active || failedRound === round) return;
+    if (!active || refused?.round === round) return;
     const held = loaded?.round === round ? loaded : null;
     if (held && !held.outdated) return;
 
@@ -67,16 +73,16 @@ export function useContents(
           outdated: !refresh && answer.stale,
         });
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (stale) return;
-        setFailedRound((failed) => (failed === null ? round : failed));
+        setRefused((now) => now ?? { round, error });
       });
     return () => {
       stale = true;
     };
-  }, [instance, active, round, attempt, loaded, failedRound]);
+  }, [instance, active, round, attempt, loaded, refused]);
 
-  const failedNow = failedRound === round;
+  const failedNow = refused?.round === round;
   const twins = useMemo(() => twinKeys(loaded?.items ?? []), [loaded]);
 
   return {
@@ -84,13 +90,14 @@ export function useContents(
     twins,
     loading: loaded === null && !failedNow,
     failed: loaded === null && failedNow,
+    error: failedNow ? refused.error : null,
     stale: loaded !== null && loaded.round !== round && failedNow,
     retry() {
-      setFailedRound(null);
+      setRefused(null);
       setAttempt(attempt + 1);
     },
     reload() {
-      setFailedRound(null);
+      setRefused(null);
       setRound((current) => current + 1);
     },
   };

@@ -27,6 +27,7 @@ export interface Downloads {
   history: DownloadEntry[];
   loading: boolean;
   failed: boolean;
+  error: unknown;
   retry: () => void;
   forget: (ids: number[]) => void;
   cancel: (instance: string) => void;
@@ -43,7 +44,7 @@ export function useDownloads(
   const [runs, setRuns] = useState(NO_RUNS);
   const [revision, setRevision] = useState<number | null>(null);
   const [history, setHistory] = useState<DownloadEntry[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [refused, setRefused] = useState<{ error: unknown } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const pending = useSyncExternalStore(onPendingDownloads, pendingDownloadsNow);
 
@@ -65,10 +66,10 @@ export function useDownloads(
       .then((entries) => {
         if (stale) return;
         setHistory(entries);
-        setFailed(false);
+        setRefused(null);
       })
-      .catch(() => {
-        if (!stale) setFailed(true);
+      .catch((error: unknown) => {
+        if (!stale) setRefused({ error });
       });
     return () => {
       stale = true;
@@ -113,8 +114,9 @@ export function useDownloads(
   return {
     active,
     history: history ?? NO_HISTORY,
-    loading: history === null && !failed,
-    failed,
+    loading: history === null && refused === null,
+    failed: refused !== null,
+    error: refused?.error ?? null,
     retry,
     forget,
     cancel,

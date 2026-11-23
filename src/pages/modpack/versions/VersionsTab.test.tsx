@@ -32,6 +32,7 @@ const LIST: Releases = {
   loading: false,
   loadingRows: 0,
   failed: false,
+  error: null,
   retryAt: null,
   goTo: () => undefined,
   retry: () => undefined,

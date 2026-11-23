@@ -183,7 +183,7 @@ export function SchematicsPage({
         <PagePanel label="Schematics">
           <DataTableScroller ref={setScroller}>
             {schematics.failed ? (
-              <ErrorState onRetry={schematics.retry}>
+              <ErrorState error={schematics.error} onRetry={schematics.retry}>
                 The schematics could not be read.
               </ErrorState>
             ) : loading ? (

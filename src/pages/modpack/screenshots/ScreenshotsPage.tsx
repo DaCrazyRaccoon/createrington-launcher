@@ -118,7 +118,7 @@ export function ScreenshotsPage({
         <PagePanel label="Screenshots">
           <DataTableScroller ref={setScroller}>
             {screenshots.failed ? (
-              <ErrorState onRetry={screenshots.retry}>
+              <ErrorState error={screenshots.error} onRetry={screenshots.retry}>
                 The screenshots could not be read.
               </ErrorState>
             ) : rows === null ? (

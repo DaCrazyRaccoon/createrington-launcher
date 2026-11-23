@@ -44,6 +44,7 @@ function listOf(items: ContentRow[], more: Partial<Contents> = {}): Contents {
     twins: new Set(),
     loading: false,
     failed: false,
+    error: null,
     stale: false,
     retry: () => undefined,
     reload: () => undefined,

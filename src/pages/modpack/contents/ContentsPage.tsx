@@ -214,7 +214,7 @@ export function ContentsPage({
           )}
           <DataTableScroller ref={setScroller}>
             {contents.failed ? (
-              <ErrorState onRetry={contents.retry}>
+              <ErrorState error={contents.error} onRetry={contents.retry}>
                 The contents could not be read.
               </ErrorState>
             ) : !contents.loading && contents.items.length === 0 ? (

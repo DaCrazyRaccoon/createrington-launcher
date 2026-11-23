@@ -33,18 +33,22 @@ describe("useLoaded", () => {
     expect(result.current.failed).toBe(false);
   });
 
-  test("says that it failed, and asks again on retry", async () => {
+  test("says that it failed and with what, and asks again on retry", async () => {
+    const refused = { kind: "disk", message: "The folder could not be read." };
     const ask = vi
       .fn<() => Promise<string[]>>()
-      .mockRejectedValueOnce(new Error("no"))
+      .mockRejectedValueOnce(refused)
       .mockResolvedValue(["a"]);
     const { result } = start(ask);
 
+    expect(result.current.error).toBeNull();
     await waitFor(() => expect(result.current.failed).toBe(true));
+    expect(result.current.error).toBe(refused);
     expect(result.current.value).toBeNull();
 
     act(() => result.current.retry());
     expect(result.current.failed).toBe(false);
+    expect(result.current.error).toBeNull();
 
     await waitFor(() => expect(result.current.value).toEqual(["a"]));
     expect(ask).toHaveBeenCalledTimes(2);

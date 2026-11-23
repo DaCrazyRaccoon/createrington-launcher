@@ -10,6 +10,7 @@ export interface Paging {
   loading: boolean;
   loadingRows: number;
   failed: boolean;
+  error: unknown;
   retryAt: number | null;
   goTo: (page: number) => void;
   retry: () => void;
@@ -38,6 +39,7 @@ interface Failure {
   page: number;
   round: number;
   attempt: number;
+  error: unknown;
   retryAt: number | null;
 }
 
@@ -96,7 +98,13 @@ export function usePagedList<Answer extends { pagination: Pagination }>(
       },
       (error: unknown) => {
         if (stale) return;
-        setFailure({ page, round, attempt, retryAt: retryAtOf(error) });
+        setFailure({
+          page,
+          round,
+          attempt,
+          error,
+          retryAt: retryAtOf(error),
+        });
         failing.current?.(error);
       },
     );
@@ -121,6 +129,7 @@ export function usePagedList<Answer extends { pagination: Pagination }>(
     loading: shown === undefined && !failed,
     loadingRows: loadingRowCount(page, limit, pagination?.total ?? 0),
     failed,
+    error: failed && failure ? failure.error : null,
     retryAt: failed && failure ? failure.retryAt : null,
     goTo: setPage,
     retry() {

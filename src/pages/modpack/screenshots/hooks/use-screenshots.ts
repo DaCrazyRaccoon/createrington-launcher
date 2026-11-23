@@ -13,6 +13,7 @@ import { showFailure } from "@/lib/toasts";
 export interface Screenshots {
   rows: ScreenshotRow[] | null;
   failed: boolean;
+  error: unknown;
   retry: () => void;
   remove: (name: string) => Promise<boolean>;
   copy: (name: string) => Promise<boolean>;
@@ -35,6 +36,7 @@ export function useScreenshots(
   return {
     rows: list.value,
     failed: list.failed,
+    error: list.error,
     retry: list.retry,
     async remove(name) {
       try {

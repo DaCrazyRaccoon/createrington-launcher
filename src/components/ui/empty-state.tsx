@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@createrington/ui";
+import { failureText } from "@/lib/failure";
 import { RetryButton } from "@/components/ui/retry-button";
 
 interface EmptyStateProps {
@@ -31,19 +32,24 @@ export function EmptyState({ title, action, children }: EmptyStateProps) {
 }
 
 interface ErrorStateProps {
+  error: unknown;
   retryAt?: number | null;
   onRetry: () => void;
-  children: ReactNode;
+  children: string;
 }
 
 export function ErrorState({
+  error,
   retryAt = null,
   onRetry,
   children,
 }: ErrorStateProps) {
   return (
-    <div className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center">
-      <p>{children}</p>
+    <div
+      role="alert"
+      className="text-destructive flex flex-col items-center gap-3 px-4 py-8 text-center"
+    >
+      <p>{failureText(error, children)}</p>
       <RetryButton at={retryAt} className="mb-1" onClick={onRetry} />
     </div>
   );

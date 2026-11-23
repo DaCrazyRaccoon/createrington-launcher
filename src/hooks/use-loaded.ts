@@ -4,6 +4,7 @@ import { useLatest } from "@/hooks/use-latest";
 export interface Loaded<T> {
   value: T | null;
   failed: boolean;
+  error: unknown;
   retry: () => void;
   reload: () => Promise<void>;
   change: (update: (now: T) => T) => void;
@@ -14,6 +15,10 @@ export interface LoadedOptions<T> {
   active?: boolean;
   reloadOn?: readonly unknown[];
   onLoaded?: (value: T) => void;
+}
+
+interface Refused {
+  error: unknown;
 }
 
 interface Waiter {
@@ -35,7 +40,7 @@ export function useLoaded<T>(
   { key, active = true, reloadOn = NOTHING, onLoaded }: LoadedOptions<T> = {},
 ): Loaded<T> {
   const [value, setValue] = useState<T | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [refused, setRefused] = useState<Refused | null>(null);
   const [round, setRound] = useState(0);
   const asking = useLatest(ask);
   const loaded = useLatest(onLoaded);
@@ -46,7 +51,7 @@ export function useLoaded<T>(
   if (!Object.is(key, seenKey)) {
     setSeenKey(key);
     setValue(null);
-    setFailed(false);
+    setRefused(null);
   }
   const [seenReloadOn, setSeenReloadOn] = useState(reloadOn);
   if (!hasSameItems(reloadOn, seenReloadOn)) {
@@ -66,13 +71,13 @@ export function useLoaded<T>(
       (answer) => {
         if (stale) return;
         setValue(() => answer);
-        setFailed(false);
+        setRefused(null);
         loaded.current?.(answer);
         settle();
       },
-      () => {
+      (error: unknown) => {
         if (stale) return;
-        setFailed(true);
+        setRefused({ error });
         settle();
       },
     );
@@ -82,7 +87,7 @@ export function useLoaded<T>(
   }, [key, active, round, asking, loaded]);
 
   const retry = useCallback(() => {
-    setFailed(false);
+    setRefused(null);
     setRound((now) => now + 1);
   }, []);
 
@@ -101,5 +106,12 @@ export function useLoaded<T>(
     [],
   );
 
-  return { value, failed, retry, reload, change };
+  return {
+    value,
+    failed: refused !== null,
+    error: refused?.error ?? null,
+    retry,
+    reload,
+    change,
+  };
 }

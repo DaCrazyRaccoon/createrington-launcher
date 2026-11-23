@@ -26,6 +26,7 @@ export interface Saves {
   backups: Backup[] | null;
   sizes: Record<string, number> | null;
   failed: boolean;
+  error: unknown;
   refreshing: boolean;
   working: Record<string, SaveWork>;
   retry: () => void;
@@ -109,6 +110,7 @@ export function useSaves(
     backups: lists.value?.[1] ?? null,
     sizes: sizes.value,
     failed: lists.failed,
+    error: lists.error,
     refreshing: listing,
     working,
     retry: lists.retry,

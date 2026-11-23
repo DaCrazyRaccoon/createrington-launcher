@@ -14,6 +14,7 @@ export interface Servers {
   rows: ServerRow[] | null;
   instances: Instance[];
   failed: boolean;
+  error: unknown;
   refreshing: boolean;
   retry: () => void;
   refresh: () => void;
@@ -114,6 +115,7 @@ export function useServers(
     rows,
     instances: lists.value?.instances ?? NO_INSTANCES,
     failed: lists.failed,
+    error: lists.error,
     refreshing: listing || checking.size > 0,
     retry() {
       lists.retry();
