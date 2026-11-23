@@ -17,8 +17,8 @@ import {
   UNIT,
   vec3,
   type Face,
-  type Vec3,
 } from "./geometry";
+import type { Vec3 } from "../vectors";
 
 export const headstock: Kind = (props, _, c) => {
   const facing = (props.facing ?? "north") as Face;

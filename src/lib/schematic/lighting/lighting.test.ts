@@ -17,18 +17,18 @@ import {
   shadowMapSize,
   soakedWater,
   sunFrame,
-  type Extent,
   type MeshedBlock,
   type OpaqueAt,
   type PartLighting,
   type Water,
 } from ".";
 import { logError } from "../../uiLog";
+import type { Bounds, Vec3 } from "../vectors";
 import { FastMesh, type Packed } from "./mesh";
 
 vi.mock("../../uiLog", () => ({ logError: vi.fn() }));
 
-function face(points: [number, number, number][]): Quad {
+function face(points: Vec3[]): Quad {
   const [a, b, c, d] = points.map(([x, y, z]) => new Vector(x, y, z));
   const quad = Quad.fromPoints(a, b, c, d);
   const normal = quad.normal();
@@ -49,7 +49,7 @@ function shades(quad: Quad): number[] {
   return quad.vertices().map((vertex) => vertex.normal?.length() ?? NaN);
 }
 
-function solidAt(...blocks: [number, number, number][]): OpaqueAt {
+function solidAt(...blocks: Vec3[]): OpaqueAt {
   const set = new Set(blocks.map((block) => block.join(",")));
   return (x, y, z) => set.has(`${x},${y},${z}`);
 }
@@ -257,7 +257,7 @@ function kept(packed: Packed): Kept {
   };
 }
 
-function facing(packed: Packed, [x, y, z]: [number, number, number]): number {
+function facing(packed: Packed, [x, y, z]: Vec3): number {
   let found = 0;
   for (let quad = 0; quad < packed.count; quad++) {
     const at = quad * 12;
@@ -288,7 +288,7 @@ function waterQuads(packed: Packed): number {
 }
 
 describe("ChunkMesher", () => {
-  const stairsAt: [number, number, number][] = [
+  const stairsAt: Vec3[] = [
     [4, 2, 7],
     [5, 2, 7],
   ];
@@ -518,7 +518,7 @@ describe("daylight", () => {
 });
 
 describe("sunFrame", () => {
-  const extent: Extent = { low: [0, 0, 0], high: [20, 8, 12] };
+  const extent: Bounds = { low: [0, 0, 0], high: [20, 8, 12] };
 
   it("maps every corner of the extent inside the shadow map's clip cube", () => {
     const frame = sunFrame(extent, 1024);
@@ -541,7 +541,7 @@ describe("sunFrame", () => {
 
   it("looks along the sun so a point toward the sun lands nearer", () => {
     const frame = sunFrame(extent, 1024);
-    const center: [number, number, number] = [10, 4, 6];
+    const center: Vec3 = [10, 4, 6];
     const nearer = vec3.scaleAndAdd(vec3.create(), center, SUN, 2);
     const depthAt = (point: vec3) =>
       vec3.transformMat4(vec3.create(), point, frame.matrix)[2];

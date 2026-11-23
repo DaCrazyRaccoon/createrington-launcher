@@ -1,5 +1,4 @@
-import { BlockState, Identifier } from "deepslate/core";
-import { meshBytes, rowOf, type SchematicView } from "../schematics";
+import { meshBytes, type SchematicView } from "../schematics";
 import type { Look } from "../theme";
 import {
   ALL_SHOWN,
@@ -11,19 +10,16 @@ import {
   layerCut,
   shapeOf,
   spanOf,
-  isStanding,
   builtAt,
   steppedLayers,
   sunAt,
   timelineOf,
-  type AnimatedBlock,
   type AnimationKind,
   type Standing,
   type Timeline,
 } from "./animation";
 import {
   boundsOf,
-  castRay,
   centerOf,
   farOf,
   fitCamera,
@@ -32,22 +28,26 @@ import {
   type Pick,
   type Ray,
 } from "./camera";
-import { copycatStateName, copycatTag, installCopycats } from "./copycats";
-import { CHUNK, layOut, type Chunk, type Grid } from "./grids";
-import type { PartLighting } from "./lighting";
-import { loadAtlas, resourcesOf } from "./materials";
+import { installCopycats } from "./copycats";
 import {
-  drawnName,
-  installParts,
-  partsTag,
-  shiftOf,
-  swapTextures,
-  textureSwaps,
-} from "./parts";
-import { blockShapes, WHOLE_BLOCK } from "./shapes";
+  animatedBlocks,
+  arrangeBy,
+  CHUNK,
+  gridsOf,
+  listingOf,
+  paletteLook,
+  pickedBlock,
+  solidsOf,
+  type Chunk,
+  type Grid,
+} from "./grids";
+import { NO_HIGHLIGHT, type PartLighting } from "./lighting";
+import { loadAtlas, resourcesOf } from "./materials";
+import { installParts, shiftOf, swapTextures, textureSwaps } from "./parts";
+import { blockShapes } from "./shapes";
 import { BACKDROP, FLOOR_LINE, floorMesh, SceneRenderer } from "./stage";
-import { cellAround, placementOf, rayInto } from "./subLevels";
-import type { Box, Solids } from "./walking";
+import type { Box } from "./vectors";
+import type { Solids } from "./walking";
 
 installCopycats();
 installParts();
@@ -80,12 +80,6 @@ export interface Scene {
 
 const FRAME_BUDGET_MS = 8;
 const EVERY_FACE_BUDGET_BYTES = 128 * 1024 * 1024;
-const FLOOR_REACH = 1_000_000;
-const FLOOR: Box = {
-  min: [-FLOOR_REACH, -1, -FLOOR_REACH],
-  max: [FLOOR_REACH, 0, FLOOR_REACH],
-};
-const PICK_REACH = 1000;
 const WATER_TEXTURES = [
   "minecraft:block/water_still",
   "minecraft:block/water_flow",
@@ -104,50 +98,12 @@ export async function createScene(
     loadAtlas(view.atlas),
     view.meshData ? meshBytes(view.meshData).catch(() => null) : null,
   ]);
-  const translucent = new Set(view.translucent);
-  const states = view.palette.map(
-    (block) =>
-      new BlockState(
-        Identifier.parse(
-          drawnName(block, copycatStateName(block, translucent)),
-        ),
-        block.properties,
-      ),
-  );
-  const named = view.palette.map(
-    (block) => new BlockState(Identifier.parse(block.name), {}),
-  );
-  const soaked = view.palette.map(
-    (block, index) =>
-      block.properties.waterlogged === "true" && !named[index].isWaterlogged(),
-  );
-  const wet = named.map(
-    (state, index) =>
-      soaked[index] || (state.isWaterlogged() && !state.is("lava")),
-  );
-  const tags = view.palette.map(
-    (block) => copycatTag(block) ?? partsTag(block),
-  );
-  const opaque = new Set(view.opaque);
-  const hides = view.palette.map((block) => opaque.has(block.name));
-  const look = { states, tags, hides, wet, soaked };
-  const [width, height, length] = view.size;
-  const listed = view.palette.map(rowOf);
-  const materials = [...new Set(listed)];
-  const materialOf = listed.map((material) => materials.indexOf(material));
-  const main = layOut(0, view.size, view.blocks, null, look);
-  const grids: Grid[] = [
-    main,
-    ...view.subLevels.map((part, at) =>
-      layOut(at + 1, part.size, part.blocks, placementOf(part), look),
-    ),
-  ];
-  const animated: AnimatedBlock[] = grids.flatMap((grid) =>
-    grid.blocks.map(({ pos, palette }) => {
-      const [x, y, z] = grid.placement ? cellAround(pos, grid.placement) : pos;
-      return { x, y, z, material: materialOf[palette] };
-    }),
-  );
+  const look = paletteLook(view);
+  const { materials, listed, materialOf } = listingOf(view.palette);
+  const grids = gridsOf(view, look);
+  const [main] = grids;
+  const [width, , length] = view.size;
+  const animated = animatedBlocks(grids, materialOf);
   const chunks = grids.flatMap((grid) => grid.chunks);
   const extent = boundsOf(view);
   const center = centerOf(extent);
@@ -167,23 +123,18 @@ export async function createScene(
     (top, block) => Math.max(top, block.y + 1),
     0,
   );
-  const isStandingAt = (grid: Grid, key: number) =>
-    grid.appear === null || isStanding(grid.appear[key], shownUpTo);
+  const tiles = WATER_TEXTURES.flatMap((id) => {
+    const tile = view.textures[id];
+    return tile ? [tile] : [];
+  });
 
   function arrange(kind: AnimationKind): Timeline {
     if (order === kind) return timeline;
     order = kind;
     const times = appearTimes(kind, animated, view.size);
-    let first = 0;
+    arrangeBy(grids, times);
     for (const grid of grids) {
-      const [across, up, along] = grid.size;
-      const byCell = new Float32Array(across * up * along);
-      grid.cells.forEach((cell, at) => {
-        byCell[cell] = times[first + at];
-      });
-      first += grid.cells.length;
-      grid.appear = byCell;
-      renderer.setAppear(byCell, grid.index);
+      if (grid.appear) renderer.setAppear(grid.appear, grid.index);
     }
     timeline = timelineOf(animated, times);
     return timeline;
@@ -193,7 +144,7 @@ export async function createScene(
     return {
       opaqueAt: grid.opaqueAt,
       paletteAt: grid.paletteAt,
-      stateOf: (palette) => states[palette],
+      stateOf: (palette) => look.states[palette],
       materialOf: (palette) => materialOf[palette],
       adjust: (mesh, palette) => {
         const swapped = swaps[palette];
@@ -201,14 +152,7 @@ export async function createScene(
         const shift = shifts[palette];
         if (shift) mesh.transform(shift);
       },
-      water: {
-        wetAt: grid.wetAt,
-        soakedAt: grid.soakedAt,
-        tiles: WATER_TEXTURES.flatMap((id) => {
-          const tile = view.textures[id];
-          return tile ? [tile] : [];
-        }),
-      },
+      water: { wetAt: grid.wetAt, soakedAt: grid.soakedAt, tiles },
       cellOf: grid.keyOf,
     };
   }
@@ -223,32 +167,7 @@ export async function createScene(
     return found;
   }
 
-  const solids: Solids = (low, high) => {
-    const found: Box[] = [];
-    if (low[1] < 0) found.push(FLOOR);
-    const x0 = Math.max(0, Math.floor(low[0]) - 1);
-    const y0 = Math.max(0, Math.floor(low[1]) - 1);
-    const z0 = Math.max(0, Math.floor(low[2]) - 1);
-    const x1 = Math.min(width - 1, Math.floor(high[0]) + 1);
-    const y1 = Math.min(height - 1, Math.floor(high[1]) + 1);
-    const z1 = Math.min(length - 1, Math.floor(high[2]) + 1);
-    for (let x = x0; x <= x1; x++) {
-      for (let y = y0; y <= y1; y++) {
-        for (let z = z0; z <= z1; z++) {
-          const key = main.keyOf(x, y, z);
-          const placed = main.byKey.get(key);
-          if (!placed || !isStandingAt(main, key)) continue;
-          for (const box of shapesOf(placed.palette)) {
-            found.push({
-              min: [box.min[0] + x, box.min[1] + y, box.min[2] + z],
-              max: [box.max[0] + x, box.max[1] + y, box.max[2] + z],
-            });
-          }
-        }
-      }
-    }
-    return found;
-  };
+  const solids: Solids = solidsOf(main, shapesOf, () => shownUpTo);
   const renderer = new SceneRenderer(
     gl,
     main.structure,
@@ -366,39 +285,17 @@ export async function createScene(
       renderer.lit = lit;
     },
     pick(ray) {
-      let nearest: { grid: Grid; key: number; distance: number } | null = null;
-      for (const grid of grids) {
-        const hit = castRay(
-          grid.inverse ? rayInto(ray, grid.inverse) : ray,
-          grid.size,
-          PICK_REACH,
-          (x, y, z) => {
-            const key = grid.keyOf(x, y, z);
-            const placed = grid.byKey.get(key);
-            if (!placed || !isStandingAt(grid, key)) return [];
-            const boxes = shapesOf(placed.palette);
-            return boxes.length > 0 ? boxes : [WHOLE_BLOCK];
-          },
-        );
-        if (hit && (nearest === null || hit.distance < nearest.distance)) {
-          nearest = {
-            grid,
-            key: grid.keyOf(...hit.cell),
-            distance: hit.distance,
-          };
-        }
-      }
-      const placed = nearest?.grid.byKey.get(nearest.key);
-      if (!nearest || !placed) return null;
-      const { placement } = nearest.grid;
+      const picked = pickedBlock(grids, ray, shapesOf, shownUpTo);
+      if (!picked) return null;
       return {
-        pos: placement ? cellAround(placed.pos, placement) : placed.pos,
-        name: view.palette[placed.palette].name,
-        listedAs: listed[placed.palette],
+        pos: picked.pos,
+        name: view.palette[picked.palette].name,
+        listedAs: listed[picked.palette],
       };
     },
     setHighlight(name) {
-      renderer.highlight = name === null ? -1 : materials.indexOf(name);
+      const at = name === null ? -1 : materials.indexOf(name);
+      renderer.highlight = at < 0 ? NO_HIGHLIGHT : at;
     },
     setLook(next) {
       if (next === theme || disposed) return;

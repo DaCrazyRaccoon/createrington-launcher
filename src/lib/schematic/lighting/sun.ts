@@ -1,13 +1,9 @@
 import { mat4, vec3 } from "gl-matrix";
-import { clamp01 } from "./smooth";
-import type { Daylight, Extent, SunFrame } from "./types";
+import { clamp01, smoothstep, type Bounds, type Vec3 } from "../vectors";
+import type { Daylight, SunFrame } from "./types";
 
-const SUN_FROM: [number, number, number] = [-0.3, 0.9, 0.6];
-export const SUN = vec3.normalize(vec3.create(), SUN_FROM) as [
-  number,
-  number,
-  number,
-];
+const SUN_FROM: Vec3 = [-0.3, 0.9, 0.6];
+export const SUN = vec3.normalize(vec3.create(), SUN_FROM) as Vec3;
 const TEXELS_PER_BLOCK = 12;
 const SMALLEST_SHADOW_MAP = 512;
 const LARGEST_SHADOW_MAP = 4096;
@@ -15,18 +11,17 @@ const SHADOW_PAD = 1;
 
 const FULL_DAY_ELEVATION = Math.PI * 0.36;
 export const WHITE_DAY: Daylight = { sun: [1, 1, 1], sky: [1, 1, 1] };
-const DAWN_SUN: [number, number, number] = [1, 0.42, 0.18];
-const DAWN_SKY: [number, number, number] = [0.38, 0.43, 0.68];
+const DAWN_SUN: Vec3 = [1, 0.42, 0.18];
+const DAWN_SKY: Vec3 = [0.38, 0.43, 0.68];
 
-export function daylight(toward: [number, number, number]): Daylight {
+export function daylight(toward: Vec3): Daylight {
   const t = clamp01(Math.asin(clamp01(toward[1])) / FULL_DAY_ELEVATION);
-  const day = t * t * (3 - 2 * t);
-  const mix = (low: [number, number, number]) =>
-    low.map((part) => part + (1 - part) * day) as [number, number, number];
+  const day = smoothstep(t);
+  const mix = (low: Vec3) => low.map((part) => part + (1 - part) * day) as Vec3;
   return { sun: mix(DAWN_SUN), sky: mix(DAWN_SKY) };
 }
 
-export function shadowMapSize(extent: Extent, largest: number): number {
+export function shadowMapSize(extent: Bounds, largest: number): number {
   const sides = [0, 1, 2].map((axis) => extent.high[axis] - extent.low[axis]);
   const wanted = Math.hypot(...sides) * TEXELS_PER_BLOCK;
   const power = 2 ** Math.ceil(Math.log2(Math.max(1, wanted)));
@@ -37,9 +32,9 @@ export function shadowMapSize(extent: Extent, largest: number): number {
 }
 
 export function sunFrame(
-  extent: Extent,
+  extent: Bounds,
   size: number,
-  toward: [number, number, number] = SUN,
+  toward: Vec3 = SUN,
 ): SunFrame {
   const center = vec3.fromValues(
     (extent.low[0] + extent.high[0]) / 2,

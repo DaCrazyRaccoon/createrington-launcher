@@ -13,6 +13,7 @@ import {
 import type { MeshGroup } from "../generated/MeshGroup";
 import type { PaletteBlock } from "../generated/PaletteBlock";
 import type { Part } from "../generated/Part";
+import type { Vec3 } from "./vectors";
 
 export interface MeshPiece {
   texture: string;
@@ -23,7 +24,7 @@ export interface MeshResources extends Resources {
   getMeshModel: (id: string) => MeshPiece[] | undefined;
 }
 
-const WHITE: [number, number, number] = [1, 1, 1];
+const WHITE: Vec3 = [1, 1, 1];
 const CORNER = 5;
 const SIXTEENTH = mat4.fromScaling(mat4.create(), [1 / 16, 1 / 16, 1 / 16]);
 

@@ -1,7 +1,7 @@
 import { mat4 } from "gl-matrix";
 import type { SchematicView } from "../schematics";
 import { cornersOf } from "./subLevels";
-import type { Box } from "./walking";
+import { transformed, type Bounds, type Box, type Vec3 } from "./vectors";
 
 export interface Orbit {
   kind: "orbit";
@@ -14,28 +14,23 @@ export interface Flight {
   kind: "flight";
   yaw: number;
   pitch: number;
-  position: [number, number, number];
+  position: Vec3;
 }
 
 export type Camera = Orbit | Flight;
 
 export interface Headings {
-  forward: [number, number, number];
-  right: [number, number, number];
-}
-
-export interface Bounds {
-  low: [number, number, number];
-  high: [number, number, number];
+  forward: Vec3;
+  right: Vec3;
 }
 
 export interface Ray {
-  origin: [number, number, number];
-  direction: [number, number, number];
+  origin: Vec3;
+  direction: Vec3;
 }
 
 export interface Pick {
-  pos: [number, number, number];
+  pos: Vec3;
   name: string;
   listedAs: string;
 }
@@ -47,8 +42,8 @@ const START_PITCH = 0.5;
 const FIT = 0.72;
 
 export function boundsOf(view: SchematicView): Bounds {
-  const low: [number, number, number] = [Infinity, Infinity, Infinity];
-  const high: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  const low: Vec3 = [Infinity, Infinity, Infinity];
+  const high: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (let at = 0; at + 3 < view.blocks.length; at += 4) {
     for (let axis = 0; axis < 3; axis++) {
       const value = view.blocks[at + axis];
@@ -69,10 +64,10 @@ export function boundsOf(view: SchematicView): Bounds {
   return { low, high };
 }
 
-export function centerOf(bounds: Bounds): [number, number, number] {
+export function centerOf(bounds: Bounds): Vec3 {
   return [0, 1, 2].map(
     (axis) => (bounds.low[axis] + bounds.high[axis]) / 2,
-  ) as [number, number, number];
+  ) as Vec3;
 }
 
 export function fitCamera(bounds: Bounds): Orbit {
@@ -86,10 +81,7 @@ export function fitCamera(bounds: Bounds): Orbit {
   };
 }
 
-export function viewMatrix(
-  camera: Camera,
-  center: [number, number, number],
-): mat4 {
+export function viewMatrix(camera: Camera, center: Vec3): mat4 {
   const view = mat4.create();
   if (camera.kind === "orbit") {
     mat4.translate(view, view, [0, 0, -camera.distance]);
@@ -105,10 +97,7 @@ export function viewMatrix(
   return view;
 }
 
-export function lookDirection(camera: {
-  yaw: number;
-  pitch: number;
-}): [number, number, number] {
+export function lookDirection(camera: { yaw: number; pitch: number }): Vec3 {
   return [
     Math.sin(camera.yaw) * Math.cos(camera.pitch),
     -Math.sin(camera.pitch),
@@ -123,10 +112,7 @@ export function headingsOf(camera: { yaw: number }): Headings {
   };
 }
 
-export function takeOff(
-  orbit: Orbit,
-  center: [number, number, number],
-): Flight {
+export function takeOff(orbit: Orbit, center: Vec3): Flight {
   const look = lookDirection(orbit);
   return {
     kind: "flight",
@@ -149,21 +135,9 @@ export function approach(
   return current + (target - current) * (1 - Math.exp(-seconds / timeConstant));
 }
 
-export function vec3Transform(
-  point: [number, number, number],
-  transform: mat4,
-): [number, number, number] {
-  const [x, y, z] = point;
-  return [
-    transform[0] * x + transform[4] * y + transform[8] * z + transform[12],
-    transform[1] * x + transform[5] * y + transform[9] * z + transform[13],
-    transform[2] * x + transform[6] * y + transform[10] * z + transform[14],
-  ];
-}
-
 export function rayOf(
   camera: Camera,
-  center: [number, number, number],
+  center: Vec3,
   width: number,
   height: number,
   px: number,
@@ -177,9 +151,9 @@ export function rayOf(
   const aspect = width / Math.max(1, height);
   const ndcX = (px / Math.max(1, width)) * 2 - 1;
   const ndcY = 1 - (py / Math.max(1, height)) * 2;
-  const origin = vec3Transform([0, 0, 0], inverse);
-  const ahead = vec3Transform([ndcX * half * aspect, ndcY * half, -1], inverse);
-  const direction: [number, number, number] = [
+  const origin = transformed([0, 0, 0], inverse);
+  const ahead = transformed([ndcX * half * aspect, ndcY * half, -1], inverse);
+  const direction: Vec3 = [
     ahead[0] - origin[0],
     ahead[1] - origin[1],
     ahead[2] - origin[2],
@@ -216,13 +190,13 @@ function hitBox(ray: Ray, box: Box): number | null {
 }
 
 export interface RayHit {
-  cell: [number, number, number];
+  cell: Vec3;
   distance: number;
 }
 
 export function castRay(
   ray: Ray,
-  size: [number, number, number],
+  size: Vec3,
   reach: number,
   boxesAt: (x: number, y: number, z: number) => Box[],
 ): RayHit | null {

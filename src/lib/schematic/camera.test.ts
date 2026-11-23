@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { vec3 } from "gl-matrix";
 import type { SchematicView, SubLevel } from "../schematics";
-import type { Box } from "./walking";
+import type { Box, Vec3 } from "./vectors";
 import {
   approach,
   boundsOf,
@@ -16,7 +16,7 @@ import {
 } from "./camera";
 
 const ORBIT: Orbit = { kind: "orbit", yaw: 0.75, pitch: 0.5, distance: 20 };
-const CENTER: [number, number, number] = [8, 4, 16];
+const CENTER: Vec3 = [8, 4, 16];
 
 function close(a: number[], b: number[]) {
   for (const [at, value] of a.entries()) {
@@ -93,7 +93,7 @@ describe("rayOf", () => {
 });
 
 describe("castRay", () => {
-  const size: [number, number, number] = [8, 8, 8];
+  const size: Vec3 = [8, 8, 8];
   const cube: Box = { min: [0, 0, 0], max: [1, 1, 1] };
   const slab: Box = { min: [0, 0, 0], max: [1, 0.5, 1] };
 
@@ -145,11 +145,7 @@ describe("castRay", () => {
     const hit = castRay(
       {
         origin: [1.5, 1.5, 1.5],
-        direction: vec3.normalize(vec3.create(), [1, 1, 1]) as [
-          number,
-          number,
-          number,
-        ],
+        direction: vec3.normalize(vec3.create(), [1, 1, 1]) as Vec3,
       },
       size,
       100,

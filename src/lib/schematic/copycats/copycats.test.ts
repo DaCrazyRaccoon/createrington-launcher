@@ -1,12 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { Identifier } from "deepslate/core";
+import { BlockState, Identifier } from "deepslate/core";
 import {
   BlockDefinition,
   BlockModel,
   Cull,
+  SpecialRenderers,
   type Resources,
 } from "deepslate/render";
-import { assembleCopycat, copycatStateName, isCopycat } from ".";
+import {
+  assembleCopycat,
+  copycatBoxes,
+  copycatStateName,
+  copycatTag,
+  installCopycats,
+  isCopycat,
+} from ".";
 import type { PaletteBlock } from "../../generated/PaletteBlock";
 
 const STONE = new BlockDefinition(
@@ -109,6 +117,40 @@ describe("copycatStateName", () => {
         translucent,
       ),
     ).toBe("railways:copycat_headstock");
+  });
+});
+
+describe("installCopycats", () => {
+  it("draws a tagged copycat through deepslate's special renderers and leaves the rest to deepslate", () => {
+    const deepslates = SpecialRenderers.getBlockMesh;
+    const renderers = SpecialRenderers as { getBlockMesh: typeof deepslates };
+    installCopycats();
+    try {
+      const slab = copycat(
+        "copycats:copycat_slab",
+        { type: "bottom", axis: "y" },
+        { bottom: "minecraft:stone" },
+      );
+      const drawn = SpecialRenderers.getBlockMesh(
+        new BlockState(Identifier.parse(slab.name), slab.properties),
+        copycatTag(slab),
+        RESOURCES,
+        Cull.none(),
+      );
+      expect(drawn.quads).toHaveLength(10);
+      const stone = copycat("minecraft:stone", {});
+      expect(copycatTag(stone)).toBeUndefined();
+      expect(
+        SpecialRenderers.getBlockMesh(
+          new BlockState(Identifier.parse(stone.name), {}),
+          undefined,
+          RESOURCES,
+          Cull.none(),
+        ).quads,
+      ).toHaveLength(0);
+    } finally {
+      renderers.getBlockMesh = deepslates;
+    }
   });
 });
 
@@ -344,5 +386,370 @@ describe("assembleCopycat", () => {
     expect(east.x[1]).toBeCloseTo(3 / 16);
     expect(east.y[0]).toBeCloseTo(0);
     expect(east.y[1]).toBeCloseTo(0.75);
+  });
+});
+
+interface Built {
+  kind: string;
+  properties: Record<string, string>;
+  materials?: Record<string, string>;
+  low: number[];
+  high: number[];
+}
+
+const STONE_AT = (part: string) => ({ [part]: "minecraft:stone" });
+
+const BUILT: Built[] = [
+  {
+    kind: "copycats:copycat_block",
+    properties: {},
+    low: [0, 0, 0],
+    high: [16, 16, 16],
+  },
+  {
+    kind: "copycats:copycat_ghost_block",
+    properties: {},
+    low: [0, 0, 0],
+    high: [16, 16, 16],
+  },
+  {
+    kind: "copycats:copycat_slice",
+    properties: { facing: "south", half: "bottom", layers: "2" },
+    low: [0, 0, 12],
+    high: [16, 4, 16],
+  },
+  {
+    kind: "copycats:copycat_slice",
+    properties: { facing: "east", half: "top", layers: "2" },
+    low: [12, 12, 0],
+    high: [16, 16, 16],
+  },
+  {
+    kind: "copycats:copycat_vertical_slice",
+    properties: { facing: "north", layers: "3" },
+    low: [0, 0, 0],
+    high: [6, 16, 6],
+  },
+  {
+    kind: "copycats:copycat_half_layer",
+    properties: { axis: "x", half: "bottom", positive_layers: "2" },
+    materials: STONE_AT("positive_layers"),
+    low: [8, 0, 0],
+    high: [16, 4, 16],
+  },
+  {
+    kind: "copycats:copycat_half_layer",
+    properties: { axis: "z", half: "top", negative_layers: "3" },
+    materials: STONE_AT("negative_layers"),
+    low: [0, 10, 0],
+    high: [16, 16, 8],
+  },
+  {
+    kind: "copycats:copycat_stacked_half_layer",
+    properties: { facing: "south", positive_layers: "2" },
+    materials: STONE_AT("positive_layers"),
+    low: [0, 8, 12],
+    high: [16, 16, 16],
+  },
+  {
+    kind: "copycats:copycat_stacked_half_layer",
+    properties: { facing: "south", negative_layers: "2" },
+    materials: STONE_AT("negative_layers"),
+    low: [0, 0, 12],
+    high: [16, 8, 16],
+  },
+  {
+    kind: "copycats:copycat_vertical_step",
+    properties: { facing: "west" },
+    low: [0, 0, 8],
+    high: [8, 16, 16],
+  },
+  {
+    kind: "copycats:copycat_beam",
+    properties: { axis: "y" },
+    low: [4, 0, 4],
+    high: [12, 16, 12],
+  },
+  {
+    kind: "copycats:copycat_beam",
+    properties: { axis: "x" },
+    low: [0, 4, 4],
+    high: [16, 12, 12],
+  },
+  {
+    kind: "copycats:copycat_shaft",
+    properties: { axis: "z" },
+    low: [6, 6, 0],
+    high: [10, 10, 16],
+  },
+  {
+    kind: "copycats:copycat_cogwheel",
+    properties: { axis: "y" },
+    low: [-1, 6, -1],
+    high: [17, 10, 17],
+  },
+  {
+    kind: "copycats:copycat_cogwheel",
+    properties: { axis: "y" },
+    materials: STONE_AT("shaft"),
+    low: [6, 0, 6],
+    high: [10, 16, 10],
+  },
+  {
+    kind: "copycats:copycat_slope_layer",
+    properties: { facing: "south", half: "bottom", layers: "2" },
+    low: [0, 0, 0],
+    high: [16, 8, 16],
+  },
+  {
+    kind: "copycats:copycat_slope_layer",
+    properties: { facing: "south", half: "top", layers: "2" },
+    low: [0, 8, 0],
+    high: [16, 16, 16],
+  },
+  {
+    kind: "copycatplusadditions:adv_slope_layer",
+    properties: {
+      facing: "south",
+      half: "bottom",
+      layers: "2",
+      in_wall: "false",
+    },
+    low: [0, 0, 0],
+    high: [16, 8, 16],
+  },
+  {
+    kind: "copycatplusadditions:adv_slope_layer",
+    properties: {
+      facing: "south",
+      half: "bottom",
+      layers: "2",
+      in_wall: "true",
+    },
+    low: [0, 0, 0],
+    high: [16, 16, 8],
+  },
+  {
+    kind: "copycats:copycat_trapdoor",
+    properties: { facing: "north", half: "top", open: "false" },
+    low: [0, 13, 0],
+    high: [16, 16, 16],
+  },
+  {
+    kind: "copycats:copycat_trapdoor",
+    properties: { facing: "north", half: "bottom", open: "true" },
+    low: [0, 0, 13],
+    high: [16, 16, 16],
+  },
+  {
+    kind: "copycats:copycat_iron_trapdoor",
+    properties: { facing: "south", half: "bottom", open: "true" },
+    low: [0, 0, 0],
+    high: [16, 16, 3],
+  },
+  {
+    kind: "copycats:copycat_fence_gate",
+    properties: { facing: "south", open: "false", in_wall: "false" },
+    low: [0, 5, 7],
+    high: [16, 16, 9],
+  },
+  {
+    kind: "copycats:copycat_fence_gate",
+    properties: { facing: "south", open: "false", in_wall: "true" },
+    low: [0, 2, 7],
+    high: [16, 13, 9],
+  },
+  {
+    kind: "copycats:copycat_fence_gate",
+    properties: { facing: "south", open: "true", in_wall: "false" },
+    low: [0, 5, 7],
+    high: [16, 16, 15],
+  },
+  {
+    kind: "copycats:copycat_stone_pressure_plate",
+    properties: { powered: "false" },
+    low: [1, 0, 1],
+    high: [15, 1, 15],
+  },
+  {
+    kind: "copycats:copycat_wooden_pressure_plate",
+    properties: { powered: "true" },
+    low: [1, 0, 1],
+    high: [15, 0.5, 15],
+  },
+  {
+    kind: "copycats:copycat_light_weighted_pressure_plate",
+    properties: { power: "3" },
+    low: [1, 0, 1],
+    high: [15, 0.5, 15],
+  },
+  {
+    kind: "copycats:copycat_heavy_weighted_pressure_plate",
+    properties: { power: "0" },
+    low: [1, 0, 1],
+    high: [15, 1, 15],
+  },
+  {
+    kind: "copycats:copycat_sliding_door",
+    properties: { facing: "east", half: "upper" },
+    low: [0, 0, 0],
+    high: [3, 16, 16],
+  },
+  {
+    kind: "copycats:copycat_sliding_door",
+    properties: { facing: "south", half: "lower", ct: "true" },
+    low: [0, 0, 0],
+    high: [16, 16, 3],
+  },
+  {
+    kind: "copycats:copycat_board",
+    properties: { up: "true" },
+    materials: STONE_AT("up"),
+    low: [0, 15, 0],
+    high: [16, 16, 16],
+  },
+  {
+    kind: "copycats:copycat_board",
+    properties: { east: "true" },
+    materials: STONE_AT("east"),
+    low: [15, 0, 0],
+    high: [16, 16, 16],
+  },
+  {
+    kind: "create:copycat_panel",
+    properties: { facing: "up" },
+    low: [0, 0, 0],
+    high: [16, 3, 16],
+  },
+  {
+    kind: "create:copycat_panel",
+    properties: { facing: "north" },
+    low: [0, 0, 13],
+    high: [16, 16, 16],
+  },
+  {
+    kind: "create:copycat_step",
+    properties: { facing: "south", half: "bottom" },
+    low: [0, 0, 8],
+    high: [16, 8, 16],
+  },
+  {
+    kind: "create:copycat_step",
+    properties: { facing: "east", half: "top" },
+    low: [8, 8, 0],
+    high: [16, 16, 16],
+  },
+];
+
+function sixteenths(values: number[]): number[] {
+  return values.map((value) => Math.round(value * 16 * 1000) / 1000);
+}
+
+describe("each kind of copycat", () => {
+  it.each(BUILT)(
+    "builds a $kind with $properties from $low to $high",
+    ({ kind, properties, materials, low, high }) => {
+      const built = corners(copycat(kind, properties, materials));
+      expect(sixteenths(built.low)).toEqual(low);
+      expect(sixteenths(built.high)).toEqual(high);
+    },
+  );
+
+  it("stands on the same boxes it draws", () => {
+    for (const { kind, properties, materials, low, high } of BUILT) {
+      const boxes = copycatBoxes(
+        copycat(kind, properties, materials),
+        RESOURCES,
+      );
+      expect(boxes.length).toBeGreaterThan(0);
+      const lowest = [0, 1, 2].map((axis) =>
+        Math.min(...boxes.map((box) => box.min[axis])),
+      );
+      const highest = [0, 1, 2].map((axis) =>
+        Math.max(...boxes.map((box) => box.max[axis])),
+      );
+      for (const axis of [0, 1, 2]) {
+        expect(lowest[axis] * 16).toBeGreaterThanOrEqual(low[axis] - 1.5);
+        expect(highest[axis] * 16).toBeLessThanOrEqual(high[axis] + 1.5);
+      }
+    }
+  });
+
+  it("draws nothing for a board side that is off or a door part that is hidden", () => {
+    expect(
+      corners(
+        copycat("copycats:copycat_board", { east: "false" }, STONE_AT("east")),
+      ).quads,
+    ).toHaveLength(0);
+    expect(
+      corners(
+        copycat("copycats:copycat_sliding_door", {
+          facing: "south",
+          half: "lower",
+          visible: "false",
+        }),
+      ).quads,
+    ).toHaveLength(0);
+  });
+
+  it("leaves the open quarter of straight stairs empty, upside down too", () => {
+    const upright = corners(
+      copycat("copycats:copycat_stairs", {
+        facing: "east",
+        half: "bottom",
+        shape: "straight",
+      }),
+    );
+    const hanging = corners(
+      copycat("copycats:copycat_stairs", {
+        facing: "east",
+        half: "top",
+        shape: "straight",
+      }),
+    );
+    expect(sixteenths(upright.low)).toEqual([0, 0, 0]);
+    expect(sixteenths(upright.high)).toEqual([16, 16, 16]);
+    const points = (built: typeof upright) =>
+      built.quads.flatMap((quad) => quad.vertices().map((v) => v.pos));
+    expect(points(upright).some((p) => p.x < 0.49 && p.y > 0.51)).toBe(false);
+    expect(points(upright).some((p) => p.x > 0.51 && p.y > 0.99)).toBe(true);
+    expect(points(hanging).some((p) => p.x < 0.49 && p.y < 0.49)).toBe(false);
+    expect(points(hanging).some((p) => p.x > 0.51 && p.y < 0.01)).toBe(true);
+  });
+
+  it("builds more of an inner corner of stairs than of an outer one", () => {
+    const volume = (shape: string) =>
+      copycatBoxes(
+        copycat("copycats:copycat_stairs", {
+          facing: "east",
+          half: "bottom",
+          shape,
+        }),
+        RESOURCES,
+      ).reduce(
+        (sum, { min, max }) =>
+          sum + (max[0] - min[0]) * (max[1] - min[1]) * (max[2] - min[2]),
+        0,
+      );
+    expect(volume("straight")).toBeCloseTo(0.75);
+    expect(volume("inner_left")).toBeCloseTo(0.875);
+    expect(volume("outer_right")).toBeCloseTo(0.625);
+  });
+
+  it("stands a vertical slope up as a wedge with three upright edges", () => {
+    const { quads, low, high } = corners(
+      copycat("copycats:copycat_vertical_slope", { facing: "south" }),
+    );
+    expect(quads).toHaveLength(5);
+    expect(sixteenths(low)).toEqual([0, 0, 0]);
+    expect(sixteenths(high)).toEqual([16, 16, 16]);
+    const edges = new Set(
+      quads.flatMap((quad) =>
+        quad
+          .vertices()
+          .map((v) => `${Math.round(v.pos.x)},${Math.round(v.pos.z)}`),
+      ),
+    );
+    expect(edges.size).toBe(3);
   });
 });

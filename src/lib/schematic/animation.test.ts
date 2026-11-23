@@ -16,8 +16,9 @@ import {
   timelineOf,
   type AnimatedBlock,
 } from "./animation";
+import type { Vec3 } from "./vectors";
 
-const SIZE: [number, number, number] = [4, 3, 4];
+const SIZE: Vec3 = [4, 3, 4];
 
 function cube(): AnimatedBlock[] {
   const blocks: AnimatedBlock[] = [];

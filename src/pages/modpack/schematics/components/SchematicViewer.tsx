@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   AIR,
@@ -14,7 +14,9 @@ import {
   type Swaps,
 } from "@/lib/schematics";
 import { showFailure, showSaved } from "@/lib/toasts";
+import type { CanvasKeys } from "@/lib/viewerKeys";
 import { IconButton } from "@/components/ui/icon-button";
+import { ViewerShell } from "@/components/viewer-shell";
 import { MaterialsList } from "@/pages/modpack/schematics/components/MaterialsList";
 import { SaveSchematicDialog } from "@/pages/modpack/schematics/components/SaveSchematicDialog";
 import { SchematicCanvas } from "@/pages/modpack/schematics/components/SchematicCanvas";
@@ -26,7 +28,6 @@ import {
 import { ViewerHeader } from "@/pages/modpack/schematics/components/ViewerHeader";
 import { useBlockCatalog } from "@/pages/modpack/schematics/hooks/use-block-catalog";
 import { useSchematicView } from "@/pages/modpack/schematics/hooks/use-schematic-view";
-import { useViewerKeys } from "@/pages/modpack/schematics/hooks/use-viewer-keys";
 
 interface SchematicViewerProps {
   instance: string;
@@ -70,7 +71,7 @@ export function SchematicViewer({
   onSaved,
   onOpenScreenshots,
 }: SchematicViewerProps) {
-  const dialog = useRef<HTMLDivElement>(null);
+  const canvasKeys = useRef<CanvasKeys | null>(null);
   const [busy, setBusy] = useState(false);
   const [highlight, setHighlight] = useState<OfFile<string | null>>({
     file: schematic.file,
@@ -145,19 +146,6 @@ export function SchematicViewer({
   const layered =
     picking !== null || saving || discarding.open || deleting.open;
 
-  useViewerKeys(dialog, {
-    previous: hasPrevious ? () => guarded(() => onStep(position - 2)) : null,
-    next: hasNext ? () => guarded(() => onStep(position)) : null,
-    close: () => guarded(onClose),
-    layered,
-  });
-
-  useEffect(() => {
-    const active = document.activeElement;
-    const inside = active instanceof Node && dialog.current?.contains(active);
-    if (!inside) dialog.current?.focus();
-  }, [hasPrevious, hasNext]);
-
   async function remove() {
     if (busy) return;
     setBusy(true);
@@ -195,13 +183,13 @@ export function SchematicViewer({
   }
 
   return (
-    <div
-      ref={dialog}
-      role="dialog"
-      aria-modal="true"
-      aria-label={label}
-      tabIndex={-1}
-      className="bg-background fixed inset-x-0 top-9 bottom-0 z-50 flex flex-col text-sm outline-none"
+    <ViewerShell
+      label={label}
+      previous={hasPrevious ? () => guarded(() => onStep(position - 2)) : null}
+      next={hasNext ? () => guarded(() => onStep(position)) : null}
+      onClose={() => guarded(onClose)}
+      layered={layered}
+      canvas={canvasKeys}
     >
       <ViewerHeader
         name={schematic.name}
@@ -233,7 +221,7 @@ export function SchematicViewer({
           view={view}
           failure={failure}
           label={label}
-          layered={layered}
+          keys={canvasKeys}
           highlighted={highlighted}
           onHighlight={setHighlighted}
           onOpenScreenshots={onOpenScreenshots}
@@ -310,6 +298,6 @@ export function SchematicViewer({
           void remove();
         }}
       />
-    </div>
+    </ViewerShell>
   );
 }

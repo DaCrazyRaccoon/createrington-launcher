@@ -16,8 +16,8 @@ import {
   vec3,
   yRot,
   type Face,
-  type Vec3,
 } from "./geometry";
+import type { Vec3 } from "../vectors";
 
 export const verticalStep: Kind = (props, _, c) => {
   const t = assembly().rotateY(yRot(props.facing));

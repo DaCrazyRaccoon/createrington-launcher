@@ -6,6 +6,7 @@ import {
   type Mesh,
   type Resources,
 } from "deepslate/render";
+import { BUILT } from "../animation";
 import {
   FastMesh,
   MOST_QUADS,
@@ -23,10 +24,10 @@ import {
   SUN_VERTEX,
 } from "./shaders";
 import { daylight, shadowMapSize, SUN, sunFrame, WHITE_DAY } from "./sun";
+import type { Bounds, Vec3 } from "../vectors";
 import type {
   Animated,
   Daylight,
-  Extent,
   MeshedBlock,
   PartLighting,
   SunFrame,
@@ -45,7 +46,7 @@ interface Faces {
 interface Part {
   mesher: ChunkMesher;
   placement: mat4;
-  cells: [number, number, number];
+  cells: Vec3;
   appear: Float32Array | null;
   culled: (Faces | undefined)[];
   whole: (Faces | undefined)[];
@@ -62,14 +63,12 @@ interface Inherited {
   colorShaderProgram: WebGLProgram;
 }
 
-type Size = [number, number, number];
-
 const LAYERS = ["opaque", "translucent"] as const;
 
 const NORMAL_OFFSET_TEXELS = 1.5;
 const DEPTH_BIAS_TEXELS = 1;
 const SHADOW_UNIT = 1;
-const STILL: Animated = { build: 2, span: 1, explode: 0 };
+const STILL: Animated = { build: BUILT, span: 1, explode: 0 };
 const PLAIN_PASS = 0;
 const HIGHLIGHTED_PASS = 1;
 const GHOST_PASS = 2;
@@ -87,11 +86,11 @@ export class SunlitRenderer extends StructureRenderer {
   private readonly shadowFramebuffer: WebGLFramebuffer;
   private readonly shadowDepth: WebGLRenderbuffer;
   private readonly shadowSize: number;
-  private readonly extent: Extent;
-  private readonly cells: [number, number, number];
+  private readonly extent: Bounds;
+  private readonly cells: Vec3;
   private everyFace = false;
   private sun: SunFrame;
-  private sunDir: [number, number, number] = SUN;
+  private sunDir: Vec3 = SUN;
   private daylight: Daylight = WHITE_DAY;
   private animation: Animated = STILL;
   private shadowStale = true;
@@ -108,7 +107,7 @@ export class SunlitRenderer extends StructureRenderer {
     structure: StructureProvider,
     resources: Resources,
     options: RendererOptions,
-    extent: Extent,
+    extent: Bounds,
   ) {
     super(gl, structure, resources, options);
     gl.blendFuncSeparate(
@@ -208,7 +207,7 @@ export class SunlitRenderer extends StructureRenderer {
   }
 
   addPart(
-    size: Size,
+    size: Vec3,
     lighting: PartLighting,
     placement: mat4 | null,
     chunks: vec3[],
@@ -315,7 +314,7 @@ export class SunlitRenderer extends StructureRenderer {
     this.shadowStale = true;
   }
 
-  setSun(toward: [number, number, number] | null): void {
+  setSun(toward: Vec3 | null): void {
     const next = toward ?? SUN;
     if (next === this.sunDir) return;
     this.sunDir = next;

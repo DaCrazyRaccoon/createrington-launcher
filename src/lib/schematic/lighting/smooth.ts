@@ -1,5 +1,6 @@
 import type { BlockPos } from "deepslate/core";
 import type { Mesh } from "deepslate/render";
+import { clamp01, type Vec3 } from "../vectors";
 import type { OpaqueAt } from "./types";
 
 const OPEN = 1;
@@ -9,10 +10,6 @@ const AXIS = 0.99;
 const NOT_ALIGNED = -1;
 
 export type Shades = [number, number, number, number];
-
-export function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
-}
 
 export function alignedAxis(x: number, y: number, z: number): number {
   if (Math.abs(x) > AXIS) return 0;
@@ -27,13 +24,14 @@ export function isFlush(coordinate: number, boundary: number): boolean {
 
 export function cornerShades(
   out: Shades,
-  light: [number, number, number],
-  u: number,
-  v: number,
+  light: Vec3,
+  axis: number,
   flush: boolean,
   opaqueAt: OpaqueAt,
 ): Shades {
-  const probe: [number, number, number] = [0, 0, 0];
+  const u = axis === 0 ? 1 : 0;
+  const v = axis === 2 ? 1 : 2;
+  const probe: Vec3 = [0, 0, 0];
   const at = (du: number, dv: number) => {
     probe[0] = light[0];
     probe[1] = light[1];
@@ -57,7 +55,15 @@ export function cornerShades(
   return out;
 }
 
-export function shadeAt(shades: Shades, fu: number, fv: number): number {
+export function shadeAt(
+  shades: Shades,
+  axis: number,
+  x: number,
+  y: number,
+  z: number,
+): number {
+  const fu = clamp01(axis === 0 ? y : x);
+  const fv = clamp01(axis === 2 ? y : z);
   return (
     shades[0] * (1 - fu) * (1 - fv) +
     shades[1] * fu * (1 - fv) +
@@ -79,20 +85,24 @@ export function occludeMesh(
     const axis = alignedAxis(n[0], n[1], n[2]);
     if (axis === NOT_ALIGNED) continue;
     const sign = n[axis] > 0 ? 1 : -1;
-    const u = axis === 0 ? 1 : 0;
-    const v = axis === 2 ? 1 : 2;
     const boundary = pos[axis] + (sign > 0 ? 1 : 0);
     const flush = quad
       .vertices()
       .every((vertex) => isFlush(vertex.pos.components()[axis], boundary));
-    const light: [number, number, number] = [pos[0], pos[1], pos[2]];
+    const light: Vec3 = [pos[0], pos[1], pos[2]];
     if (flush) light[axis] += sign;
-    cornerShades(shades, light, u, v, flush, opaqueAt);
+    cornerShades(shades, light, axis, flush, opaqueAt);
     quad.forEach((vertex) => {
       const point = vertex.pos.components();
-      const fu = clamp01(point[u] - pos[u]);
-      const fv = clamp01(point[v] - pos[v]);
-      vertex.normal = normal.scale(shadeAt(shades, fu, fv));
+      vertex.normal = normal.scale(
+        shadeAt(
+          shades,
+          axis,
+          point[0] - pos[0],
+          point[1] - pos[1],
+          point[2] - pos[2],
+        ),
+      );
     });
   }
 }

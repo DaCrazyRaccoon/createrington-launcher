@@ -1,8 +1,7 @@
-import { mat4, vec3 } from "gl-matrix";
+import { mat4 } from "gl-matrix";
 import type { SubLevel } from "../schematics";
 import type { Ray } from "./camera";
-
-type Point = [number, number, number];
+import { transformed, type Vec3 } from "./vectors";
 
 export function placementOf(part: SubLevel): mat4 {
   return mat4.fromRotationTranslation(
@@ -12,26 +11,21 @@ export function placementOf(part: SubLevel): mat4 {
   );
 }
 
-export function placed(point: Point, placement: mat4): Point {
-  const moved = vec3.transformMat4(vec3.create(), point, placement);
-  return [moved[0], moved[1], moved[2]];
-}
-
-export function cornersOf(part: SubLevel): Point[] {
+export function cornersOf(part: SubLevel): Vec3[] {
   const placement = placementOf(part);
-  const corners: Point[] = [];
+  const corners: Vec3[] = [];
   for (const x of [0, part.size[0]]) {
     for (const y of [0, part.size[1]]) {
       for (const z of [0, part.size[2]]) {
-        corners.push(placed([x, y, z], placement));
+        corners.push(transformed([x, y, z], placement));
       }
     }
   }
   return corners;
 }
 
-export function cellAround(point: Point, placement: mat4): Point {
-  const [x, y, z] = placed(
+export function cellAround(point: Vec3, placement: mat4): Vec3 {
+  const [x, y, z] = transformed(
     [point[0] + 0.5, point[1] + 0.5, point[2] + 0.5],
     placement,
   );
@@ -41,7 +35,7 @@ export function cellAround(point: Point, placement: mat4): Point {
 export function rayInto(ray: Ray, inverse: mat4): Ray {
   const [dx, dy, dz] = ray.direction;
   return {
-    origin: placed(ray.origin, inverse),
+    origin: transformed(ray.origin, inverse),
     direction: [
       inverse[0] * dx + inverse[4] * dy + inverse[8] * dz,
       inverse[1] * dx + inverse[5] * dy + inverse[9] * dz,
