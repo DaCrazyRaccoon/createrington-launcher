@@ -31,6 +31,11 @@ const GHOST_FRAGMENT = `
     float alpha = ghost > 1.5 ? texColor.a * ${GHOST_ALPHA.toFixed(3)} : texColor.a;
 `;
 
+const TEXTURE_SAMPLE = `    vec4 texColor = texture2D(sampler, clamp(vTexCoord,
+      vTexLimit.xy + vec2(0.5, 0.5) * pixelSize,
+      vTexLimit.zw - vec2(0.5, 0.5) * pixelSize
+    ));`;
+
 const ANIMATION_DECL = `
   uniform highp float build;
   uniform highp float span;
@@ -137,10 +142,7 @@ ${GHOST_DECL}
   }
 
   void main(void) {
-    vec4 texColor = texture2D(sampler, clamp(vTexCoord,
-      vTexLimit.xy + vec2(0.5, 0.5) * pixelSize,
-      vTexLimit.zw - vec2(0.5, 0.5) * pixelSize
-    ));
+${TEXTURE_SAMPLE}
     if (texColor.a < 0.01) discard;
     vec3 normal = normalize(vNormal);
     float facing = dot(normal, sunDir);
@@ -198,10 +200,7 @@ export const FLAT_FRAGMENT = `
 ${GHOST_DECL}
 
   void main(void) {
-    vec4 texColor = texture2D(sampler, clamp(vTexCoord,
-      vTexLimit.xy + vec2(0.5, 0.5) * pixelSize,
-      vTexLimit.zw - vec2(0.5, 0.5) * pixelSize
-    ));
+${TEXTURE_SAMPLE}
     if (texColor.a < 0.01) discard;
 ${GHOST_FRAGMENT}
     gl_FragColor = vec4(texColor.xyz * vTintColor * vLighting, alpha);
@@ -242,10 +241,7 @@ export const DEPTH_FRAGMENT = `
   }
 
   void main(void) {
-    vec4 texColor = texture2D(sampler, clamp(vTexCoord,
-      vTexLimit.xy + vec2(0.5, 0.5) * pixelSize,
-      vTexLimit.zw - vec2(0.5, 0.5) * pixelSize
-    ));
+${TEXTURE_SAMPLE}
     if (texColor.a < 0.5) discard;
     gl_FragColor = pack(gl_FragCoord.z);
   }
