@@ -1,3 +1,4 @@
+export { NO_HIGHLIGHT } from "./mesh";
 export { ChunkMesher } from "./mesher";
 export { SunlitRenderer } from "./renderer";
 export { occludeMesh } from "./smooth";

@@ -1,3 +1,5 @@
+import { BUILT } from "../animation";
+
 const SKY = 0.68;
 const GROUND = 0.36;
 const SUNLIGHT = 0.42;
@@ -5,6 +7,7 @@ const DIMMED = 0.22;
 const DROP_BLOCKS = 1.5;
 const EXPLODE_SPREAD = 0.35;
 const GHOST_ALPHA = 0.16;
+const NEARLY_BUILT = BUILT - 0.5;
 
 const HIGHLIGHT_DECL = `
   uniform highp float highlighted;
@@ -37,7 +40,7 @@ const ANIMATION_DECL = `
   uniform highp mat4 mModel;
 
   vec4 animated(vec4 point) {
-    if (build > 1.5 && explode < 0.001) return mModel * point;
+    if (build > ${NEARLY_BUILT.toFixed(1)} && explode < 0.001) return mModel * point;
     float row = floor((blockPos.y + 0.5) / extent.z);
     float column = floor((row + 0.5) / extent.y);
     vec3 mid = vec3(column, row - column * extent.y, blockPos.y - row * extent.z) + 0.5;

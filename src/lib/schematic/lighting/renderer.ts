@@ -6,6 +6,7 @@ import {
   type Mesh,
   type Resources,
 } from "deepslate/render";
+import { BUILT } from "../animation";
 import {
   FastMesh,
   MOST_QUADS,
@@ -67,7 +68,7 @@ const LAYERS = ["opaque", "translucent"] as const;
 const NORMAL_OFFSET_TEXELS = 1.5;
 const DEPTH_BIAS_TEXELS = 1;
 const SHADOW_UNIT = 1;
-const STILL: Animated = { build: 2, span: 1, explode: 0 };
+const STILL: Animated = { build: BUILT, span: 1, explode: 0 };
 const PLAIN_PASS = 0;
 const HIGHLIGHTED_PASS = 1;
 const GHOST_PASS = 2;

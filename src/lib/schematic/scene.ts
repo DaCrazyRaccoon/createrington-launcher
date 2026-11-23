@@ -34,7 +34,7 @@ import {
 } from "./camera";
 import { copycatStateName, copycatTag, installCopycats } from "./copycats";
 import { CHUNK, layOut, type Chunk, type Grid } from "./grids";
-import type { PartLighting } from "./lighting";
+import { NO_HIGHLIGHT, type PartLighting } from "./lighting";
 import { loadAtlas, resourcesOf } from "./materials";
 import {
   drawnName,
@@ -399,7 +399,8 @@ export async function createScene(
       };
     },
     setHighlight(name) {
-      renderer.highlight = name === null ? -1 : materials.indexOf(name);
+      const at = name === null ? -1 : materials.indexOf(name);
+      renderer.highlight = at < 0 ? NO_HIGHLIGHT : at;
     },
     setLook(next) {
       if (next === theme || disposed) return;

@@ -18,7 +18,13 @@ export interface AnimationFrame {
   sun: number | null;
 }
 
-export const ALL_SHOWN: AnimationFrame = { build: 2, explode: 0, sun: null };
+export const BUILT = 2;
+
+export const ALL_SHOWN: AnimationFrame = {
+  build: BUILT,
+  explode: 0,
+  sun: null,
+};
 
 const BLOCK_SECONDS = 0.45;
 const SECONDS_PER_BLOCK = 0.012;
@@ -219,9 +225,9 @@ export function frameOf(kind: AnimationKind, progress: number): AnimationFrame {
   const at = clamp01(progress);
   if (kind === "exploded") {
     const explode = at <= 0 || at >= 1 ? 0 : smoothstep(Math.sin(Math.PI * at));
-    return { build: 2, explode, sun: null };
+    return { build: BUILT, explode, sun: null };
   }
-  if (kind === "sun") return { build: 2, explode: 0, sun: at };
+  if (kind === "sun") return { build: BUILT, explode: 0, sun: at };
   if (kind === "apart") return { build: 1 - at, explode: 0, sun: null };
   return { build: at, explode: 0, sun: null };
 }
