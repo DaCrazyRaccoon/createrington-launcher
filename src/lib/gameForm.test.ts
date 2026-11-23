@@ -4,6 +4,7 @@ import {
   isJvmDefault,
   NO_JVM_EXTRAS,
   SIZE_REFUSED,
+  sizePatchOf,
   switchOf,
 } from "./gameForm";
 import { SIZE_NOT_WHOLE } from "./gameWindow";
@@ -60,5 +61,27 @@ describe("isJvmDefault", () => {
     { environmentOn: true },
   ])("is not with %o", (extra) => {
     expect(isJvmDefault(false, { ...NO_JVM_EXTRAS, ...extra })).toBe(false);
+  });
+});
+
+describe("sizePatchOf", () => {
+  const typed = { windowWidth: "1280", windowHeight: "720" };
+
+  test("changes the typed side and carries the other along", () => {
+    expect(sizePatchOf(typed, "width", "1600")).toEqual({
+      windowWidth: "1600",
+      windowHeight: "720",
+    });
+    expect(sizePatchOf(typed, "height", "")).toEqual({
+      windowWidth: "1280",
+      windowHeight: "",
+    });
+  });
+
+  test("starts from two empty fields before the values are read", () => {
+    expect(sizePatchOf(null, "height", "9")).toEqual({
+      windowWidth: "",
+      windowHeight: "9",
+    });
   });
 });

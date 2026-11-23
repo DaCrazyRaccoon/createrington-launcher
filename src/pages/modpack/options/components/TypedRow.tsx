@@ -1,9 +1,9 @@
-import { Input } from "@createrington/ui";
 import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
 import { problemOf } from "@/lib/draft";
 import { switchOf, type TypedField } from "@/lib/gameForm";
 import { useRevealFocus } from "@/hooks/use-reveal-focus";
+import { TypedInput } from "@/components/typed-input";
 
 interface TypedRowProps {
   name: string;
@@ -41,16 +41,15 @@ export function TypedRow({
         form.choose(field, next);
       }}
     >
-      <Input
+      <TypedInput
         ref={input}
-        aria-label={name}
-        aria-invalid={problem !== null || undefined}
-        className="h-8 font-mono text-xs md:text-xs"
-        placeholder={custom ? example : undefined}
-        spellCheck={false}
+        name={name}
+        example={example}
         value={custom ? (draft.values?.[field] ?? "") : launcherValue}
-        disabled={disabled || !custom}
-        onChange={(event) => draft.change({ [field]: event.target.value })}
+        on={custom}
+        disabled={disabled}
+        problem={problem !== null}
+        onChange={(text) => draft.change({ [field]: text })}
       />
     </OverrideRow>
   );

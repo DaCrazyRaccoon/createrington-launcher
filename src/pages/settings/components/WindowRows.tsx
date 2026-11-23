@@ -10,12 +10,12 @@ import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import type { SettingsValues } from "@/lib/settingsForm";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import { problemOf } from "@/lib/draft";
+import { sizePatchOf } from "@/lib/gameForm";
 import {
   GAMES_OWN_SIZE,
   isGamesOwnSize,
   parseSize,
-  SIZE_HINT,
-  SIZE_HINT_FULLSCREEN,
+  sizeHintOf,
   sizeText,
   WHILE_PLAYING,
 } from "@/lib/gameWindow";
@@ -49,7 +49,7 @@ function SizeRow({ form, overrides, playing, onOpenOptions }: WindowRowsProps) {
   return (
     <OverriddenRow
       setting={ROWS.windowSize}
-      hint={problem ?? (values.fullscreen ? SIZE_HINT_FULLSCREEN : SIZE_HINT)}
+      hint={problem ?? sizeHintOf(values.fullscreen)}
       problem={problem !== null}
       owners={ownersOf(overrides?.windowSize, sizeText)}
       onOpenOptions={onOpenOptions}
@@ -61,10 +61,7 @@ function SizeRow({ form, overrides, playing, onOpenOptions }: WindowRowsProps) {
           disabled={playing}
           problem={problem !== null}
           onChange={(side, value) =>
-            draft.change({
-              windowWidth: side === "width" ? value : values.windowWidth,
-              windowHeight: side === "height" ? value : values.windowHeight,
-            })
+            draft.change(sizePatchOf(values, side, value))
           }
         />
         <Hint text="Reset" side="top">

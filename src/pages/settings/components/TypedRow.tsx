@@ -1,4 +1,4 @@
-import { Input, Switch } from "@createrington/ui";
+import { Switch } from "@createrington/ui";
 import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import type { SettingsValues } from "@/lib/settingsForm";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
@@ -7,6 +7,7 @@ import { problemOf } from "@/lib/draft";
 import { switchOf, type TypedField } from "@/lib/gameForm";
 import type { Setting } from "@/lib/settingsSearch";
 import { useRevealFocus } from "@/hooks/use-reveal-focus";
+import { TypedInput } from "@/components/typed-input";
 
 interface TypedRowProps {
   setting: Setting;
@@ -56,16 +57,15 @@ export function TypedRow({
         />
       }
     >
-      <Input
+      <TypedInput
         ref={input}
-        aria-label={name}
-        aria-invalid={problem !== null || undefined}
-        className="h-8 font-mono text-xs md:text-xs"
-        placeholder={shown ? example : undefined}
-        spellCheck={false}
+        name={name}
+        example={example}
         value={values[field]}
-        disabled={disabled || !shown}
-        onChange={(event) => draft.change({ [field]: event.target.value })}
+        on={shown}
+        disabled={disabled}
+        problem={problem !== null}
+        onChange={(text) => draft.change({ [field]: text })}
       />
     </OverriddenRow>
   );

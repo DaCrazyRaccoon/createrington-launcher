@@ -12,6 +12,11 @@ type TypedSwitch = `${TypedField}On`;
 export type TypedValues = Record<TypedField, string> &
   Record<TypedSwitch, boolean>;
 
+interface TypedSize {
+  windowWidth: string;
+  windowHeight: string;
+}
+
 type GameField = TypedField | "java" | "windowWidth";
 
 type JvmExtras = Pick<
@@ -43,6 +48,17 @@ export const NO_JVM_EXTRAS: JvmExtras = {
 
 export function switchOf(field: TypedField): TypedSwitch {
   return `${field}On`;
+}
+
+export function sizePatchOf(
+  typed: TypedSize | null,
+  side: "width" | "height",
+  value: string,
+): TypedSize {
+  return {
+    windowWidth: side === "width" ? value : (typed?.windowWidth ?? ""),
+    windowHeight: side === "height" ? value : (typed?.windowHeight ?? ""),
+  };
 }
 
 export function gameFieldOf(error: unknown): GameField | null {

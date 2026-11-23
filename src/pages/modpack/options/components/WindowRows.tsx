@@ -2,11 +2,11 @@ import { Switch } from "@createrington/ui";
 import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
 import { problemOf } from "@/lib/draft";
+import { sizePatchOf } from "@/lib/gameForm";
 import {
   GAMES_OWN_SIZE,
-  SIZE_HINT,
-  SIZE_HINT_FULLSCREEN,
   sizeFields,
+  sizeHintOf,
   type GameWindowSettings,
 } from "@/lib/gameWindow";
 import { useRevealFocus } from "@/hooks/use-reveal-focus";
@@ -36,7 +36,7 @@ function SizeRow({ settings, form, disabled }: WindowRowsProps) {
   return (
     <OverrideRow
       name={SIZE_NAME}
-      hint={problem ?? (fullscreen ? SIZE_HINT_FULLSCREEN : SIZE_HINT)}
+      hint={problem ?? sizeHintOf(fullscreen)}
       problem={problem !== null}
       own={own}
       disabled={disabled}
@@ -61,11 +61,7 @@ function SizeRow({ settings, form, disabled }: WindowRowsProps) {
         problem={problem !== null}
         widthRef={width}
         onChange={(side, value) =>
-          draft.change({
-            windowWidth: side === "width" ? value : (values?.windowWidth ?? ""),
-            windowHeight:
-              side === "height" ? value : (values?.windowHeight ?? ""),
-          })
+          draft.change(sizePatchOf(values, side, value))
         }
       />
     </OverrideRow>
