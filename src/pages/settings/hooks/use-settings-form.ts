@@ -209,7 +209,7 @@ function fieldOf(error: unknown): keyof SettingsValues | null {
   return FIELDS[error.kind] ?? null;
 }
 
-function keyStatusNow(): Promise<KeyStatus> {
+function getKeyStatus(): Promise<KeyStatus> {
   return getCurseforgeKeyStatus().catch((): KeyStatus => "none");
 }
 
@@ -220,7 +220,7 @@ function storeKey(key: string): Promise<KeyStatus> {
 
 export function useSettingsForm(): SettingsForm {
   const settings = useLoaded(getLauncherSettings);
-  const key = useLoaded(keyStatusNow);
+  const key = useLoaded(getKeyStatus);
   const stored = settings.value;
   const keyStatus = key.value;
 
