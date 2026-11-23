@@ -7,7 +7,7 @@ import {
   type ImportFile,
 } from "@/lib/contentImport";
 import { ContentIcon, SitePill } from "@/components/content-tiles";
-import { DialogBottom as Footer, DialogNotice } from "@/components/ui/dialog";
+import { DialogBottom, DialogNotice } from "@/components/ui/dialog";
 import { Hint } from "@/components/ui/hint";
 import { ListRow } from "@/components/ui/list-row";
 import { Muted } from "@/components/ui/muted";
@@ -209,7 +209,7 @@ export function ImportContentTab({
           </Notice>
         </DialogNotice>
       )}
-      <Footer>
+      <DialogBottom>
         <p className="text-muted-foreground mr-auto text-xs tabular-nums">
           {importSummary(files)}
         </p>
@@ -232,7 +232,7 @@ export function ImportContentTab({
             </Button>
           </span>
         </Hint>
-      </Footer>
+      </DialogBottom>
     </>
   );
 }

@@ -4,10 +4,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@createrington/ui";
-import {
-  DialogBottom as Footer,
-  DialogTop as Header,
-} from "@/components/ui/dialog";
+import { DialogBottom, DialogTop } from "@/components/ui/dialog";
 import { Muted } from "@/components/ui/muted";
 import { Pill } from "@/components/ui/pill";
 import { RowLabel } from "@/components/ui/row";
@@ -152,7 +149,7 @@ export function ConfirmationStep({
   const bytes = files.reduce((sum, file) => sum + file.size, 0);
   return (
     <>
-      <Header>
+      <DialogTop>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -168,7 +165,7 @@ export function ConfirmationStep({
         <DialogDescription className="sr-only">
           What comes along with {plan.project.name}
         </DialogDescription>
-      </Header>
+      </DialogTop>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
         <PlannedFile project={plan.project} file={plan.file} />
         <div className="flex flex-col gap-0.5">
@@ -186,7 +183,7 @@ export function ConfirmationStep({
           ))}
         </div>
       </div>
-      <Footer>
+      <DialogBottom>
         <p className="text-muted-foreground mr-auto text-xs tabular-nums">
           {files.length} {files.length === 1 ? "file" : "files"},{" "}
           {formatSize(bytes)} to download
@@ -197,7 +194,7 @@ export function ConfirmationStep({
         <Button size="sm" disabled={blocked} onClick={onInstall}>
           Install
         </Button>
-      </Footer>
+      </DialogBottom>
     </>
   );
 }

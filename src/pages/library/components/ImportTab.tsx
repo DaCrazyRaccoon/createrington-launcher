@@ -15,7 +15,7 @@ import { useToday } from "@/hooks/use-today";
 import { ContentIcon, PackageTile } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
 import { Caption } from "@/components/ui/caption";
-import { DialogBottom as Footer, DialogNotice } from "@/components/ui/dialog";
+import { DialogBottom, DialogNotice } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SummaryCard } from "@/components/ui/info-card";
 import { ListRow, ListRowButton } from "@/components/ui/list-row";
@@ -326,7 +326,7 @@ export function ImportTab({
           </DialogNotice>
         )
       )}
-      <Footer>
+      <DialogBottom>
         <p className="text-muted-foreground mr-auto text-xs">
           {footerLine(importing, source)}
         </p>
@@ -343,7 +343,7 @@ export function ImportTab({
             {file.adding ? <LoaderCircle className="animate-spin" /> : "Add"}
           </Button>
         )}
-      </Footer>
+      </DialogBottom>
     </>
   );
 }

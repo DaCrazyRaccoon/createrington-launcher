@@ -20,7 +20,7 @@ import {
 } from "@/lib/modpacks";
 import type { FeaturedPack } from "@/lib/packs";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import { DialogContent, DialogTop as Header } from "@/components/ui/dialog";
+import { DialogContent, DialogTop } from "@/components/ui/dialog";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import {
   ContentDetail,
@@ -163,7 +163,7 @@ function AddInstanceBody({
 
   return (
     <>
-      <Header>
+      <DialogTop>
         <DialogTitle className="text-base font-semibold">
           Add instance
         </DialogTitle>
@@ -184,7 +184,7 @@ function AddInstanceBody({
             ))}
           </UnderlineTabsList>
         </Tabs>
-      </Header>
+      </DialogTop>
       {tab === "modpacks" ? (
         <ModpacksTab
           add={add}

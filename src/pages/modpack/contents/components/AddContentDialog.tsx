@@ -5,7 +5,7 @@ import {
   DialogTitle,
   Tabs,
 } from "@createrington/ui";
-import { DialogContent, DialogTop as Header } from "@/components/ui/dialog";
+import { DialogContent, DialogTop } from "@/components/ui/dialog";
 import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import { useInstance } from "@/hooks/use-instance";
 import {
@@ -97,7 +97,7 @@ function AddContentBody({
   const noun = KINDS.find((kind) => kind.id === add.kind)?.noun ?? "";
 
   const header = (
-    <Header>
+    <DialogTop>
       <DialogTitle className="text-base font-semibold">Add content</DialogTitle>
       <DialogDescription className="sr-only">
         {importOpen
@@ -123,7 +123,7 @@ function AddContentBody({
           <UnderlineTab value={IMPORT_TAB}>Import</UnderlineTab>
         </UnderlineTabsList>
       </Tabs>
-    </Header>
+    </DialogTop>
   );
 
   function screen() {
