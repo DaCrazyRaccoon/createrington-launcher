@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, Tabs } from "@createrington/ui";
 import { FileUp, Plus } from "lucide-react";
 import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
@@ -14,6 +14,7 @@ import {
   type ContentRow,
   type PackFolder,
 } from "@/lib/contents";
+import { isCutOff } from "@/lib/cutOff";
 import { failureText } from "@/lib/failure";
 import type { ContentPreferences } from "@/lib/settings";
 import {
@@ -26,6 +27,7 @@ import { ContentTable } from "@/pages/modpack/contents/components/ContentTable";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { DeleteContentDialog } from "@/pages/modpack/contents/components/DeleteContentDialog";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
+import { Hint } from "@/components/ui/hint";
 import { PagePanel } from "@/components/ui/page-panel";
 import { SearchField } from "@/components/ui/search-field";
 import { Count } from "@/components/ui/count";
@@ -71,13 +73,24 @@ function ListNotice({
   onRetry: () => void;
   children: string;
 }) {
+  const text = useRef<HTMLSpanElement>(null);
+
   return (
     <div
       role="status"
       className="border-border text-muted-foreground flex shrink-0 items-center justify-between gap-4 border-b px-6 py-2 text-[13px]"
     >
-      <span>{children}</span>
-      <Button variant="outline" size="sm" onClick={onRetry}>
+      <Hint text={children} side="bottom" when={() => isCutOff(text.current)}>
+        <span ref={text} className="min-w-0 truncate">
+          {children}
+        </span>
+      </Hint>
+      <Button
+        variant="outline"
+        size="sm"
+        className="shrink-0"
+        onClick={onRetry}
+      >
         Try again
       </Button>
     </div>
