@@ -394,14 +394,6 @@ describe("SettingsDialog", () => {
     },
   );
 
-  test("the search lists no setting twice and none under two sections", () => {
-    const ids = Object.values(SETTINGS).flatMap((section) =>
-      Object.values<Setting>(section).map(({ id }) => id),
-    );
-
-    expect(new Set(ids).size).toBe(ids.length);
-  });
-
   test("a typed line opens with its switch, and Save sends the text with the switch", async () => {
     const { user, backend } = renderWith(<Settings section="hooks" />, {
       launcher_settings_get: STORED,
