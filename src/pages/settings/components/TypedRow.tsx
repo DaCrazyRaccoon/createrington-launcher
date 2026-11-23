@@ -1,8 +1,6 @@
 import { Input, Switch } from "@createrington/ui";
-import type {
-  SettingsForm,
-  SettingsValues,
-} from "@/pages/settings/hooks/use-settings-form";
+import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import type { SettingsValues } from "@/lib/settingsForm";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import type { OwnValue } from "@/pages/settings/components/OwnValues";
 import { problemOf } from "@/lib/draft";

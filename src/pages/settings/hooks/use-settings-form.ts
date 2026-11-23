@@ -6,80 +6,19 @@ import {
   type KeyStatus,
 } from "@/lib/curseforge";
 import { refusal } from "@/lib/draft";
-import { hasKind } from "@/lib/failure";
-import { gameFieldOf, SIZE_REFUSED } from "@/lib/gameForm";
 import {
-  GAMES_OWN_SIZE,
-  isGamesOwnSize,
-  parseSize,
-  sizeFields,
-  type WhilePlaying,
-} from "@/lib/gameWindow";
-import {
-  choiceOf,
   getLauncherSettings,
   resetLauncherSettings,
   saveLauncherSettings,
-  type ContentSite,
-  type LauncherChange,
-  type LauncherUpdates,
   type LauncherValues,
-  type ReduceMotion,
-  type ReleaseLevel,
-  type StartPage,
 } from "@/lib/settings";
-import type { Theme } from "@/lib/theme";
+import {
+  launcherChangeOf,
+  settingsFieldOf,
+  settingsValuesOf,
+  type SettingsValues,
+} from "@/lib/settingsForm";
 import { useDraft, type Draft, type Store } from "@/hooks/use-draft";
-
-export type SettingsValues = {
-  memoryMb: number;
-  java: string | null;
-  extraFlags: string;
-  extraFlagsOn: boolean;
-  environment: string;
-  environmentOn: boolean;
-  preLaunch: string;
-  preLaunchOn: boolean;
-  wrapper: string;
-  wrapperOn: boolean;
-  postExit: string;
-  postExitOn: boolean;
-  windowWidth: string;
-  windowHeight: string;
-  fullscreen: boolean;
-  whilePlaying: WhilePlaying;
-  backAfterGame: boolean;
-  backupsOnExit: boolean;
-  backupsKept: number;
-  discordPresence: boolean;
-  discordShowsModpack: boolean;
-  discordShowsServer: boolean;
-  parallelDownloads: number;
-  curseforgeKey: string | null;
-  startPage: StartPage;
-  serversShown: boolean;
-  savesShown: boolean;
-  screenshotsShown: boolean;
-  schematicsShown: boolean;
-  createringtonPacksShown: boolean;
-  curseforgeShown: boolean;
-  modrinthShown: boolean;
-  defaultSite: ContentSite;
-  updateReleases: ReleaseLevel;
-  contentUpdatesOnStart: boolean;
-  launcherUpdates: LauncherUpdates;
-  releaseNotesShown: boolean;
-  finishedNotifications: boolean;
-  updateNotifications: boolean;
-  crashNotifications: boolean;
-  failureNotifications: boolean;
-  desktopNotifications: boolean;
-  systemWindowFrame: boolean;
-  verboseLogging: boolean;
-  interfaceScale: number;
-  reduceMotion: ReduceMotion;
-  theme: Theme;
-};
 
 export interface SettingsForm {
   stored: LauncherValues | null;
@@ -92,90 +31,6 @@ export interface SettingsForm {
 }
 
 const SCOPE = "launcher";
-
-function valuesOf(stored: LauncherValues, key: KeyStatus): SettingsValues {
-  const { java, extraFlags, extraFlagsOn, environment, environmentOn } =
-    stored.jvm;
-  const size = sizeFields(
-    (stored.windowSizeOn && stored.windowSize) || GAMES_OWN_SIZE,
-  );
-  return {
-    memoryMb: stored.memory.launcherMb,
-    java: java.kind === "own" ? java.path : null,
-    extraFlags,
-    extraFlagsOn,
-    environment,
-    environmentOn,
-    preLaunch: stored.hooks.preLaunch,
-    preLaunchOn: stored.hooks.preLaunchOn,
-    wrapper: stored.hooks.wrapper,
-    wrapperOn: stored.hooks.wrapperOn,
-    postExit: stored.hooks.postExit,
-    postExitOn: stored.hooks.postExitOn,
-    windowWidth: size.width,
-    windowHeight: size.height,
-    fullscreen: stored.fullscreen,
-    whilePlaying: stored.whilePlaying,
-    backAfterGame: stored.backAfterGame,
-    backupsOnExit: stored.backupsOnExit,
-    backupsKept: stored.backupsKept.count,
-    discordPresence: stored.discordPresence,
-    discordShowsModpack: stored.discordShowsModpack,
-    discordShowsServer: stored.discordShowsServer,
-    parallelDownloads: stored.parallelDownloads.count,
-    curseforgeKey: key === "none" ? "" : null,
-    startPage: stored.startPage,
-    serversShown: stored.serversShown,
-    savesShown: stored.savesShown,
-    screenshotsShown: stored.screenshotsShown,
-    schematicsShown: stored.schematicsShown,
-    createringtonPacksShown: stored.createringtonPacksShown,
-    curseforgeShown: stored.curseforgeShown,
-    modrinthShown: stored.modrinthShown,
-    defaultSite: stored.defaultSite,
-    updateReleases: stored.updateReleases,
-    contentUpdatesOnStart: stored.contentUpdatesOnStart,
-    launcherUpdates: stored.launcherUpdates,
-    releaseNotesShown: stored.releaseNotesShown,
-    finishedNotifications: stored.finishedNotifications,
-    updateNotifications: stored.updateNotifications,
-    crashNotifications: stored.crashNotifications,
-    failureNotifications: stored.failureNotifications,
-    desktopNotifications: stored.desktopNotifications,
-    systemWindowFrame: stored.systemWindowFrame,
-    verboseLogging: stored.verboseLogging,
-    interfaceScale: stored.interfaceScale.percent,
-    reduceMotion: stored.reduceMotion,
-    theme: stored.theme,
-  };
-}
-
-function changeOf(
-  changes: Partial<Omit<SettingsValues, "curseforgeKey">>,
-  stored: SettingsValues,
-): LauncherChange {
-  const { java, windowWidth, windowHeight, ...launcher } = changes;
-  const sized = windowWidth !== undefined || windowHeight !== undefined;
-  const size = sized
-    ? parseSize(
-        windowWidth ?? stored.windowWidth,
-        windowHeight ?? stored.windowHeight,
-      )
-    : null;
-  if (sized && size === null) throw SIZE_REFUSED;
-  return {
-    ...launcher,
-    java: java === undefined ? undefined : choiceOf(java),
-    windowSize: size ?? undefined,
-    windowSizeOn: size ? !isGamesOwnSize(size) : undefined,
-  };
-}
-
-function fieldOf(error: unknown): keyof SettingsValues | null {
-  return hasKind(error, "sites-hidden")
-    ? "curseforgeShown"
-    : gameFieldOf(error);
-}
 
 function getKeyStatus(): Promise<KeyStatus> {
   return getCurseforgeKeyStatus().catch((): KeyStatus => "none");
@@ -192,13 +47,14 @@ export function useSettingsForm(): SettingsForm {
   const stored = settings.value;
   const keyStatus = key.value;
 
-  const values = stored && keyStatus ? valuesOf(stored, keyStatus) : null;
+  const values =
+    stored && keyStatus ? settingsValuesOf(stored, keyStatus) : null;
 
   const store: Store<SettingsValues> = async (changes, settled) => {
     if (!values) return;
     const { curseforgeKey, ...launcher } = changes;
     const change =
-      Object.keys(launcher).length > 0 && changeOf(launcher, values);
+      Object.keys(launcher).length > 0 && launcherChangeOf(launcher, values);
     if (typeof curseforgeKey === "string") {
       const status = await storeKey(curseforgeKey).catch((error: unknown) => {
         throw refusal<SettingsValues>("curseforgeKey", error);
@@ -209,7 +65,7 @@ export function useSettingsForm(): SettingsForm {
     if (change) {
       const saved = await saveLauncherSettings(change).catch(
         (error: unknown) => {
-          throw refusal<SettingsValues>(fieldOf(error), error);
+          throw refusal<SettingsValues>(settingsFieldOf(error), error);
         },
       );
       settings.change(() => saved);

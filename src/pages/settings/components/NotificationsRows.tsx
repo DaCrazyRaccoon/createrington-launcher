@@ -1,9 +1,7 @@
 import { Switch } from "@createrington/ui";
 import { SETTINGS } from "@/lib/settingsSearch";
-import type {
-  SettingsForm,
-  SettingsValues,
-} from "@/pages/settings/hooks/use-settings-form";
+import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import type { SettingsValues } from "@/lib/settingsForm";
 import { Blocked } from "@/components/ui/blocked";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 

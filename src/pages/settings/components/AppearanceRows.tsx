@@ -3,10 +3,8 @@ import type { ReduceMotion } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { Choices } from "@/pages/settings/components/Choices";
 import { ThemeCards } from "@/pages/settings/components/ThemeCards";
-import type {
-  SettingsForm,
-  SettingsValues,
-} from "@/pages/settings/hooks/use-settings-form";
+import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import type { SettingsValues } from "@/lib/settingsForm";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 import { ValueSlider } from "@/components/ui/value-slider";
 

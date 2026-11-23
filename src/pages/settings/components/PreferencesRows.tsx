@@ -8,10 +8,8 @@ import {
 import type { LauncherUpdates, StartPage } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { Choices } from "@/pages/settings/components/Choices";
-import type {
-  SettingsForm,
-  SettingsValues,
-} from "@/pages/settings/hooks/use-settings-form";
+import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import type { SettingsValues } from "@/lib/settingsForm";
 import { Select } from "@/components/ui/select";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 

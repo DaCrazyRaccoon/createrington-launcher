@@ -6,10 +6,8 @@ import {
   Switch,
 } from "@createrington/ui";
 import { RotateCcw } from "lucide-react";
-import type {
-  SettingsForm,
-  SettingsValues,
-} from "@/pages/settings/hooks/use-settings-form";
+import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import type { SettingsValues } from "@/lib/settingsForm";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import { problemOf } from "@/lib/draft";
 import {
