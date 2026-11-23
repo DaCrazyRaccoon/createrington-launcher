@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import {
-  Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@createrington/ui";
+import { Select } from "@/components/ui/select";
 
 export function Field({
   label,
@@ -39,11 +39,7 @@ export function Choice<T extends string>({
 }) {
   return (
     <Field label={label}>
-      <Select
-        value={value}
-        disabled={disabled}
-        onValueChange={(next) => onChange(next as T)}
-      >
+      <Select value={value} disabled={disabled} onValueChange={onChange}>
         <SelectTrigger size="sm" aria-label={label} className="w-full">
           <SelectValue placeholder={placeholder} />
         </SelectTrigger>

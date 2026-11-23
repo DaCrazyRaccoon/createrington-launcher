@@ -5,7 +5,6 @@ import {
   DialogDescription,
   DialogTitle,
   Skeleton,
-  Tabs,
 } from "@createrington/ui";
 import { ChevronLeft, ExternalLink } from "lucide-react";
 import {
@@ -33,7 +32,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Caption } from "@/components/ui/caption";
 import { DialogBottom, DialogTop } from "@/components/ui/dialog";
 import { Pill } from "@/components/ui/pill";
-import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
+import { Tabs, UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import { VersionChangelogDialog } from "@/components/version-changelog-dialog";
 import { DetailDescription } from "@/components/content-detail/detail-description";
 import { DetailGallery } from "@/components/content-detail/detail-gallery";
@@ -312,7 +311,7 @@ export function ContentDetail({
         <Tabs
           value={detail.tab}
           className="contents"
-          onValueChange={(next) => detail.setTab(next as DetailTab)}
+          onValueChange={detail.setTab}
         >
           <UnderlineTabsList className="ml-6 shrink-0">
             {TABS.map(({ id, label }) => (

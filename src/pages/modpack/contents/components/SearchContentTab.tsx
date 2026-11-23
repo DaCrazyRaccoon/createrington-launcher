@@ -1,7 +1,7 @@
-import { Button, cn, Tabs, TabsList, Spinner } from "@createrington/ui";
+import { Button, cn, TabsList, Spinner } from "@createrington/ui";
 import { Muted } from "@/components/ui/muted";
 import { SearchField } from "@/components/ui/search-field";
-import { SegmentTab } from "@/components/ui/tabs";
+import { SegmentTab, Tabs } from "@/components/ui/tabs";
 import {
   isBusyWith,
   type AddContent,
@@ -96,7 +96,7 @@ export function SearchContentTab({
           <Tabs
             value={add.site}
             className="contents"
-            onValueChange={(next) => add.setSite(next as ContentSite)}
+            onValueChange={add.setSite}
           >
             <TabsList aria-label="Site" className="h-8 p-0.5">
               {sites.map((id) => (

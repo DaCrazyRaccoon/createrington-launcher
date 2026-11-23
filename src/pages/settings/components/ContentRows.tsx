@@ -1,5 +1,4 @@
 import {
-  Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
@@ -14,6 +13,7 @@ import type {
   SettingsForm,
   SettingsValues,
 } from "@/pages/settings/hooks/use-settings-form";
+import { Select } from "@/components/ui/select";
 import { Blocked } from "@/components/ui/blocked";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
@@ -55,9 +55,7 @@ export function ContentRows({ form: { stored, draft } }: ContentRowsProps) {
         <SettingRow setting={ROWS.releases}>
           <Select
             value={values.updateReleases}
-            onValueChange={(next) =>
-              change({ updateReleases: next as ReleaseLevel })
-            }
+            onValueChange={(next) => change({ updateReleases: next })}
           >
             <SelectTrigger
               size="sm"

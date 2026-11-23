@@ -1,4 +1,4 @@
-import { Tabs, TabsList } from "@createrington/ui";
+import { TabsList } from "@createrington/ui";
 import {
   Footprints,
   Hand,
@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { VIEWER_KEYS } from "@/lib/viewerKeys";
 import { Hint } from "@/components/ui/hint";
-import { SegmentTab } from "@/components/ui/tabs";
+import { SegmentTab, Tabs } from "@/components/ui/tabs";
 import { KeysPopover } from "@/pages/modpack/schematics/components/KeysPopover";
 import type { CameraMode } from "@/pages/modpack/schematics/hooks/use-schematic-camera";
 
@@ -51,11 +51,7 @@ export function ViewerToolbar({
 }: ViewerToolbarProps) {
   return (
     <div className="absolute top-2 left-2 flex items-center gap-1.5">
-      <Tabs
-        value={mode}
-        className="contents"
-        onValueChange={(next) => onMode(next as CameraMode)}
-      >
+      <Tabs value={mode} className="contents" onValueChange={onMode}>
         <TabsList
           aria-label="How to move"
           className="bg-background/85 h-8 p-0.5 ring-1 ring-edge"
@@ -79,11 +75,7 @@ export function ViewerToolbar({
           ))}
         </TabsList>
       </Tabs>
-      <Tabs
-        value={tool}
-        className="contents"
-        onValueChange={(next) => onTool(next as Tool)}
-      >
+      <Tabs value={tool} className="contents" onValueChange={onTool}>
         <TabsList
           aria-label="What a click does"
           className="bg-background/85 h-8 p-0.5 ring-1 ring-edge"

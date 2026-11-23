@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Button, cn, Tabs } from "@createrington/ui";
+import { Button, cn } from "@createrington/ui";
 import { FolderOpen, RefreshCw } from "lucide-react";
 import { useCopied } from "@/hooks/use-copied";
 import type { MainAction } from "@/hooks/use-main-action";
@@ -20,7 +20,7 @@ import { Hint } from "@/components/ui/hint";
 import { PagePanel } from "@/components/ui/page-panel";
 import { SearchField } from "@/components/ui/search-field";
 import { Count } from "@/components/ui/count";
-import { UnderlineTab } from "@/components/ui/tabs";
+import { Tabs, UnderlineTab } from "@/components/ui/tabs";
 import { TabbedHeader, TitledPage } from "@/components/page-frame";
 import { BackupItem } from "@/pages/modpack/saves/components/BackupItem";
 import { RenameWorldDialog } from "@/pages/modpack/saves/components/RenameWorldDialog";
@@ -105,8 +105,8 @@ export function SavesPage({
             : null;
   const playLabel = action.busy ? "Play" : action.label;
 
-  function changeTab(next: string) {
-    setTab(next as SavesTab);
+  function changeTab(next: SavesTab) {
+    setTab(next);
     setSearch("");
     setBackupsOf(null);
     scroller.current?.scrollTo({ top: 0 });

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
-import { Button, Tabs } from "@createrington/ui";
+import { Button } from "@createrington/ui";
 import { FileUp, Plus } from "lucide-react";
 import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
 import type { ContentUpdates } from "@/pages/modpack/contents/hooks/use-content-updates";
@@ -34,7 +34,7 @@ import { Count } from "@/components/ui/count";
 import { ManualDownloadDialog } from "@/pages/modpack/contents/components/ManualDownloadDialog";
 import { Notice } from "@/components/ui/notice";
 import { TabbedHeader, TitledPage } from "@/components/page-frame";
-import { UnderlineTab } from "@/components/ui/tabs";
+import { Tabs, UnderlineTab } from "@/components/ui/tabs";
 
 interface ContentsPageProps {
   instance: string;
@@ -159,8 +159,8 @@ export function ContentsPage({
     }) ??
       detail);
 
-  function changeTab(next: string) {
-    setTab(next as Kind);
+  function changeTab(next: Kind) {
+    setTab(next);
     scroller?.scrollTo({ top: 0 });
   }
 

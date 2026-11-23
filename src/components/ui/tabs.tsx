@@ -1,6 +1,31 @@
 import type { ComponentProps } from "react";
-import { cn, TabsList, TabsTrigger } from "@createrington/ui";
+import {
+  cn,
+  TabsList,
+  TabsTrigger,
+  Tabs as UntypedTabs,
+} from "@createrington/ui";
 import { NAV_ITEM } from "@/components/ui/nav-item";
+
+interface TabsProps<T extends string> extends Omit<
+  ComponentProps<typeof UntypedTabs>,
+  "value" | "defaultValue" | "onValueChange"
+> {
+  value: T;
+  onValueChange: (value: T) => void;
+}
+
+export function Tabs<T extends string>({
+  onValueChange,
+  ...props
+}: TabsProps<T>) {
+  return (
+    <UntypedTabs
+      onValueChange={onValueChange as (value: string) => void}
+      {...props}
+    />
+  );
+}
 
 const POINTER_FOCUS =
   "[:root:not([data-keyboard])_&]:focus-visible:ring-0 [:root:not([data-keyboard])_&]:focus-visible:outline-none";

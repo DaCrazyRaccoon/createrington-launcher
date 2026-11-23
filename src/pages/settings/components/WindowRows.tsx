@@ -1,5 +1,4 @@
 import {
-  Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
@@ -20,10 +19,10 @@ import {
   SIZE_HINT_FULLSCREEN,
   sizeText,
   WHILE_PLAYING,
-  type WhilePlaying,
 } from "@/lib/gameWindow";
 import { ownersOf, switchText, type Overrides } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
+import { Select } from "@/components/ui/select";
 import { WindowSizeFields } from "@/components/window-size-fields";
 import { Blocked } from "@/components/ui/blocked";
 import { Hint } from "@/components/ui/hint";
@@ -125,9 +124,7 @@ export function WindowRows(props: WindowRowsProps) {
           <Select
             value={values.whilePlaying}
             disabled={playing}
-            onValueChange={(next) =>
-              change({ whilePlaying: next as WhilePlaying })
-            }
+            onValueChange={(next) => change({ whilePlaying: next })}
           >
             <SelectTrigger
               size="sm"

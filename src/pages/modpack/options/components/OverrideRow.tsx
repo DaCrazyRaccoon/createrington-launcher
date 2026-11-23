@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { Tabs, TabsList } from "@createrington/ui";
+import { TabsList } from "@createrington/ui";
 import { SettingText } from "@/components/ui/setting-rows";
-import { SegmentTab } from "@/components/ui/tabs";
+import { SegmentTab, Tabs } from "@/components/ui/tabs";
 
 const LAUNCHER = "launcher";
 const CUSTOM = "custom";

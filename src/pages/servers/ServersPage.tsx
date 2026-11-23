@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { Button, cn, DropdownMenuItem, Tabs } from "@createrington/ui";
+import { Button, cn, DropdownMenuItem } from "@createrington/ui";
 import { Copy, Play, RefreshCw, SquareArrowOutUpRight } from "lucide-react";
 import { useInstance } from "@/hooks/use-instance";
 import type { Instance } from "@/lib/instances";
@@ -29,7 +29,7 @@ import {
   ServerList,
 } from "@/pages/servers/components/ServerList";
 import { TabbedHeader, TitledPage } from "@/components/page-frame";
-import { UnderlineTab } from "@/components/ui/tabs";
+import { Tabs, UnderlineTab } from "@/components/ui/tabs";
 
 interface ServersPageProps {
   notice: ReactNode;
@@ -104,8 +104,8 @@ export function ServersPage({ notice, onJoin }: ServersPageProps) {
       .catch(showFailure);
   }
 
-  function changeTab(next: string) {
-    setTab(next as ServerFilter);
+  function changeTab(next: ServerFilter) {
+    setTab(next);
     scroller.current?.scrollTo({ top: 0 });
   }
 
