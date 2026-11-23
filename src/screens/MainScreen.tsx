@@ -8,6 +8,7 @@ import { stopGame } from "@/lib/game";
 import type { Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
 import type { OpenIntent } from "@/lib/mainAction";
+import { showFailure } from "@/lib/toasts";
 import { Downloads } from "@/components/downloads";
 import { ReleaseNotesDialog } from "@/components/release-notes-dialog";
 import { TitleBar } from "@/components/title-bar";
@@ -129,7 +130,7 @@ export function MainScreen(props: MainScreenProps) {
           onClose={() => setStopping(null)}
           onConfirm={(id) => {
             setStopping(null);
-            stopGame(id).catch(() => undefined);
+            stopGame(id).catch(showFailure);
           }}
         />
       </div>

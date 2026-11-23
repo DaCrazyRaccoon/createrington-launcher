@@ -4,6 +4,7 @@ import type { Membership } from "@/lib/auth";
 import { openApplyPage } from "@/lib/launcher";
 import { gameLine } from "@/lib/library";
 import type { FeaturedPack } from "@/lib/packs";
+import { showFailure } from "@/lib/toasts";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Installed, Installing } from "@/components/install-status";
 import { LoadingRows, ProjectRow } from "@/components/site-search/project-row";
@@ -27,7 +28,7 @@ function MembersOnly({ membership }: { membership: Membership }) {
             variant="outline"
             size="sm"
             className="mb-1"
-            onClick={() => openApplyPage().catch(() => undefined)}
+            onClick={() => openApplyPage().catch(showFailure)}
           >
             Apply to join
             <ExternalLink />

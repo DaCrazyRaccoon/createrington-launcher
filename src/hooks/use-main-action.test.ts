@@ -6,8 +6,11 @@ import type { GameExit, GameFailure } from "@/lib/game";
 import type { HookFailure } from "@/lib/hooks";
 import type { InstallStatus, PackState, ReleaseGame } from "@/lib/install";
 import { deferred, fails, type Args, type Commands } from "@/test/backend";
+import { showFailure } from "@/lib/toasts";
 import { renderHookWith } from "@/test/render";
 import { useMainAction } from "./use-main-action";
+
+vi.mock("@/lib/toasts", () => ({ showFailure: vi.fn() }));
 
 const IDLE_STATUS: InstallStatus = {
   running: false,
@@ -300,6 +303,19 @@ describe("useMainAction for our pack", () => {
 
     await waitFor(() => expect(backend.argsOf("apply_open")).toHaveLength(1));
     expect(backend.argsOf("install_start")).toHaveLength(0);
+  });
+
+  test("tells the player when the apply page could not be opened", async () => {
+    const closed = { kind: "browser", message: "Could not open your browser." };
+    const { result } = start({
+      membership: "not-a-member",
+      commands: { pack_state: NOT_INSTALLED, apply_open: fails(closed) },
+    });
+    await waitFor(() => expect(result.current.checked).toBe(true));
+
+    act(() => result.current.run());
+
+    await waitFor(() => expect(showFailure).toHaveBeenCalledWith(closed));
   });
 });
 
@@ -678,6 +694,29 @@ describe("useMainAction commands", () => {
     await act(async () => stopped.resolve());
     await waitFor(() => expect(result.current.label).toBe("Install"));
     expect(result.current.outcome).toBeNull();
+  });
+
+  test("tells the player when a cancel did not reach the run", async () => {
+    const lost = { kind: "unknown-instance", message: "It is gone." };
+    const running = deferred<void>();
+    const { result, backend } = start({
+      commands: {
+        pack_state: NOT_INSTALLED,
+        install_cancel: fails(lost),
+        install_start: () => running.promise.then(() => NOTHING_REPLACED),
+      },
+    });
+    await waitFor(() => expect(result.current.label).toBe("Install"));
+    act(() => result.current.run());
+    await waitFor(() =>
+      expect(backend.argsOf("install_start")).toHaveLength(1),
+    );
+
+    act(() => result.current.cancel());
+
+    await waitFor(() => expect(showFailure).toHaveBeenCalledWith(lost));
+    await act(async () => running.resolve());
+    await waitFor(() => expect(result.current.busy).toBe(false));
   });
 
   test("launch starts the game quietly on the server it was asked for", async () => {

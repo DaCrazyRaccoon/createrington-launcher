@@ -19,6 +19,7 @@ import {
   type ShownRun,
 } from "@/lib/downloads";
 import { cancelInstall } from "@/lib/install";
+import { showFailure } from "@/lib/toasts";
 import type { MainAction } from "@/hooks/use-main-action";
 
 export interface Downloads {
@@ -83,7 +84,7 @@ export function useDownloads(
   }, []);
 
   const cancel = useCallback((of: string) => {
-    cancelInstall(of).catch(() => undefined);
+    cancelInstall(of).catch(showFailure);
   }, []);
 
   const { working, label, progress, cancellable } = action;
