@@ -9,6 +9,7 @@ import {
   AlertDialogTitle,
   Input,
 } from "@createrington/ui";
+import { useLastShown } from "@/hooks/use-last-shown";
 import { AlertDialogContent } from "@/components/ui/dialog";
 import { isValidWorldName, MAX_WORLD_NAME, type WorldRow } from "@/lib/saves";
 
@@ -18,25 +19,68 @@ interface RenameWorldDialogProps {
   onRename: (folder: string, name: string) => void;
 }
 
+interface RenameWorldProps {
+  world: WorldRow;
+  onClose: () => void;
+  onRename: (folder: string, name: string) => void;
+}
+
+function RenameWorld({ world, onClose, onRename }: RenameWorldProps) {
+  const [name, setName] = useState(world.name);
+  const savable = isValidWorldName(name) && name.trim() !== world.name;
+
+  function save() {
+    if (!savable) return;
+    onRename(world.folder, name.trim());
+    onClose();
+  }
+
+  return (
+    <>
+      <AlertDialogHeader>
+        <AlertDialogTitle>Rename {world.name}</AlertDialogTitle>
+        <AlertDialogDescription>
+          The name shows in the game&apos;s world list. The folder stays{" "}
+          {world.folder}.
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+      <Input
+        value={name}
+        aria-label="World name"
+        autoFocus
+        onChange={(event) => setName(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            save();
+          }
+        }}
+      />
+      <p className="text-muted-foreground -mt-2 text-xs tabular-nums">
+        {[...name.trim()].length} of {MAX_WORLD_NAME} characters
+      </p>
+      <AlertDialogFooter>
+        <AlertDialogCancel>Cancel</AlertDialogCancel>
+        <AlertDialogAction
+          disabled={!savable}
+          onClick={(event) => {
+            event.preventDefault();
+            save();
+          }}
+        >
+          Rename
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </>
+  );
+}
+
 export function RenameWorldDialog({
   world,
   onClose,
   onRename,
 }: RenameWorldDialogProps) {
-  const [shown, setShown] = useState(world);
-  const [name, setName] = useState(world?.name ?? "");
-  if (world !== null && world !== shown) {
-    setShown(world);
-    setName(world.name);
-  }
-  const savable =
-    shown !== null && isValidWorldName(name) && name.trim() !== shown.name;
-
-  function save() {
-    if (!shown || !savable) return;
-    onRename(shown.folder, name.trim());
-    onClose();
-  }
+  const shown = useLastShown(world);
 
   return (
     <AlertDialog
@@ -46,40 +90,14 @@ export function RenameWorldDialog({
       }}
     >
       <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Rename {shown?.name}</AlertDialogTitle>
-          <AlertDialogDescription>
-            The name shows in the game&apos;s world list. The folder stays{" "}
-            {shown?.folder}.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <Input
-          value={name}
-          aria-label="World name"
-          autoFocus
-          onChange={(event) => setName(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              save();
-            }
-          }}
-        />
-        <p className="text-muted-foreground -mt-2 text-xs tabular-nums">
-          {[...name.trim()].length} of {MAX_WORLD_NAME} characters
-        </p>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            disabled={!savable}
-            onClick={(event) => {
-              event.preventDefault();
-              save();
-            }}
-          >
-            Rename
-          </AlertDialogAction>
-        </AlertDialogFooter>
+        {shown && (
+          <RenameWorld
+            key={shown.folder}
+            world={shown}
+            onClose={onClose}
+            onRename={onRename}
+          />
+        )}
       </AlertDialogContent>
     </AlertDialog>
   );
