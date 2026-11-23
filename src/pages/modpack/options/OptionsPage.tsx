@@ -24,6 +24,7 @@ import type { Modpack } from "@/lib/modpack";
 import { showFailure } from "@/lib/toasts";
 import { LogShareResult } from "@/components/log-share-result";
 import { SaveBar } from "@/components/save-bar";
+import { ErrorState } from "@/components/ui/empty-state";
 import { Hint } from "@/components/ui/hint";
 import { MemorySlider } from "@/components/ui/memory-slider";
 import {
@@ -43,6 +44,7 @@ interface OptionsPageProps {
 }
 
 const PLAYING_HINT = "Another instance is being played";
+const UNREAD = "The options of this instance could not be read.";
 
 export function OptionsPage({
   instance,
@@ -71,21 +73,27 @@ export function OptionsPage({
         className="bg-card border-border relative min-h-0 flex-1 overflow-y-auto border-t"
       >
         <div className="flex max-w-175 flex-col gap-5 px-6 pt-5 pb-5 group-data-[bar=shown]/bar:pb-22">
-          <SettingsSection title="Contents">
-            <SettingRow
-              name="Content management"
-              hint="Add, update, switch off and delete content"
-            >
-              <Switch
-                checked={values?.contentManagement === true}
-                disabled={!values}
-                aria-label="Content management"
-                onCheckedChange={(on) =>
-                  draft.change({ contentManagement: on })
-                }
-              />
-            </SettingRow>
-          </SettingsSection>
+          {form.failed ? (
+            <ErrorState error={form.error} onRetry={form.retry}>
+              {UNREAD}
+            </ErrorState>
+          ) : (
+            <SettingsSection title="Contents">
+              <SettingRow
+                name="Content management"
+                hint="Add, update, switch off and delete content"
+              >
+                <Switch
+                  checked={values?.contentManagement === true}
+                  disabled={!values}
+                  aria-label="Content management"
+                  onCheckedChange={(on) =>
+                    draft.change({ contentManagement: on })
+                  }
+                />
+              </SettingRow>
+            </SettingsSection>
+          )}
 
           {stored && values && (
             <SettingsSection title="Game">
