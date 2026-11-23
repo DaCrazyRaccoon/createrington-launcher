@@ -5,19 +5,6 @@ import { NAV_ITEM } from "@/components/ui/nav-item";
 const POINTER_FOCUS =
   "[:root:not([data-keyboard])_&]:focus-visible:ring-0 [:root:not([data-keyboard])_&]:focus-visible:outline-none";
 
-function markKeyboard(event: KeyboardEvent) {
-  if (event.key === "Tab" || event.key.startsWith("Arrow")) {
-    document.documentElement.dataset.keyboard = "";
-  }
-}
-
-document.addEventListener("keydown", markKeyboard, true);
-document.addEventListener(
-  "pointerdown",
-  () => delete document.documentElement.dataset.keyboard,
-  true,
-);
-
 export function UnderlineTabsList({
   className,
   ...props
