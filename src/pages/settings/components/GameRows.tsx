@@ -1,5 +1,5 @@
 import { RotateCcw } from "lucide-react";
-import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { BackupRows } from "@/pages/settings/components/BackupRows";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import { TypedRow } from "@/pages/settings/components/TypedRow";
@@ -14,7 +14,7 @@ import {
   type PickedJava,
 } from "@/lib/jvm";
 import { gigabytes } from "@/lib/memory";
-import { ownersOf, typedText, type Overrides } from "@/lib/settings";
+import { ownersOf, typedText } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { knownJavas, optionsWith } from "@/lib/javaOptions";
 import { JavaSelect } from "@/components/java-select";
@@ -31,19 +31,8 @@ function pickedName({ path, java }: PickedJava): string {
   return java ? javaName(java) : path;
 }
 
-interface GameRowsProps {
-  form: SettingsForm;
-  overrides: Overrides | null;
-  playing: boolean;
-  onOpenOptions: (instance: string) => void;
-}
-
-export function GameRows({
-  form,
-  overrides,
-  playing,
-  onOpenOptions,
-}: GameRowsProps) {
+export function GameRows() {
+  const { form, overrides, playing } = useSettings();
   const { stored, draft } = form;
   const values = draft.values;
   if (!stored || !values) return null;
@@ -70,7 +59,6 @@ export function GameRows({
         <OverriddenRow
           setting={ROWS.memory}
           owners={ownersOf(overrides?.memory, gigabytes)}
-          onOpenOptions={onOpenOptions}
           control={
             <MemorySlider
               label={ROWS.memory.name}
@@ -89,7 +77,6 @@ export function GameRows({
           hint={javaProblem ?? undefined}
           problem={javaProblem !== null}
           owners={ownersOf(overrides?.java, pickedName)}
-          onOpenOptions={onOpenOptions}
           control={
             <JavaSelect
               label={ROWS.java.name}
@@ -107,21 +94,13 @@ export function GameRows({
           setting={ROWS.flags}
           example={FLAGS_EXAMPLE}
           field="extraFlags"
-          values={values}
           owners={ownersOf(overrides?.flags, typedText)}
-          form={form}
-          disabled={playing}
-          onOpenOptions={onOpenOptions}
         />
         <TypedRow
           setting={ROWS.environment}
           example={ENVIRONMENT_EXAMPLE}
           field="environment"
-          values={values}
           owners={ownersOf(overrides?.environment, typedText)}
-          form={form}
-          disabled={playing}
-          onOpenOptions={onOpenOptions}
         />
         <SettingRow setting={ROWS.reset}>
           <SettingAction
@@ -134,17 +113,8 @@ export function GameRows({
           </SettingAction>
         </SettingRow>
       </SettingsSection>
-      <WindowRows
-        form={form}
-        overrides={overrides}
-        playing={playing}
-        onOpenOptions={onOpenOptions}
-      />
-      <BackupRows
-        form={form}
-        overrides={overrides}
-        onOpenOptions={onOpenOptions}
-      />
+      <WindowRows />
+      <BackupRows />
     </>
   );
 }

@@ -6,7 +6,7 @@ import {
   Switch,
 } from "@createrington/ui";
 import { RotateCcw } from "lucide-react";
-import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import { useSettings } from "@/pages/settings/hooks/use-settings";
 import type { SettingsValues } from "@/lib/settingsForm";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import { problemOf } from "@/lib/draft";
@@ -19,7 +19,7 @@ import {
   sizeText,
   WHILE_PLAYING,
 } from "@/lib/gameWindow";
-import { ownersOf, switchText, type Overrides } from "@/lib/settings";
+import { ownersOf, switchText } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { Select } from "@/components/ui/select";
 import { WindowSizeFields } from "@/components/window-size-fields";
@@ -31,14 +31,8 @@ import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 const ROWS = SETTINGS.game;
 const ONLY_MINIMISED = "Only when the launcher is minimised while playing";
 
-interface WindowRowsProps {
-  form: SettingsForm;
-  overrides: Overrides | null;
-  playing: boolean;
-  onOpenOptions: (instance: string) => void;
-}
-
-function SizeRow({ form, overrides, playing, onOpenOptions }: WindowRowsProps) {
+function SizeRow() {
+  const { form, overrides, playing } = useSettings();
   const { draft } = form;
   const values = draft.values;
   const problem = problemOf(draft.refusal, "windowWidth");
@@ -52,7 +46,6 @@ function SizeRow({ form, overrides, playing, onOpenOptions }: WindowRowsProps) {
       hint={problem ?? sizeHintOf(values.fullscreen)}
       problem={problem !== null}
       owners={ownersOf(overrides?.windowSize, sizeText)}
-      onOpenOptions={onOpenOptions}
     >
       <div className="flex items-center gap-2">
         <WindowSizeFields
@@ -84,8 +77,8 @@ function SizeRow({ form, overrides, playing, onOpenOptions }: WindowRowsProps) {
   );
 }
 
-export function WindowRows(props: WindowRowsProps) {
-  const { form, overrides, playing, onOpenOptions } = props;
+export function WindowRows() {
+  const { form, overrides, playing } = useSettings();
   const { draft } = form;
   const values = draft.values;
   if (!values) return null;
@@ -95,11 +88,10 @@ export function WindowRows(props: WindowRowsProps) {
   return (
     <>
       <SettingsSection title="Window">
-        <SizeRow {...props} />
+        <SizeRow />
         <OverriddenRow
           setting={ROWS.fullscreen}
           owners={ownersOf(overrides?.fullscreen, switchText)}
-          onOpenOptions={onOpenOptions}
           control={
             <Switch
               checked={values.fullscreen}

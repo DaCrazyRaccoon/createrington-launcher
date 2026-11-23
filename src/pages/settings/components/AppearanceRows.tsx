@@ -3,7 +3,7 @@ import type { ReduceMotion } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { Choices } from "@/pages/settings/components/Choices";
 import { ThemeCards } from "@/pages/settings/components/ThemeCards";
-import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import { useSettings } from "@/pages/settings/hooks/use-settings";
 import type { SettingsValues } from "@/lib/settingsForm";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 import { ValueSlider } from "@/components/ui/value-slider";
@@ -16,13 +16,8 @@ const MOTION: { value: ReduceMotion; label: string }[] = [
   { value: "off", label: "Off" },
 ];
 
-interface AppearanceRowsProps {
-  form: SettingsForm;
-}
-
-export function AppearanceRows({
-  form: { stored, draft },
-}: AppearanceRowsProps) {
+export function AppearanceRows() {
+  const { stored, draft } = useSettings().form;
   const values = draft.values;
   if (!stored || !values) return null;
   const change = (patch: Partial<SettingsValues>) => draft.change(patch);

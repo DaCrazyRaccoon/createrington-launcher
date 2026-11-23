@@ -1,6 +1,5 @@
 import { Switch } from "@createrington/ui";
-import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
-import type { SettingsValues } from "@/lib/settingsForm";
+import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import type { OwnValue } from "@/pages/settings/components/OwnValues";
 import { problemOf } from "@/lib/draft";
@@ -13,28 +12,16 @@ interface TypedRowProps {
   setting: Setting;
   example: string;
   field: TypedField;
-  values: SettingsValues;
   owners: OwnValue[] | null;
-  form: SettingsForm;
-  disabled: boolean;
-  onOpenOptions: (instance: string) => void;
 }
 
-export function TypedRow({
-  setting,
-  example,
-  field,
-  values,
-  owners,
-  form,
-  disabled,
-  onOpenOptions,
-}: TypedRowProps) {
+export function TypedRow({ setting, example, field, owners }: TypedRowProps) {
+  const { form, playing } = useSettings();
   const { draft } = form;
   const { name } = setting;
   const problem = problemOf(draft.refusal, field);
   const on = switchOf(field);
-  const shown = values[on];
+  const shown = draft.values?.[on] === true;
   const [input, reveal] = useRevealFocus(shown);
 
   return (
@@ -43,11 +30,10 @@ export function TypedRow({
       hint={problem ?? undefined}
       problem={problem !== null}
       owners={owners}
-      onOpenOptions={onOpenOptions}
       control={
         <Switch
           checked={shown}
-          disabled={disabled}
+          disabled={playing}
           className="disabled:cursor-default"
           aria-label={`${name} on`}
           onCheckedChange={(next) => {
@@ -61,9 +47,9 @@ export function TypedRow({
         ref={input}
         name={name}
         example={example}
-        value={values[field]}
+        value={draft.values?.[field] ?? ""}
         on={shown}
-        disabled={disabled}
+        disabled={playing}
         problem={problem !== null}
         onChange={(text) => draft.change({ [field]: text })}
       />
