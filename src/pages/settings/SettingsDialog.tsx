@@ -47,6 +47,7 @@ import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
 import { SaveBar } from "@/components/save-bar";
 import { CloseButton } from "@/components/ui/close-button";
 import { DialogContent } from "@/components/ui/dialog";
+import { ErrorState } from "@/components/ui/empty-state";
 import { Note } from "@/components/ui/note";
 
 const INSTANCES = "Instances";
@@ -55,6 +56,7 @@ const MAINTENANCE = "Maintenance";
 const GAME_PLAYING =
   "Settings that apply when the game starts can change once it closes";
 const HOOKS_PLAYING = "Launch hooks can change once the game closes";
+const UNREAD = "The settings could not be read.";
 
 const SECTIONS: NavSection[] = [
   { id: "account", label: "Account", icon: UserRound },
@@ -98,11 +100,15 @@ interface SettingsDialogProps {
 function Section({
   id,
   notice,
+  form,
+  partly = false,
   onClose,
   children,
 }: {
   id: SettingsSection;
   notice?: string | false;
+  form?: SettingsForm;
+  partly?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -126,7 +132,12 @@ function Section({
               {notice}
             </Note>
           )}
-          {children}
+          {form?.failed && (
+            <ErrorState error={form.error} onRetry={form.retry}>
+              {UNREAD}
+            </ErrorState>
+          )}
+          {(!form?.failed || partly) && children}
         </div>
       </div>
     </TabsContent>
@@ -225,6 +236,7 @@ export function SettingsDialog({
             <Section
               id="game"
               notice={playing && GAME_PLAYING}
+              form={form}
               onClose={onClose}
             >
               <GameRows
@@ -237,6 +249,7 @@ export function SettingsDialog({
             <Section
               id="hooks"
               notice={playing && HOOKS_PLAYING}
+              form={form}
               onClose={onClose}
             >
               <HooksRows
@@ -246,25 +259,25 @@ export function SettingsDialog({
                 onOpenOptions={onOpenOptions}
               />
             </Section>
-            <Section id="content" onClose={onClose}>
+            <Section id="content" form={form} onClose={onClose}>
               <ContentRows form={form} />
             </Section>
-            <Section id="appearance" onClose={onClose}>
+            <Section id="appearance" form={form} onClose={onClose}>
               <AppearanceRows form={form} />
             </Section>
-            <Section id="preferences" onClose={onClose}>
+            <Section id="preferences" form={form} onClose={onClose}>
               <PreferencesRows form={form} />
             </Section>
-            <Section id="notifications" onClose={onClose}>
+            <Section id="notifications" form={form} onClose={onClose}>
               <NotificationsRows form={form} />
             </Section>
-            <Section id="integrations" onClose={onClose}>
+            <Section id="integrations" form={form} partly onClose={onClose}>
               <IntegrationsRows form={form} />
             </Section>
-            <Section id="storage" onClose={onClose}>
+            <Section id="storage" form={form} partly onClose={onClose}>
               <StorageRows form={form} open={open} busy={busy} />
             </Section>
-            <Section id="troubleshooting" onClose={onClose}>
+            <Section id="troubleshooting" form={form} partly onClose={onClose}>
               <TroubleshootingRows form={form} busy={busy} />
             </Section>
             <SaveBar

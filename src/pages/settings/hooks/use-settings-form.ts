@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useLoaded } from "@/hooks/use-loaded";
 import {
   clearCurseforgeKey,
   getCurseforgeKeyStatus,
@@ -91,7 +91,10 @@ export type SettingsValues = {
 export interface SettingsForm {
   stored: LauncherValues | null;
   keyStatus: KeyStatus | null;
+  failed: boolean;
+  error: unknown;
   draft: Draft<SettingsValues>;
+  retry: () => void;
   reset: () => Promise<void>;
 }
 
@@ -206,33 +209,20 @@ function fieldOf(error: unknown): keyof SettingsValues | null {
   return FIELDS[error.kind] ?? null;
 }
 
+function keyStatusNow(): Promise<KeyStatus> {
+  return getCurseforgeKeyStatus().catch((): KeyStatus => "none");
+}
+
 function storeKey(key: string): Promise<KeyStatus> {
   const typed = key.trim();
   return typed ? setCurseforgeKey(typed) : clearCurseforgeKey();
 }
 
 export function useSettingsForm(): SettingsForm {
-  const [stored, setStored] = useState<LauncherValues | null>(null);
-  const [keyStatus, setKeyStatus] = useState<KeyStatus | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    getLauncherSettings()
-      .then((loaded) => {
-        if (live) setStored(loaded);
-      })
-      .catch(() => undefined);
-    getCurseforgeKeyStatus()
-      .then((loaded) => {
-        if (live) setKeyStatus(loaded);
-      })
-      .catch(() => {
-        if (live) setKeyStatus("none");
-      });
-    return () => {
-      live = false;
-    };
-  }, []);
+  const settings = useLoaded(getLauncherSettings);
+  const key = useLoaded(keyStatusNow);
+  const stored = settings.value;
+  const keyStatus = key.value;
 
   const values = stored && keyStatus ? valuesOf(stored, keyStatus) : null;
 
@@ -245,7 +235,7 @@ export function useSettingsForm(): SettingsForm {
       const status = await storeKey(curseforgeKey).catch((error: unknown) => {
         throw refusal<SettingsValues>("curseforgeKey", error);
       });
-      setKeyStatus(status);
+      key.change(() => status);
       settled(["curseforgeKey"]);
     }
     if (change) {
@@ -254,7 +244,7 @@ export function useSettingsForm(): SettingsForm {
           throw refusal<SettingsValues>(fieldOf(error), error);
         },
       );
-      setStored(saved);
+      settings.change(() => saved);
     }
   };
 
@@ -263,11 +253,14 @@ export function useSettingsForm(): SettingsForm {
   return {
     stored,
     keyStatus,
+    failed: settings.failed && stored === null,
+    error: settings.error,
     draft,
+    retry: settings.retry,
     reset: async () => {
       const values = await resetLauncherSettings();
       draft.revert();
-      setStored(values);
+      settings.change(() => values);
     },
   };
 }
