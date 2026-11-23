@@ -271,7 +271,7 @@ export function SettingsDialog({
             <Section id="notifications" form={form} onClose={onClose}>
               <NotificationsRows form={form} />
             </Section>
-            <Section id="integrations" form={form} partly onClose={onClose}>
+            <Section id="integrations" form={form} onClose={onClose}>
               <IntegrationsRows form={form} />
             </Section>
             <Section id="storage" form={form} partly onClose={onClose}>
