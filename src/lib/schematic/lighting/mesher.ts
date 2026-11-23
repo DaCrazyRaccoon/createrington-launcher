@@ -17,7 +17,7 @@ import {
   type Shades,
 } from "./smooth";
 import { logError } from "../../uiLog";
-import { clamp01, type Vec3 } from "../vectors";
+import type { Vec3 } from "../vectors";
 import type { MeshedBlock, PartLighting } from "./types";
 import { soakedWater, takeWater } from "./water";
 
@@ -291,8 +291,6 @@ export class ChunkMesher {
       } else {
         const along = axis === 0 ? nx : axis === 1 ? ny : nz;
         const sign = along > 0 ? 1 : -1;
-        const u = axis === 0 ? 1 : 0;
-        const v = axis === 2 ? 1 : 2;
         const boundary = at[axis] + (sign > 0 ? 1 : 0);
         const flush =
           isFlush(pos[to + axis], boundary) &&
@@ -306,14 +304,18 @@ export class ChunkMesher {
           this.light[1] = y;
           this.light[2] = z;
           if (flush) this.light[axis] += sign;
-          cornerShades(shades, this.light, u, v, flush, opaqueAt);
+          cornerShades(shades, this.light, axis, flush, opaqueAt);
           this.shaded[slot] = 1;
         }
         for (let corner = 0; corner < VERTICES; corner++) {
           const three = to + corner * 3;
-          const fu = clamp01(pos[three + u] - at[u]);
-          const fv = clamp01(pos[three + v] - at[v]);
-          const shade = shadeAt(shades, fu, fv);
+          const shade = shadeAt(
+            shades,
+            axis,
+            pos[three] - x,
+            pos[three + 1] - y,
+            pos[three + 2] - z,
+          );
           normal[three] = nx * shade;
           normal[three + 1] = ny * shade;
           normal[three + 2] = nz * shade;
