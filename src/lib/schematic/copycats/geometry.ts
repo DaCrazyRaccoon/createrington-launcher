@@ -1,4 +1,4 @@
-import type { Vec3 } from "../vectors";
+import type { Box as PlainBox, Vec3 } from "../vectors";
 
 export type Face = "up" | "down" | "north" | "south" | "east" | "west";
 export type Faces = Record<Face, boolean>;
@@ -63,7 +63,7 @@ export const COUNTERCLOCKWISE: Record<string, Face> = {
 };
 export const HORIZONTAL: Face[] = ["north", "east", "south", "west"];
 
-export class Box {
+export class Box implements PlainBox {
   constructor(
     public min: Vec3,
     public max: Vec3,
