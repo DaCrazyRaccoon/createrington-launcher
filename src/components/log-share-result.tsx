@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@createrington/ui";
 import { Check, Copy } from "lucide-react";
 import type { LogShareState } from "@/hooks/use-log-share";
-import { openLink } from "@/lib/links";
+import { openPage } from "@/lib/links";
 import { linkLabel } from "@/lib/webLink";
 
 const COPIED_FOR_MS = 2000;
@@ -29,7 +29,7 @@ function SharedLink({ url }: { url: string }) {
       <button
         type="button"
         className="min-w-0 flex-1 cursor-pointer truncate text-left text-[13px] font-medium underline-offset-4 hover:underline"
-        onClick={() => openLink(url).catch(() => undefined)}
+        onClick={() => openPage(url)}
       >
         {linkLabel(url)}
       </button>

@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { cn } from "@createrington/ui";
 import type { ProjectSource } from "@/lib/contents";
-import { openLink } from "@/lib/links";
+import { openPage } from "@/lib/links";
 import {
   parseRichText,
   type RichBlock,
@@ -68,7 +68,7 @@ function inline(nodes: RichInline[]): ReactNode {
             <button
               type="button"
               className="text-primary cursor-pointer text-left underline-offset-4 hover:underline"
-              onClick={() => openLink(node.url).catch(() => undefined)}
+              onClick={() => openPage(node.url)}
             >
               {inline(node.children)}
             </button>
