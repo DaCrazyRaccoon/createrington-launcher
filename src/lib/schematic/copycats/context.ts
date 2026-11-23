@@ -13,9 +13,9 @@ import {
   type Piece,
   type Properties,
   type Source,
-  type Vec3,
   type Vtx,
 } from "./geometry";
+import type { Vec3 } from "../vectors";
 
 export type QuadTransform = (piece: Piece) => boolean;
 export type Kind = (props: Properties, part: string, context: Context) => void;

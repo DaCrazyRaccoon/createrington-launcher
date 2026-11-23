@@ -2,10 +2,9 @@ import type { mat4 } from "gl-matrix";
 import { Identifier } from "deepslate/core";
 import type { Resources } from "deepslate/render";
 import type { SchematicView } from "../schematics";
-import { vec3Transform } from "./camera";
 import { copycatBoxes, isCopycat } from "./copycats";
 import { variantTransform } from "./parts";
-import type { Box } from "./walking";
+import { transformed, type Box, type Vec3 } from "./vectors";
 
 interface ModelElements {
   elements?: { from: number[]; to: number[] }[];
@@ -23,17 +22,13 @@ function insideBlock({ min, max }: Box): Box | null {
 }
 
 function elementBox(from: number[], to: number[], transform: mat4): Box | null {
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  const min: Vec3 = [Infinity, Infinity, Infinity];
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (const corner of [from, to]) {
     for (const other of [from, to]) {
       for (const third of [from, to]) {
-        const point = [corner[0] / 16, other[1] / 16, third[2] / 16] as [
-          number,
-          number,
-          number,
-        ];
-        const turned = vec3Transform(point, transform);
+        const point = [corner[0] / 16, other[1] / 16, third[2] / 16] as Vec3;
+        const turned = transformed(point, transform);
         for (let axis = 0; axis < 3; axis++) {
           min[axis] = Math.min(min[axis], turned[axis]);
           max[axis] = Math.max(max[axis], turned[axis]);

@@ -14,6 +14,7 @@ import {
   type Pick,
 } from "@/lib/schematic/camera";
 import type { Scene } from "@/lib/schematic/scene";
+import type { Vec3 } from "@/lib/schematic/vectors";
 import type { Solids } from "@/lib/schematic/walking";
 import { blockName, type SchematicView } from "@/lib/schematics";
 import { loadChunk, logError } from "@/lib/uiLog";
@@ -82,7 +83,7 @@ export function SchematicCanvas({
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<Scene | null>(null);
   const lastDraw = useRef<LastDraw | null>(null);
-  const center = useRef<[number, number, number]>([0, 0, 0]);
+  const center = useRef<Vec3>([0, 0, 0]);
   const pressedAt = useRef<[number, number] | null>(null);
   const dragging = useRef(false);
   const [looked, setLooked] = useState<Pick | null>(null);

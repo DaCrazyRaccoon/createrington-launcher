@@ -10,7 +10,6 @@ import {
 import { COLOR, LIMIT, Packed, POS, TEXTURE } from "./mesh";
 import {
   alignedAxis,
-  clamp01,
   cornerShades,
   isFlush,
   occludeMesh,
@@ -18,6 +17,7 @@ import {
   type Shades,
 } from "./smooth";
 import { logError } from "../../uiLog";
+import { clamp01, type Vec3 } from "../vectors";
 import type { MeshedBlock, PartLighting } from "./types";
 import { soakedWater, takeWater } from "./water";
 
@@ -109,7 +109,7 @@ export class ChunkMesher {
     (): Shades => [1, 1, 1, 1],
   );
   private readonly shaded = new Uint8Array(SHADE_SLOTS);
-  private readonly light: [number, number, number] = [0, 0, 0];
+  private readonly light: Vec3 = [0, 0, 0];
 
   constructor(
     private readonly resources: Resources,

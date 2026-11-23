@@ -47,7 +47,8 @@ import {
 import { blockShapes, WHOLE_BLOCK } from "./shapes";
 import { BACKDROP, FLOOR_LINE, floorMesh, SceneRenderer } from "./stage";
 import { cellAround, placementOf, rayInto } from "./subLevels";
-import type { Box, Solids } from "./walking";
+import type { Box } from "./vectors";
+import type { Solids } from "./walking";
 
 installCopycats();
 installParts();

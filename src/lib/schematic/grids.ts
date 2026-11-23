@@ -1,20 +1,12 @@
 import { mat4, type vec3 } from "gl-matrix";
 import type { BlockPos, BlockState, StructureProvider } from "deepslate/core";
 import type { NbtCompound } from "deepslate/nbt";
-import type { OpaqueAt } from "./lighting";
-
-export type Size = [number, number, number];
-
-export interface Placed {
-  pos: BlockPos;
-  state: BlockState;
-  palette: number;
-  nbt?: NbtCompound;
-}
+import type { MeshedBlock, OpaqueAt } from "./lighting";
+import type { Vec3 } from "./vectors";
 
 export interface Chunk {
   pos: vec3;
-  blocks: Placed[];
+  blocks: MeshedBlock[];
   grid: number;
   slot: number;
 }
@@ -29,12 +21,12 @@ export interface PaletteLook {
 
 export interface Grid {
   index: number;
-  size: Size;
+  size: Vec3;
   placement: mat4 | null;
   inverse: mat4 | null;
-  byKey: Map<number, Placed>;
+  byKey: Map<number, MeshedBlock>;
   chunks: Chunk[];
-  blocks: Placed[];
+  blocks: MeshedBlock[];
   cells: number[];
   appear: Float32Array | null;
   keyOf: (x: number, y: number, z: number) => number;
@@ -53,7 +45,7 @@ const SOAKED = 2;
 
 export function layOut(
   index: number,
-  size: Size,
+  size: Vec3,
   blocks: number[],
   placement: mat4 | null,
   look: PaletteLook,
@@ -67,17 +59,17 @@ export function layOut(
   const lanes = Math.ceil(length / CHUNK);
   const chunkKeyOf = (x: number, y: number, z: number) =>
     (x * rows + y) * lanes + z;
-  const byKey = new Map<number, Placed>();
+  const byKey = new Map<number, MeshedBlock>();
   const chunkMap = new Map<number, Chunk>();
   const opaqueGrid = new Uint8Array(width * height * length);
   const wetGrid = new Uint8Array(width * height * length);
   const paletteGrid = new Int32Array(width * height * length).fill(EMPTY);
   const cells: number[] = [];
-  const all: Placed[] = [];
+  const all: MeshedBlock[] = [];
   for (let at = 0; at + 3 < blocks.length; at += 4) {
     const [x, y, z, state] = blocks.slice(at, at + 4);
     const key = keyOf(x, y, z);
-    const placed: Placed = {
+    const placed: MeshedBlock = {
       pos: [x, y, z],
       state: look.states[state],
       palette: state,

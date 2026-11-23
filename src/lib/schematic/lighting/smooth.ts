@@ -1,5 +1,6 @@
 import type { BlockPos } from "deepslate/core";
 import type { Mesh } from "deepslate/render";
+import { clamp01, type Vec3 } from "../vectors";
 import type { OpaqueAt } from "./types";
 
 const OPEN = 1;
@@ -9,10 +10,6 @@ const AXIS = 0.99;
 const NOT_ALIGNED = -1;
 
 export type Shades = [number, number, number, number];
-
-export function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
-}
 
 export function alignedAxis(x: number, y: number, z: number): number {
   if (Math.abs(x) > AXIS) return 0;
@@ -27,13 +24,13 @@ export function isFlush(coordinate: number, boundary: number): boolean {
 
 export function cornerShades(
   out: Shades,
-  light: [number, number, number],
+  light: Vec3,
   u: number,
   v: number,
   flush: boolean,
   opaqueAt: OpaqueAt,
 ): Shades {
-  const probe: [number, number, number] = [0, 0, 0];
+  const probe: Vec3 = [0, 0, 0];
   const at = (du: number, dv: number) => {
     probe[0] = light[0];
     probe[1] = light[1];
@@ -85,7 +82,7 @@ export function occludeMesh(
     const flush = quad
       .vertices()
       .every((vertex) => isFlush(vertex.pos.components()[axis], boundary));
-    const light: [number, number, number] = [pos[0], pos[1], pos[2]];
+    const light: Vec3 = [pos[0], pos[1], pos[2]];
     if (flush) light[axis] += sign;
     cornerShades(shades, light, u, v, flush, opaqueAt);
     quad.forEach((vertex) => {

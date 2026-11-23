@@ -15,6 +15,7 @@ import {
   type Flight,
   type Orbit,
 } from "@/lib/schematic/camera";
+import type { Vec3 } from "@/lib/schematic/vectors";
 import {
   EYE_HEIGHT,
   GRAVITY,
@@ -47,7 +48,7 @@ interface Motion {
   targetDistance: number;
   yawVelocity: number;
   pitchVelocity: number;
-  velocity: [number, number, number];
+  velocity: Vec3;
   speed: number;
   keys: Set<string>;
   dragging: boolean;
@@ -57,8 +58,6 @@ interface Motion {
   lastFrame: number;
   drift: number;
 }
-
-type Vec3 = [number, number, number];
 
 const TURN_PER_PIXEL = 0.01;
 const LOOK_PER_PIXEL = 0.0022;

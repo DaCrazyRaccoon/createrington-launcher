@@ -1,3 +1,5 @@
+import { clamp01, smoothstep, type Vec3 } from "./vectors";
+
 export type BuildOrder =
   "layers" | "cannon" | "material" | "ripple" | "scatter";
 
@@ -90,7 +92,7 @@ function scatter(x: number, y: number, z: number): number {
 function keysOf(
   kind: AnimationKind,
   blocks: AnimatedBlock[],
-  size: [number, number, number],
+  size: Vec3,
 ): number[][] {
   const [width, , length] = size;
   if (kind === "cannon") {
@@ -126,7 +128,7 @@ function keysOf(
 export function appearTimes(
   kind: AnimationKind,
   blocks: AnimatedBlock[],
-  size: [number, number, number],
+  size: Vec3,
 ): Float32Array {
   const times = new Float32Array(blocks.length);
   if (blocks.length === 0) return times;
@@ -213,14 +215,10 @@ export function steppedLayers(
   return below.length > 0 ? below[below.length - 1] + 1 : 0;
 }
 
-function easeInOut(t: number): number {
-  return t * t * (3 - 2 * t);
-}
-
 export function frameOf(kind: AnimationKind, progress: number): AnimationFrame {
-  const at = Math.min(1, Math.max(0, progress));
+  const at = clamp01(progress);
   if (kind === "exploded") {
-    const explode = at <= 0 || at >= 1 ? 0 : easeInOut(Math.sin(Math.PI * at));
+    const explode = at <= 0 || at >= 1 ? 0 : smoothstep(Math.sin(Math.PI * at));
     return { build: 2, explode, sun: null };
   }
   if (kind === "sun") return { build: 2, explode: 0, sun: at };
@@ -228,8 +226,8 @@ export function frameOf(kind: AnimationKind, progress: number): AnimationFrame {
   return { build: at, explode: 0, sun: null };
 }
 
-export function sunAt(day: number): [number, number, number] {
-  const angle = Math.PI * (SUNRISE + SUN_ARC * Math.min(1, Math.max(0, day)));
+export function sunAt(day: number): Vec3 {
+  const angle = Math.PI * (SUNRISE + SUN_ARC * clamp01(day));
   const x = Math.cos(angle);
   const y = Math.sin(angle);
   const length = Math.hypot(x, y, SUN_SIDEWAYS);

@@ -19,7 +19,6 @@ import {
   type Piece,
   type Properties,
   type Source,
-  type Vec3,
 } from "./geometry";
 import {
   block,
@@ -43,6 +42,7 @@ import {
 } from "./slopes";
 import { stairs } from "./stairs";
 import { wall } from "./walls";
+import type { Box as PlainBox, Vec3 } from "../vectors";
 
 const UV_EPSILON = 1e-6;
 const COPYCAT_BASE = "create:block/copycat_base";
@@ -227,7 +227,7 @@ function assemble(
 export function copycatBoxes(
   block: PaletteBlock,
   resources: Resources,
-): { min: Vec3; max: Vec3 }[] {
+): PlainBox[] {
   return assemble(block, resources, Cull.none()).boxes.map((box) => ({
     min: box.min,
     max: box.max,
