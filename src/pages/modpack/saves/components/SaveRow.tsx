@@ -11,6 +11,7 @@ import { Earth, Ellipsis, LoaderCircle } from "lucide-react";
 import type { SaveWork } from "@/pages/modpack/saves/hooks/use-saves";
 import { isCutOff } from "@/lib/cutOff";
 import { trackWidths } from "@/lib/trackWidths";
+import { IconButton } from "@/components/ui/icon-button";
 import { Blocked } from "@/components/ui/blocked";
 import { Hint } from "@/components/ui/hint";
 import { ListRow } from "@/components/ui/list-row";
@@ -182,13 +183,9 @@ export function RowMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Actions for ${name}`}
-        >
+        <IconButton label={`Actions for ${name}`} className="size-8">
           <Ellipsis />
-        </Button>
+        </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-48">
         {children}

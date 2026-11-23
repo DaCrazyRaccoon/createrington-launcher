@@ -4,6 +4,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@createrington/ui";
+import { IconButton } from "@/components/ui/icon-button";
 import { DialogBottom, DialogTop } from "@/components/ui/dialog";
 import { Muted } from "@/components/ui/muted";
 import { Pill } from "@/components/ui/pill";
@@ -150,15 +151,13 @@ export function ConfirmationStep({
   return (
     <>
       <DialogTop>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Back to the results"
-          className="text-muted-foreground -ml-2.5"
+        <IconButton
+          label="Back to the results"
+          className="-ml-2.5 size-8 [&_svg]:size-[18px]"
           onClick={onBack}
         >
-          <ChevronLeft className="size-[18px]" />
-        </Button>
+          <ChevronLeft />
+        </IconButton>
         <DialogTitle className="ml-1 text-base font-semibold">
           Install {plan.project.name}
         </DialogTitle>
