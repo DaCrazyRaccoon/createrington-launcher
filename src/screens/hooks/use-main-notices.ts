@@ -31,7 +31,7 @@ export function useMainNotices({
       action.checked && action.action === "update" && !action.busy
         ? action.latest
         : null,
-    contentUpdates: state.updates.size,
+    contentUpdates: state.updates.byPath.size,
     onContents: navigation.page === "contents",
     onUpdatePack: () => {
       const now = latest.current;

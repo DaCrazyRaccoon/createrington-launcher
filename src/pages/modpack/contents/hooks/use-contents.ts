@@ -83,14 +83,15 @@ export function useContents(
   }, [instance, active, round, attempt, loaded, refused]);
 
   const failedNow = refused?.round === round;
+  const failed = loaded === null && failedNow;
   const twins = useMemo(() => twinKeys(loaded?.items ?? []), [loaded]);
 
   return {
     items: loaded?.items ?? [],
     twins,
     loading: loaded === null && !failedNow,
-    failed: loaded === null && failedNow,
-    error: failedNow ? refused.error : null,
+    failed,
+    error: failed ? (refused?.error ?? null) : null,
     stale: loaded !== null && loaded.round !== round && failedNow,
     retry() {
       setRefused(null);
