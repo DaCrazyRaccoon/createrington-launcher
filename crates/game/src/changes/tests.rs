@@ -690,6 +690,10 @@ async fn content_management_is_off_until_it_is_turned_on_and_stays_with_the_inst
     let instance = instance_in(&dir).await;
     let instance_file = instance.folder().join("launcher.json");
     assert!(!settings.content_management(&instance).await);
+    assert!(matches!(
+        settings.check_content_management(&instance).await,
+        Err(launcher_install::InstallError::ContentUnmanaged)
+    ));
 
     let saved = settings
         .save_options(
@@ -705,6 +709,7 @@ async fn content_management_is_off_until_it_is_turned_on_and_stays_with_the_inst
 
     assert!(saved.content_management);
     assert!(settings.content_management(&instance).await);
+    assert!(settings.check_content_management(&instance).await.is_ok());
     assert_eq!(
         std::fs::read_to_string(&instance_file).unwrap(),
         "{\n  \"format\": 1,\n  \"contentManagement\": true\n}"

@@ -138,6 +138,11 @@ pub enum InstallError {
     ContentMissing,
     #[error("A file with this name is already in the folder.")]
     ContentConflict,
+    /// The player has not turned content management on for the instance, so its content stays as it is.
+    #[error(
+        "Content management is off for this instance. Turn it on in the instance's options first."
+    )]
+    ContentUnmanaged,
     /// The switched on jar at `path` carries `mod_id` already.
     #[error("{} already carries this mod ({mod_id}). Switch it off first.", file_name(.path))]
     ContentDuplicateMod { mod_id: String, path: String },
@@ -220,6 +225,7 @@ pub enum InstallFailureKind {
     UpdateRequired,
     ContentMissing,
     ContentConflict,
+    ContentUnmanaged,
     ContentDuplicateMod,
     ContentInPack,
     ContentAddedFrom,
@@ -346,6 +352,7 @@ impl InstallError {
             Self::UpdateRequired => Kind::UpdateRequired,
             Self::ContentMissing => Kind::ContentMissing,
             Self::ContentConflict => Kind::ContentConflict,
+            Self::ContentUnmanaged => Kind::ContentUnmanaged,
             Self::ContentDuplicateMod { .. } => Kind::ContentDuplicateMod,
             Self::ContentInPack(_) => Kind::ContentInPack,
             Self::ContentAddedFrom { .. } => Kind::ContentAddedFrom,

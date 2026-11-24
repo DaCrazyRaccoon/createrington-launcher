@@ -5,7 +5,7 @@ use launcher_auth::Auth;
 use launcher_content::{
     Categories, Changelogs, Curseforge, CurseforgeKey, FiltersOffered, Modrinth, ProjectDetails,
 };
-use launcher_game::{Game, Settings};
+use launcher_game::Settings;
 use launcher_install::{
     ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdateRows, ContentVersions,
     ImportFile, InstallError, InstallFailure, Installers, InstanceId, Instances, RemovePlan,
@@ -13,7 +13,7 @@ use launcher_install::{
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
-use super::{instance_if_not_running, page_of, site_of};
+use super::{instance_if_content_may_change, page_of, site_of};
 use crate::{error::OpenFailure, open, schemes::logo};
 
 #[derive(Debug, Clone, Serialize)]
@@ -73,11 +73,10 @@ pub(crate) async fn content_switch(
     instance: InstanceId,
     path: String,
     enabled: bool,
-    instances: State<'_, Instances>,
+    app: AppHandle,
     installers: State<'_, Installers>,
-    game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
-    let instance = instance_if_not_running(&instance, &instances, &game).await?;
+    let instance = instance_if_content_may_change(&instance, &app).await?;
     Ok(installers
         .of(&instance)
         .manage()
@@ -266,8 +265,7 @@ pub(crate) async fn content_install(
     chosen: Vec<String>,
     app: AppHandle,
 ) -> Result<ContentInstalled, InstallFailure> {
-    let instance =
-        instance_if_not_running(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
+    let instance = instance_if_content_may_change(&instance, &app).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
     Ok(installer
@@ -301,8 +299,7 @@ pub(crate) async fn content_import(
     paths: Vec<String>,
     app: AppHandle,
 ) -> Result<ContentInstalled, InstallFailure> {
-    let found =
-        instance_if_not_running(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
+    let found = instance_if_content_may_change(&instance, &app).await?;
     let curseforge = Curseforge::with_key(
         app.state::<Auth>().inner(),
         app.state::<Arc<CurseforgeKey>>().inner().clone(),
@@ -326,8 +323,7 @@ pub(crate) async fn content_update(
     file_id: String,
     app: AppHandle,
 ) -> Result<ContentInstalled, InstallFailure> {
-    let instance =
-        instance_if_not_running(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
+    let instance = instance_if_content_may_change(&instance, &app).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
     Ok(installer.adding().content_update(&site, &file_id).await?)
@@ -352,11 +348,10 @@ pub(crate) async fn content_remove_plan(
 pub(crate) async fn content_remove(
     instance: InstanceId,
     paths: Vec<String>,
-    instances: State<'_, Instances>,
+    app: AppHandle,
     installers: State<'_, Installers>,
-    game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
-    let instance = instance_if_not_running(&instance, &instances, &game).await?;
+    let instance = instance_if_content_may_change(&instance, &app).await?;
     Ok(installers
         .of(&instance)
         .manage()
