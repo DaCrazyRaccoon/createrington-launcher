@@ -103,8 +103,3 @@ export function statusTone(
   if (action === "install") return "missing";
   return "ready";
 }
-
-export function nameMatches(name: string, search: string): boolean {
-  const wanted = search.trim().toLocaleLowerCase();
-  return wanted === "" || name.toLocaleLowerCase().includes(wanted);
-}

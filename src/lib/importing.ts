@@ -1,4 +1,4 @@
-import { counted, dayLabel, sizeLabel } from "./format";
+import { counted, dayLabel, sizeLabel, textMatches } from "./format";
 import type { FoundInstance } from "./generated/FoundInstance";
 import type { ImportHolding } from "./generated/ImportHolding";
 import type { ImportKind } from "./generated/ImportKind";
@@ -233,10 +233,5 @@ export function worldsLine(count: number): string {
 }
 
 export function foundMatches(found: FoundInstance, query: string): boolean {
-  const wanted = query.trim().toLowerCase();
-  if (!wanted) return true;
-  return (
-    found.name.toLowerCase().includes(wanted) ||
-    packLine(found).toLowerCase().includes(wanted)
-  );
+  return textMatches(query, found.name, packLine(found));
 }

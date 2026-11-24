@@ -1,3 +1,4 @@
+import { textMatches } from "./format";
 import type { ServerRow } from "./generated/ServerRow";
 import type { ServerStatus } from "./generated/ServerStatus";
 import type { StyledText } from "./generated/StyledText";
@@ -24,12 +25,7 @@ export function starServer(key: string, on: boolean): Promise<void> {
 }
 
 export function serverMatches(row: ServerRow, query: string): boolean {
-  const wanted = query.trim().toLowerCase();
-  if (wanted === "") return true;
-  return (
-    row.name.toLowerCase().includes(wanted) ||
-    row.address.toLowerCase().includes(wanted)
-  );
+  return textMatches(query, row.name, row.address);
 }
 
 export function isInFilter(row: ServerRow, filter: ServerFilter): boolean {

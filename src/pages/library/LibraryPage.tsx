@@ -11,14 +11,9 @@ import { openApplyPage } from "@/lib/launcher";
 import type { FeaturedPack } from "@/lib/packs";
 import { createShortcut } from "@/lib/shortcuts";
 import { showFailure, showShortcutMade } from "@/lib/toasts";
-import {
-  byRecentPlay,
-  nameMatches,
-  sorted,
-  type LibrarySort,
-} from "@/lib/library";
+import { byRecentPlay, sorted, type LibrarySort } from "@/lib/library";
 import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
-import { whenLabel } from "@/lib/format";
+import { textMatches, whenLabel } from "@/lib/format";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
@@ -147,7 +142,7 @@ export function LibraryPage({
     : undefined;
 
   function matching<T extends { name: string }>(items: T[]): T[] {
-    return items.filter((item) => nameMatches(item.name, search));
+    return items.filter((item) => textMatches(search, item.name));
   }
 
   const items: Record<ShelfId, PackItem[]> = {

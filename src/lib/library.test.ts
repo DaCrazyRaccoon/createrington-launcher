@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import type { Instance } from "./instances";
 import {
   byName,
-  nameMatches,
   newestPlays,
   shownAfter,
   sorted,
@@ -142,13 +141,5 @@ describe("withPlayStart", () => {
     expect(withPlayStart({ a: 100 }, "a", 2_500)).toEqual({ a: 100 });
     expect(withPlayStart({ a: 1 }, "a", 2_500)).toEqual({ a: 2 });
     expect(withPlayStart({}, "b", 7_999)).toEqual({ b: 7 });
-  });
-});
-
-describe("nameMatches", () => {
-  test("finds a part of the name in any case", () => {
-    expect(nameMatches("Createrington Test", "  test ")).toBe(true);
-    expect(nameMatches("Createrington", "mods")).toBe(false);
-    expect(nameMatches("Createrington", "")).toBe(true);
   });
 });

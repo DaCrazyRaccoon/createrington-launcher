@@ -6,6 +6,7 @@ import {
   dayOf,
   plural,
   sizeLabel,
+  textMatches,
   whenLabel,
 } from "./format";
 
@@ -63,6 +64,30 @@ describe("counted", () => {
     expect(counted(1, "world")).toBe("1 world");
     expect(counted(0, "world")).toBe("0 worlds");
     expect(counted(219, "mod")).toBe("219 mods");
+  });
+});
+
+describe("textMatches", () => {
+  test("finds a part of any text in any case", () => {
+    expect(textMatches("  test ", "Createrington Test")).toBe(true);
+    expect(textMatches("CREATE", "createrington")).toBe(true);
+    expect(textMatches("play.", "Main", "play.createrington.com")).toBe(true);
+    expect(textMatches("mods", "Createrington", "Test")).toBe(false);
+  });
+
+  test("lets everything through while nothing is searched for", () => {
+    expect(textMatches("", "Createrington")).toBe(true);
+    expect(textMatches("   ", "Createrington")).toBe(true);
+    expect(textMatches("")).toBe(true);
+  });
+
+  test("skips a text that is not there", () => {
+    expect(textMatches("base", null, undefined, "Main base")).toBe(true);
+    expect(textMatches("base", null, undefined)).toBe(false);
+  });
+
+  test("does not join two texts into a match", () => {
+    expect(textMatches("ab", "a", "b")).toBe(false);
   });
 });
 

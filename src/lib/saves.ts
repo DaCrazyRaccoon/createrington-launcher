@@ -1,4 +1,4 @@
-import { dayInSentence } from "./format";
+import { dayInSentence, textMatches } from "./format";
 import type { Backup } from "./generated/Backup";
 import type { GameMode } from "./generated/GameMode";
 import type { Restore } from "./generated/Restore";
@@ -109,20 +109,11 @@ export function backupMatches(
   query: string,
   worldName?: string,
 ): boolean {
-  const wanted = query.trim().toLowerCase();
-  if (!wanted) return true;
-  return [backup.name, backup.folder, backup.file, worldName].some((text) =>
-    text?.toLowerCase().includes(wanted),
-  );
+  return textMatches(query, backup.name, backup.folder, backup.file, worldName);
 }
 
 export function worldMatches(world: WorldRow, query: string): boolean {
-  const wanted = query.trim().toLowerCase();
-  if (!wanted) return true;
-  return (
-    world.name.toLowerCase().includes(wanted) ||
-    world.folder.toLowerCase().includes(wanted)
-  );
+  return textMatches(query, world.name, world.folder);
 }
 
 export function playedLine(seconds: number | null): string | null {

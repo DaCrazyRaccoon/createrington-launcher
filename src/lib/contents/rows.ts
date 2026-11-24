@@ -1,3 +1,4 @@
+import { textMatches } from "../format";
 import type { ContentKind } from "../generated/ContentKind";
 import type { ContentPlan } from "../generated/ContentPlan";
 import type { ContentRow } from "../generated/ContentRow";
@@ -138,9 +139,5 @@ export function displayName(item: ContentRow): string {
 }
 
 export function matches(item: ContentRow, search: string): boolean {
-  const needle = search.trim().toLowerCase();
-  if (!needle) return true;
-  return [item.title, item.name, item.author ?? ""].some((text) =>
-    text.toLowerCase().includes(needle),
-  );
+  return textMatches(search, item.title, item.name, item.author);
 }

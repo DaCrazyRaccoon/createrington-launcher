@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@createrington/ui";
 import { Check, ChevronRight } from "lucide-react";
 import type { LibraryEntry } from "@/pages/library/hooks/use-library";
-import { nameMatches } from "@/lib/library";
+import { textMatches } from "@/lib/format";
 import { InstanceIcon } from "@/components/instance-icon";
 import { StatusDot } from "@/components/status-dot";
 import { Hint } from "@/components/ui/hint";
@@ -45,7 +45,7 @@ export function InstanceMenu({
   const [search, setSearch] = useState("");
   const searchable = (entries?.length ?? 0) > SEARCH_ABOVE;
   const shown = (entries ?? []).filter(
-    (entry) => !searchable || nameMatches(entry.name, search),
+    (entry) => !searchable || textMatches(search, entry.name),
   );
 
   function changeOpen(next: boolean) {

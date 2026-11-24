@@ -31,6 +31,15 @@ export function counted(count: number, noun: string): string {
   return `${count} ${plural(count, noun)}`;
 }
 
+export function textMatches(
+  query: string,
+  ...texts: (string | null | undefined)[]
+): boolean {
+  const wanted = query.trim().toLowerCase();
+  if (wanted === "") return true;
+  return texts.some((text) => text?.toLowerCase().includes(wanted));
+}
+
 export function dayOf(date: Date): number {
   return new Date(
     date.getFullYear(),

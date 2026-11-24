@@ -1,6 +1,7 @@
 import { Button } from "@createrington/ui";
 import { ExternalLink } from "lucide-react";
 import type { Membership } from "@/lib/auth";
+import { textMatches } from "@/lib/format";
 import { openApplyPage } from "@/lib/launcher";
 import { gameLine } from "@/lib/loaders";
 import type { FeaturedPack } from "@/lib/packs";
@@ -65,10 +66,7 @@ export function FeaturedRows({
     return <EmptyState>{UNAVAILABLE}</EmptyState>;
   }
   if (featured === null) return <LoadingRows rows={LOADING_ROWS} wide />;
-  const wanted = search.trim().toLocaleLowerCase();
-  const shown = featured.filter(
-    (pack) => wanted === "" || pack.name.toLocaleLowerCase().includes(wanted),
-  );
+  const shown = featured.filter((pack) => textMatches(search, pack.name));
   if (shown.length === 0) {
     return <EmptyState>Nothing matches.</EmptyState>;
   }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, Skeleton } from "@createrington/ui";
 import { DraftingCompass, FolderOpen, Plus } from "lucide-react";
 import type { Schematics } from "@/pages/modpack/schematics/hooks/use-schematics";
-import { nameMatches } from "@/lib/library";
+import { textMatches } from "@/lib/format";
 import { sizeLine, type SchematicRow } from "@/lib/schematics";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
@@ -132,7 +132,7 @@ export function SchematicsPage({
   const rows = schematics.rows;
   const loading = rows === null && !schematics.failed;
   const openable = (rows ?? []).filter((row) => !row.damaged);
-  const listed = (rows ?? []).filter((row) => nameMatches(row.name, search));
+  const listed = (rows ?? []).filter((row) => textMatches(search, row.name));
   const shown = shownIndex(viewing, openable);
   const taken = useMemo(
     () => new Set((rows ?? []).map((row) => row.name)),
