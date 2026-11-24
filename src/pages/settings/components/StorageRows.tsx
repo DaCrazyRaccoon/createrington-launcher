@@ -7,7 +7,7 @@ import {
   removeOldLogs,
   removeUnused,
 } from "@/lib/storage";
-import { showFailure, showSaved } from "@/lib/toasts";
+import { showFailure, showSaved } from "@/components/toasts/show";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { cacheHint, WEBVIEW_LATER } from "@/lib/troubleshooting";
 import { BusyButton } from "@/pages/settings/components/BusyButton";

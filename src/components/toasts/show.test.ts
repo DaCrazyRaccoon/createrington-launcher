@@ -1,23 +1,27 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { toast } from "@createrington/ui";
-import { invoke } from "./invoke";
-import type { Finished } from "./mainAction";
-import { setWantedNotices } from "./notices";
-import { showFailure, showFinished, showUpdate } from "./toasts";
+import { invoke } from "@/lib/invoke";
+import type { Finished } from "@/lib/mainAction";
+import { setWantedNotices } from "@/lib/notices";
+import {
+  showFailure,
+  showFinished,
+  showUpdate,
+} from "@/components/toasts/show";
 
 vi.mock("@createrington/ui", () => ({
   toast: { custom: vi.fn(), dismiss: vi.fn() },
 }));
 
-vi.mock("./invoke", () => ({
+vi.mock("@/lib/invoke", () => ({
   invoke: vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock("../components/failure-toast", () => ({
+vi.mock("@/components/toasts/failure-toast", () => ({
   FailureToast: (props: { message: string }) => props.message,
 }));
 
-vi.mock("../components/finished-toast", () => ({
+vi.mock("@/components/toasts/finished-toast", () => ({
   FinishedToast: () => null,
 }));
 

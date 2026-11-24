@@ -9,7 +9,7 @@ import { playedLabel } from "@/lib/overview";
 import { whenLabel } from "@/lib/format";
 import { InstanceIcon } from "@/components/instance-icon";
 import { StatusDot } from "@/components/status-dot";
-import { ActionBar } from "@/pages/modpack/components/ActionBar";
+import { ActionBar } from "@/pages/modpack/overview/components/ActionBar";
 import { usePlaytime } from "@/pages/modpack/overview/hooks/use-playtime";
 
 interface OverviewPageProps {

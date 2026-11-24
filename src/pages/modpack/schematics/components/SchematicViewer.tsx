@@ -13,11 +13,11 @@ import {
   type Schematic,
   type Swaps,
 } from "@/lib/schematics";
-import { showFailure, showSaved } from "@/lib/toasts";
+import { showFailure, showSaved } from "@/components/toasts/show";
 import type { CanvasKeys } from "@/lib/viewerKeys";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { IconButton } from "@/components/ui/icon-button";
-import { ViewerShell } from "@/components/viewer-shell";
+import { ViewerShell } from "@/components/viewer-shell/viewer-shell";
 import { MaterialsList } from "@/pages/modpack/schematics/components/MaterialsList";
 import { SaveSchematicDialog } from "@/pages/modpack/schematics/components/SaveSchematicDialog";
 import { SchematicCanvas } from "@/pages/modpack/schematics/components/SchematicCanvas";

@@ -53,7 +53,7 @@ import {
   type Refusal,
   type Retry,
 } from "@/lib/mainAction";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 
 export interface MainActionInput {
   instance: string;

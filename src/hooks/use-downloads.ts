@@ -19,7 +19,7 @@ import {
   type ShownRun,
 } from "@/lib/downloads";
 import { cancelInstall } from "@/lib/install";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 import type { MainAction } from "@/hooks/use-main-action";
 
 export interface Downloads {

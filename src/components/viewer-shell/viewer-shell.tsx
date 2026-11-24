@@ -1,6 +1,6 @@
 import { useRef, type ReactNode, type RefObject } from "react";
 import type { CanvasKeys } from "@/lib/viewerKeys";
-import { useViewerKeys } from "@/hooks/use-viewer-keys";
+import { useViewerKeys } from "@/components/viewer-shell/use-viewer-keys";
 
 interface ViewerShellProps {
   label: string;

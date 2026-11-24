@@ -7,7 +7,7 @@ import {
 import type { Changelog } from "@/hooks/use-version-changelog";
 import { formatDate, releaseTypeLabel, releaseTypeTone } from "@/lib/contents";
 import { sizeLabel } from "@/lib/format";
-import { formatOf } from "@/lib/richText";
+import { formatOf } from "@/lib/rich-text";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { DialogContent, DialogTop } from "@/components/ui/dialog";
 import { Pill } from "@/components/ui/pill";

@@ -1,13 +1,13 @@
 import { useMemo, type ReactNode } from "react";
 import { cn } from "@createrington/ui";
 import type { ProjectSource } from "@/lib/contents";
-import { openPage } from "@/lib/links";
+import { openPage } from "@/components/open-page";
 import {
   parseRichText,
   type RichBlock,
   type RichFormat,
   type RichInline,
-} from "@/lib/richText";
+} from "@/lib/rich-text";
 import { Hint } from "@/components/ui/hint";
 
 interface RichTextProps {

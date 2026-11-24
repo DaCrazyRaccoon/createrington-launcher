@@ -3,7 +3,7 @@ import type { Navigation } from "@/hooks/use-navigation";
 import { carryImport, type ImportStarted } from "@/lib/importing";
 import { runsAtOnce, type OpenIntent } from "@/lib/mainAction";
 import { getPackInstance, type FeaturedPack } from "@/lib/packs";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 
 interface InstanceOpeningInput {
   state: InstanceState;

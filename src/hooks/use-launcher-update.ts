@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { failureText, hasKind } from "@/lib/failure";
 import { onUpdateRequired } from "@/lib/invoke";
-import { openPage } from "@/lib/links";
+import { openPage } from "@/components/open-page";
 import {
   checkForUpdate,
   installUpdate,

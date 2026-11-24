@@ -17,7 +17,7 @@ import { openInstanceFolder, type Instance } from "@/lib/instances";
 import { modpackOf } from "@/lib/modpack";
 import { sizeLabel } from "@/lib/format";
 import type { LogsUsage, StorageUsage } from "@/lib/storage";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 import { InstanceIcon } from "@/components/instance-icon";
 import { Count } from "@/components/ui/count";
 import { IconButton } from "@/components/ui/icon-button";

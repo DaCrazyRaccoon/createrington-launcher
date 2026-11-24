@@ -21,7 +21,7 @@ const RAW_COLOURS_ALLOWED = [
   },
   {
     match: "red-600|-white$",
-    in: "src/components/title-bar.tsx",
+    in: "src/components/title-bar/title-bar.tsx",
     why: "the window close button turns red like the OS's",
   },
 ];
@@ -43,25 +43,23 @@ const RAW_INVOKE_ALLOWED = [
     why: "the wrapper every other command goes through",
   },
   { files: ["src/lib/uiLog.ts"], why: "a failure to log is not logged again" },
-  {
-    files: ["src/lib/schematics.ts"],
-    why: "the atlas and the mesh come back as raw bytes",
-  },
-  { files: ["src/lib/screenshots.ts"], why: "a video goes up as a raw body" },
 ];
 
-// Files that still break an import rule, each with the issue that ends it.
-// Delete the entry with the fix.
-const IMPORT_BREACHES = [
+// src/components and src/hooks are what pages and screens share, so they import
+// neither. This one is typescript-eslint's rule, which can let a type through.
+const typedRestrictedImports = tseslint.plugin.rules["no-restricted-imports"];
+const SHARED_IMPORTS_NO_PAGE = {
+  regex: "^(@/|(\\.\\./)+)(pages|screens)(/|$)",
+  message:
+    "src/components and src/hooks import no page and no screen: what only one of them uses lives in its folder.",
+};
+
+// Where a shared file names the types of a page, and nothing but types.
+const PAGE_TYPES_ALLOWED = [
   {
-    rule: "tauri-only-in-lib",
-    files: [
-      "src/pages/library/hooks/use-pack-file.ts",
-      "src/pages/modpack/contents/hooks/use-file-drop.ts",
-    ],
-    until: "#664",
+    files: ["src/hooks/use-instance.ts"],
+    why: "the context MainScreen fills for its pages names what their hooks answer",
   },
-  { rule: "lib-imports-no-ui", files: ["src/lib/toasts.ts"], until: "#664" },
 ];
 
 const NATIVE_TITLE = {
@@ -180,7 +178,10 @@ export default defineConfig([
   {
     // The two homes of TanStack Virtual. The rule only says the React Compiler
     // would skip them, and the launcher does not run the compiler.
-    files: ["src/hooks/use-virtual-rows.ts", "src/components/ui/tile-grid.tsx"],
+    files: [
+      "src/components/ui/use-virtual-rows.ts",
+      "src/components/ui/tile-grid.tsx",
+    ],
     rules: {
       "react-hooks/incompatible-library": "off",
     },
@@ -195,6 +196,7 @@ export default defineConfig([
           ...Object.fromEntries(
             IMPORT_RULES.map((name) => [name, restrictedImports]),
           ),
+          "shared-imports-no-page": typedRestrictedImports,
         },
       },
     },
@@ -263,6 +265,24 @@ export default defineConfig([
   },
   ...pageOwnsItsFolder,
   {
+    files: ["src/components/**/*.{ts,tsx}", "src/hooks/**/*.{ts,tsx}"],
+    rules: {
+      "launcher/shared-imports-no-page": [
+        "error",
+        { patterns: [SHARED_IMPORTS_NO_PAGE] },
+      ],
+    },
+  },
+  ...PAGE_TYPES_ALLOWED.map(({ files }) => ({
+    files,
+    rules: {
+      "launcher/shared-imports-no-page": [
+        "error",
+        { patterns: [{ ...SHARED_IMPORTS_NO_PAGE, allowTypeImports: true }] },
+      ],
+    },
+  })),
+  {
     files: ["src/**/*.test.{ts,tsx}"],
     rules: {
       "no-restricted-syntax": ["error", NATIVE_TITLE, ...CLASS_NAME_ASSERTS],
@@ -271,10 +291,6 @@ export default defineConfig([
   ...RAW_INVOKE_ALLOWED.map(({ files }) => ({
     files,
     rules: { "launcher/invoke-through-wrapper": "off" },
-  })),
-  ...IMPORT_BREACHES.map(({ rule, files }) => ({
-    files,
-    rules: { [`launcher/${rule}`]: "off" },
   })),
   {
     files: ["src/lib/generated/**"],

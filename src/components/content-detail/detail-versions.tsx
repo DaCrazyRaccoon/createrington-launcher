@@ -1,5 +1,5 @@
 import { Button, Skeleton } from "@createrington/ui";
-import type { ContentDetail as Detail } from "@/hooks/use-content-detail";
+import type { ContentDetail as Detail } from "@/components/content-detail/use-content-detail";
 import {
   fileVersion,
   formatCount,

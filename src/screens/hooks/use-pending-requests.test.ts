@@ -1,12 +1,12 @@
 import { waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { MainAction } from "@/hooks/use-main-action";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 import { renderHookWith } from "@/test/render";
 import type { OwnedInstanceState } from "@/screens/hooks/use-instance-state";
 import { usePendingRequests, type Pending } from "./use-pending-requests";
 
-vi.mock("@/lib/toasts", () => ({ showFailure: vi.fn() }));
+vi.mock("@/components/toasts/show", () => ({ showFailure: vi.fn() }));
 
 interface Setup {
   pending: Pending | null;

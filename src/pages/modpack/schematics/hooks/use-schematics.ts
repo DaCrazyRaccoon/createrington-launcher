@@ -10,7 +10,7 @@ import {
   revealSchematic,
   type SchematicRow,
 } from "@/lib/schematics";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 
 export interface Schematics {
   rows: SchematicRow[] | null;

@@ -23,7 +23,7 @@ import {
   AddContentDialog,
   type DroppedFiles,
 } from "@/pages/modpack/contents/components/AddContentDialog";
-import { useFileDrop } from "@/pages/modpack/contents/hooks/use-file-drop";
+import { useFileDrop } from "@/hooks/use-file-drop";
 import { ContentDetailDialog } from "@/pages/modpack/contents/components/ContentDetailDialog";
 import { ContentTable } from "@/pages/modpack/contents/components/ContentTable";
 import { DataTableScroller } from "@/components/ui/data-table";

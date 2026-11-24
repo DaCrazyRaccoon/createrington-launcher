@@ -8,7 +8,7 @@ import {
 import { Select } from "@/components/ui/select";
 import type { JavaOption } from "@/lib/javaOptions";
 import { chooseJavaFile } from "@/lib/jvm";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 
 const LAUNCHER = "launcher";
 const PICK = "pick";

@@ -20,7 +20,7 @@ import {
   type PackChangeKind,
 } from "@/lib/changelog";
 import { isCutOff } from "@/lib/cutOff";
-import { openPage } from "@/lib/links";
+import { openPage } from "@/components/open-page";
 import type { PackChange, PackRelease } from "@/lib/releases";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { isWebLink } from "@/lib/webLink";

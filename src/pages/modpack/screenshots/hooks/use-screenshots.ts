@@ -8,7 +8,7 @@ import {
   revealScreenshot,
   type ScreenshotRow,
 } from "@/lib/screenshots";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 
 export interface Screenshots {
   rows: ScreenshotRow[] | null;

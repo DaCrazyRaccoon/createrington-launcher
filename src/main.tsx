@@ -3,7 +3,7 @@ import ReactDOM from "react-dom/client";
 import App from "@/App";
 import { Announcer } from "@/components/announcer";
 import { ErrorBoundary } from "@/components/error-boundary";
-import { Toasts } from "@/components/toasts";
+import { Toasts } from "@/components/toasts/toasts";
 import { guardAgainstBrowser } from "@/lib/browserGuard";
 import { chooseFrame, followWindowFrame } from "@/lib/frame";
 import { followKeyboardFocus } from "@/lib/keyboardFocus";

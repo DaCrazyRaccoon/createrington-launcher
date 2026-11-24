@@ -16,9 +16,9 @@ import {
   type ContentFile,
   type ContentPlan,
 } from "@/lib/contents";
-import { openPage } from "@/lib/links";
+import { openPage } from "@/components/open-page";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 import { PlannedFile, SiteNote } from "@/components/content-tiles";
 import { DialogContent } from "@/components/ui/dialog";
 

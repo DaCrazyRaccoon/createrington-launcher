@@ -12,7 +12,7 @@ import { useLauncherUpdate } from "@/hooks/use-launcher-update";
 import { useSession } from "@/hooks/use-session";
 import { isGameRunning } from "@/lib/game";
 import { markMainRendered } from "@/lib/perf";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 import { screenOf } from "@/lib/update";
 import { showWindow } from "@/lib/window";
 

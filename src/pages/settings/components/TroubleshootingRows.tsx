@@ -12,7 +12,7 @@ import {
 import { useCopied } from "@/hooks/use-copied";
 import { openLogFolder } from "@/lib/logs";
 import { SETTINGS } from "@/lib/settingsSearch";
-import { showFailure, showSaved } from "@/lib/toasts";
+import { showFailure, showSaved } from "@/components/toasts/show";
 import {
   getDiagnostics,
   openDataFolder,

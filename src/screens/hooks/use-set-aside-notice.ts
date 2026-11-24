@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { setAsideText, takeSetAsideSettings } from "@/lib/settings";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 
 export function useSetAsideNotice(): void {
   useEffect(() => {

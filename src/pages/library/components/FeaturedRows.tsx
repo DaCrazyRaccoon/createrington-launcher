@@ -5,7 +5,7 @@ import { textMatches } from "@/lib/format";
 import { openApplyPage } from "@/lib/launcher";
 import { gameLine } from "@/lib/loaders";
 import type { FeaturedPack } from "@/lib/packs";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Installed, Installing } from "@/components/install-status";
 import { LoadingRows, ProjectRow } from "@/components/site-search/project-row";

@@ -1,12 +1,12 @@
 import { act, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { ScreenshotRow } from "@/lib/screenshots";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 import { deferred, fails, type Args } from "@/test/backend";
 import { renderHookWith } from "@/test/render";
 import { useScreenshots } from "./use-screenshots";
 
-vi.mock("@/lib/toasts", () => ({ showFailure: vi.fn() }));
+vi.mock("@/components/toasts/show", () => ({ showFailure: vi.fn() }));
 
 const IN_USE = { kind: "io", message: "The file is in use." };
 

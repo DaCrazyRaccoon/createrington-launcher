@@ -17,7 +17,7 @@ import {
   TableRow,
 } from "@createrington/ui";
 import type { LucideIcon } from "lucide-react";
-import { useVirtualRows } from "@/hooks/use-virtual-rows";
+import { useVirtualRows } from "@/components/ui/use-virtual-rows";
 import { rowOpening } from "@/lib/rowOpening";
 import { Hint } from "@/components/ui/hint";
 

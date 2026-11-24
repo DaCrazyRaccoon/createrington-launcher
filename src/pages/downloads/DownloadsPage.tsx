@@ -4,7 +4,7 @@ import { Trash2 } from "lucide-react";
 import { useInstance } from "@/hooks/use-instance";
 import { PagePanel } from "@/components/ui/page-panel";
 import { TitledPage } from "@/components/page-frame";
-import { SelectionBar } from "@/components/ui/selection-bar";
+import { SelectionBar } from "@/pages/downloads/components/SelectionBar";
 import { Count } from "@/components/ui/count";
 import { Tabs, UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import { ActiveTable } from "@/pages/downloads/components/ActiveTable";

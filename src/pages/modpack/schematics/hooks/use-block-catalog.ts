@@ -4,7 +4,7 @@ import {
   schematicBlocks,
   type SchematicBlock,
 } from "@/lib/schematics";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 
 export interface BlockCatalog {
   blocks: SchematicBlock[] | null;

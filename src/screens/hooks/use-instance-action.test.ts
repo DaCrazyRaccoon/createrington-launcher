@@ -8,12 +8,12 @@ import type { Profile } from "@/lib/auth";
 import type { InstallStatus, PackState } from "@/lib/install";
 import type { Instance } from "@/lib/instances";
 import type { Modpack } from "@/lib/modpack";
-import { showFinished } from "@/lib/toasts";
+import { showFinished } from "@/components/toasts/show";
 import { deferred, type Args } from "@/test/backend";
 import { renderHookWith } from "@/test/render";
 import { useInstanceAction } from "./use-instance-action";
 
-vi.mock("@/lib/toasts", () => ({
+vi.mock("@/components/toasts/show", () => ({
   showFinished: vi.fn(),
   showBackedUp: vi.fn(),
 }));

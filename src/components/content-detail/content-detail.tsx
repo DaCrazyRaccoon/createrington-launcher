@@ -11,7 +11,7 @@ import {
   useContentDetail,
   type ContentDetail as Detail,
   type DetailTab,
-} from "@/hooks/use-content-detail";
+} from "@/components/content-detail/use-content-detail";
 import {
   fileVersion,
   formatCount,
@@ -24,8 +24,8 @@ import {
   type ProjectDetails,
   type ProjectLinks,
 } from "@/lib/contents";
-import { openPage } from "@/lib/links";
-import { linkUrl } from "@/lib/richText";
+import { openPage } from "@/components/open-page";
+import { linkUrl } from "@/lib/rich-text";
 import { isWebLink } from "@/lib/webLink";
 import { IconButton } from "@/components/ui/icon-button";
 import { Caption } from "@/components/ui/caption";

@@ -2,7 +2,7 @@ import { Button } from "@createrington/ui";
 import { Check, Copy } from "lucide-react";
 import { useCopied } from "@/hooks/use-copied";
 import type { LogShareState } from "@/hooks/use-log-share";
-import { openPage } from "@/lib/links";
+import { openPage } from "@/components/open-page";
 import { linkLabel } from "@/lib/webLink";
 
 function SharedLink({ url }: { url: string }) {
