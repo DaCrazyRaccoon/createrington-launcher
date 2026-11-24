@@ -1,10 +1,8 @@
 import { Button, cn, Progress } from "@createrington/ui";
 import { Download, ExternalLink, Play, Square } from "lucide-react";
 import type { MainAction } from "@/hooks/use-main-action";
-import { BANNED_HINT, percent } from "@/lib/mainAction";
+import { BANNED_HINT, percent, PLAYING_HINT } from "@/lib/mainAction";
 import { Hint } from "@/components/ui/hint";
-
-const PLAYING_HINT = "The game is running";
 
 function actionIcon(action: MainAction) {
   if (action.playing) return <Square />;
