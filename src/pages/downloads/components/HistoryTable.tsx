@@ -5,8 +5,8 @@ import type { Downloads } from "@/hooks/use-downloads";
 import { useToday } from "@/hooks/use-today";
 import {
   detailOf,
+  downloadKindLabel,
   finishedLabel,
-  KIND_LABELS,
   reasonOf,
   type DownloadEntry,
 } from "@/lib/downloads";
@@ -113,7 +113,7 @@ export function HistoryTable({
         width: 124,
         grow: 1,
         cellClassName: "text-muted-foreground",
-        render: (entry) => KIND_LABELS[entry.kind],
+        render: (entry) => downloadKindLabel(entry.kind),
       },
       {
         key: "status",

@@ -1,3 +1,4 @@
+import { kindLabel } from "./contents/kinds";
 import { follow } from "./events";
 import { whenLabel } from "./format";
 import type { ContentKind } from "./generated/ContentKind";
@@ -54,14 +55,6 @@ export interface ActiveDownload {
   cancellable: boolean;
 }
 
-export const KIND_LABELS: Record<DownloadKind, string> = {
-  modpack: "Modpack",
-  mod: "Mod",
-  resourcepack: "Resource pack",
-  shader: "Shader",
-  other: "Other",
-};
-
 export const ACTION_LABELS: Record<DownloadAction, string> = {
   install: "Install",
   update: "Update",
@@ -84,6 +77,10 @@ const DOWNLOAD_KINDS: DownloadKind[] = [
 
 export function downloadKindOf(kind: ContentKind): DownloadKind {
   return DOWNLOAD_KINDS.find((known) => known === kind) ?? "other";
+}
+
+export function downloadKindLabel(kind: DownloadKind): string {
+  return kind === "other" ? "Other" : kindLabel(kind);
 }
 
 const FAILURE_REASONS: Partial<Record<InstallFailureKind, string>> = {

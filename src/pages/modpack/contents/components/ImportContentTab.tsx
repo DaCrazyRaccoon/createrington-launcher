@@ -1,6 +1,6 @@
 import { Button, cn, Spinner } from "@createrington/ui";
 import { Check, FileUp, Plus } from "lucide-react";
-import type { PackFolder } from "@/lib/contents";
+import { KIND_OF_FOLDER, kindLabel } from "@/lib/contents";
 import { sizeLabel } from "@/lib/format";
 import {
   importSummary,
@@ -18,12 +18,6 @@ import type { ContentImport } from "@/pages/modpack/contents/hooks/use-content-i
 
 const ROW = "grid-cols-[minmax(0,1fr)_auto] gap-3 px-5";
 
-const FOLDER_LABELS: Record<PackFolder, string> = {
-  mods: "Mod",
-  resourcepacks: "Resource pack",
-  shaderpacks: "Shader",
-};
-
 const NOT_CONTENT: ReadonlySet<ImportFile["verdict"]> = new Set([
   "modpack",
   "unsupported",
@@ -37,7 +31,7 @@ function Verdict({ file }: { file: ImportFile }) {
     case "add":
       return (
         <span className="flex flex-col items-end text-[13px] whitespace-nowrap">
-          <span>{FOLDER_LABELS[file.folder]}</span>
+          <span>{kindLabel(KIND_OF_FOLDER[file.folder])}</span>
           {file.replaces && (
             <span className="text-muted-foreground max-w-64 truncate text-xs">
               Replaces {nameInFolder(file.replaces)}

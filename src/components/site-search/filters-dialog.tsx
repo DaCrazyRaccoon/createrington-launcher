@@ -17,13 +17,13 @@ import {
   CATEGORIES_MAX,
   categoryGroups,
   filtersFor,
+  kindsLabel,
   NO_NARROWING,
   resultCount,
   SITE_LABELS,
   targetLabel,
   type ContentAge,
   type ContentEnvironment,
-  type ContentKind,
   type Narrowing,
 } from "@/lib/contents";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
@@ -59,13 +59,6 @@ const LICENSES: { id: string; label: string }[] = [
   { id: "CC0-1.0", label: "CC0 1.0" },
   { id: "LicenseRef-All-Rights-Reserved", label: "All rights reserved" },
 ];
-
-const KIND_NAMES: Record<ContentKind, string> = {
-  mod: "Mods",
-  resourcepack: "Resource packs",
-  shader: "Shaders",
-  modpack: "Modpacks",
-};
 
 const PACK_LOADERS: { id: string; label: string }[] = [
   { id: ANY, label: "Any" },
@@ -175,7 +168,7 @@ export function FiltersDialog({
         <DialogTop stacked className="gap-1">
           <DialogTitle className="text-base">Filters</DialogTitle>
           <DialogDescription className="text-[13px]">
-            {KIND_NAMES[search.kind]} on {SITE_LABELS[search.site]}
+            {kindsLabel(search.kind)} on {SITE_LABELS[search.site]}
             {target}
           </DialogDescription>
         </DialogTop>

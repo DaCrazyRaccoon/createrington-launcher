@@ -8,6 +8,7 @@ import type { PackFolder } from "../generated/PackFolder";
 import type { Project } from "../generated/Project";
 import type { ProjectSource } from "../generated/ProjectSource";
 import { invokeFor, invokeInTurn } from "../instances";
+import { KIND_OF_FOLDER } from "./kinds";
 import { siteNamed } from "./sites";
 
 export function getContents(
@@ -79,12 +80,6 @@ export interface DetailProject {
   iconUrl: string | null;
   url: string | null;
 }
-
-export const KIND_OF_FOLDER: Record<PackFolder, ContentKind> = {
-  mods: "mod",
-  resourcepacks: "resourcepack",
-  shaderpacks: "shader",
-};
 
 export function detailProjectOf(item: ContentRow): DetailProject | null {
   const source = siteOf(item);
