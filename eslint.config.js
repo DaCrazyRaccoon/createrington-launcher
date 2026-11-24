@@ -45,6 +45,23 @@ const RAW_INVOKE_ALLOWED = [
   { files: ["src/lib/uiLog.ts"], why: "a failure to log is not logged again" },
 ];
 
+// src/components and src/hooks are what pages and screens share, so they import
+// neither. This one is typescript-eslint's rule, which can let a type through.
+const typedRestrictedImports = tseslint.plugin.rules["no-restricted-imports"];
+const SHARED_IMPORTS_NO_PAGE = {
+  regex: "^(@/|(\\.\\./)+)(pages|screens)(/|$)",
+  message:
+    "src/components and src/hooks import no page and no screen: what only one of them uses lives in its folder.",
+};
+
+// Where a shared file names the types of a page, and nothing but types.
+const PAGE_TYPES_ALLOWED = [
+  {
+    files: ["src/hooks/use-instance.ts"],
+    why: "the context MainScreen fills for its pages names what their hooks answer",
+  },
+];
+
 const NATIVE_TITLE = {
   selector:
     "JSXOpeningElement[name.type='JSXIdentifier'][name.name=/^[a-z]/] > JSXAttribute[name.name='title']",
@@ -179,6 +196,7 @@ export default defineConfig([
           ...Object.fromEntries(
             IMPORT_RULES.map((name) => [name, restrictedImports]),
           ),
+          "shared-imports-no-page": typedRestrictedImports,
         },
       },
     },
@@ -246,6 +264,24 @@ export default defineConfig([
     },
   },
   ...pageOwnsItsFolder,
+  {
+    files: ["src/components/**/*.{ts,tsx}", "src/hooks/**/*.{ts,tsx}"],
+    rules: {
+      "launcher/shared-imports-no-page": [
+        "error",
+        { patterns: [SHARED_IMPORTS_NO_PAGE] },
+      ],
+    },
+  },
+  ...PAGE_TYPES_ALLOWED.map(({ files }) => ({
+    files,
+    rules: {
+      "launcher/shared-imports-no-page": [
+        "error",
+        { patterns: [{ ...SHARED_IMPORTS_NO_PAGE, allowTypeImports: true }] },
+      ],
+    },
+  })),
   {
     files: ["src/**/*.test.{ts,tsx}"],
     rules: {
