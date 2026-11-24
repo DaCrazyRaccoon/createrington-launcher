@@ -15,6 +15,7 @@ use crate::{
     installers::Installers,
     instance::{Instance, InstanceId, InstanceProject, Origin},
     kept::KeptPack,
+    manage::newest_among,
     mojang::Releases,
     pack,
     versions::{PackVersion, PackVersions, ReleaseGame},
@@ -221,7 +222,7 @@ impl<'a> PackCatalog<'a> {
         Ok(details)
     }
 
-    /// One page of the versions of the modpack with this ID on `site`, newest first, each marked whether this launcher installs it, naming the version an instance of the pack holds.
+    /// One page of the versions of the modpack with this ID on `site`, newest first, each marked whether this launcher installs it, naming the version an instance of the pack holds. The first page names the version Install means as well, as `newest_among` picks it among the versions this launcher installs.
     pub async fn pack_versions(
         self,
         site: &impl ContentSource,
@@ -235,6 +236,13 @@ impl<'a> PackCatalog<'a> {
         let instances = self.installers.shared.instances.list().await?;
         let held = instance_of_pack(&instances, &site.site(), project_id)
             .and_then(|instance| instance.origin.pack_version_id().map(str::to_owned));
+        let newest = (page.page == 0)
+            .then(|| {
+                let installs = |file: &ContentFile| fit.fits(file);
+                newest_among(&listed.files, held.as_deref(), installs, |_| true)
+            })
+            .flatten()
+            .map(|file| file.id.clone());
         let files = listed
             .files
             .into_iter()
@@ -247,7 +255,7 @@ impl<'a> PackCatalog<'a> {
             files,
             pagination: listed.pagination,
             held,
-            newest: None,
+            newest,
         })
     }
 

@@ -162,7 +162,6 @@ function AddContentBody({
           installing={isBusyWith(step, key)}
           failure={add.failure}
           refreshKey={add.installedNow}
-          releases={content.releases}
           onBack={() => setDetailOf(null)}
           onInstall={(file) => add.installFile(hit, file)}
           onDismissFailure={add.dismissFailure}

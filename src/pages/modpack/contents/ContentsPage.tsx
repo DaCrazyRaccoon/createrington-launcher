@@ -18,7 +18,6 @@ import {
 } from "@/lib/contents";
 import { isCutOff } from "@/lib/cutOff";
 import { failureText } from "@/lib/failure";
-import type { ContentPreferences } from "@/lib/settings";
 import {
   AddContentDialog,
   type DroppedFiles,
@@ -45,7 +44,6 @@ interface ContentsPageProps {
   actions: ContentActions;
   action: Pick<MainAction, "contentLocked" | "joinContent">;
   managed: boolean;
-  content: ContentPreferences;
   notice: ReactNode;
   onOpenSettings: () => void;
 }
@@ -102,7 +100,6 @@ export function ContentsPage({
   actions,
   action,
   managed,
-  content,
   notice,
   onOpenSettings,
 }: ContentsPageProps) {
@@ -299,7 +296,6 @@ export function ContentsPage({
         installing={shownDetail !== null && updating.has(rowKeyOf(shownDetail))}
         failure={actions.failure}
         refreshKey={contents.items}
-        releases={content.releases}
         onInstall={(item, file) =>
           update(item, {
             source: file.source,

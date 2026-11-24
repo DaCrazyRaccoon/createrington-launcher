@@ -118,6 +118,7 @@ export function versionsOfPacks(versions: PackVersions): ContentVersions {
     pagination: versions.pagination,
     target: { minecraftVersion: null, loader: null },
     installed: versions.held,
+    newest: versions.files.find((file) => file.id === versions.newest) ?? null,
   };
 }
 

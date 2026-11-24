@@ -38,7 +38,6 @@ describe("contentPreferences", () => {
       sites: ["curseforge", "modrinth"],
       createrington: true,
       defaultSite: "curseforge",
-      releases: "beta",
     });
     expect(
       contentPreferences({
@@ -51,7 +50,6 @@ describe("contentPreferences", () => {
       sites: ["modrinth"],
       createrington: false,
       defaultSite: "modrinth",
-      releases: "beta",
     });
   });
 

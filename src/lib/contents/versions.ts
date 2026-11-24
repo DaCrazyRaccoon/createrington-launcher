@@ -2,7 +2,6 @@ import type { ContentFile } from "../generated/ContentFile";
 import type { ContentRow } from "../generated/ContentRow";
 import type { ContentTarget } from "../generated/ContentTarget";
 import type { ContentUpdateRow } from "../generated/ContentUpdateRow";
-import type { ReleaseLevel } from "../generated/ReleaseLevel";
 import type { ReleaseType } from "../generated/ReleaseType";
 import { LOADER_KINDS, loaderName } from "../loaders";
 import { siteOf } from "./rows";
@@ -29,32 +28,6 @@ export function releaseTypeLabel(type: ReleaseType): string {
   return (
     RELEASE_TYPE_LABELS[type] ?? type.charAt(0).toUpperCase() + type.slice(1)
   );
-}
-
-const ADMITTED: Record<ReleaseLevel, ReleaseType[]> = {
-  release: ["release"],
-  beta: ["release", "beta"],
-  alpha: ["release", "beta", "alpha"],
-};
-
-export function admits(level: ReleaseLevel, type: ReleaseType): boolean {
-  return level === "alpha" || ADMITTED[level].includes(type);
-}
-
-export function newestOf(
-  files: ContentFile[],
-  installed: string | null,
-  fits: (file: ContentFile) => boolean,
-  releases: ReleaseLevel,
-): ContentFile | null {
-  const installedAt = files.findIndex((file) => file.id === installed);
-  const ahead = installedAt >= 0 ? files.slice(0, installedAt) : files;
-  const newer = ahead.find(
-    (file) => fits(file) && admits(releases, file.releaseType),
-  );
-  if (newer) return newer;
-  if (installedAt >= 0) return files[installedAt];
-  return files.find(fits) ?? null;
 }
 
 export function targetLabel(target: ContentTarget): string {

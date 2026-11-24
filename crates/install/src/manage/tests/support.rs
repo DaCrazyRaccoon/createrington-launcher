@@ -1,6 +1,6 @@
 use super::*;
 
-/// Stands in for a content site: answers the projects and files it was given, newest file first per project, matches a hashed file by the SHA-1 of a file it was given, and notes what it was asked.
+/// Stands in for a content site: answers the projects and files it was given, newest file first per project and page by page, matches a hashed file by the SHA-1 of a file it was given, and notes what it was asked.
 pub(crate) struct FakeContent {
     site: ProjectSource,
     pub(crate) projects: Vec<Project>,
@@ -200,21 +200,24 @@ impl ContentSource for FakeContent {
         if !self.projects.iter().any(|project| project.id == project_id) {
             return Err(not_found(&self.site));
         }
-        let files: Vec<ContentFile> = self
-            .files
-            .iter()
-            .filter(|file| file.project_id == project_id)
+        let of_project = || {
+            self.files
+                .iter()
+                .filter(|file| file.project_id == project_id)
+        };
+        let total = of_project().count() as u32;
+        let files: Vec<ContentFile> = of_project()
+            .skip(page.offset() as usize)
             .take(page.limit as usize)
             .cloned()
             .collect();
-        let total = files.len() as u32;
         Ok(ContentFiles {
             files,
             pagination: Pagination {
-                page: 0,
+                page: page.page,
                 limit: page.limit,
                 total,
-                total_pages: 1,
+                total_pages: total.div_ceil(page.limit).max(1),
             },
         })
     }

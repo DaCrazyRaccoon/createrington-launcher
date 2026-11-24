@@ -230,9 +230,10 @@ pub(crate) async fn content_versions(
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
+    let level = app.state::<Arc<Settings>>().release_level().await;
     Ok(installer
         .manage()
-        .content_versions(&site, &project_id, page_of(page))
+        .content_versions(&site, &project_id, page_of(page), level)
         .await?)
 }
 

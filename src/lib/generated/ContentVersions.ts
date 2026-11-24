@@ -17,4 +17,8 @@ export type ContentVersions = {
    * The ID of the instance's file of the project on this site, when it holds one.
    */
   installed: string | null;
+  /**
+   * The file Install or Update means, whichever page this is: the installed one when no newer file is finished enough for the player's release level. `None` when the site lists no fitting file.
+   */
+  newest: ContentFile | null;
 };

@@ -13,7 +13,7 @@ export type PackVersions = {
    */
   held: string | null;
   /**
-   * The newest version that runs on the game the instance has installed, when the list is an instance's and the site named one.
+   * In an instance's list, the newest version that runs on the game the instance has installed, when the site named one. In a site's list, the version Install means, named on the first page: the newest this launcher installs, or the held one when nothing newer is.
    */
   newest: string | null;
 };

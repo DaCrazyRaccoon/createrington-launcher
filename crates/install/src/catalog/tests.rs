@@ -166,6 +166,19 @@ async fn the_versions_of_a_pack_say_which_of_them_fit() {
     assert!(!versions.files[1].fits, "Quilt on 1.18.2 is not installed");
     assert!(versions.files[2].fits);
     assert_eq!(versions.held, None);
+    assert_eq!(
+        versions.newest.as_deref(),
+        Some("packVers"),
+        "Install means the newest version this launcher installs"
+    );
+    let second = ContentPage { page: 1, limit: 1 };
+    let later = installers
+        .catalog()
+        .pack_versions(&modrinth, "1KVo5zza", second)
+        .await
+        .unwrap();
+    assert_eq!(later.files[0].file.id, "oldVers0");
+    assert_eq!(later.newest, None, "only the first page names it");
 }
 
 #[tokio::test]
@@ -290,6 +303,11 @@ async fn a_pack_that_became_an_instance_is_marked_in_the_search_and_its_version_
         .await
         .unwrap();
     assert_eq!(versions.held.as_deref(), Some("packVers"));
+    assert_eq!(
+        versions.newest.as_deref(),
+        Some("packVers"),
+        "nothing newer than the held version is offered"
+    );
 }
 
 #[tokio::test]
