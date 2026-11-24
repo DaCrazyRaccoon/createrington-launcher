@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { useCallback, useRef, useState } from "react";
+import { useFileDrop } from "@/hooks/use-file-drop";
 import { failureText } from "@/lib/failure";
 import type { Instance } from "@/lib/instances";
 import {
@@ -34,7 +34,6 @@ export function usePackFile(
   const [path, setPath] = useState<string | null>(null);
   const [preview, setPreview] = useState<PackFilePreview | null>(null);
   const [reading, setReading] = useState(false);
-  const [dragging, setDragging] = useState(false);
   const [adding, setAdding] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const picks = useRef(0);
@@ -66,31 +65,9 @@ export function usePackFile(
       });
   }, []);
 
-  useEffect(() => {
-    if (!active) return;
-    let unlisten: (() => void) | null = null;
-    let gone = false;
-    getCurrentWebview()
-      .onDragDropEvent((event) => {
-        if (event.payload.type === "enter") setDragging(true);
-        else if (event.payload.type === "leave") setDragging(false);
-        else if (event.payload.type === "drop") {
-          setDragging(false);
-          const dropped = event.payload.paths[0];
-          if (dropped) take(dropped);
-        }
-      })
-      .then((stop) => {
-        if (gone) stop();
-        else unlisten = stop;
-      })
-      .catch(() => undefined);
-    return () => {
-      gone = true;
-      unlisten?.();
-      setDragging(false);
-    };
-  }, [active, take]);
+  const dragging = useFileDrop(active, ([dropped]) => {
+    if (dropped) take(dropped);
+  });
 
   const choose = useCallback(() => {
     choosePackFile()

@@ -50,19 +50,6 @@ const RAW_INVOKE_ALLOWED = [
   { files: ["src/lib/screenshots.ts"], why: "a video goes up as a raw body" },
 ];
 
-// Files that still break an import rule, each with the issue that ends it.
-// Delete the entry with the fix.
-const IMPORT_BREACHES = [
-  {
-    rule: "tauri-only-in-lib",
-    files: [
-      "src/pages/library/hooks/use-pack-file.ts",
-      "src/pages/modpack/contents/hooks/use-file-drop.ts",
-    ],
-    until: "#664",
-  },
-];
-
 const NATIVE_TITLE = {
   selector:
     "JSXOpeningElement[name.type='JSXIdentifier'][name.name=/^[a-z]/] > JSXAttribute[name.name='title']",
@@ -273,10 +260,6 @@ export default defineConfig([
   ...RAW_INVOKE_ALLOWED.map(({ files }) => ({
     files,
     rules: { "launcher/invoke-through-wrapper": "off" },
-  })),
-  ...IMPORT_BREACHES.map(({ rule, files }) => ({
-    files,
-    rules: { [`launcher/${rule}`]: "off" },
   })),
   {
     files: ["src/lib/generated/**"],
