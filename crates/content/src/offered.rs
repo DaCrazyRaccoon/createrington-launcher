@@ -1,10 +1,10 @@
-use launcher_api::{ContentKind, ProjectSource, CONTENT_CATEGORIES_MAX};
+use launcher_api::{ContentKind, ContentSort, ProjectSource, CONTENT_CATEGORIES_MAX};
 use serde::Serialize;
 
 /// How far CurseForge counts and pages the results of a search: no further.
 pub(crate) const CURSEFORGE_MOST_RESULTS: u32 = 10_000;
 
-/// What a search of one kind on one site can be narrowed by, and where its numbers end. A filter that is not offered is ignored by the site when it is sent all the same.
+/// What a search of one kind on one site can be narrowed by, the order it comes in without a pick, and where its numbers end. A filter that is not offered is ignored by the site when it is sent all the same.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
@@ -20,6 +20,10 @@ pub struct FiltersOffered {
     pub loader: bool,
     /// The Minecraft version a modpack runs on: every site, and only for modpacks.
     pub minecraft_version: bool,
+    /// The order of a search without a text when the player picked none, as `ContentSort::unpicked` names it, for showing before a search answered.
+    pub sort_without_text: ContentSort,
+    /// The order of a search with a text when the player picked none.
+    pub sort_with_text: ContentSort,
     /// The most categories one search takes; more are left out.
     pub most_categories: u32,
     /// The number the site stops counting results at, so a count that reaches it means that many or more. `None` for a site that counts them all.
@@ -38,6 +42,8 @@ impl FiltersOffered {
             open_source: modrinth,
             loader: packs,
             minecraft_version: packs,
+            sort_without_text: ContentSort::unpicked(site, false),
+            sort_with_text: ContentSort::unpicked(site, true),
             most_categories: CONTENT_CATEGORIES_MAX as u32,
             most_results: (*site == ProjectSource::Curseforge).then_some(CURSEFORGE_MOST_RESULTS),
         }
@@ -57,6 +63,8 @@ mod tests {
         assert!(!mods.loader && !mods.minecraft_version);
         assert_eq!(mods.most_categories, 10);
         assert_eq!(mods.most_results, None);
+        assert_eq!(mods.sort_without_text, ContentSort::Downloads);
+        assert_eq!(mods.sort_with_text, ContentSort::Relevance);
         let shaders = FiltersOffered::of(&modrinth, &ContentKind::Shader);
         assert!(!shaders.environment && shaders.license);
 
@@ -64,6 +72,8 @@ mod tests {
         assert!(!on_curseforge.environment && !on_curseforge.updated_within);
         assert!(!on_curseforge.license && !on_curseforge.open_source);
         assert_eq!(on_curseforge.most_results, Some(10_000));
+        assert_eq!(on_curseforge.sort_without_text, ContentSort::Relevance);
+        assert_eq!(on_curseforge.sort_with_text, ContentSort::Relevance);
     }
 
     #[test]

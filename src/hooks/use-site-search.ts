@@ -15,7 +15,6 @@ import {
   type SearchSource,
 } from "@/lib/contents";
 import { failureText } from "@/lib/failure";
-import { useLastShown } from "@/hooks/use-last-shown";
 import { useLatest } from "@/hooks/use-latest";
 import { useLoaded } from "@/hooks/use-loaded";
 import { useSearchQuery } from "@/hooks/use-search-query";
@@ -113,10 +112,14 @@ export function useSiteSearch<Hits extends { sort: ContentSort }>(
   const offered = useLoaded(() => getFiltersOffered(site, kind), {
     key: listKey,
   });
+  const unpicked = offered.value
+    ? query
+      ? offered.value.sortWithText
+      : offered.value.sortWithoutText
+    : null;
   const latestKey = useLatest(key);
   const searching = !paused && site !== blockedSite;
   const results = answered.get(key) ?? shown?.hits ?? null;
-  const sortUsed = useLastShown(results?.sort ?? null);
 
   useEffect(() => {
     const known = answered.has(key);
@@ -249,7 +252,7 @@ export function useSiteSearch<Hits extends { sort: ContentSort }>(
     resultsKey: answered.has(key) ? key : (shown?.key ?? null),
     loading: searching && !answered.has(key) && failure?.key !== key,
     failure: failure?.key === key ? failure.message : null,
-    sort: sort ?? sortUsed,
+    sort: sort ?? results?.sort ?? unpicked,
     categoryList: categoryLists.get(listKey) ?? null,
     categoriesFailed: categoriesFailed === listKey,
     offered: offered.value,

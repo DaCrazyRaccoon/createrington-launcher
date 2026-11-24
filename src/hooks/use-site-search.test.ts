@@ -73,22 +73,24 @@ function asked(calls: Args[]): string[] {
 }
 
 describe("useSiteSearch", () => {
-  test("names the sort the answer came in, and a picked one at once", async () => {
-    const downloads = deferred<ContentHits>();
+  test("names the sort the site says before an answer, then the answer's, and a picked one at once", async () => {
+    const first = deferred<ContentHits>();
     const { result, backend } = start({
-      content_search: ({ source }: Args) =>
-        source === "modrinth" ? downloads.promise : pageOf({ source, page: 0 }),
+      content_search: ({ text }: Args) =>
+        text === "" ? first.promise : pageOf({ source: "typed", page: 0 }),
     });
     expect(result.current.sort).toBeNull();
-    await waitFor(() => expect(result.current.sort).toBe("relevance"));
-
-    act(() => result.current.setSite("modrinth"));
-    expect(result.current.sort).toBe("relevance");
-    await act(async () => {
-      downloads.resolve({ ...hitsOf("modrinth 0"), sort: "downloads" });
-      await downloads.promise;
-    });
     await waitFor(() => expect(result.current.sort).toBe("downloads"));
+
+    await act(async () => {
+      first.resolve({ ...hitsOf("curseforge 0"), sort: "updated" });
+      await first.promise;
+    });
+    await waitFor(() => expect(result.current.sort).toBe("updated"));
+
+    act(() => result.current.setText("sodium"));
+    act(() => result.current.submit());
+    await waitFor(() => expect(result.current.sort).toBe("relevance"));
 
     act(() => result.current.setSort("newest"));
     expect(result.current.sort).toBe("newest");

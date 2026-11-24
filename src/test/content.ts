@@ -73,6 +73,8 @@ export const FILTERS_OFFERED: FiltersOffered = {
   openSource: true,
   loader: false,
   minecraftVersion: false,
+  sortWithoutText: "downloads",
+  sortWithText: "relevance",
   mostCategories: 10,
   mostResults: null,
 };

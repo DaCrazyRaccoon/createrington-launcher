@@ -39,6 +39,14 @@ pub enum ContentSort {
 }
 
 impl ContentSort {
+    /// The order a search on `site` comes in when the player picked none: the most downloaded first on Modrinth while there is no text, the most relevant first everywhere else.
+    pub fn unpicked(site: &ProjectSource, has_text: bool) -> Self {
+        match (site, has_text) {
+            (ProjectSource::Modrinth, false) => Self::Downloads,
+            _ => Self::Relevance,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Relevance => "relevance",
@@ -130,15 +138,11 @@ pub struct ContentQuery {
 }
 
 impl ContentQuery {
-    /// The order the search comes in on `site`: the picked one, and without a pick the most downloaded first on Modrinth while there is no text, the most relevant first everywhere else. Every search is asked with it, so no site is left to pick an order of its own.
+    /// The order the search comes in on `site`: the picked one, or `ContentSort::unpicked`. Every search is asked with it, so no site is left to pick an order of its own.
     pub fn sort_on(&self, site: &ProjectSource) -> ContentSort {
-        match self.filters.sort {
-            Some(sort) => sort,
-            None if *site == ProjectSource::Modrinth && self.text.trim().is_empty() => {
-                ContentSort::Downloads
-            }
-            None => ContentSort::Relevance,
-        }
+        let has_text = !self.text.trim().is_empty();
+        let unpicked = || ContentSort::unpicked(site, has_text);
+        self.filters.sort.unwrap_or_else(unpicked)
     }
 }
 
