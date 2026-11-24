@@ -316,6 +316,43 @@ async fn a_pack_that_became_an_instance_is_marked_in_the_search_and_its_version_
 }
 
 #[tokio::test]
+async fn a_version_an_instance_holds_becomes_a_second_instance_and_the_first_keeps_its_files() {
+    let PackSearch {
+        installers,
+        site: _site,
+        root,
+        modrinth,
+        ..
+    } = packs_to_search("installer-add-pack-twice").await;
+    let first = installers
+        .catalog()
+        .add_pack_version(&modrinth, "packVers")
+        .await
+        .unwrap();
+    std::fs::write(first.folder().join("options.txt"), "fov:1.0").unwrap();
+    let before = files_in(first.folder());
+
+    let second = installers
+        .catalog()
+        .add_pack_version(&modrinth, "packVers")
+        .await
+        .unwrap();
+
+    assert_ne!(second.id, first.id);
+    assert_eq!(second.origin, first.origin);
+    assert_eq!(first.folder(), root.join("instances/Fabulously Optimized"));
+    assert_eq!(
+        second.folder(),
+        root.join("instances/Fabulously Optimized (2)")
+    );
+    assert_eq!(
+        files_in(first.folder()),
+        before,
+        "the instance that was there is left as it was"
+    );
+}
+
+#[tokio::test]
 async fn a_pack_file_is_previewed_before_it_becomes_an_instance() {
     let PackSearch {
         installers,
