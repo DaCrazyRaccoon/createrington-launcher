@@ -15,6 +15,7 @@ use crate::{
     error::{blocking, InstallError},
     history::{DownloadAction, DownloadItem, DownloadKind},
     installer::{Installer, Step},
+    instance::InstanceId,
     layout::single_name,
     manage::is_gone,
     marker::{self, Versioned},
@@ -40,6 +41,9 @@ pub struct Carry {
     pub source: String,
     /// The entries of that game folder to copy, by name, like `saves` or `options.txt`.
     pub entries: Vec<String>,
+    /// The instance of the launcher this one takes the place of, when the import was to replace one. It is not touched here: `Carrying::run` and an install answer it once the files are in, and the caller removes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<InstanceId>,
 }
 
 impl Versioned for Carry {
@@ -99,19 +103,22 @@ impl<'a> Carrying<'a> {
         Ok(!is_ready(&shared, &game).await?)
     }
 
-    /// Copies what `prepare` noted, as a run of its own that shows its progress and can be cancelled. For an instance whose modpack is installed already: any other gets the files at the end of its install. Nothing noted ends at once.
-    pub async fn run(self) -> Result<(), InstallError> {
+    /// Copies what `prepare` noted, as a run of its own that shows its progress and can be cancelled. For an instance whose modpack is installed already: any other gets the files at the end of its install. Nothing noted ends at once. Answers the instance the note names to replace, as `carry_pending` does.
+    pub async fn run(self) -> Result<Option<InstanceId>, InstallError> {
         let carry = |progress| async move { self.carry_pending(&progress).await };
         self.installer.run(carry).await
     }
 
-    /// Copies what `prepare` noted into the instance, as part of a run that has the instance claimed. The note is taken away as the copy starts: an import is tried once, and one that fails, is cancelled or is cut off is not tried again by a later run, which would copy stale files over what the player changed since; the player imports again instead. Files of the instance's own are replaced, except in `mods`, `resourcepacks` and `shaderpacks`, where what the modpack installed stays, and a jar whose mod a switched on jar of the instance carries is left out. Each file is copied next to its place and moved in when complete, and each world is copied under a staging name and takes its own name, or the next free one like `world (1)`, once all of it is in, so a copy that stops leaves no half file and no half world. A world the other launcher's game has open is refused before anything is copied.
-    pub(crate) async fn carry_pending(self, progress: &Progress) -> Result<(), InstallError> {
+    /// Copies what `prepare` noted into the instance, as part of a run that has the instance claimed. The note is taken away as the copy starts: an import is tried once, and one that fails, is cancelled or is cut off is not tried again by a later run, which would copy stale files over what the player changed since; the player imports again instead. Files of the instance's own are replaced, except in `mods`, `resourcepacks` and `shaderpacks`, where what the modpack installed stays, and a jar whose mod a switched on jar of the instance carries is left out. Each file is copied next to its place and moved in when complete, and each world is copied under a staging name and takes its own name, or the next free one like `world (1)`, once all of it is in, so a copy that stops leaves no half file and no half world. A world the other launcher's game has open is refused before anything is copied. Answers the instance the note names to replace, only once everything is copied: a copy that fails or is cancelled names none, so the instance the player had stays.
+    pub(crate) async fn carry_pending(
+        self,
+        progress: &Progress,
+    ) -> Result<Option<InstanceId>, InstallError> {
         let installer = self.installer;
         let instance = installer.instance.folder();
         let noted = instance.join(CARRY_FILE);
         let Some(carry) = marker::read::<Carry>(&noted).await? else {
-            return Ok(());
+            return Ok(None);
         };
         match fs::remove_file(&noted).await {
             Ok(()) => {}
@@ -183,7 +190,7 @@ impl<'a> Carrying<'a> {
             copies.len(),
             carry.from.display()
         );
-        Ok(())
+        Ok(carry.replaces)
     }
 
     async fn without_carried_mods(self, copies: Vec<Copy>) -> Result<Vec<Copy>, InstallError> {

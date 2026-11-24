@@ -61,4 +61,5 @@ export type InstallFailureKind =
   | "history"
   | "world-open"
   | "import-source-gone"
-  | "import-waiting";
+  | "import-waiting"
+  | "replaced-stays";

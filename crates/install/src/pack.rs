@@ -18,7 +18,7 @@ use crate::{
     error::InstallError,
     hash::Sha1,
     inspect,
-    instance::INSTANCE_FILE,
+    instance::{InstanceId, INSTANCE_FILE},
     layout::safe_relative,
     loader::{GameVersion, Loader},
     marker::{self, InstalledFile, Versioned},
@@ -113,6 +113,10 @@ pub struct Replaced {
 #[serde(rename_all = "camelCase")]
 pub struct InstallOutcome {
     pub replaced: Vec<Replaced>,
+    /// The instance this one takes the place of, when the files of an import that was to replace it were just copied in: the caller removes it. Not told to the window.
+    #[serde(skip)]
+    #[cfg_attr(feature = "bindings", ts(skip))]
+    pub replaces_instance: Option<InstanceId>,
 }
 
 /// The manifest of a pack zip in CurseForge's export format, as far as the install reads it.
