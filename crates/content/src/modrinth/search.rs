@@ -1,14 +1,14 @@
 use std::{collections::HashMap, time::SystemTime};
 
 use launcher_api::{
-    ContentAge, ContentEnvironment, ContentKind, ContentQuery, ContentSearch, Project, ProjectHit,
+    ContentAge, ContentEnvironment, ContentQuery, ContentSearch, Project, ProjectHit,
     ProjectSource, CONTENT_CATEGORIES_MAX,
 };
 use launcher_core::time::seconds_at;
 use serde::Deserialize;
 
 use super::{json_list, project_of, Modrinth, ProjectParts};
-use crate::{error::ContentError, shared::pagination};
+use crate::{error::ContentError, offered::FiltersOffered, shared::pagination};
 
 #[derive(Deserialize)]
 struct SearchAnswer {
@@ -74,7 +74,7 @@ impl Modrinth {
         for category in query.filters.categories.iter().take(CONTENT_CATEGORIES_MAX) {
             facets.push(vec![format!("categories:{category}")]);
         }
-        if query.kind == ContentKind::Mod {
+        if FiltersOffered::of(&ProjectSource::Modrinth, &query.kind).environment {
             if let Some(environment) = query.filters.environment {
                 facets.extend(environment_facets(environment));
             }

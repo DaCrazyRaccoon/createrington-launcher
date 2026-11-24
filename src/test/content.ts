@@ -3,6 +3,7 @@ import type {
   ContentHit,
   ContentHits,
   ContentPlan,
+  FiltersOffered,
 } from "@/lib/contents";
 
 export const SERVED_FILE: ContentFile = {
@@ -63,6 +64,17 @@ export const JEI_PLAN: ContentPlan = {
   replaces: null,
   dependencies: [],
   elsewhere: null,
+};
+
+export const FILTERS_OFFERED: FiltersOffered = {
+  environment: true,
+  updatedWithin: true,
+  license: true,
+  openSource: true,
+  loader: false,
+  minecraftVersion: false,
+  mostCategories: 10,
+  mostResults: null,
 };
 
 export const JEI_FOUND: ContentHits = {

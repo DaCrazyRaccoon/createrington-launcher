@@ -19,6 +19,7 @@ use self::{
 use crate::{
     error::ContentError,
     key::KeyError,
+    offered::CURSEFORGE_MOST_RESULTS,
     requests::{if_found, Requests, Rules},
     shared::{
         curseforge::{
@@ -41,7 +42,7 @@ const MINECRAFT: u32 = 432;
 const KEY_HEADER: &str = "x-api-key";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const UNREACHABLE_HOLD: Duration = Duration::from_secs(30);
-const MOST_RESULTS: u64 = 10_000;
+const MOST_RESULTS: u64 = CURSEFORGE_MOST_RESULTS as u64;
 const BATCH: usize = 100;
 
 /// CurseForge, asked directly with the player's own key. Answers in the same shape as through the app, with the same rules: only mods, resource packs, shaders and modpacks of Minecraft, a file the author blocks is manual, and a project is remembered for an hour.

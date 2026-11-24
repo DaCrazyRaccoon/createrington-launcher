@@ -13,6 +13,7 @@ export type { ContentSort } from "../generated/ContentSort";
 export type { ContentTarget } from "../generated/ContentTarget";
 export type { ContentUpdateRow } from "../generated/ContentUpdateRow";
 export type { ContentVersions } from "../generated/ContentVersions";
+export type { FiltersOffered } from "../generated/FiltersOffered";
 export type { InstalledProject } from "../generated/InstalledProject";
 export type { PackFolder } from "../generated/PackFolder";
 export type { PlannedDependency } from "../generated/PlannedDependency";

@@ -3,18 +3,21 @@ import {
   activeFilters,
   filtersFor,
   getContentCategories,
+  getFiltersOffered,
   NO_NARROWING,
   type ContentCategory,
   type ContentKind,
   type ContentSite,
   type ContentSort,
   type ContentTarget,
+  type FiltersOffered,
   type Narrowing,
   type SearchSource,
 } from "@/lib/contents";
 import { failureText } from "@/lib/failure";
 import { useLastShown } from "@/hooks/use-last-shown";
 import { useLatest } from "@/hooks/use-latest";
+import { useLoaded } from "@/hooks/use-loaded";
 import { useSearchQuery } from "@/hooks/use-search-query";
 
 export interface SiteSearch<Hits> {
@@ -29,6 +32,7 @@ export interface SiteSearch<Hits> {
   sort: ContentSort | null;
   categoryList: ContentCategory[] | null;
   categoriesFailed: boolean;
+  offered: FiltersOffered | null;
   narrowing: Narrowing;
   filterCount: number;
   setKind: (kind: ContentKind) => void;
@@ -51,6 +55,7 @@ export interface Narrowable extends Pick<
   | "sort"
   | "categoryList"
   | "categoriesFailed"
+  | "offered"
   | "narrowing"
   | "filterCount"
   | "setSort"
@@ -102,12 +107,12 @@ export function useSiteSearch<Hits extends { sort: ContentSort }>(
   const [categoryLists, setCategoryLists] = useState(NONE_LISTED);
   const [categoriesFailed, setCategoriesFailed] = useState<string | null>(null);
   const asked = useLatest(source);
-  const filters = useMemo(
-    () => filtersFor(narrowing, sort, site, kind),
-    [narrowing, sort, site, kind],
-  );
+  const filters = useMemo(() => filtersFor(narrowing, sort), [narrowing, sort]);
   const key = [site, kind, query, page, JSON.stringify(filters)].join("\n");
   const listKey = `${site}\n${kind}`;
+  const offered = useLoaded(() => getFiltersOffered(site, kind), {
+    key: listKey,
+  });
   const latestKey = useLatest(key);
   const searching = !paused && site !== blockedSite;
   const results = answered.get(key) ?? shown?.hits ?? null;
@@ -204,12 +209,7 @@ export function useSiteSearch<Hits extends { sort: ContentSort }>(
 
   const countWith = useCallback(
     (next: Narrowing) =>
-      asked.current.count(
-        site,
-        kind,
-        query,
-        filtersFor(next, sort, site, kind),
-      ),
+      asked.current.count(site, kind, query, filtersFor(next, sort)),
     [asked, site, kind, query, sort],
   );
 
@@ -252,6 +252,7 @@ export function useSiteSearch<Hits extends { sort: ContentSort }>(
     sort: sort ?? sortUsed,
     categoryList: categoryLists.get(listKey) ?? null,
     categoriesFailed: categoriesFailed === listKey,
+    offered: offered.value,
     narrowing,
     filterCount: activeFilters(filters),
     setKind,

@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import { NO_NARROWING, type ContentCategory } from "@/lib/contents";
 import type { PackHits } from "@/lib/modpacks";
 import type { Args } from "@/test/backend";
+import { FILTERS_OFFERED } from "@/test/content";
 import { renderHookWith } from "@/test/render";
 import { useAddInstance, type PackSite } from "./use-add-instance";
 
@@ -28,6 +29,7 @@ function start(firstSite: PackSite) {
     pack_search: NO_HITS,
     minecraft_versions: ["1.21.1"],
     content_categories: ({ source }: Args) => CATEGORIES[String(source)],
+    content_filters: FILTERS_OFFERED,
   });
 }
 

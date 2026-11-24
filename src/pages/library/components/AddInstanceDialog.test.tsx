@@ -6,6 +6,7 @@ import type { PackHits } from "@/lib/modpacks";
 import type { FeaturedPack } from "@/lib/packs";
 import { DEFAULT_CONTENT } from "@/lib/settings";
 import { deferred, fails, type Args, type Commands } from "@/test/backend";
+import { FILTERS_OFFERED } from "@/test/content";
 import { renderWith } from "@/test/render";
 import { AddInstanceDialog } from "./AddInstanceDialog";
 
@@ -32,6 +33,7 @@ const NO_HITS: PackHits = {
 const SEARCH: Commands = {
   pack_search: NO_HITS,
   content_categories: [],
+  content_filters: FILTERS_OFFERED,
   minecraft_versions: ["1.21.1", "1.20.1"],
 };
 

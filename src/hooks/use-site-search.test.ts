@@ -7,6 +7,7 @@ import {
   type ContentSite,
 } from "@/lib/contents";
 import { deferred, fails, type Args, type Commands } from "@/test/backend";
+import { FILTERS_OFFERED } from "@/test/content";
 import { renderHookWith } from "@/test/render";
 import { useSiteSearch } from "./use-site-search";
 
@@ -54,7 +55,12 @@ function start(
         blockedSite,
         paused,
       }),
-    { content_search: pageOf, content_categories: [], ...commands },
+    {
+      content_search: pageOf,
+      content_categories: [],
+      content_filters: FILTERS_OFFERED,
+      ...commands,
+    },
   );
 }
 

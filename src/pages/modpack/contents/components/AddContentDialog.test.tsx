@@ -4,7 +4,13 @@ import { InstanceContext, type InstanceState } from "@/hooks/use-instance";
 import type { PlannedDependency } from "@/lib/contents";
 import { DEFAULT_CONTENT } from "@/lib/settings";
 import { deferred, type Commands } from "@/test/backend";
-import { BLOCKED_FILE, JEI_FOUND, JEI_PLAN, SERVED_FILE } from "@/test/content";
+import {
+  BLOCKED_FILE,
+  FILTERS_OFFERED,
+  JEI_FOUND,
+  JEI_PLAN,
+  SERVED_FILE,
+} from "@/test/content";
 import { renderWith } from "@/test/render";
 import { AddContentDialog } from "./AddContentDialog";
 
@@ -43,7 +49,12 @@ function renderDialog(commands: Commands, contentLocked = false) {
         onOpenSettings={() => undefined}
       />
     </InstanceContext.Provider>,
-    { content_search: JEI_FOUND, content_categories: [], ...commands },
+    {
+      content_search: JEI_FOUND,
+      content_categories: [],
+      content_filters: FILTERS_OFFERED,
+      ...commands,
+    },
   );
   return { ...rendered, joinContent, reload };
 }

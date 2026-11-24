@@ -11,6 +11,7 @@ import {
   NO_NARROWING,
   pathKey,
   replacedFileOf,
+  resultCount,
   searchQueryOf,
   siteOf,
   twinKeys,
@@ -136,18 +137,20 @@ describe("filtersFor", () => {
     minecraftVersion: "1.21.1",
   };
 
-  test("sends the loader and the Minecraft version for modpacks only", () => {
-    const packs = filtersFor(narrowing, null, "modrinth", "modpack");
-    expect(packs.loader).toBe("fabric");
-    expect(packs.minecraftVersion).toBe("1.21.1");
-    expect(packs.environment).toBeNull();
-    expect(activeFilters(packs)).toBe(3);
+  test("sends what the player picked with the sort, and counts the picks", () => {
+    const sent = filtersFor(narrowing, "newest");
+    expect(sent).toEqual({ ...narrowing, sort: "newest" });
+    expect(sent.categories).not.toBe(narrowing.categories);
+    expect(activeFilters(sent)).toBe(4);
+    expect(activeFilters(filtersFor(NO_NARROWING, null))).toBe(0);
+  });
+});
 
-    const mods = filtersFor(narrowing, "newest", "modrinth", "mod");
-    expect(mods.loader).toBeNull();
-    expect(mods.minecraftVersion).toBeNull();
-    expect(mods.environment).toBe("client");
-    expect(activeFilters(mods)).toBe(2);
+describe("resultCount", () => {
+  test("a count that reaches where the site stops counting means that many or more", () => {
+    expect(resultCount(9_999, 10_000)).toBe("9,999");
+    expect(resultCount(10_000, 10_000)).toBe("10,000+");
+    expect(resultCount(48_211, null)).toBe("48,211");
   });
 });
 

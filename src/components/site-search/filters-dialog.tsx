@@ -14,7 +14,6 @@ import { useResultCount } from "@/hooks/use-result-count";
 import { LOADER_KINDS, LOADER_NAMES } from "@/lib/loaders";
 import {
   activeFilters,
-  CATEGORIES_MAX,
   categoryGroups,
   filtersFor,
   kindsLabel,
@@ -68,10 +67,12 @@ const PACK_LOADERS: { id: string; label: string }[] = [
 function Categories({
   search,
   draft,
+  most,
   onToggle,
 }: {
   search: Narrowable;
   draft: Narrowing;
+  most: number;
   onToggle: (id: string) => void;
 }) {
   if (search.categoriesFailed || !search.categoryList) {
@@ -83,7 +84,7 @@ function Categories({
       </p>
     );
   }
-  const full = draft.categories.length >= CATEGORIES_MAX;
+  const full = draft.categories.length >= most;
   return (
     <div className="columns-3 gap-x-4">
       {categoryGroups(search.categoryList).map((group) => (
@@ -132,11 +133,17 @@ export function FiltersDialog({
     if (open) setDraft(search.narrowing);
   }
   const count = useResultCount(open, draft, search.countWith);
-  const modrinth = search.site === "modrinth";
-  const modpacks = search.kind === "modpack";
-  const drafted = activeFilters(
-    filtersFor(draft, null, search.site, search.kind),
-  );
+  const offered = search.offered;
+  const most = offered?.mostCategories ?? 0;
+  const byPack =
+    offered !== null && (offered.loader || offered.minecraftVersion);
+  const byProject =
+    offered !== null &&
+    (offered.environment ||
+      offered.updatedWithin ||
+      offered.license ||
+      offered.openSource);
+  const drafted = activeFilters(filtersFor(draft, null));
   const target = search.target ? ` for ${targetLabel(search.target)}` : "";
   const versions = [
     { id: ANY, label: "Any" },
@@ -149,7 +156,7 @@ export function FiltersDialog({
       ...now,
       categories: now.categories.includes(id)
         ? now.categories.filter((picked) => picked !== id)
-        : now.categories.length < CATEGORIES_MAX
+        : now.categories.length < most
           ? [...now.categories, id]
           : now.categories,
     }));
@@ -173,29 +180,33 @@ export function FiltersDialog({
           </DialogDescription>
         </DialogTop>
         <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 pt-4 pb-5">
-          {modpacks && (
+          {byPack && (
             <div className="grid grid-cols-2 gap-x-6 gap-y-4">
-              <Choice
-                label="Loader"
-                value={draft.loader ?? ANY}
-                options={PACK_LOADERS}
-                onChange={(next) =>
-                  edit({ loader: next === ANY ? null : next })
-                }
-              />
-              <Choice
-                label="Minecraft version"
-                value={draft.minecraftVersion ?? ANY}
-                options={versions}
-                onChange={(next) =>
-                  edit({ minecraftVersion: next === ANY ? null : next })
-                }
-              />
+              {offered.loader && (
+                <Choice
+                  label="Loader"
+                  value={draft.loader ?? ANY}
+                  options={PACK_LOADERS}
+                  onChange={(next) =>
+                    edit({ loader: next === ANY ? null : next })
+                  }
+                />
+              )}
+              {offered.minecraftVersion && (
+                <Choice
+                  label="Minecraft version"
+                  value={draft.minecraftVersion ?? ANY}
+                  options={versions}
+                  onChange={(next) =>
+                    edit({ minecraftVersion: next === ANY ? null : next })
+                  }
+                />
+              )}
             </div>
           )}
-          {modrinth && (
+          {byProject && (
             <div className="grid grid-cols-2 gap-x-6 gap-y-4">
-              {search.kind === "mod" && (
+              {offered.environment && (
                 <Choice
                   label="Environment"
                   value={draft.environment ?? ANY}
@@ -205,39 +216,50 @@ export function FiltersDialog({
                   }
                 />
               )}
-              <Choice
-                label="Updated within"
-                value={draft.updatedWithin ?? ANY}
-                options={AGES}
-                onChange={(next) =>
-                  edit({ updatedWithin: next === ANY ? null : next })
-                }
-              />
-              <Choice
-                label="License"
-                value={draft.license ?? ANY}
-                options={LICENSES}
-                onChange={(next) =>
-                  edit({ license: next === ANY ? null : next })
-                }
-              />
-              <label className="flex h-8 cursor-pointer items-center gap-2.5 self-end text-[13px]">
-                <Switch
-                  checked={draft.openSource}
-                  onCheckedChange={(on) => edit({ openSource: on })}
+              {offered.updatedWithin && (
+                <Choice
+                  label="Updated within"
+                  value={draft.updatedWithin ?? ANY}
+                  options={AGES}
+                  onChange={(next) =>
+                    edit({ updatedWithin: next === ANY ? null : next })
+                  }
                 />
-                Open source only
-              </label>
+              )}
+              {offered.license && (
+                <Choice
+                  label="License"
+                  value={draft.license ?? ANY}
+                  options={LICENSES}
+                  onChange={(next) =>
+                    edit({ license: next === ANY ? null : next })
+                  }
+                />
+              )}
+              {offered.openSource && (
+                <label className="flex h-8 cursor-pointer items-center gap-2.5 self-end text-[13px]">
+                  <Switch
+                    checked={draft.openSource}
+                    onCheckedChange={(on) => edit({ openSource: on })}
+                  />
+                  Open source only
+                </label>
+              )}
             </div>
           )}
           <div className="flex flex-col gap-2">
             <div className="flex items-baseline justify-between">
               <span className="text-[13px] font-medium">Categories</span>
               <span className="text-muted-foreground text-xs tabular-nums">
-                {draft.categories.length} of {CATEGORIES_MAX} picked
+                {draft.categories.length} of {most} picked
               </span>
             </div>
-            <Categories search={search} draft={draft} onToggle={toggle} />
+            <Categories
+              search={search}
+              draft={draft}
+              most={most}
+              onToggle={toggle}
+            />
           </div>
         </div>
         <DialogBottom>
@@ -268,7 +290,9 @@ export function FiltersDialog({
               <>
                 Apply
                 {count.total !== null && (
-                  <span>({resultCount(count.total, search.site)})</span>
+                  <span>
+                    ({resultCount(count.total, offered?.mostResults ?? null)})
+                  </span>
                 )}
               </>
             )}

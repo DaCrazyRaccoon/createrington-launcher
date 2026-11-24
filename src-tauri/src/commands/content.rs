@@ -3,7 +3,7 @@ use std::sync::Arc;
 use launcher_api::{ContentCategory, ContentFilters, ContentKind, PackFolder, ProjectSource};
 use launcher_auth::Auth;
 use launcher_content::{
-    Categories, Changelogs, Curseforge, CurseforgeKey, Modrinth, ProjectDetails,
+    Categories, Changelogs, Curseforge, CurseforgeKey, FiltersOffered, Modrinth, ProjectDetails,
 };
 use launcher_game::{Game, Settings};
 use launcher_install::{
@@ -153,6 +153,11 @@ pub(crate) async fn content_categories(
         .await
         .map_err(InstallError::from)?;
     Ok(found)
+}
+
+#[tauri::command]
+pub(crate) fn content_filters(source: ProjectSource, kind: ContentKind) -> FiltersOffered {
+    FiltersOffered::of(&source, &kind)
 }
 
 #[tauri::command]

@@ -6,6 +6,7 @@ import type { ContentHits } from "../generated/ContentHits";
 import type { ContentKind } from "../generated/ContentKind";
 import type { ContentSite } from "../generated/ContentSite";
 import type { ContentSort } from "../generated/ContentSort";
+import type { FiltersOffered } from "../generated/FiltersOffered";
 import { invokeFor } from "../instances";
 import { invoke } from "../invoke";
 
@@ -28,10 +29,6 @@ export const NO_NARROWING: Narrowing = {
   loader: null,
   minecraftVersion: null,
 };
-
-export const CURSEFORGE_MOST_RESULTS = 10_000;
-
-export const CATEGORIES_MAX = 10;
 
 export const SHORTEST_SEARCH = 2;
 
@@ -100,21 +97,8 @@ export function searchOfInstance(instance: string): SearchSource<ContentHits> {
 export function filtersFor(
   narrowing: Narrowing,
   sort: ContentSort | null,
-  site: ContentSite,
-  kind: ContentKind,
 ): ContentFilters {
-  const modrinth = site === "modrinth";
-  const modpack = kind === "modpack";
-  return {
-    categories: [...narrowing.categories],
-    sort,
-    environment: modrinth && kind === "mod" ? narrowing.environment : null,
-    updatedWithin: modrinth ? narrowing.updatedWithin : null,
-    license: modrinth ? narrowing.license : null,
-    openSource: modrinth && narrowing.openSource,
-    loader: modpack ? narrowing.loader : null,
-    minecraftVersion: modpack ? narrowing.minecraftVersion : null,
-  };
+  return { ...narrowing, categories: [...narrowing.categories], sort };
 }
 
 export function activeFilters(filters: ContentFilters): number {
@@ -141,11 +125,16 @@ export function categoryGroups(
   return groups;
 }
 
-export function resultCount(total: number, site: ContentSite): string {
+export function resultCount(total: number, most: number | null): string {
   const shown = total.toLocaleString("en-US");
-  return site === "curseforge" && total >= CURSEFORGE_MOST_RESULTS
-    ? `${shown}+`
-    : shown;
+  return most !== null && total >= most ? `${shown}+` : shown;
+}
+
+export function getFiltersOffered(
+  source: ContentSite,
+  kind: ContentKind,
+): Promise<FiltersOffered> {
+  return invoke<FiltersOffered>("content_filters", { source, kind });
 }
 
 export function getContentCategories(
