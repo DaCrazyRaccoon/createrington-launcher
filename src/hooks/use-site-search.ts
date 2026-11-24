@@ -119,7 +119,8 @@ export function useSiteSearch<Hits extends { sort: ContentSort }>(
     : null;
   const latestKey = useLatest(key);
   const searching = !paused && site !== blockedSite;
-  const results = answered.get(key) ?? shown?.hits ?? null;
+  const answer = answered.get(key);
+  const results = answer ?? shown?.hits ?? null;
 
   useEffect(() => {
     const known = answered.has(key);
@@ -252,7 +253,7 @@ export function useSiteSearch<Hits extends { sort: ContentSort }>(
     resultsKey: answered.has(key) ? key : (shown?.key ?? null),
     loading: searching && !answered.has(key) && failure?.key !== key,
     failure: failure?.key === key ? failure.message : null,
-    sort: sort ?? results?.sort ?? unpicked,
+    sort: sort ?? answer?.sort ?? unpicked,
     categoryList: categoryLists.get(listKey) ?? null,
     categoriesFailed: categoriesFailed === listKey,
     offered: offered.value,
