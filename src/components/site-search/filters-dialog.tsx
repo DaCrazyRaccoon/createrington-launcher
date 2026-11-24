@@ -10,7 +10,7 @@ import {
   Spinner,
 } from "@createrington/ui";
 import type { Narrowable } from "@/hooks/use-site-search";
-import { useResultCount } from "@/hooks/use-result-count";
+import { useResultCount } from "@/components/site-search/use-result-count";
 import { LOADER_KINDS, LOADER_NAMES } from "@/lib/loaders";
 import {
   activeFilters,

@@ -3,7 +3,7 @@ import type { MainAction } from "@/hooks/use-main-action";
 import type { Page } from "@/hooks/use-navigation";
 import { useSaves } from "@/pages/modpack/saves/hooks/use-saves";
 import { useSchematics } from "@/pages/modpack/schematics/hooks/use-schematics";
-import { useSchematicsShown } from "@/pages/modpack/schematics/hooks/use-schematics-shown";
+import { useSchematicsShown } from "@/screens/hooks/use-schematics-shown";
 import { useScreenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import { useServers } from "@/pages/servers/hooks/use-servers";
 

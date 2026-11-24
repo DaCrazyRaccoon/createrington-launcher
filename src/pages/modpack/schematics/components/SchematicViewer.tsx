@@ -17,7 +17,7 @@ import { showFailure, showSaved } from "@/lib/toasts";
 import type { CanvasKeys } from "@/lib/viewerKeys";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { IconButton } from "@/components/ui/icon-button";
-import { ViewerShell } from "@/components/viewer-shell";
+import { ViewerShell } from "@/components/viewer-shell/viewer-shell";
 import { MaterialsList } from "@/pages/modpack/schematics/components/MaterialsList";
 import { SaveSchematicDialog } from "@/pages/modpack/schematics/components/SaveSchematicDialog";
 import { SchematicCanvas } from "@/pages/modpack/schematics/components/SchematicCanvas";

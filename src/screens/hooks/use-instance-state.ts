@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
-import { useCurseforgeAccess } from "@/hooks/use-curseforge-access";
+import { useCurseforgeAccess } from "@/screens/hooks/use-curseforge-access";
 import { useDownloads } from "@/hooks/use-downloads";
 import type { InstanceState } from "@/hooks/use-instance";
 import type { MainAction } from "@/hooks/use-main-action";

@@ -21,7 +21,7 @@ import type { Solids } from "@/lib/schematic/walking";
 import { blockName, type SchematicView } from "@/lib/schematics";
 import { loadChunk, logError } from "@/lib/uiLog";
 import type { CanvasKeys, ViewerAction } from "@/lib/viewerKeys";
-import { useThemeLook } from "@/hooks/use-theme-look";
+import { useThemeLook } from "@/pages/modpack/schematics/hooks/use-theme-look";
 import { PlaybackBar } from "@/pages/modpack/schematics/components/PlaybackBar";
 import { ViewerActions } from "@/pages/modpack/schematics/components/ViewerActions";
 import {

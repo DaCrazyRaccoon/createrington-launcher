@@ -13,7 +13,7 @@ import type { ScreenshotRow } from "@/lib/screenshots";
 import { CloseButton } from "@/components/ui/close-button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { IconButton } from "@/components/ui/icon-button";
-import { ViewerShell } from "@/components/viewer-shell";
+import { ViewerShell } from "@/components/viewer-shell/viewer-shell";
 
 interface ScreenshotViewerProps {
   screenshot: ScreenshotRow;

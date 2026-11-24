@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { cn } from "@createrington/ui";
 import { ArrowLeft, ArrowRight, Copy, Minus, Square, X } from "lucide-react";
-import icon from "../../src-tauri/icons/icon.png";
+import icon from "../../../src-tauri/icons/icon.png";
 import type { Navigation } from "@/hooks/use-navigation";
-import { useSystemFrame } from "@/hooks/use-system-frame";
-import { useWindowMaximized } from "@/hooks/use-window-maximized";
+import { useSystemFrame } from "@/components/title-bar/use-system-frame";
+import { useWindowMaximized } from "@/components/title-bar/use-window-maximized";
 import {
   closeWindow,
   minimizeWindow,

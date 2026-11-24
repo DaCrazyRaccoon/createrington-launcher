@@ -21,7 +21,7 @@ const RAW_COLOURS_ALLOWED = [
   },
   {
     match: "red-600|-white$",
-    in: "src/components/title-bar.tsx",
+    in: "src/components/title-bar/title-bar.tsx",
     why: "the window close button turns red like the OS's",
   },
 ];
@@ -180,7 +180,10 @@ export default defineConfig([
   {
     // The two homes of TanStack Virtual. The rule only says the React Compiler
     // would skip them, and the launcher does not run the compiler.
-    files: ["src/hooks/use-virtual-rows.ts", "src/components/ui/tile-grid.tsx"],
+    files: [
+      "src/components/ui/use-virtual-rows.ts",
+      "src/components/ui/tile-grid.tsx",
+    ],
     rules: {
       "react-hooks/incompatible-library": "off",
     },

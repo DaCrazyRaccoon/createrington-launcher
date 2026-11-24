@@ -11,7 +11,7 @@ import type { OpenIntent } from "@/lib/mainAction";
 import { showFailure } from "@/lib/toasts";
 import { Downloads } from "@/screens/components/Downloads";
 import { ReleaseNotesDialog } from "@/screens/components/ReleaseNotesDialog";
-import { TitleBar } from "@/components/title-bar";
+import { TitleBar } from "@/components/title-bar/title-bar";
 import { AddAccountDialog } from "@/screens/components/AddAccountDialog";
 import { MainPage } from "@/screens/components/MainPage";
 import { MainSettings } from "@/screens/components/MainSettings";
