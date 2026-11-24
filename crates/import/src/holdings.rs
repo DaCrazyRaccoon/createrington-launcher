@@ -270,14 +270,14 @@ fn holds_a_file(path: &Path) -> bool {
 }
 
 fn curseforge_added(found: &Found, folder: &Path) -> Option<Vec<String>> {
-    match found.launcher == Launcher::Curseforge && found.has_pack() {
+    match found.launcher == Launcher::Curseforge && found.pack.is_some() {
         true => curseforge::added_mods(folder),
         false => None,
     }
 }
 
 fn added_mods(found: &Found, folder: &Path) -> (Option<u32>, u32) {
-    let jars: Vec<String> = match (curseforge_added(found, folder), found.has_pack()) {
+    let jars: Vec<String> = match (curseforge_added(found, folder), found.pack.is_some()) {
         (Some(jars), _) => jars,
         (None, true) => return (None, 0),
         (None, false) => files_in(&folder.join(MODS)).collect(),
@@ -359,13 +359,11 @@ mod tests {
                 name: None,
                 version: None,
             }),
-            createrington: None,
             installs: false,
             last_played: None,
             worlds: 0,
             memory_mb: Some(8192),
             icon_url: None,
-            manifest_name: None,
         }
     }
 
@@ -428,15 +426,6 @@ mod tests {
         assert_eq!(mods.entries, ["mods/iris.jar.disabled", "mods/sodium.jar"]);
         assert_eq!(mods.count, Some(2));
         assert_eq!(mods.off, 1);
-
-        let mut ours = found(&game, Launcher::Curseforge, false);
-        ours.createrington = Some("createrington".into());
-        let held = count_held(&ours).unwrap();
-        let mods = held
-            .iter()
-            .find(|holding| holding.kind == Kind::Mods)
-            .unwrap();
-        assert_eq!(mods.entries, ["mods/iris.jar.disabled", "mods/sodium.jar"]);
 
         let held = count_held(&found(&game, Launcher::Curseforge, false)).unwrap();
         let mods = held

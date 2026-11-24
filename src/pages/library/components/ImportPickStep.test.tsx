@@ -20,7 +20,6 @@ const LINKED: FoundInstance = {
     name: "Cogs & Steam",
     version: "2.1.0",
   },
-  createrington: null,
   installs: true,
   lastPlayed: null,
   worlds: 1,
@@ -29,8 +28,6 @@ const LINKED: FoundInstance = {
 };
 
 const UNLINKED: FoundInstance = { ...LINKED, pack: null, installs: false };
-
-const OURS: FoundInstance = { ...LINKED, createrington: "createrington" };
 
 const WORLDS: ImportHolding = {
   kind: "worlds",
@@ -75,6 +72,11 @@ describe("ImportPickStep", () => {
     expect(
       screen.getByText("Installs the modpack, then copies 4.9 GB"),
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /installs Cogs & Steam 2\.1\.0 from Modrinth as a new instance/,
+      ),
+    ).toBeTruthy();
   });
 
   test("names no modpack for an instance without a linked one", () => {
@@ -88,25 +90,5 @@ describe("ImportPickStep", () => {
     renderStep(UNLINKED, false);
 
     expect(screen.getByText("Nothing to copy")).toBeTruthy();
-  });
-
-  test("only copies into a Createrington instance that is ready to play", () => {
-    renderStep({ ...OURS, installs: false }, true);
-
-    expect(screen.getByText("Copies 4.9 GB")).toBeTruthy();
-    expect(
-      screen.getByText(/What you tick is copied into your Createrington/),
-    ).toBeTruthy();
-  });
-
-  test("says the Createrington modpack is installed first when the scan says so", () => {
-    renderStep(OURS, true);
-
-    expect(
-      screen.getByText("Installs the modpack, then copies 4.9 GB"),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(/The launcher installs it and copies what you tick/),
-    ).toBeTruthy();
   });
 });

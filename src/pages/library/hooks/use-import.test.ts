@@ -20,7 +20,6 @@ const COGS: FoundInstance = {
   minecraftVersion: "1.21.1",
   loader: "neoforge-21.1.222",
   pack: null,
-  createrington: null,
   installs: false,
   lastPlayed: 200,
   worlds: 1,
