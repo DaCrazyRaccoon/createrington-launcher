@@ -5,8 +5,10 @@ import {
   isInTurn,
   onInstanceGone,
   openInstanceFolder,
+  packSlug,
   refreshed,
   stopWaitingRuns,
+  wasDropped,
   type Instance,
 } from "./instances";
 
@@ -277,5 +279,58 @@ describe("onInstanceGone", () => {
     asked[2].refuse({ kind: "unknown-instance", message: "gone" });
     await expect(later).rejects.toBeDefined();
     expect(gone).toEqual(["missing"]);
+  });
+});
+
+describe("wasDropped", () => {
+  test("tells a run that a stop dropped while it waited from one that was cancelled while it ran", async () => {
+    const cancelled = {
+      kind: "cancelled",
+      message: "The install was cancelled.",
+    };
+    const running = invokeInTurn("content_update", "a", undefined, true);
+    const waiting = invokeInTurn("content_install", "a", undefined, true);
+    await settled();
+
+    stopWaitingRuns("a");
+    asked[0].refuse(cancelled);
+    const ran: unknown = await running.catch((error: unknown) => error);
+    const waited: unknown = await waiting.catch((error: unknown) => error);
+    await settled();
+
+    expect(ran).toBe(cancelled);
+    expect(wasDropped(ran)).toBe(false);
+    expect(waited).toEqual(cancelled);
+    expect(wasDropped(waited)).toBe(true);
+    expect(commands()).toEqual(["content_update"]);
+  });
+});
+
+describe("packSlug", () => {
+  const ours: Instance = {
+    id: "a",
+    name: "Createrington",
+    origin: { source: "createrington", slug: "test-server" },
+    createdAt: 0,
+    project: null,
+  };
+
+  test("is the slug of one of our own packs", () => {
+    expect(packSlug(ours)).toBe("test-server");
+  });
+
+  test("is nothing for an instance of another pack or a custom one", () => {
+    expect(
+      packSlug({
+        ...ours,
+        origin: { source: "modrinth", projectId: "1KVo5zza", versionId: "v1" },
+      }),
+    ).toBeNull();
+    expect(
+      packSlug({
+        ...ours,
+        origin: { source: "custom", minecraftVersion: "1.21.1", loader: null },
+      }),
+    ).toBeNull();
   });
 });

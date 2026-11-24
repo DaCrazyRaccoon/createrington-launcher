@@ -1,6 +1,11 @@
 import { describe, expect, test, vi } from "vitest";
 import { askedInvoke } from "@/test/asked";
-import { launcherCrashText, reportNoPage, reportPage } from "./launcher";
+import {
+  channelName,
+  launcherCrashText,
+  reportNoPage,
+  reportPage,
+} from "./launcher";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 
@@ -69,5 +74,13 @@ describe("launcherCrashText", () => {
     expect(launcherCrashText(3)).toBe(
       "The launcher closed unexpectedly 3 times.",
     );
+  });
+});
+
+describe("channelName", () => {
+  test("shows staging as preview and the other channels by their own name", () => {
+    expect(channelName("staging")).toBe("preview");
+    expect(channelName("dev")).toBe("dev");
+    expect(channelName("production")).toBe("production");
   });
 });

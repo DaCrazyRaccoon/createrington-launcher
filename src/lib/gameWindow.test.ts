@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  GAMES_OWN_SIZE,
+  isGamesOwnSize,
   launcherWindowKey,
   parseSize,
   sizeFields,
@@ -66,5 +68,15 @@ describe("sizeHintOf", () => {
   it("says when the size applies: at the start, or after leaving fullscreen", () => {
     expect(sizeHintOf(false)).toBe("Width and height the game opens with");
     expect(sizeHintOf(true)).toBe("Width and height after leaving fullscreen");
+  });
+});
+
+describe("isGamesOwnSize", () => {
+  it("is true only for the size Minecraft opens with by itself", () => {
+    expect(isGamesOwnSize({ width: 854, height: 480 })).toBe(true);
+    expect(isGamesOwnSize({ ...GAMES_OWN_SIZE })).toBe(true);
+    expect(isGamesOwnSize({ width: 854, height: 481 })).toBe(false);
+    expect(isGamesOwnSize({ width: 855, height: 480 })).toBe(false);
+    expect(isGamesOwnSize({ width: 480, height: 854 })).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { ContentSite } from "../contents";
 import {
+  formatOf,
   linkUrl,
   parseRichText,
   pictureUrl,
@@ -751,6 +752,14 @@ const PICTURE_PREFIXES = [
   "https://cdn.modrinth.com/",
   "https://media.forgecdn.net/",
 ];
+
+describe("formatOf", () => {
+  test("CurseForge writes HTML, Modrinth and every other source Markdown", () => {
+    expect(formatOf("curseforge")).toBe("html");
+    expect(formatOf("modrinth")).toBe("markdown");
+    expect(formatOf("hangar")).toBe("markdown");
+  });
+});
 
 describe("linkUrl", () => {
   test.each(LINKS)("%j on %s gives %j", (raw, site, expected) => {

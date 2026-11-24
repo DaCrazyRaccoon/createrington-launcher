@@ -1,6 +1,15 @@
-import { describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { Instance } from "./instances";
-import { featuredOf, gameOf, type PackOffer } from "./packs";
+import { invoke } from "./invoke";
+import {
+  featuredOf,
+  gameOf,
+  getPackInstance,
+  type FeaturedPack,
+  type PackOffer,
+} from "./packs";
+
+vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 
 function instance(id: string, slug: string): Instance {
   return {
@@ -102,5 +111,50 @@ describe("featuredOf", () => {
     const featured = featuredOf([offer("test-server", null)], []);
 
     expect(featured[0].instance).toBeNull();
+  });
+});
+
+describe("getPackInstance", () => {
+  const FEATURED: FeaturedPack = {
+    slug: "createrington",
+    name: "Createrington",
+    summary: "Rails and sails",
+    iconUrl: null,
+    project: {
+      name: "Createrington Rails 'n Sails",
+      summary: "Rails and sails",
+      iconUrl: "https://media.forgecdn.net/avatars/pack.png",
+      url: "https://www.curseforge.com/minecraft/modpacks/createrington",
+    },
+    game: null,
+    instance: null,
+  };
+
+  beforeEach(() => {
+    vi.mocked(invoke)
+      .mockReset()
+      .mockResolvedValue(instance("a", "createrington"));
+  });
+
+  test("asks for the instance of a pack by its slug, with the name and the project it was shown with", async () => {
+    await expect(getPackInstance(FEATURED)).resolves.toEqual(
+      instance("a", "createrington"),
+    );
+
+    expect(invoke).toHaveBeenCalledWith("instance_of_pack", {
+      slug: "createrington",
+      name: "Createrington",
+      project: FEATURED.project,
+    });
+  });
+
+  test("sends no project for a pack whose release names none", async () => {
+    await getPackInstance({ ...FEATURED, project: null });
+
+    expect(invoke).toHaveBeenCalledWith("instance_of_pack", {
+      slug: "createrington",
+      name: "Createrington",
+      project: null,
+    });
   });
 });

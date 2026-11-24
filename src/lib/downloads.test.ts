@@ -5,8 +5,10 @@ import {
   activeDownloads,
   detailOf,
   downloadKindLabel,
+  downloadKindOf,
   downloadsLabel,
   finishedLabel,
+  onPendingDownloads,
   pendingDownloadsNow,
   reasonOf,
   reportedInstance,
@@ -307,5 +309,48 @@ describe("reportedInstance", () => {
     expect(reportedInstance("a", "b", true, [])).toBeNull();
     expect(reportedInstance("a", "b", true, [run("a", 0)])).toBeNull();
     expect(reportedInstance("a", "b", true, [run("b", 0)])).toBe("b");
+  });
+});
+
+describe("downloadKindOf", () => {
+  test("keeps the kinds the Downloads list has a name for", () => {
+    expect(downloadKindOf("modpack")).toBe("modpack");
+    expect(downloadKindOf("mod")).toBe("mod");
+    expect(downloadKindOf("resourcepack")).toBe("resourcepack");
+    expect(downloadKindOf("shader")).toBe("shader");
+  });
+
+  test("files every other kind of content under other", () => {
+    expect(downloadKindOf("datapack")).toBe("other");
+    expect(downloadKindOf("")).toBe("other");
+    expect(downloadKindLabel(downloadKindOf("datapack"))).toBe("Other");
+  });
+});
+
+describe("onPendingDownloads", () => {
+  test("tells its listeners each time the waiting downloads change, until it lets go", async () => {
+    const seen: [string, boolean][][] = [];
+    const stop = onPendingDownloads(() => seen.push(pendingNames()));
+    const ahead = updateContent("a", "modrinth", "zero");
+    const answer = installContent(
+      "a",
+      "modrinth",
+      "one",
+      [],
+      item("one", "install"),
+    );
+    expect(seen).toEqual([[["one", true]]]);
+
+    await settled();
+    asked[0].answer({ installed: [], skipped: [] });
+    await ahead;
+    await settled();
+    expect(seen).toEqual([[["one", true]], [["one", false]]]);
+
+    stop();
+    asked[1].answer({ installed: [], skipped: [] });
+    await answer;
+    expect(pendingNames()).toEqual([]);
+    expect(seen).toHaveLength(2);
   });
 });
