@@ -4,7 +4,7 @@ use launcher_api::PackOffer;
 use launcher_auth::Auth;
 use launcher_game::{Game, Settings};
 use launcher_import::{
-    Found, Holding, ImportError, ImportFailure, Kind, KindSize, Launcher, Roots, Scan, Started,
+    Found, Holding, ImportError, ImportFailure, Kind, KindSize, Launcher, Own, Roots, Scan, Started,
 };
 use launcher_install::{InstallError, Installers, InstanceId, Instances};
 use tauri::{AppHandle, Manager, State};
@@ -25,10 +25,21 @@ async fn offers(auth: &Auth) -> Vec<PackOffer> {
     })
 }
 
-async fn found(launcher: Launcher, folder: &str, app: &AppHandle) -> Result<Found, ImportError> {
+async fn found(launcher: Launcher, folder: &str) -> Result<Found, ImportError> {
+    launcher_import::find(&roots(launcher)?, launcher, folder, None).await
+}
+
+async fn found_with_existing(
+    launcher: Launcher,
+    folder: &str,
+    app: &AppHandle,
+) -> Result<Found, ImportError> {
     let offers = offers(app.state::<Auth>().inner()).await;
-    let roots = roots(launcher)?;
-    launcher_import::find(&roots, launcher, folder, &offers, &app.state::<Instances>()).await
+    let own = Own {
+        offers: &offers,
+        instances: &app.state::<Instances>(),
+    };
+    launcher_import::find(&roots(launcher)?, launcher, folder, Some(own)).await
 }
 
 #[tauri::command]
@@ -38,16 +49,19 @@ pub(crate) async fn import_scan(
     instances: State<'_, Instances>,
 ) -> Result<Scan, ImportFailure> {
     let offers = offers(&auth).await;
-    Ok(launcher_import::scan(&roots(launcher)?, launcher, &offers, &instances).await?)
+    let own = Own {
+        offers: &offers,
+        instances: &instances,
+    };
+    Ok(launcher_import::scan(&roots(launcher)?, launcher, Some(own)).await?)
 }
 
 #[tauri::command]
 pub(crate) async fn import_holdings(
     launcher: Launcher,
     folder: String,
-    app: AppHandle,
 ) -> Result<Vec<Holding>, ImportFailure> {
-    let found = found(launcher, &folder, &app).await?;
+    let found = found(launcher, &folder).await?;
     Ok(launcher_import::holdings(&found).await?)
 }
 
@@ -55,9 +69,8 @@ pub(crate) async fn import_holdings(
 pub(crate) async fn import_sizes(
     launcher: Launcher,
     folder: String,
-    app: AppHandle,
 ) -> Result<Vec<KindSize>, ImportFailure> {
-    let found = found(launcher, &folder, &app).await?;
+    let found = found(launcher, &folder).await?;
     Ok(launcher_import::sizes(&found).await?)
 }
 
@@ -74,7 +87,7 @@ pub(crate) async fn import_start(
     if game.is_any_running() {
         return Err(InstallError::GameRunning.into());
     }
-    let found = found(launcher, &folder, &app).await?;
+    let found = found_with_existing(launcher, &folder, &app).await?;
     let site = |source| site_of(&app, source);
     let started =
         launcher_import::start(&installers, &found, &kinds, replaces.as_ref(), site).await?;

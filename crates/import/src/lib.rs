@@ -154,12 +154,18 @@ pub struct Scan {
     pub found: Vec<Found>,
 }
 
-/// Every instance of `launcher` under `roots`, each marked with whether importing it installs a modpack and with the instances among `instances` that hold the same modpack, for which `offers` says which project the app's own packs are. An instance whose game folder is gone is left out. Instances that cannot be listed count as none, which is logged. Blocking work runs off the runtime.
+/// What a scan looks the launcher's own instances of a modpack up in: the instances, and the app's offers, which say which project the app's own packs are.
+#[derive(Clone, Copy)]
+pub struct Own<'a> {
+    pub offers: &'a [PackOffer],
+    pub instances: &'a Instances,
+}
+
+/// Every instance of `launcher` under `roots`, each marked with whether importing it installs a modpack and, when `own` is given, with the launcher's instances that hold the same modpack. Without `own` nothing is asked of the app or of the launcher's instances and `existing` stays empty: for a caller that only reads what an instance holds. An instance whose game folder is gone is left out. Instances that cannot be listed count as none, which is logged. Blocking work runs off the runtime.
 pub async fn scan(
     roots: &Roots,
     launcher: Launcher,
-    offers: &[PackOffer],
-    instances: &Instances,
+    own: Option<Own<'_>>,
 ) -> Result<Scan, ImportError> {
     let roots = roots.clone();
     let scanned = reading(launcher, move || match launcher {
@@ -168,16 +174,17 @@ pub async fn scan(
         Launcher::Prism => prism::scan(&roots.data),
     });
     let (installed, mut found) = scanned.await?;
-    let own = match found.iter().any(|found| found.pack.is_some()) {
-        true => instances.list().await.unwrap_or_else(|error| {
-            log::warn!("the instances are not known, an import asks about none of them: {error}");
-            Vec::new()
-        }),
-        false => Vec::new(),
-    };
     for instance in &mut found {
         instance.installs = instance.pack.is_some();
-        instance.existing = existing_of(instance.pack.as_ref(), &own, offers);
+    }
+    if let Some(own) = own.filter(|_| found.iter().any(|found| found.pack.is_some())) {
+        let listed = own.instances.list().await.unwrap_or_else(|error| {
+            log::warn!("the instances are not known, an import asks about none of them: {error}");
+            Vec::new()
+        });
+        for instance in &mut found {
+            instance.existing = existing_of(instance.pack.as_ref(), &listed, own.offers);
+        }
     }
     found.sort_by(|a, b| {
         b.last_played
@@ -191,15 +198,14 @@ pub async fn scan(
     })
 }
 
-/// The instance of `launcher` whose game folder is `folder`, as a scan finds it now. `Gone` when there is none.
+/// The instance of `launcher` whose game folder is `folder`, as a scan with `own` finds it now. `Gone` when there is none.
 pub async fn find(
     roots: &Roots,
     launcher: Launcher,
     folder: &str,
-    offers: &[PackOffer],
-    instances: &Instances,
+    own: Option<Own<'_>>,
 ) -> Result<Found, ImportError> {
-    scan(roots, launcher, offers, instances)
+    scan(roots, launcher, own)
         .await?
         .found
         .into_iter()
@@ -427,10 +433,9 @@ mod tests {
             data: home.to_path_buf(),
         };
 
-        let (_, own) = testing::launcher_in(&home.join("launcher"));
         let launcher = Launcher::Curseforge;
 
-        let scanned = scan(&roots, launcher, &[], &own).await.unwrap();
+        let scanned = scan(&roots, launcher, None).await.unwrap();
         let found = |folder: &str| {
             let found = scanned.found.iter();
             let mut found = found.filter(|found| found.folder.ends_with(folder));
@@ -443,7 +448,7 @@ mod tests {
             "a zip of our pack without a link is an instance without a pack, like any other"
         );
         assert!(!found("Custom").installs, "no pack, so only the game");
-        let linked = find(&roots, launcher, &found("Linked").folder, &[], &own).await;
+        let linked = find(&roots, launcher, &found("Linked").folder, None).await;
         assert_eq!(linked.unwrap(), *found("Linked"));
     }
 
@@ -495,7 +500,14 @@ mod tests {
         let offers = [testing::offer_of("createrington")];
         let of = Launcher::Curseforge;
 
-        let scanned = scan(&roots, of, &offers, &own).await.unwrap();
+        let with = |offers| {
+            Some(Own {
+                offers,
+                instances: &own,
+            })
+        };
+
+        let scanned = scan(&roots, of, with(&offers)).await.unwrap();
         let existing = |scanned: &Scan, folder: &str| -> Vec<String> {
             let found = scanned.found.iter();
             let mut found = found.filter(|found| found.folder.ends_with(folder));
@@ -513,11 +525,16 @@ mod tests {
         assert_eq!((&first.id, &first.name), (&app_pack.id, &app_pack.name));
         assert!(existing(&scanned, "Other").is_empty());
         assert!(existing(&scanned, "Imported").is_empty(), "no link, no ask");
-        let unoffered = scan(&roots, of, &[], &own).await.unwrap();
+        let unoffered = scan(&roots, of, with(&[])).await.unwrap();
         assert_eq!(
             existing(&unoffered, "Linked"),
             ["Rails (2)"],
             "without the app's list its pack is not known to be this project"
+        );
+        let unasked = scan(&roots, of, None).await.unwrap();
+        assert!(
+            existing(&unasked, "Linked").is_empty(),
+            "a scan that was not given the instances names none and lists none"
         );
     }
 
