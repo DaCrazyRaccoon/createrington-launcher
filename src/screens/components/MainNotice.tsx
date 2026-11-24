@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { useInstance } from "@/hooks/use-instance";
 import { openContentFolder } from "@/lib/contents";
-import { crashText, refusedFlags } from "@/lib/crash";
+import { crashText, isFlagRefusal } from "@/lib/crash";
 import { hookFailureText, hookFailureTitle } from "@/lib/hooks";
 import type { ManualFile } from "@/lib/install";
 import { flagsInEffect } from "@/lib/jvm";
@@ -83,7 +83,7 @@ export function MainNotice() {
         text={`${crashText(action.outcome)} ${SHARE_NOTE}`}
         detail={<LogShareResult state={share.state} />}
       >
-        {refusedFlags(action.outcome.cause) && (
+        {isFlagRefusal(action.outcome.cause) && (
           <Button
             variant="outline"
             size="sm"

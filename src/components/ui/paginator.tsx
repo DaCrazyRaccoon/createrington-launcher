@@ -8,7 +8,8 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@createrington/ui";
-import { pageItems, plural } from "@/lib/paging";
+import { plural } from "@/lib/format";
+import { pageItems } from "@/lib/paging";
 
 interface PaginatorProps {
   page: number;

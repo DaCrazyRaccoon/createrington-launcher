@@ -1,3 +1,4 @@
+import { counted, dayLabel, sizeLabel, textMatches } from "./format";
 import type { FoundInstance } from "./generated/FoundInstance";
 import type { ImportHolding } from "./generated/ImportHolding";
 import type { ImportKind } from "./generated/ImportKind";
@@ -5,11 +6,10 @@ import type { ImportSize } from "./generated/ImportSize";
 import type { ImportStarted } from "./generated/ImportStarted";
 import type { LauncherScan } from "./generated/LauncherScan";
 import type { OtherLauncher } from "./generated/OtherLauncher";
-import { LOADER_LABELS } from "./contents";
 import { invokeInTurn } from "./instances";
 import { invoke } from "./invoke";
+import { loaderLine, loaderPartsOf, type Game } from "./loaders";
 import { gigabytes } from "./memory";
-import { sizeLabel } from "./saves";
 
 export type {
   FoundInstance,
@@ -38,7 +38,7 @@ const SITE_NAMES: Record<string, string> = {
   modrinth: "Modrinth",
 };
 
-export const KIND_LABELS: Record<ImportKind, string> = {
+export const IMPORT_KIND_LABELS: Record<ImportKind, string> = {
   worlds: "Worlds",
   options: "Options and keybinds",
   servers: "Server list",
@@ -55,9 +55,6 @@ export const KIND_LABELS: Record<ImportKind, string> = {
 
 const UNTICKED: ImportKind[] = ["other"];
 const MS_PER_SECOND = 1000;
-const MS_PER_DAY = 86_400_000;
-const DAY: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
-const DAY_AND_YEAR: Intl.DateTimeFormatOptions = { ...DAY, year: "numeric" };
 
 export function scanLauncher(launcher: OtherLauncher): Promise<LauncherScan> {
   return invoke<LauncherScan>("import_scan", { launcher });
@@ -106,10 +103,6 @@ export function tickedAtFirst(holdings: ImportHolding[]): Set<ImportKind> {
   );
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
 function namesLine(names: string[], count: number): string {
   const more = count - names.length;
   const shown = names.join(", ");
@@ -131,11 +124,11 @@ export function holdingLine(
     case "worlds":
       return namesLine(holding.names, count);
     case "screenshots":
-      return plural(count, "picture", "pictures");
+      return counted(count, "picture");
     case "packs":
-      return `${plural(count, "resource pack", "resource packs")}, ${plural(holding.second, "shader pack", "shader packs")}`;
+      return `${counted(count, "resource pack")}, ${counted(holding.second, "shader pack")}`;
     case "schematics":
-      return plural(count, "file", "files");
+      return counted(count, "file");
     case "mods":
       if (holding.count === null) return "The ones the modpack does not ship";
       return holding.off > 0
@@ -157,7 +150,7 @@ export function holdingAmount(
 ): string | null {
   if (!isPresent(holding) || holding.kind === "memory") return "";
   if (holding.kind === "mods") {
-    return holding.count === null ? "" : plural(holding.count, "mod", "mods");
+    return holding.count === null ? "" : counted(holding.count, "mod");
   }
   if (sizes === null) return null;
   const size = sizes.find((one) => one.kind === holding.kind);
@@ -174,24 +167,13 @@ export function copiedBytes(
     .reduce((total, size) => total + size.bytes, 0);
 }
 
-function loaderLine(loader: string | null): string {
-  if (!loader) return "Minecraft";
-  const [kind, ...version] = loader.split("-");
-  const name = LOADER_LABELS[kind] ?? kind;
-  return version.length > 0 ? `${name} ${version.join("-")}` : name;
-}
-
-export function gameLine(found: FoundInstance): string {
-  const loader = found.loader?.split("-")[0];
-  const name = loader ? (LOADER_LABELS[loader] ?? loader) : "Minecraft";
-  return `${name} ${found.minecraftVersion}`;
-}
-
-export function fullGameLine(found: FoundInstance): string {
-  const loader = loaderLine(found.loader);
-  return found.loader
-    ? `${loader} · Minecraft ${found.minecraftVersion}`
-    : `Minecraft ${found.minecraftVersion}`;
+export function gameOfFound(found: FoundInstance): Game {
+  const loader = found.loader ? loaderPartsOf(found.loader) : null;
+  return {
+    minecraftVersion: found.minecraftVersion,
+    loader: loader?.name ?? null,
+    loaderVersion: loader?.version ?? null,
+  };
 }
 
 export function packLine(found: FoundInstance): string {
@@ -220,8 +202,9 @@ export function becomesLine(found: FoundInstance, installs: boolean): string {
     const site = SITE_NAMES[pack.site] ?? pack.site;
     return `The launcher installs ${packLine(found)} from ${site} as a new instance and copies what you tick into it. ${unchanged}`;
   }
-  const game = found.loader
-    ? `${loaderLine(found.loader)} for Minecraft ${found.minecraftVersion}`
+  const { loader, loaderVersion } = gameOfFound(found);
+  const game = loader
+    ? `${loaderLine(loader, loaderVersion)} for Minecraft ${found.minecraftVersion}`
     : `Minecraft ${found.minecraftVersion}`;
   return `No modpack is linked to it, so the launcher makes a custom instance with ${game} and copies what you tick into it. ${unchanged}`;
 }
@@ -240,33 +223,15 @@ export function summaryLine(
     : `Installs the modpack, then copies ${copies}`;
 }
 
-function dayOf(date: Date): number {
-  return new Date(
-    date.getFullYear(),
-    date.getMonth(),
-    date.getDate(),
-  ).getTime();
-}
-
 export function lastPlayedLabel(seconds: number | null, now: Date): string {
   if (seconds === null) return "Never played";
-  const at = new Date(seconds * MS_PER_SECOND);
-  const days = Math.round((dayOf(now) - dayOf(at)) / MS_PER_DAY);
-  if (days <= 0) return "Today";
-  if (days === 1) return "Yesterday";
-  const format = at.getFullYear() === now.getFullYear() ? DAY : DAY_AND_YEAR;
-  return at.toLocaleDateString(undefined, format);
+  return dayLabel(new Date(seconds * MS_PER_SECOND), now);
 }
 
 export function worldsLine(count: number): string {
-  return count === 0 ? "No worlds" : plural(count, "world", "worlds");
+  return count === 0 ? "No worlds" : counted(count, "world");
 }
 
 export function foundMatches(found: FoundInstance, query: string): boolean {
-  const wanted = query.trim().toLowerCase();
-  if (!wanted) return true;
-  return (
-    found.name.toLowerCase().includes(wanted) ||
-    packLine(found).toLowerCase().includes(wanted)
-  );
+  return textMatches(query, found.name, packLine(found));
 }

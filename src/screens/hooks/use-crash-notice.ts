@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { crashText, takeLastCrash } from "@/lib/launcher";
+import { launcherCrashText, takeLastCrash } from "@/lib/launcher";
 import { showFailure } from "@/lib/toasts";
 
 export function useCrashNotice(onDiagnostics: () => void): void {
@@ -13,7 +13,7 @@ export function useCrashNotice(onDiagnostics: () => void): void {
     takeLastCrash()
       .then((crash) => {
         if (!crash) return;
-        showFailure(crashText(crash.count), {
+        showFailure(launcherCrashText(crash.count), {
           label: "Diagnostics",
           onClick: () => latest.current(),
         });

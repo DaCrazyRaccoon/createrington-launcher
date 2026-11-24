@@ -11,11 +11,8 @@ import { Pill } from "@/components/ui/pill";
 import { RowLabel } from "@/components/ui/row";
 import { Check, ChevronLeft, ExternalLink } from "lucide-react";
 import type { Confirmation } from "@/pages/modpack/contents/hooks/use-add-content";
-import {
-  formatSize,
-  type ContentFile,
-  type PlannedDependency,
-} from "@/lib/contents";
+import { type ContentFile, type PlannedDependency } from "@/lib/contents";
+import { counted, sizeLabel } from "@/lib/format";
 import { openPage as open } from "@/lib/links";
 import { ContentIcon, PlannedFile } from "@/components/content-tiles";
 
@@ -76,7 +73,7 @@ function DependencyRow({
             {line(dependency.file.fileName)}
           </span>
           <span className="text-muted-foreground text-[13px] tabular-nums">
-            {formatSize(dependency.file.size)}
+            {sizeLabel(dependency.file.size)}
           </span>
         </RowLabel>
       );
@@ -184,8 +181,7 @@ export function ConfirmationStep({
       </div>
       <DialogBottom>
         <p className="text-muted-foreground mr-auto text-xs tabular-nums">
-          {files.length} {files.length === 1 ? "file" : "files"},{" "}
-          {formatSize(bytes)} to download
+          {counted(files.length, "file")}, {sizeLabel(bytes)} to download
         </p>
         <Button variant="outline" size="sm" onClick={onBack}>
           Cancel

@@ -5,12 +5,8 @@ import {
   Skeleton,
 } from "@createrington/ui";
 import type { Changelog } from "@/hooks/use-version-changelog";
-import {
-  formatDate,
-  formatSize,
-  releaseTypeLabel,
-  releaseTypeTone,
-} from "@/lib/contents";
+import { formatDate, releaseTypeLabel, releaseTypeTone } from "@/lib/contents";
+import { sizeLabel } from "@/lib/format";
 import { formatOf } from "@/lib/richText";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { DialogContent, DialogTop } from "@/components/ui/dialog";
@@ -37,7 +33,7 @@ export function VersionChangelogDialog({
   const subtitle = [
     date ? `Released ${date}` : null,
     file.fileName,
-    formatSize(file.size),
+    sizeLabel(file.size),
   ]
     .filter(Boolean)
     .join(" · ");

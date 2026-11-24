@@ -3,8 +3,7 @@ import {
   becomesLine,
   copiedBytes,
   foundMatches,
-  fullGameLine,
-  gameLine,
+  gameOfFound,
   holdingAmount,
   holdingLine,
   installsModpack,
@@ -75,9 +74,21 @@ describe("found instances", () => {
         pack: { ...RAILS.pack!, site: "modrinth", name: null, version: null },
       }),
     ).toBe("Modrinth modpack");
-    expect(gameLine(RAILS)).toBe("NeoForge 1.21.1");
-    expect(fullGameLine(RAILS)).toBe("NeoForge 21.1.249 · Minecraft 1.21.1");
-    expect(fullGameLine({ ...RAILS, loader: null })).toBe("Minecraft 1.21.1");
+    expect(gameOfFound(RAILS)).toEqual({
+      minecraftVersion: "1.21.1",
+      loader: "neoforge",
+      loaderVersion: "21.1.249",
+    });
+    expect(gameOfFound({ ...RAILS, loader: "liteloader" })).toEqual({
+      minecraftVersion: "1.21.1",
+      loader: "liteloader",
+      loaderVersion: null,
+    });
+    expect(gameOfFound({ ...RAILS, loader: null })).toEqual({
+      minecraftVersion: "1.21.1",
+      loader: null,
+      loaderVersion: null,
+    });
   });
 
   it("say what they become", () => {

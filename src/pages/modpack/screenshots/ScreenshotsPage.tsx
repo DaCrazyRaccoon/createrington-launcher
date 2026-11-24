@@ -4,7 +4,7 @@ import { FolderOpen } from "lucide-react";
 import type { Screenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import { useToday } from "@/hooks/use-today";
 import { dateOf, type ScreenshotRow } from "@/lib/screenshots";
-import { whenLabel } from "@/lib/when";
+import { whenLabel } from "@/lib/format";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";

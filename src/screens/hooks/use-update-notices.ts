@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
+import { counted } from "@/lib/format";
 import { setWantedNotices, wantedNotices } from "@/lib/notices";
 import type { LauncherValues } from "@/lib/settings";
 import { showFailure, showUpdate } from "@/lib/toasts";
@@ -18,7 +19,7 @@ interface UpdateNoticesInput {
 }
 
 function updatesText(count: number): string {
-  return count === 1 ? "1 update" : `${count} updates`;
+  return counted(count, "update");
 }
 
 export function useUpdateNotices(input: UpdateNoticesInput): void {

@@ -5,7 +5,7 @@ import { useCopied } from "@/hooks/use-copied";
 import type { MainAction } from "@/hooks/use-main-action";
 import { useToday } from "@/hooks/use-today";
 import type { Saves } from "@/pages/modpack/saves/hooks/use-saves";
-import { BANNED_HINT } from "@/lib/mainAction";
+import { BANNED_HINT, BUSY_HINT, PLAYING_HINT } from "@/lib/mainAction";
 import {
   backupMatches,
   worldMatches,
@@ -50,9 +50,6 @@ interface SavesPageProps {
   gameElsewhere: boolean;
   notice: ReactNode;
 }
-
-const PLAYING_HINT = "The game is running";
-const BUSY_HINT = "The launcher is busy";
 
 export function SavesPage({
   instance,

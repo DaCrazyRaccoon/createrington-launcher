@@ -10,7 +10,9 @@ import {
   detailProjectOf,
   isReplaceable,
   KIND_OF_FOLDER,
+  kindsLabel,
   matches,
+  PACK_FOLDERS,
   type ContentRow,
   type PackFolder,
 } from "@/lib/contents";
@@ -52,9 +54,10 @@ type Kind = "all" | PackFolder;
 
 const TABS: { id: Kind; label: string }[] = [
   { id: "all", label: "All" },
-  { id: "mods", label: "Mods" },
-  { id: "resourcepacks", label: "Resource packs" },
-  { id: "shaderpacks", label: "Shaders" },
+  ...PACK_FOLDERS.map((folder) => ({
+    id: folder,
+    label: kindsLabel(KIND_OF_FOLDER[folder]),
+  })),
 ];
 
 const ROW_WINDOW = { rowHeight: 57, headerHeight: 40, overscan: 8 };

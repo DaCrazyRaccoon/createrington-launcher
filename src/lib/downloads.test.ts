@@ -3,6 +3,7 @@ import { installContent, updateContent } from "./contents";
 import {
   activeDownloads,
   detailOf,
+  downloadKindLabel,
   downloadsLabel,
   finishedLabel,
   pendingDownloadsNow,
@@ -107,6 +108,16 @@ describe("reasonOf", () => {
     expect(reasonOf(entry("failed", null))).toBeNull();
     expect(reasonOf(entry("completed", null))).toBeNull();
     expect(reasonOf(entry("cancelled", null))).toBeNull();
+  });
+});
+
+describe("downloadKindLabel", () => {
+  test("names a download as the content kind it is, and Other for the rest", () => {
+    expect(downloadKindLabel("modpack")).toBe("Modpack");
+    expect(downloadKindLabel("mod")).toBe("Mod");
+    expect(downloadKindLabel("resourcepack")).toBe("Resource pack");
+    expect(downloadKindLabel("shader")).toBe("Shader");
+    expect(downloadKindLabel("other")).toBe("Other");
   });
 });
 

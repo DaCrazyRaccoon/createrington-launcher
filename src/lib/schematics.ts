@@ -1,4 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
+import { counted, plural } from "./format";
 import type { Schematic } from "./generated/Schematic";
 import { invoke } from "@tauri-apps/api/core";
 import type { ItemCount } from "./generated/ItemCount";
@@ -226,7 +227,7 @@ export function listNames(names: string[]): string {
 
 export function modifiedLabel(swaps: Swaps): string {
   const count = Object.keys(swaps).length;
-  return count === 1 ? "1 block modified" : `${count} blocks modified`;
+  return `${counted(count, "block")} modified`;
 }
 
 export function fileNameProblem(stem: string): string | null {
@@ -403,9 +404,6 @@ export function countLabel(count: number): string {
 
 export function sizeLine(schematic: Schematic): string | null {
   if (schematic.size === null || schematic.blocks === null) return null;
-  const blocks =
-    schematic.blocks === 1
-      ? "1 block"
-      : `${countLabel(schematic.blocks)} blocks`;
+  const blocks = `${countLabel(schematic.blocks)} ${plural(schematic.blocks, "block")}`;
   return `${schematic.size.join(" x ")} · ${blocks}`;
 }

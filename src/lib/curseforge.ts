@@ -1,6 +1,7 @@
 import type { CurseforgeAccess } from "./generated/CurseforgeAccess";
 import type { KeyStatus } from "./generated/KeyStatus";
 import { invoke } from "./invoke";
+import { listenerSet } from "./listeners";
 
 export type { CurseforgeAccess, KeyStatus };
 
@@ -8,10 +9,10 @@ export const CURSEFORGE_UNAVAILABLE = "CurseForge is not available";
 export const CURSEFORGE_NEEDS_KEY =
   "CurseForge needs an API key. Add yours in Settings.";
 
-const keyListeners = new Set<() => void>();
+const keyListeners = listenerSet();
 
 function keyChanged(status: KeyStatus): KeyStatus {
-  keyListeners.forEach((listener) => listener());
+  keyListeners.tell();
   return status;
 }
 
@@ -32,8 +33,5 @@ export function getCurseforgeAccess(): Promise<CurseforgeAccess> {
 }
 
 export function onCurseforgeKeyChange(listener: () => void): () => void {
-  keyListeners.add(listener);
-  return () => {
-    keyListeners.delete(listener);
-  };
+  return keyListeners.add(listener);
 }

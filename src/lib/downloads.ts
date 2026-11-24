@@ -1,4 +1,6 @@
+import { kindLabel } from "./contents/kinds";
 import { follow } from "./events";
+import { whenLabel } from "./format";
 import type { ContentKind } from "./generated/ContentKind";
 import type { DownloadAction } from "./generated/DownloadAction";
 import type { DownloadEntry } from "./generated/DownloadEntry";
@@ -10,15 +12,14 @@ import type { RunningDownload } from "./generated/RunningDownload";
 import type { RunningDownloads } from "./generated/RunningDownloads";
 import { isInTurn, wasDropped } from "./instances";
 import { invoke } from "./invoke";
+import { listenerSet } from "./listeners";
 import {
   labelOnly,
   percent,
   statusProgress,
   type InstallProgress,
 } from "./mainAction";
-import { whenLabel } from "./when";
 
-export { dayOf } from "./when";
 export type {
   DownloadAction,
   DownloadEntry,
@@ -55,14 +56,6 @@ export interface ActiveDownload {
   cancellable: boolean;
 }
 
-export const KIND_LABELS: Record<DownloadKind, string> = {
-  modpack: "Modpack",
-  mod: "Mod",
-  resourcepack: "Resource pack",
-  shader: "Shader",
-  other: "Other",
-};
-
 export const ACTION_LABELS: Record<DownloadAction, string> = {
   install: "Install",
   update: "Update",
@@ -85,6 +78,10 @@ const DOWNLOAD_KINDS: DownloadKind[] = [
 
 export function downloadKindOf(kind: ContentKind): DownloadKind {
   return DOWNLOAD_KINDS.find((known) => known === kind) ?? "other";
+}
+
+export function downloadKindLabel(kind: DownloadKind): string {
+  return kind === "other" ? "Other" : kindLabel(kind);
 }
 
 const FAILURE_REASONS: Partial<Record<InstallFailureKind, string>> = {
@@ -159,11 +156,11 @@ export function finishedLabel(finishedAt: number, now: Date): string {
 
 let pending: PendingDownload[] = [];
 let announcements = 0;
-const pendingListeners = new Set<() => void>();
+const pendingListeners = listenerSet();
 
 function setPending(next: PendingDownload[]) {
   pending = next;
-  pendingListeners.forEach((listener) => listener());
+  pendingListeners.tell();
 }
 
 export function pendingDownloadsNow(): PendingDownload[] {
@@ -171,10 +168,7 @@ export function pendingDownloadsNow(): PendingDownload[] {
 }
 
 export function onPendingDownloads(listener: () => void): () => void {
-  pendingListeners.add(listener);
-  return () => {
-    pendingListeners.delete(listener);
-  };
+  return pendingListeners.add(listener);
 }
 
 export function announced<T>(

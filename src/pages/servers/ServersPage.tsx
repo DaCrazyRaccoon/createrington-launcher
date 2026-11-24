@@ -3,6 +3,7 @@ import { Button, cn, DropdownMenuItem } from "@createrington/ui";
 import { Copy, Play, RefreshCw, SquareArrowOutUpRight } from "lucide-react";
 import { useInstance } from "@/hooks/use-instance";
 import type { Instance } from "@/lib/instances";
+import { BUSY_HINT, PLAYING_HINT } from "@/lib/mainAction";
 import {
   isInFilter,
   serverMatches,
@@ -42,9 +43,6 @@ const TABS: { id: ServerFilter; label: string }[] = [
   { id: "online", label: "Online" },
   { id: "offline", label: "Offline" },
 ];
-
-const BUSY_HINT = "The launcher is busy";
-const PLAYING_HINT = "The game is running";
 
 export function ServersPage({ notice, onJoin }: ServersPageProps) {
   const { servers, action } = useInstance();
@@ -174,9 +172,10 @@ export function ServersPage({ notice, onJoin }: ServersPageProps) {
                 instancesOf={instancesOf}
                 onStar={(row) => servers.star(row.key)}
                 onJoin={(row) => pickFor(row, "join")}
-                onMenu={(row, event) =>
-                  setMenu({ row, at: menuPointOf(event), open: true })
-                }
+                onMenu={(row, event) => {
+                  event.preventDefault();
+                  setMenu({ row, at: menuPointOf(event), open: true });
+                }}
               />
             )}
           </DataTableScroller>

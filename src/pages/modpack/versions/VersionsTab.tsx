@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { MainAction } from "@/hooks/use-main-action";
-import { loaderLabel } from "@/lib/changelog";
+import { loaderLine } from "@/lib/loaders";
 import type { PackRelease } from "@/lib/releases";
 import { ChangelogDialog } from "@/pages/modpack/versions/components/ChangelogDialog";
 import {
@@ -20,7 +20,7 @@ function rowOf(release: PackRelease): VersionRow<PackRelease> {
     version: release.version,
     releasedAt: release.releasedAt,
     minecraft: release.minecraftVersion,
-    loader: loaderLabel(release.modLoader),
+    loader: loaderLine(release.modLoader.name, release.modLoader.version),
     fits: true,
     source: release,
   };

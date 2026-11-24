@@ -210,6 +210,8 @@ const REFUSAL_LABELS: Record<Exclude<Refusal, null>, string> = {
 };
 
 export const BANNED_HINT = "This player is banned from Createrington";
+export const PLAYING_HINT = "The game is running";
+export const BUSY_HINT = "The launcher is busy";
 const BACKING_UP = "Backing up";
 
 const BYTES_PER_MB = 1_000_000;

@@ -26,6 +26,7 @@ export type { RemovePlan } from "../generated/RemovePlan";
 export * from "./details";
 export * from "./format";
 export * from "./install";
+export * from "./kinds";
 export * from "./rows";
 export * from "./search";
 export * from "./sites";

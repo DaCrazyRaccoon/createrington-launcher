@@ -6,7 +6,6 @@ import { Note } from "@/components/ui/note";
 import { Pill } from "@/components/ui/pill";
 import { StillImage } from "@/components/ui/still-image";
 import {
-  formatSize,
   siteLabel,
   siteNamed,
   type ContentFile,
@@ -14,6 +13,7 @@ import {
   type Project,
   type ProjectSource,
 } from "@/lib/contents";
+import { sizeLabel } from "@/lib/format";
 
 const SITE_DOT_CLASSES: Record<ContentSite, string> = {
   curseforge: "bg-[#f16436]",
@@ -111,7 +111,7 @@ export function PlannedFile({ project, file }: PlannedFileProps) {
         <>
           <SitePill site={file.source} />
           <span className="truncate">{file.fileName}</span>
-          <span className="shrink-0 tabular-nums">{formatSize(file.size)}</span>
+          <span className="shrink-0 tabular-nums">{sizeLabel(file.size)}</span>
         </>
       }
     />

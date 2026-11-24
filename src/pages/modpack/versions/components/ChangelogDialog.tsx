@@ -17,7 +17,7 @@ import {
   hasChanges,
   isSwitchOnly,
   releaseDate,
-  type ChangeKind,
+  type PackChangeKind,
 } from "@/lib/changelog";
 import { isCutOff } from "@/lib/cutOff";
 import { openPage } from "@/lib/links";
@@ -36,7 +36,7 @@ interface ChangelogDialogProps {
 }
 
 const GROUPS: {
-  kind: ChangeKind;
+  kind: PackChangeKind;
   title: string;
   icon: LucideIcon;
   tone: string;
@@ -108,14 +108,26 @@ function UpdatedLabel({ previous, next }: { previous: string; next: string }) {
   );
 }
 
-function ModLabel({ change, kind }: { change: PackChange; kind: ChangeKind }) {
+function ModLabel({
+  change,
+  kind,
+}: {
+  change: PackChange;
+  kind: PackChangeKind;
+}) {
   if (kind === "updated" && change.previousLabel !== null) {
     return <UpdatedLabel previous={change.previousLabel} next={change.label} />;
   }
   return <FileLabel label={change.label} />;
 }
 
-function ModRow({ change, kind }: { change: PackChange; kind: ChangeKind }) {
+function ModRow({
+  change,
+  kind,
+}: {
+  change: PackChange;
+  kind: PackChangeKind;
+}) {
   const url = change.url && isWebLink(change.url) ? change.url : null;
 
   return (

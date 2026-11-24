@@ -4,6 +4,7 @@ import { ChevronsUpDown, LibraryBig } from "lucide-react";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Library } from "@/pages/library/hooks/use-library";
 import { isCutOff } from "@/lib/cutOff";
+import { counted } from "@/lib/format";
 import { statusTone } from "@/lib/library";
 import type { Modpack } from "@/lib/modpack";
 import { InstanceMenu } from "@/components/instance-menu";
@@ -25,7 +26,7 @@ interface SidebarHeadProps {
 function instanceCount(library: Library): string {
   const count = library.entries?.length;
   if (count === undefined) return "";
-  return count === 1 ? "1 instance" : `${count} instances`;
+  return counted(count, "instance");
 }
 
 export function SidebarHead({

@@ -1,19 +1,16 @@
+import { dayInSentence, textMatches } from "./format";
 import type { Backup } from "./generated/Backup";
 import type { GameMode } from "./generated/GameMode";
 import type { Restore } from "./generated/Restore";
 import type { WorldRow } from "./generated/WorldRow";
 import { invokeFor } from "./instances";
 import { playedLabel } from "./overview";
-import { dayOf } from "./when";
 
 export type { Backup, GameMode, Restore, WorldRow };
 
 export const MAX_WORLD_NAME = 32;
 
-const MS_PER_DAY = 86_400_000;
 const SECONDS_PER_MINUTE = 60;
-const DAY: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
-const DAY_AND_YEAR: Intl.DateTimeFormatOptions = { ...DAY, year: "numeric" };
 
 export const MODE_LABELS: Record<GameMode, string> = {
   survival: "Survival",
@@ -112,20 +109,11 @@ export function backupMatches(
   query: string,
   worldName?: string,
 ): boolean {
-  const wanted = query.trim().toLowerCase();
-  if (!wanted) return true;
-  return [backup.name, backup.folder, backup.file, worldName].some((text) =>
-    text?.toLowerCase().includes(wanted),
-  );
+  return textMatches(query, backup.name, backup.folder, backup.file, worldName);
 }
 
 export function worldMatches(world: WorldRow, query: string): boolean {
-  const wanted = query.trim().toLowerCase();
-  if (!wanted) return true;
-  return (
-    world.name.toLowerCase().includes(wanted) ||
-    world.folder.toLowerCase().includes(wanted)
-  );
+  return textMatches(query, world.name, world.folder);
 }
 
 export function playedLine(seconds: number | null): string | null {
@@ -135,12 +123,7 @@ export function playedLine(seconds: number | null): string | null {
 }
 
 export function backedUpLine(madeAtSeconds: number, now: Date): string {
-  const at = new Date(madeAtSeconds * 1000);
-  const days = Math.round((dayOf(now) - dayOf(at)) / MS_PER_DAY);
-  if (days === 0) return "Backed up today";
-  if (days === 1) return "Backed up yesterday";
-  const format = at.getFullYear() === now.getFullYear() ? DAY : DAY_AND_YEAR;
-  return `Backed up ${at.toLocaleDateString(undefined, format)}`;
+  return `Backed up ${dayInSentence(new Date(madeAtSeconds * 1000), now)}`;
 }
 
 export function newestBackupOf(
@@ -154,12 +137,4 @@ export function newestBackupOf(
         newest === null || backup.madeAt > newest.madeAt ? backup : newest,
       null,
     );
-}
-
-export function sizeLabel(bytes: number): string {
-  const gb = bytes / 1_000_000_000;
-  if (gb >= 1) return `${gb >= 10 ? Math.round(gb) : gb.toFixed(1)} GB`;
-  const mb = bytes / 1_000_000;
-  if (mb >= 1) return `${Math.round(mb)} MB`;
-  return `${Math.max(1, Math.round(bytes / 1000))} KB`;
 }

@@ -9,6 +9,9 @@ import {
 } from "@/pages/modpack/contents/hooks/use-add-content";
 import {
   detailsOfInstance,
+  KIND_OF_FOLDER,
+  kindsLabel,
+  PACK_FOLDERS,
   projectKey,
   SITE_LABELS,
   type ContentHit,
@@ -37,11 +40,9 @@ interface AddContentDialogProps {
   onOpenSettings: () => void;
 }
 
-const KINDS: { id: ContentKind; label: string; noun: string }[] = [
-  { id: "mod", label: "Mods", noun: "mods" },
-  { id: "resourcepack", label: "Resource packs", noun: "resource packs" },
-  { id: "shader", label: "Shaders", noun: "shaders" },
-];
+const KINDS: ContentKind[] = PACK_FOLDERS.map(
+  (folder) => KIND_OF_FOLDER[folder],
+);
 
 const IMPORT_TAB = "import";
 
@@ -89,7 +90,7 @@ function AddContentBody({
   });
   const { step } = add;
   const rowBlocked = blocked || add.busy;
-  const noun = KINDS.find((kind) => kind.id === add.kind)?.noun ?? "";
+  const noun = kindsLabel(add.kind).toLowerCase();
 
   const header = (
     <DialogTop>
@@ -110,9 +111,9 @@ function AddContentBody({
         }}
       >
         <UnderlineTabsList className="ml-7">
-          {KINDS.map(({ id, label }) => (
-            <UnderlineTab key={id} value={id}>
-              {label}
+          {KINDS.map((kind) => (
+            <UnderlineTab key={kind} value={kind}>
+              {kindsLabel(kind)}
             </UnderlineTab>
           ))}
           <UnderlineTab value={IMPORT_TAB}>Import</UnderlineTab>

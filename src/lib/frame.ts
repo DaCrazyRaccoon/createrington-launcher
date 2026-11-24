@@ -1,16 +1,17 @@
+import { listenerSet } from "./listeners";
+
 let system = false;
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 
 function apply(next: boolean) {
   document.documentElement.dataset.systemFrame = String(next);
   if (next === system) return;
   system = next;
-  listeners.forEach((listener) => listener());
+  listeners.tell();
 }
 
 export function onFrameChange(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+  return listeners.add(listener);
 }
 
 export function usesSystemFrameNow(): boolean {

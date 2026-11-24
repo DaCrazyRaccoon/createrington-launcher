@@ -1,18 +1,16 @@
+import { sizeLabel } from "./format";
 import type { LogsUsage } from "./generated/LogsUsage";
 import type { StorageUsage } from "./generated/StorageUsage";
 import type { Tidied } from "./generated/Tidied";
 import { invoke } from "./invoke";
-import { sizeLabel } from "./saves";
+import { LOADER_NAMES } from "./loaders";
 
 export type { LogsUsage, StorageUsage, Tidied };
 
 const PART_KINDS: Record<string, string> = {
   minecraft: "Minecraft",
   java: "Java",
-  neoforge: "NeoForge",
-  forge: "Forge",
-  fabric: "Fabric",
-  quilt: "Quilt",
+  ...LOADER_NAMES,
 };
 
 export function partLabel(part: string): string {

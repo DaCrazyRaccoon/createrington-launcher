@@ -1,22 +1,10 @@
-import type { PackChange, PackChangelog, PackRelease } from "./releases";
+import type { PackChange, PackChangelog } from "./releases";
 
-export type ChangeKind = "added" | "updated" | "removed";
+export type PackChangeKind = "added" | "updated" | "removed";
 
 const SWITCH_LABELS = ["Enabled", "Disabled"];
 
-const LOADER_NAMES: Record<string, string> = {
-  forge: "Forge",
-  neoforge: "NeoForge",
-  fabric: "Fabric",
-  quilt: "Quilt",
-};
-
 const LABEL_SEPARATORS = ["-", "_", "+", " "];
-
-export function loaderLabel(loader: PackRelease["modLoader"]): string {
-  const name = LOADER_NAMES[loader.name.toLowerCase()] ?? loader.name;
-  return `${name} ${loader.version}`;
-}
 
 export function changedPart(previous: string, next: string): [string, string] {
   let shared = 0;

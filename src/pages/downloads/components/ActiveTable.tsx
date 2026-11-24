@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { Progress } from "@createrington/ui";
 import { X } from "lucide-react";
-import { KIND_LABELS, type ActiveDownload } from "@/lib/downloads";
+import { downloadKindLabel, type ActiveDownload } from "@/lib/downloads";
 import { percent, progressFigures } from "@/lib/mainAction";
 import {
   DataTable,
@@ -64,7 +64,7 @@ export function ActiveTable({ active, onCancel }: ActiveTableProps) {
         width: 124,
         grow: 1,
         cellClassName: "text-muted-foreground",
-        render: (item) => KIND_LABELS[item.kind],
+        render: (item) => downloadKindLabel(item.kind),
       },
       {
         key: "progress",

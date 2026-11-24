@@ -2,8 +2,8 @@ import { Button, Skeleton } from "@createrington/ui";
 import type { ContentDetail as Detail } from "@/hooks/use-content-detail";
 import {
   fileVersion,
+  kindLabel,
   type ContentFile,
-  type ContentKind,
   type DetailProject,
   type InstalledProject,
 } from "@/lib/contents";
@@ -12,13 +12,6 @@ import { InfoCard } from "@/components/ui/info-card";
 import { Muted } from "@/components/ui/muted";
 import type { DetailWording } from "@/components/content-detail/content-detail";
 import { Installed, Installing } from "@/components/install-status";
-
-const KIND_LABELS: Record<ContentKind, string> = {
-  mod: "Mod",
-  resourcepack: "Resource pack",
-  shader: "Shader",
-  modpack: "Modpack",
-};
 
 function ProjectAction({
   detail,
@@ -126,7 +119,7 @@ export function DetailHeader({
         </span>
         <span className="text-muted-foreground flex items-center gap-2 text-xs leading-4">
           <SitePill site={site} />
-          {KIND_LABELS[project.kind]}
+          {kindLabel(project.kind)}
         </span>
         {project.summary && (
           <p className="text-foreground/85 line-clamp-2 text-[13px] leading-[18px]">

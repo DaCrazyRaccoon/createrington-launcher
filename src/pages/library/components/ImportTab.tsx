@@ -1,8 +1,9 @@
 import { Button, cn, Skeleton, Spinner } from "@createrington/ui";
 import { ChevronRight, FileUp, X } from "lucide-react";
 import { siteLabel } from "@/lib/contents";
+import { counted } from "@/lib/format";
 import {
-  gameLine,
+  gameOfFound,
   OTHER_LAUNCHERS,
   packLine,
   lastPlayedLabel,
@@ -10,7 +11,7 @@ import {
   type FoundInstance,
   type OtherLauncher,
 } from "@/lib/importing";
-import { packGameLine } from "@/lib/modpacks";
+import { gameLine } from "@/lib/loaders";
 import { useToday } from "@/hooks/use-today";
 import { ContentIcon, PackageTile } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
@@ -134,7 +135,7 @@ function FoundRow({
             {found.name}
           </span>
           <span className="text-muted-foreground truncate text-xs leading-4">
-            {packLine(found)} · {gameLine(found)}
+            {packLine(found)} · {gameLine(gameOfFound(found))}
           </span>
         </span>
       </span>
@@ -209,8 +210,7 @@ function FilePane({ file }: { file: PackFile }) {
           line={
             <span className="truncate">
               {siteLabel(preview.site)} · {preview.version} ·{" "}
-              {packGameLine(preview.game)} · {preview.files}{" "}
-              {preview.files === 1 ? "file" : "files"}
+              {gameLine(preview.game)} · {counted(preview.files, "file")}
             </span>
           }
           action={
@@ -266,8 +266,7 @@ function footerLine(importing: Importing, source: ImportSource | null): string {
   const scan = importing.scans[source];
   if (!scan || scan === "failed" || !scan.installed) return "";
   const label = OTHER_LAUNCHERS.find(({ id }) => id === source)?.label;
-  const count = scan.found.length;
-  return `${count} ${count === 1 ? "instance" : "instances"} in the ${label}`;
+  return `${counted(scan.found.length, "instance")} in the ${label}`;
 }
 
 export function ImportTab({

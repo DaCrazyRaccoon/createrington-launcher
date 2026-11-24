@@ -11,19 +11,19 @@ import {
 } from "@createrington/ui";
 import type { Narrowable } from "@/hooks/use-site-search";
 import { useResultCount } from "@/hooks/use-result-count";
+import { LOADER_KINDS, LOADER_NAMES } from "@/lib/loaders";
 import {
   activeFilters,
   CATEGORIES_MAX,
   categoryGroups,
   filtersFor,
-  LOADER_LABELS,
+  kindsLabel,
   NO_NARROWING,
   resultCount,
   SITE_LABELS,
   targetLabel,
   type ContentAge,
   type ContentEnvironment,
-  type ContentKind,
   type Narrowing,
 } from "@/lib/contents";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
@@ -60,19 +60,9 @@ const LICENSES: { id: string; label: string }[] = [
   { id: "LicenseRef-All-Rights-Reserved", label: "All rights reserved" },
 ];
 
-const KIND_NAMES: Record<ContentKind, string> = {
-  mod: "Mods",
-  resourcepack: "Resource packs",
-  shader: "Shaders",
-  modpack: "Modpacks",
-};
-
 const PACK_LOADERS: { id: string; label: string }[] = [
   { id: ANY, label: "Any" },
-  { id: "neoforge", label: LOADER_LABELS.neoforge },
-  { id: "forge", label: LOADER_LABELS.forge },
-  { id: "fabric", label: LOADER_LABELS.fabric },
-  { id: "quilt", label: LOADER_LABELS.quilt },
+  ...LOADER_KINDS.map((kind) => ({ id: kind, label: LOADER_NAMES[kind] })),
 ];
 
 function Categories({
@@ -178,7 +168,7 @@ export function FiltersDialog({
         <DialogTop stacked className="gap-1">
           <DialogTitle className="text-base">Filters</DialogTitle>
           <DialogDescription className="text-[13px]">
-            {KIND_NAMES[search.kind]} on {SITE_LABELS[search.site]}
+            {kindsLabel(search.kind)} on {SITE_LABELS[search.site]}
             {target}
           </DialogDescription>
         </DialogTop>

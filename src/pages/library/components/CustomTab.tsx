@@ -1,7 +1,6 @@
 import { Button, Input, Spinner } from "@createrington/ui";
-import { LOADER_LABELS } from "@/lib/contents";
-import { LOADER_KINDS } from "@/lib/custom";
 import type { LoaderKind } from "@/lib/install";
+import { LOADER_KINDS, LOADER_NAMES } from "@/lib/loaders";
 import { DialogBottom, DialogNotice } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/notice";
 import { Choice, Field } from "@/components/filter-fields";
@@ -11,7 +10,7 @@ const NO_LOADER = "none";
 
 const LOADERS: { id: string; label: string }[] = [
   { id: NO_LOADER, label: "None" },
-  ...LOADER_KINDS.map((kind) => ({ id: kind, label: LOADER_LABELS[kind] })),
+  ...LOADER_KINDS.map((kind) => ({ id: kind, label: LOADER_NAMES[kind] })),
 ];
 
 const VERSIONS_FAILED = "The versions could not be loaded.";

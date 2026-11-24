@@ -11,18 +11,19 @@ import { ChevronLeft } from "lucide-react";
 import {
   becomesLine,
   copiedBytes,
-  fullGameLine,
+  gameOfFound,
   holdingAmount,
   holdingLine,
   installsModpack,
+  IMPORT_KIND_LABELS,
   isPresent,
-  KIND_LABELS,
   OTHER_LAUNCHERS,
   packLine,
   summaryLine,
   type FoundInstance,
   type ImportHolding,
 } from "@/lib/importing";
+import { gameDetails } from "@/lib/loaders";
 import { ContentIcon } from "@/components/content-tiles";
 import { IconButton } from "@/components/ui/icon-button";
 import { DialogBottom, DialogNotice, DialogTop } from "@/components/ui/dialog";
@@ -48,7 +49,7 @@ function KindRow({
 }) {
   const present = isPresent(holding);
   const amount = holdingAmount(holding, importing.sizes);
-  const label = KIND_LABELS[holding.kind];
+  const label = IMPORT_KIND_LABELS[holding.kind];
   return (
     <RowLabel
       disabled={!present}
@@ -132,7 +133,7 @@ export function ImportPickStep({
           aside={launcherLabel(found)}
           line={
             <span className="truncate">
-              {packLine(found)} · {fullGameLine(found)}
+              {packLine(found)} · {gameDetails(gameOfFound(found))}
             </span>
           }
         />

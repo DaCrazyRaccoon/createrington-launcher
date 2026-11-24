@@ -3,7 +3,6 @@ import type { ContentFile } from "./contents";
 import {
   isPackFile,
   packFits,
-  packGameLine,
   packVersionLine,
   versionsOfPacks,
   type PackVersion,
@@ -80,25 +79,6 @@ describe("packVersionLine", () => {
 
   test("falls back to the file name when the version names nothing", () => {
     expect(packVersionLine(file("x", [], []))).toBe("fo-x.mrpack");
-  });
-});
-
-describe("packGameLine", () => {
-  test("names the loader or plain Minecraft", () => {
-    expect(
-      packGameLine({
-        minecraftVersion: "26.2",
-        loader: "fabric",
-        loaderVersion: "0.16.5",
-      }),
-    ).toBe("Fabric 26.2");
-    expect(
-      packGameLine({
-        minecraftVersion: "1.19.4",
-        loader: null,
-        loaderVersion: null,
-      }),
-    ).toBe("Minecraft 1.19.4");
   });
 });
 

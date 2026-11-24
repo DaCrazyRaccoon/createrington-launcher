@@ -1,10 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import {
-  LOADER_LABELS,
-  type ContentSite,
-  type DetailSource,
-  type SearchSource,
-} from "./contents";
+import type { ContentSite, DetailSource, SearchSource } from "./contents";
 import type { ContentFile } from "./generated/ContentFile";
 import type { ContentFilters } from "./generated/ContentFilters";
 import type { ContentVersions } from "./generated/ContentVersions";
@@ -15,9 +10,9 @@ import type { PackVersion } from "./generated/PackVersion";
 import type { PackVersions } from "./generated/PackVersions";
 import type { ProjectDetails } from "./generated/ProjectDetails";
 import type { ProjectSource } from "./generated/ProjectSource";
-import type { ReleaseGame } from "./generated/ReleaseGame";
 import { invokeFor } from "./instances";
 import { invoke } from "./invoke";
+import { loaderName } from "./loaders";
 
 export type { PackHit } from "./generated/PackHit";
 export type { PackFilePreview, PackHits, PackVersion, PackVersions };
@@ -131,14 +126,8 @@ export function packFits(file: ContentFile): boolean {
 }
 
 export function packVersionLine(file: ContentFile): string {
-  const loaders = file.loaders.map((loader) => LOADER_LABELS[loader] ?? loader);
-  const parts = [...loaders, ...file.gameVersions];
+  const parts = [...file.loaders.map(loaderName), ...file.gameVersions];
   return parts.length > 0 ? parts.join(" ") : file.fileName;
-}
-
-export function packGameLine(game: ReleaseGame): string {
-  const loader = game.loader ? LOADER_LABELS[game.loader] : "Minecraft";
-  return `${loader} ${game.minecraftVersion}`;
 }
 
 export const detailsOfPacks: DetailSource = {

@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { openInstanceFolder, type Instance } from "@/lib/instances";
 import { modpackOf } from "@/lib/modpack";
-import { sizeLabel } from "@/lib/saves";
+import { sizeLabel } from "@/lib/format";
 import type { LogsUsage, StorageUsage } from "@/lib/storage";
 import { showFailure } from "@/lib/toasts";
 import { InstanceIcon } from "@/components/instance-icon";
