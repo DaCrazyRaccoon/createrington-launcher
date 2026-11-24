@@ -6,18 +6,29 @@ import {
   detailProjectOf,
   fileVersion,
   filtersFor,
+  isCustom,
   isManual,
   isReplaceable,
   NO_NARROWING,
   pathKey,
+  projectDownloadOf,
+  projectKey,
+  releaseTypeLabel,
+  releaseTypeTone,
   replacedFileOf,
   resultCount,
   searchQueryOf,
   siteOf,
+  targetLabel,
   twinKeys,
+  updateDownloadOf,
+  updateLabel,
+  versionOf,
   type ContentFile,
   type ContentOrigin,
   type ContentRow,
+  type ContentUpdateRow,
+  type Project,
 } from ".";
 
 vi.mock("../invoke", () => ({ invoke: vi.fn() }));
@@ -110,6 +121,19 @@ function item(path: string): ContentRow {
     logo: null,
     logoUrl: null,
     pageUrl: null,
+  };
+}
+
+function fromModrinth(path: string): ContentRow {
+  return {
+    ...item(path),
+    origin: {
+      origin: "added",
+      addedAt: 0,
+      source: "modrinth",
+      projectId: "AANobbMI",
+      versionId: "mc1.21.1-0.6.0",
+    },
   };
 }
 
@@ -321,5 +345,211 @@ describe("isManual", () => {
         },
       }),
     ).toBe(false);
+  });
+});
+
+describe("isCustom", () => {
+  test("is false for a file the pack ships and true for what the player added", () => {
+    const shipped: ContentRow = {
+      ...item("mods/create.jar"),
+      origin: { origin: "pack", fileId: 11, projectId: 1011, source: null },
+    };
+    expect(isCustom(shipped)).toBe(false);
+    expect(isCustom(fromModrinth("mods/sodium.jar"))).toBe(true);
+    expect(isCustom(item("mods/own.jar"))).toBe(true);
+  });
+});
+
+describe("projectKey", () => {
+  test("tells the same ID on two sites apart", () => {
+    expect(projectKey({ source: "curseforge", id: "238222" })).toBe(
+      "curseforge:238222",
+    );
+    expect(projectKey({ source: "modrinth", id: "238222" })).not.toBe(
+      projectKey({ source: "curseforge", id: "238222" }),
+    );
+  });
+});
+
+describe("versionOf", () => {
+  test("is the version the site gave when there is one", () => {
+    const row = { ...fromModrinth("mods/sodium-0.6.9.jar"), version: "0.6.13" };
+    expect(versionOf(row)).toBe("0.6.13");
+  });
+
+  test("is read from the file name of a site's file without one", () => {
+    const create = {
+      ...fromModrinth("mods/create-1.21.1-6.0.6.jar"),
+      title: "Create",
+    };
+    expect(versionOf(create)).toBe("1.21.1-6.0.6");
+
+    const sodium = {
+      ...fromModrinth("mods/sodium-neoforge-0.6.13+mc1.21.1.jar"),
+      title: "Sodium",
+    };
+    expect(versionOf(sodium)).toBe("0.6.13+mc1.21.1");
+  });
+
+  test("is nothing when the file name holds no version", () => {
+    const row = { ...fromModrinth("mods/sodium.jar"), title: "Sodium" };
+    expect(versionOf(row)).toBeNull();
+  });
+
+  test("is not guessed for a file no site knows", () => {
+    expect(versionOf(item("mods/create-1.21.1-6.0.6.jar"))).toBeNull();
+    expect(
+      versionOf({ ...item("mods/create-1.21.1-6.0.6.jar"), version: "6.0.6" }),
+    ).toBe("6.0.6");
+  });
+});
+
+describe("updateLabel", () => {
+  const update = (
+    fileName: string,
+    version: string | null = null,
+  ): ContentUpdateRow => ({
+    source: "modrinth",
+    path: "mods/sodium.jar",
+    projectId: "AANobbMI",
+    installedId: "old",
+    fileId: "new",
+    fileName,
+    version,
+  });
+
+  test("is the version the site gave when there is one", () => {
+    expect(updateLabel(update("sodium-0.6.13.jar", "0.6.13"), "any.jar")).toBe(
+      "0.6.13",
+    );
+  });
+
+  test("is the part of the file name that differs from the installed one, cut at separators", () => {
+    expect(updateLabel(update("sodium-0.6.13.jar"), "sodium-0.6.9.jar")).toBe(
+      "0.6.13",
+    );
+    expect(
+      updateLabel(
+        update("sodium-0.6.13+mc1.21.1.jar"),
+        "sodium-0.6.9+mc1.21.1.jar",
+      ),
+    ).toBe("0.6.13");
+    expect(updateLabel(update("mod-1.3.10.jar"), "mod-1.2.10.jar")).toBe(
+      "1.3.10",
+    );
+  });
+
+  test("is the whole name when nothing is shared or nothing differs", () => {
+    expect(updateLabel(update("renamed-2.jar"), "sodium-1.jar")).toBe(
+      "renamed-2",
+    );
+    expect(updateLabel(update("sodium.jar"), "sodium.jar")).toBe("sodium");
+  });
+});
+
+describe("releaseTypeTone and releaseTypeLabel", () => {
+  test("each release type the launcher knows has its tone and its label", () => {
+    expect(releaseTypeTone("release")).toBe("success");
+    expect(releaseTypeTone("beta")).toBe("primary");
+    expect(releaseTypeTone("alpha")).toBe("destructive");
+    expect(releaseTypeLabel("release")).toBe("Release");
+    expect(releaseTypeLabel("beta")).toBe("Beta");
+    expect(releaseTypeLabel("alpha")).toBe("Alpha");
+  });
+
+  test("a type the launcher does not know is neutral and named as it came, capitalised", () => {
+    expect(releaseTypeTone("snapshot")).toBe("neutral");
+    expect(releaseTypeLabel("snapshot")).toBe("Snapshot");
+  });
+});
+
+describe("targetLabel", () => {
+  test("names the game and the loader an instance runs", () => {
+    expect(
+      targetLabel({ minecraftVersion: "1.21.1", loader: "neoforge" }),
+    ).toBe("Minecraft 1.21.1 and NeoForge");
+  });
+
+  test("names only what is known", () => {
+    expect(targetLabel({ minecraftVersion: "1.21.1", loader: null })).toBe(
+      "Minecraft 1.21.1",
+    );
+    expect(targetLabel({ minecraftVersion: null, loader: "fabric" })).toBe(
+      "Fabric",
+    );
+    expect(targetLabel({ minecraftVersion: null, loader: null })).toBe("");
+  });
+
+  test("keeps the name of a loader the launcher does not know", () => {
+    expect(targetLabel({ minecraftVersion: null, loader: "rift" })).toBe(
+      "rift",
+    );
+  });
+});
+
+describe("updateDownloadOf", () => {
+  test("describes the update of a site's file by its title, kind and icon", () => {
+    const row: ContentRow = {
+      ...fromModrinth("resourcepacks/fresh.zip"),
+      title: "Fresh Animations",
+      iconUrl: null,
+      logoUrl: "https://cdn.modrinth.com/fresh.png",
+    };
+    expect(updateDownloadOf(row, "fresh-1.10.zip")).toEqual({
+      kind: "resourcepack",
+      action: "update",
+      name: "Fresh Animations",
+      file: "fresh-1.10.zip",
+      iconUrl: "https://cdn.modrinth.com/fresh.png",
+    });
+  });
+
+  test("prefers the icon over the logo and names a file no site knows by its file name", () => {
+    const row: ContentRow = {
+      ...item("shaderpacks/own.zip"),
+      title: "Own",
+      iconUrl: "launcher://icon/own.png",
+      logoUrl: "https://example.com/own.png",
+    };
+    expect(updateDownloadOf(row, "own-2.zip")).toMatchObject({
+      kind: "shader",
+      name: "own.zip",
+      iconUrl: "launcher://icon/own.png",
+    });
+  });
+});
+
+describe("projectDownloadOf", () => {
+  const project = (kind: string): Project => ({
+    source: "modrinth",
+    id: "AANobbMI",
+    slug: "sodium",
+    kind,
+    name: "Sodium",
+    summary: null,
+    author: null,
+    iconUrl: "https://cdn.modrinth.com/sodium.png",
+    url: "https://modrinth.com/mod/sodium",
+  });
+
+  test("describes the download of a project's file with what is done to it", () => {
+    const file = siteFile("sodium-0.6.13.jar", "Sodium 0.6.13", "0.6.13");
+    expect(projectDownloadOf(project("mod"), file, "install")).toEqual({
+      kind: "mod",
+      action: "install",
+      name: "Sodium",
+      file: "sodium-0.6.13.jar",
+      iconUrl: "https://cdn.modrinth.com/sodium.png",
+    });
+    expect(projectDownloadOf(project("mod"), file, "update").action).toBe(
+      "update",
+    );
+  });
+
+  test("files a kind the Downloads list does not know under other", () => {
+    const file = siteFile("data.zip", "Data", null);
+    expect(projectDownloadOf(project("datapack"), file, "install").kind).toBe(
+      "other",
+    );
   });
 });

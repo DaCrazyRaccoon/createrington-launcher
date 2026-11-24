@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { failureText, hasKind, retryAtOf, retryLabel } from "./failure";
+import {
+  failureText,
+  hasKind,
+  isFailure,
+  retryAtOf,
+  retryLabel,
+} from "./failure";
 
 const NOW = 1_700_000_000_000;
 
@@ -64,5 +70,27 @@ describe("retryLabel", () => {
     expect(retryLabel(null, NOW)).toBe("Try again");
     expect(retryLabel(NOW, NOW)).toBe("Try again");
     expect(retryLabel(NOW - 1, NOW)).toBe("Try again");
+  });
+});
+
+describe("isFailure", () => {
+  test("is true for what a command rejects with: a kind and a message", () => {
+    expect(isFailure({ kind: "network", message: "Offline." })).toBe(true);
+    expect(isFailure({ kind: "network", message: "", retryAfter: 7 })).toBe(
+      true,
+    );
+  });
+
+  test("is false for anything that lacks one of the two", () => {
+    expect(isFailure({ kind: "network" })).toBe(false);
+    expect(isFailure({ message: "Offline." })).toBe(false);
+    expect(isFailure("network")).toBe(false);
+    expect(isFailure(null)).toBe(false);
+    expect(isFailure(undefined)).toBe(false);
+  });
+
+  test("is true for an error only once it carries a kind", () => {
+    expect(isFailure(new Error("Offline."))).toBe(false);
+    expect(isFailure(Object.assign(new Error("x"), { kind: "io" }))).toBe(true);
   });
 });

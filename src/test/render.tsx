@@ -1,8 +1,10 @@
 import type { ReactElement } from "react";
-import { cleanup, render, renderHook } from "@testing-library/react";
+import { cleanup, configure, render, renderHook } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach } from "vitest";
 import { mockBackend, resetBackend, type Commands } from "./backend";
+
+const WAIT_MS = 5_000;
 
 class StillObserver {
   observe() {}
@@ -12,9 +14,15 @@ class StillObserver {
 
 globalThis.ResizeObserver ??= StillObserver;
 Element.prototype.scrollTo ??= () => undefined;
+Element.prototype.scrollIntoView ??= () => undefined;
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.releasePointerCapture ??= () => undefined;
 
-afterEach(() => {
+configure({ asyncUtilTimeout: WAIT_MS });
+
+afterEach(async () => {
   cleanup();
+  await Promise.resolve();
   const unanswered = resetBackend();
   if (unanswered.length > 0) {
     throw new Error(

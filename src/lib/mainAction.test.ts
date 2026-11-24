@@ -3,17 +3,22 @@ import type { InstallStatus, PackState } from "./install";
 import type { Origin } from "./instances";
 import {
   IDLE,
+  actionOf,
   afterFailure,
   canAskSite,
+  canCancel,
   buttonLabel,
   finishedOf,
+  installProgress,
   installing,
+  isWorking,
   refusalOf,
   labelOnly,
   locksContent,
   percent,
   playing,
   progressFigures,
+  replacedNames,
   retryOf,
   runsAtOnce,
   settled,
@@ -514,5 +519,108 @@ describe("retryOf", () => {
   test("a crash and no outcome leave nothing to try again", () => {
     expect(retryOf({ kind: "crashed", code: 1, cause: null })).toBeNull();
     expect(retryOf(null)).toBeNull();
+  });
+});
+
+describe("actionOf", () => {
+  test("is what the pack's state asks for, and Play while the state is not read", () => {
+    expect(actionOf(pack({ action: "update" }))).toBe("update");
+    expect(actionOf(pack({ action: "install" }))).toBe("install");
+    expect(actionOf(null)).toBe("play");
+  });
+});
+
+describe("replacedNames", () => {
+  test("names what the pack replaced, in the order it was replaced", () => {
+    expect(
+      replacedNames({
+        replaced: [
+          { name: "Sodium", path: "mods/sodium.jar" },
+          { name: "Iris", path: "mods/iris.jar" },
+        ],
+      }),
+    ).toEqual(["Sodium", "Iris"]);
+    expect(replacedNames({ replaced: [] })).toEqual([]);
+  });
+});
+
+describe("a run and its first second", () => {
+  function status(part: Partial<InstallStatus>): InstallStatus {
+    return {
+      running: true,
+      step: "pack",
+      waiting: null,
+      cancellable: true,
+      progress: { done: 5, total: 10, filesDone: 1, filesTotal: 3 },
+      ...part,
+    };
+  }
+
+  function run(
+    purpose: Purpose | null,
+    current: InstallStatus | null,
+    watchedMs = 0,
+  ): Activity {
+    return {
+      status: "installing",
+      purpose,
+      current,
+      joined: false,
+      watchedMs,
+    };
+  }
+
+  const CHECKING = status({ step: null });
+
+  test("installProgress shows the step of a run and nothing without one", () => {
+    expect(installProgress(run("install", status({})))).toEqual({
+      label: "Downloading...",
+      done: 5,
+      total: 10,
+      filesDone: 1,
+      filesTotal: 3,
+    });
+    expect(installProgress(run("install", null))).toEqual(
+      labelOnly("Preparing..."),
+    );
+    expect(installProgress(IDLE)).toBeNull();
+    expect(installProgress(playing(false))).toBeNull();
+  });
+
+  test("canCancel follows what the run says can be stopped", () => {
+    expect(canCancel(run("install", status({})))).toBe(true);
+    expect(canCancel(run("install", status({ cancellable: false })))).toBe(
+      false,
+    );
+    expect(canCancel(run("install", null))).toBe(false);
+    expect(canCancel(IDLE)).toBe(false);
+    expect(canCancel(playing(false))).toBe(false);
+  });
+
+  test("the check before Play offers no Cancel and does not count as work in its first second", () => {
+    expect(canCancel(run("play", CHECKING, 999))).toBe(false);
+    expect(isWorking(run("play", CHECKING, 999))).toBe(false);
+    expect(isWorking(run("play", null))).toBe(false);
+
+    expect(canCancel(run("play", CHECKING, 1000))).toBe(true);
+    expect(isWorking(run("play", CHECKING, 1000))).toBe(true);
+  });
+
+  test("a Play that has a step or waits for another install is work at once", () => {
+    const stepping = run("play", status({ step: "minecraft" }));
+    const waiting = run("play", status({ step: null, waiting: "modpack" }));
+
+    expect(isWorking(stepping)).toBe(true);
+    expect(canCancel(stepping)).toBe(true);
+    expect(isWorking(waiting)).toBe(true);
+    expect(canCancel(waiting)).toBe(true);
+  });
+
+  test("isWorking is true for any other run from the start and false at rest", () => {
+    expect(isWorking(run("install", null))).toBe(true);
+    expect(isWorking(run("content", CHECKING))).toBe(true);
+    expect(isWorking(run(null, null))).toBe(true);
+    expect(isWorking(IDLE)).toBe(false);
+    expect(isWorking(playing(false))).toBe(false);
   });
 });

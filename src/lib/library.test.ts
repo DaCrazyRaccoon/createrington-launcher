@@ -1,13 +1,19 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { Instance } from "./instances";
+import { invoke } from "./invoke";
 import {
   byName,
+  byRecentPlay,
+  getOpening,
   newestPlays,
   shownAfter,
   sorted,
   withPlayStart,
   startView,
+  statusTone,
 } from "./library";
+
+vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 
 function instance(id: string, name: string): Instance {
   return {
@@ -141,5 +147,59 @@ describe("withPlayStart", () => {
     expect(withPlayStart({ a: 100 }, "a", 2_500)).toEqual({ a: 100 });
     expect(withPlayStart({ a: 1 }, "a", 2_500)).toEqual({ a: 2 });
     expect(withPlayStart({}, "b", 7_999)).toEqual({ b: 7 });
+  });
+});
+
+describe("byRecentPlay", () => {
+  test("lists instances played at the same moment by name and leaves the given list as it was", () => {
+    const played = [
+      { name: "Createrington", lastPlayed: 300 },
+      { name: "All the Mods 10", lastPlayed: 300 },
+      { name: "Better MC", lastPlayed: 500 },
+    ];
+    const given = [...played];
+
+    expect(byRecentPlay(played).map((item) => item.name)).toEqual([
+      "Better MC",
+      "All the Mods 10",
+      "Createrington",
+    ]);
+    expect(played).toEqual(given);
+  });
+});
+
+describe("statusTone", () => {
+  test("an instance that can be played is ready", () => {
+    expect(statusTone("play", false)).toBe("ready");
+  });
+
+  test("an instance that is not installed is missing", () => {
+    expect(statusTone("install", false)).toBe("missing");
+  });
+
+  test("a run, an update and a newer version on the site all read as busy", () => {
+    expect(statusTone("play", true)).toBe("busy");
+    expect(statusTone("install", true)).toBe("busy");
+    expect(statusTone("update", false)).toBe("busy");
+    expect(statusTone("play", false, true)).toBe("busy");
+  });
+});
+
+describe("getOpening", () => {
+  test("is what the launcher remembers of the last view", async () => {
+    const remembered = { last: LAST_B, library: false };
+    vi.mocked(invoke).mockResolvedValue(remembered);
+
+    await expect(getOpening()).resolves.toEqual(remembered);
+    expect(invoke).toHaveBeenCalledWith("view_opening_get");
+  });
+
+  test("opens the Library when the last view cannot be read", async () => {
+    vi.mocked(invoke).mockRejectedValue({ kind: "io", message: "Unreadable." });
+
+    await expect(getOpening()).resolves.toEqual({
+      last: LIBRARY,
+      library: true,
+    });
   });
 });

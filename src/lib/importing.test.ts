@@ -6,10 +6,12 @@ import {
   gameOfFound,
   holdingAmount,
   holdingLine,
+  isPresent,
   packLine,
   lastPlayedLabel,
   summaryLine,
   tickedAtFirst,
+  worldsLine,
   type FoundInstance,
   type ImportHolding,
   type ImportKind,
@@ -218,5 +220,26 @@ describe("holdings", () => {
     );
     expect(summaryLine(null, 2, true)).toBe("Copies what you tick");
     expect(summaryLine(0, 0, true)).toBe("Nothing to copy");
+  });
+});
+
+describe("isPresent", () => {
+  it("is true for a holding with entries and for a memory setting", () => {
+    expect(isPresent(holding("worlds", ["New World"]))).toBe(true);
+    expect(isPresent(holding("memory", [], { memoryMb: 8192 }))).toBe(true);
+  });
+
+  it("is false for a holding with neither, whatever it counts", () => {
+    expect(isPresent(holding("worlds", []))).toBe(false);
+    expect(isPresent(holding("mods", [], { count: 3 }))).toBe(false);
+    expect(isPresent(holding("memory", []))).toBe(false);
+  });
+});
+
+describe("worldsLine", () => {
+  it("counts the worlds of a found instance", () => {
+    expect(worldsLine(0)).toBe("No worlds");
+    expect(worldsLine(1)).toBe("1 world");
+    expect(worldsLine(4)).toBe("4 worlds");
   });
 });

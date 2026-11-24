@@ -1,41 +1,15 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
-import { invoke } from "./invoke";
-import { launcherCrashText, reportNoPage, reportPage } from "./launcher";
+import { describe, expect, test, vi } from "vitest";
+import { askedInvoke } from "@/test/asked";
+import {
+  channelName,
+  launcherCrashText,
+  reportNoPage,
+  reportPage,
+} from "./launcher";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 
-interface Asked {
-  command: string;
-  args: unknown;
-  answer: () => void;
-  refuse: (error: unknown) => void;
-}
-
-const asked: Asked[] = [];
-
-function settled(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
-function commands(): string[] {
-  return asked.map((call) => call.command);
-}
-
-beforeEach(() => {
-  asked.length = 0;
-  vi.mocked(invoke).mockReset();
-  vi.mocked(invoke).mockImplementation(
-    (command: string, args?: Record<string, unknown>) =>
-      new Promise((answer, refuse) => {
-        asked.push({
-          command,
-          args,
-          answer: () => answer(undefined),
-          refuse,
-        });
-      }),
-  );
-});
+const { asked, commands, settled } = askedInvoke();
 
 describe("reporting the page", () => {
   test("reports reach the launcher one at a time, in the order they were made", async () => {
@@ -100,5 +74,13 @@ describe("launcherCrashText", () => {
     expect(launcherCrashText(3)).toBe(
       "The launcher closed unexpectedly 3 times.",
     );
+  });
+});
+
+describe("channelName", () => {
+  test("shows staging as preview and the other channels by their own name", () => {
+    expect(channelName("staging")).toBe("preview");
+    expect(channelName("dev")).toBe("dev");
+    expect(channelName("production")).toBe("production");
   });
 });

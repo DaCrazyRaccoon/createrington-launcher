@@ -1,13 +1,22 @@
+import { availableParallelism } from "node:os";
 import path from "node:path";
 import { defineConfig } from "vitest/config";
+
+// More workers do not shorten the suite and make its heaviest tests time out.
+const MOST_WORKERS = 10;
+const DOM_TEST_TIMEOUT_MS = 15_000;
 
 const WITH_DOM = [
   "src/*.test.{ts,tsx}",
   "src/!(lib)/**/*.test.{ts,tsx}",
   "src/lib/browserGuard.test.ts",
+  "src/lib/cutOff.test.ts",
+  "src/lib/frame.test.ts",
   "src/lib/keyboardFocus.test.ts",
   "src/lib/keptPictures.test.ts",
   "src/lib/rich-text/**/*.test.ts",
+  "src/lib/rowOpening.test.ts",
+  "src/lib/titleBar.test.ts",
   "src/lib/viewerKeys.test.ts",
 ];
 
@@ -18,10 +27,16 @@ export default defineConfig({
     },
   },
   test: {
+    maxWorkers: Math.max(1, Math.min(MOST_WORKERS, availableParallelism() - 1)),
     projects: [
       {
         extends: true,
-        test: { name: "dom", environment: "jsdom", include: WITH_DOM },
+        test: {
+          name: "dom",
+          environment: "jsdom",
+          include: WITH_DOM,
+          testTimeout: DOM_TEST_TIMEOUT_MS,
+        },
       },
       {
         extends: true,

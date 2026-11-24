@@ -1,44 +1,20 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import { askedInvoke } from "@/test/asked";
 import {
   invokeInTurn,
   isInTurn,
   onInstanceGone,
   openInstanceFolder,
+  packSlug,
   refreshed,
   stopWaitingRuns,
+  wasDropped,
   type Instance,
 } from "./instances";
-import { invoke } from "./invoke";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 
-interface Asked {
-  command: string;
-  instance: unknown;
-  answer: (value: unknown) => void;
-  refuse: (error: unknown) => void;
-}
-
-const asked: Asked[] = [];
-
-function settled(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
-function commands(): string[] {
-  return asked.map((call) => call.command);
-}
-
-beforeEach(() => {
-  asked.length = 0;
-  vi.mocked(invoke).mockReset();
-  vi.mocked(invoke).mockImplementation(
-    (command: string, args?: Record<string, unknown>) =>
-      new Promise((answer, refuse) => {
-        asked.push({ command, instance: args?.instance, answer, refuse });
-      }),
-  );
-});
+const { asked, commands, settled } = askedInvoke();
 
 describe("invokeInTurn", () => {
   test("runs the commands of an instance one at a time, in the order asked", async () => {
@@ -47,7 +23,7 @@ describe("invokeInTurn", () => {
     const third = invokeInTurn<string>("content_remove", "a");
     await settled();
     expect(commands()).toEqual(["content_switch"]);
-    expect(asked[0].instance).toBe("a");
+    expect(asked[0].args?.instance).toBe("a");
 
     asked[0].answer("one");
     await expect(first).resolves.toBe("one");
@@ -88,7 +64,7 @@ describe("invokeInTurn", () => {
     void invokeInTurn("content_switch", "a");
     void invokeInTurn("content_switch", "b");
     await settled();
-    expect(asked.map((call) => call.instance)).toEqual(["a", "b"]);
+    expect(asked.map((call) => call.args?.instance)).toEqual(["a", "b"]);
     asked[0].answer(null);
     asked[1].answer(null);
     await settled();
@@ -268,7 +244,7 @@ describe("openInstanceFolder", () => {
     await settled();
 
     expect(commands()).toEqual(["install_start", "instance_folder_open"]);
-    expect(asked[1].instance).toBe("folder");
+    expect(asked[1].args?.instance).toBe("folder");
     asked[1].answer(undefined);
     await expect(opened).resolves.toBeUndefined();
 
@@ -303,5 +279,58 @@ describe("onInstanceGone", () => {
     asked[2].refuse({ kind: "unknown-instance", message: "gone" });
     await expect(later).rejects.toBeDefined();
     expect(gone).toEqual(["missing"]);
+  });
+});
+
+describe("wasDropped", () => {
+  test("tells a run that a stop dropped while it waited from one that was cancelled while it ran", async () => {
+    const cancelled = {
+      kind: "cancelled",
+      message: "The install was cancelled.",
+    };
+    const running = invokeInTurn("content_update", "a", undefined, true);
+    const waiting = invokeInTurn("content_install", "a", undefined, true);
+    await settled();
+
+    stopWaitingRuns("a");
+    asked[0].refuse(cancelled);
+    const ran: unknown = await running.catch((error: unknown) => error);
+    const waited: unknown = await waiting.catch((error: unknown) => error);
+    await settled();
+
+    expect(ran).toBe(cancelled);
+    expect(wasDropped(ran)).toBe(false);
+    expect(waited).toEqual(cancelled);
+    expect(wasDropped(waited)).toBe(true);
+    expect(commands()).toEqual(["content_update"]);
+  });
+});
+
+describe("packSlug", () => {
+  const ours: Instance = {
+    id: "a",
+    name: "Createrington",
+    origin: { source: "createrington", slug: "test-server" },
+    createdAt: 0,
+    project: null,
+  };
+
+  test("is the slug of one of our own packs", () => {
+    expect(packSlug(ours)).toBe("test-server");
+  });
+
+  test("is nothing for an instance of another pack or a custom one", () => {
+    expect(
+      packSlug({
+        ...ours,
+        origin: { source: "modrinth", projectId: "1KVo5zza", versionId: "v1" },
+      }),
+    ).toBeNull();
+    expect(
+      packSlug({
+        ...ours,
+        origin: { source: "custom", minecraftVersion: "1.21.1", loader: null },
+      }),
+    ).toBeNull();
   });
 });

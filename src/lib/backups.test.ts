@@ -1,11 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { listen } from "@tauri-apps/api/event";
+import { describe, expect, it, vi } from "vitest";
 import {
   backedUpText,
   backupProblemText,
   backupsKey,
   keptLabel,
+  onBackingUp,
   worldsLabel,
 } from "./backups";
+
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 
 describe("labels", () => {
   it("count backups and worlds", () => {
@@ -54,5 +58,26 @@ describe("backupsKey", () => {
       backupsKept: { count: 8, min: 1, max: 20 },
     });
     expect(new Set([off, on, more]).size).toBe(3);
+  });
+});
+
+describe("onBackingUp", () => {
+  it("counts the worlds being backed up for its own instance only", async () => {
+    let tell: (event: { payload: unknown }) => void = () => undefined;
+    vi.mocked(listen).mockImplementation((_, handler) => {
+      tell = handler as typeof tell;
+      return Promise.resolve(() => undefined);
+    });
+    const heard: number[] = [];
+
+    const stop = onBackingUp("a", (worlds) => heard.push(worlds));
+    await Promise.resolve();
+    tell({ payload: { instance: "a", worlds: 2 } });
+    tell({ payload: { instance: "b", worlds: 5 } });
+    tell({ payload: { instance: "a", worlds: 0 } });
+    stop();
+
+    expect(vi.mocked(listen).mock.calls[0][0]).toBe("backing-up");
+    expect(heard).toEqual([2, 0]);
   });
 });

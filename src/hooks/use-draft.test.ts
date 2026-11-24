@@ -1,47 +1,34 @@
-import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, test } from "vitest";
+import { act } from "@testing-library/react";
+import { describe, expect, test } from "vitest";
 import type { Refusal } from "@/lib/draft";
-import { useDraft, type Draft } from "./use-draft";
-
-(
-  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+import { renderHookWith } from "@/test/render";
+import { useDraft, type Draft, type Store } from "./use-draft";
 
 type Values = { own: boolean; value: number };
 
-let root: Root | null = null;
-
-afterEach(() => {
-  act(() => root?.unmount());
-  root = null;
-});
-
-function mount(store: () => Promise<void> = () => Promise.resolve()): {
+function mount(
+  first: Values,
+  store: Store<Values> = () => Promise.resolve(),
+): {
   show: (stored: Values) => void;
   draft: () => Draft<Values>;
 } {
-  let latest: Draft<Values> | null = null;
-  function Probe({ stored }: { stored: Values }) {
-    latest = useDraft(stored, "scope", store);
-    return null;
-  }
-  const mounted = createRoot(document.createElement("div"));
-  root = mounted;
+  const shown = { stored: first };
+  const { result, rerender } = renderHookWith(() =>
+    useDraft(shown.stored, "scope", store),
+  );
   return {
-    show: (stored) =>
-      act(() => mounted.render(createElement(Probe, { stored }))),
-    draft: () => {
-      if (!latest) throw new Error("nothing rendered");
-      return latest;
+    show: (stored) => {
+      shown.stored = stored;
+      rerender();
     },
+    draft: () => result.current,
   };
 }
 
 describe("useDraft", () => {
   test("a field changed to undefined leaves the pending changes", () => {
-    const form = mount();
-    form.show({ own: false, value: 4 });
+    const form = mount({ own: false, value: 4 });
     act(() => form.draft().change({ own: true, value: 6 }));
     expect(form.draft().changed).toBe(true);
 
@@ -51,8 +38,7 @@ describe("useDraft", () => {
   });
 
   test("a dropped field follows what is stored when that moves", () => {
-    const form = mount();
-    form.show({ own: false, value: 4 });
+    const form = mount({ own: false, value: 4 });
     act(() => form.draft().change({ own: true, value: 6 }));
     act(() => form.draft().change({ own: false, value: undefined }));
 
@@ -64,8 +50,7 @@ describe("useDraft", () => {
 
   test("a refusal the store throws stays until its field changes", async () => {
     const refused: Refusal<Values> = { field: "value", message: "No value" };
-    const form = mount(() => Promise.reject(refused));
-    form.show({ own: false, value: 4 });
+    const form = mount({ own: false, value: 4 }, () => Promise.reject(refused));
     act(() => form.draft().change({ own: true }));
 
     await act(async () => form.draft().save());

@@ -4,11 +4,13 @@ import { invoke } from "./invoke";
 import {
   captureName,
   copyScreenshot,
+  dateOf,
   deleteScreenshot,
   listScreenshots,
   openScreenshotsFolder,
   revealScreenshot,
   saveScreenshot,
+  type ScreenshotRow,
 } from "./screenshots";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
@@ -80,4 +82,26 @@ describe("a screenshot command of an instance", () => {
       expect(gone).toEqual(["first"]);
     },
   );
+});
+
+describe("dateOf", () => {
+  const SHOT: ScreenshotRow = {
+    thumbnailUrl: "",
+    url: "",
+    name: "2026-10-31_00.07.09.png",
+    taken: { year: 2026, month: 10, day: 31, hour: 0, minute: 7, second: 9 },
+    modifiedAt: 1_700_000_000,
+    bytes: 1,
+    thumbnailMade: true,
+  };
+
+  test("is the local moment the game wrote into the name", () => {
+    expect(dateOf(SHOT)).toEqual(new Date(2026, 9, 31, 0, 7, 9));
+  });
+
+  test("is the moment the file was last written when the name tells nothing", () => {
+    expect(dateOf({ ...SHOT, name: "heli.png", taken: null })).toEqual(
+      new Date(1_700_000_000_000),
+    );
+  });
 });

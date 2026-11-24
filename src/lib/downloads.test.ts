@@ -1,11 +1,14 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import { askedInvoke } from "@/test/asked";
 import { installContent, updateContent } from "./contents";
 import {
   activeDownloads,
   detailOf,
   downloadKindLabel,
+  downloadKindOf,
   downloadsLabel,
   finishedLabel,
+  onPendingDownloads,
   pendingDownloadsNow,
   reasonOf,
   reportedInstance,
@@ -16,23 +19,11 @@ import {
   type ShownRun,
 } from "./downloads";
 import { cancelInstall, type InstallFailureKind } from "./install";
-import { invoke } from "./invoke";
 import { labelOnly } from "./mainAction";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 
-interface Asked {
-  command: string;
-  args: Record<string, unknown> | undefined;
-  answer: (value: unknown) => void;
-  refuse: (error: unknown) => void;
-}
-
-const asked: Asked[] = [];
-
-function settled(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
-}
+const { asked, commands, settled } = askedInvoke();
 
 function item(name: string, action: DownloadItem["action"]): DownloadItem {
   return { kind: "mod", action, name, file: `${name}.jar`, iconUrl: null };
@@ -69,17 +60,6 @@ function waiting(
 function pendingNames(): [string, boolean][] {
   return pendingDownloadsNow().map((waiting) => [waiting.name, waiting.queued]);
 }
-
-beforeEach(() => {
-  asked.length = 0;
-  vi.mocked(invoke).mockReset();
-  vi.mocked(invoke).mockImplementation(
-    (command: string, args?: Record<string, unknown>) =>
-      new Promise((answer, refuse) => {
-        asked.push({ command, args, answer, refuse });
-      }),
-  );
-});
 
 describe("detailOf", () => {
   test("names what is done with which file, and how many files come with it", () => {
@@ -259,16 +239,13 @@ describe("announced downloads", () => {
       ["two", true],
     ]);
     await settled();
-    expect(asked.map((call) => call.command)).toEqual(["content_install"]);
+    expect(commands()).toEqual(["content_install"]);
 
     asked[0].answer({ installed: [], skipped: [] });
     await first;
     await settled();
     expect(pendingNames()).toEqual([["two", false]]);
-    expect(asked.map((call) => call.command)).toEqual([
-      "content_install",
-      "content_update",
-    ]);
+    expect(commands()).toEqual(["content_install", "content_update"]);
 
     asked[1].refuse({ kind: "network", message: "No connection." });
     await expect(second).rejects.toMatchObject({ kind: "network" });
@@ -292,7 +269,7 @@ describe("announced downloads", () => {
     );
     const queued = updateContent("a", "modrinth", "two", item("two", "update"));
     await settled();
-    expect(asked.map((call) => call.command)).toEqual(["content_update"]);
+    expect(commands()).toEqual(["content_update"]);
 
     const stopped = cancelInstall("a");
     await settled();
@@ -332,5 +309,48 @@ describe("reportedInstance", () => {
     expect(reportedInstance("a", "b", true, [])).toBeNull();
     expect(reportedInstance("a", "b", true, [run("a", 0)])).toBeNull();
     expect(reportedInstance("a", "b", true, [run("b", 0)])).toBe("b");
+  });
+});
+
+describe("downloadKindOf", () => {
+  test("keeps the kinds the Downloads list has a name for", () => {
+    expect(downloadKindOf("modpack")).toBe("modpack");
+    expect(downloadKindOf("mod")).toBe("mod");
+    expect(downloadKindOf("resourcepack")).toBe("resourcepack");
+    expect(downloadKindOf("shader")).toBe("shader");
+  });
+
+  test("files every other kind of content under other", () => {
+    expect(downloadKindOf("datapack")).toBe("other");
+    expect(downloadKindOf("")).toBe("other");
+    expect(downloadKindLabel(downloadKindOf("datapack"))).toBe("Other");
+  });
+});
+
+describe("onPendingDownloads", () => {
+  test("tells its listeners each time the waiting downloads change, until it lets go", async () => {
+    const seen: [string, boolean][][] = [];
+    const stop = onPendingDownloads(() => seen.push(pendingNames()));
+    const ahead = updateContent("a", "modrinth", "zero");
+    const answer = installContent(
+      "a",
+      "modrinth",
+      "one",
+      [],
+      item("one", "install"),
+    );
+    expect(seen).toEqual([[["one", true]]]);
+
+    await settled();
+    asked[0].answer({ installed: [], skipped: [] });
+    await ahead;
+    await settled();
+    expect(seen).toEqual([[["one", true]], [["one", false]]]);
+
+    stop();
+    asked[1].answer({ installed: [], skipped: [] });
+    await answer;
+    expect(pendingNames()).toEqual([]);
+    expect(seen).toHaveLength(2);
   });
 });

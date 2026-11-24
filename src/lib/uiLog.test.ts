@@ -17,6 +17,7 @@ const {
   loadChunk,
   logCommandFailure,
   logError,
+  logFromUi,
   logUncaught,
 } = await import("./uiLog");
 
@@ -87,6 +88,28 @@ describe("commandFailureText", () => {
 });
 
 describe("reporting", () => {
+  test("a report carries its level and source, and the same one is not sent twice in a row", () => {
+    logFromUi("error", "render", "The page was not drawn.");
+    logFromUi("error", "render", "The page was not drawn.");
+    expect(sent).toEqual([
+      {
+        command: "log_frontend",
+        args: {
+          report: {
+            level: "error",
+            source: "render",
+            message: "The page was not drawn.",
+          },
+        },
+      },
+    ]);
+  });
+
+  test("a long message is cut off at eight thousand characters", () => {
+    logFromUi("warn", "render", "a".repeat(8_001));
+    expect(messages()).toEqual([`render ${"a".repeat(8_000)}`]);
+  });
+
   test("a failed command is logged once, not again when nobody handles it", () => {
     const failure = { kind: "pack-gone", message: "Gone." };
     logCommandFailure("pack_details", failure);
