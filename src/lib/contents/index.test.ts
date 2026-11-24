@@ -6,6 +6,7 @@ import {
   detailProjectOf,
   fileVersion,
   filtersFor,
+  isManual,
   isReplaceable,
   NO_NARROWING,
   pathKey,
@@ -301,5 +302,21 @@ describe("isReplaceable", () => {
     };
     expect(isReplaceable(shipped)).toBe(true);
     expect(isReplaceable(item("mods/own.jar"))).toBe(true);
+  });
+});
+
+describe("isManual", () => {
+  test("a file without an address is the player's to download", () => {
+    const blocked = siteFile("create.jar", "Create", null);
+    expect(isManual(blocked)).toBe(true);
+    expect(
+      isManual({
+        ...blocked,
+        download: {
+          servedBy: "curseforge",
+          url: "https://edge.forgecdn.net/files/1/2/create.jar",
+        },
+      }),
+    ).toBe(false);
   });
 });

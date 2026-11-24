@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   installContent,
+  isManual,
   planContent,
   planContentFile,
   projectDownloadOf,
@@ -179,7 +180,7 @@ export function useAddContent({
       planned
         .then((plan) => {
           if (plans.current !== request) return;
-          if (!plan.file.download.url) {
+          if (isManual(plan.file)) {
             setStep({ kind: "manual", key, plan });
             return;
           }
@@ -213,7 +214,7 @@ export function useAddContent({
   const installFile = useCallback(
     (hit: ContentHit, file: ContentFile) => {
       const key = projectKey(hit);
-      if (file.download.url && (hit.installed || installedNow.has(key))) {
+      if (!isManual(file) && (hit.installed || installedNow.has(key))) {
         run(
           [key],
           updateContent(

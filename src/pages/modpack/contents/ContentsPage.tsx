@@ -8,6 +8,7 @@ import type { MainAction } from "@/hooks/use-main-action";
 import {
   contentKey,
   detailProjectOf,
+  isManual,
   isReplaceable,
   KIND_OF_FOLDER,
   kindsLabel,
@@ -301,7 +302,7 @@ export function ContentsPage({
             source: file.source,
             fileId: file.id,
             fileName: file.fileName,
-            manual: !file.download.url,
+            manual: isManual(file),
           })
         }
         onDismissFailure={actions.dismissFailure}
