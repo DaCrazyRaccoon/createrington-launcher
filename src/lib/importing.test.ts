@@ -6,7 +6,6 @@ import {
   gameOfFound,
   holdingAmount,
   holdingLine,
-  installsModpack,
   packLine,
   lastPlayedLabel,
   summaryLine,
@@ -30,6 +29,7 @@ const RAILS: FoundInstance = {
     version: "1.5.2",
   },
   createrington: "createrington",
+  installs: false,
   lastPlayed: 1_792_764_922,
   worlds: 4,
   memoryMb: null,
@@ -92,24 +92,18 @@ describe("found instances", () => {
   });
 
   it("say what they become", () => {
-    expect(becomesLine(RAILS, false)).toBe(
+    expect(becomesLine(RAILS)).toBe(
       "This is the Createrington modpack. What you tick is copied into your Createrington instance. Nothing in the CurseForge app changes.",
     );
-    expect(becomesLine({ ...RAILS, pack: null }, true)).toBe(
+    expect(becomesLine({ ...RAILS, pack: null, installs: true })).toBe(
       "This is the Createrington modpack. The launcher installs it and copies what you tick into your Createrington instance. Nothing in the CurseForge app changes.",
     );
-    expect(becomesLine({ ...RAILS, createrington: null }, true)).toBe(
+    expect(becomesLine({ ...RAILS, createrington: null, installs: true })).toBe(
       "The launcher installs Createrington Rails 'n Sails 1.5.2 from CurseForge as a new instance and copies what you tick into it. Nothing in the CurseForge app changes.",
     );
-    expect(becomesLine(UNLINKED, true)).toBe(
+    expect(becomesLine(UNLINKED)).toBe(
       "No modpack is linked to it, so the launcher makes a custom instance with NeoForge 21.1.222 for Minecraft 1.21.1 and copies what you tick into it. Nothing in the Modrinth App changes.",
     );
-  });
-
-  it("install a modpack only when one of a site is linked", () => {
-    expect(installsModpack({ ...RAILS, createrington: null })).toBe(true);
-    expect(installsModpack(RAILS)).toBe(false);
-    expect(installsModpack(UNLINKED)).toBe(false);
   });
 
   it("are searched by name and modpack", () => {

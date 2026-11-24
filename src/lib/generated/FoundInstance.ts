@@ -23,6 +23,10 @@ export type FoundInstance = {
    */
   createrington: string | null;
   /**
+   * Whether importing the instance installs a modpack before it copies, as `start` goes about it: always for a pack its site knows, never for an instance without one, and for the pack the app offers unless the launcher's instance of it is ready to play.
+   */
+  installs: boolean;
+  /**
    * In seconds since 1970. `None` when it was never played.
    */
   lastPlayed: number | null;

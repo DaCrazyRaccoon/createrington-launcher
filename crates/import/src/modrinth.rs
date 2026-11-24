@@ -142,6 +142,7 @@ fn found_of(profile: Profile, folder: &Path) -> Option<Found> {
         minecraft_version: profile.game_version.filter(|version| !version.is_empty())?,
         pack,
         createrington: None,
+        installs: false,
         last_played,
         worlds: worlds_in(folder).len() as u32,
         memory_mb: number_of(profile.memory_mb).filter(|mb| *mb > 0),

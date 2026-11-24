@@ -21,11 +21,16 @@ const LINKED: FoundInstance = {
     version: "2.1.0",
   },
   createrington: null,
+  installs: true,
   lastPlayed: null,
   worlds: 1,
   memoryMb: null,
   iconUrl: null,
 };
+
+const UNLINKED: FoundInstance = { ...LINKED, pack: null, installs: false };
+
+const OURS: FoundInstance = { ...LINKED, createrington: "createrington" };
 
 const WORLDS: ImportHolding = {
   kind: "worlds",
@@ -73,21 +78,35 @@ describe("ImportPickStep", () => {
   });
 
   test("names no modpack for an instance without a linked one", () => {
-    renderStep({ ...LINKED, pack: null }, true);
+    renderStep(UNLINKED, true);
 
     expect(screen.getByText("Copies 4.9 GB")).toBeTruthy();
     expect(screen.queryByText(/Installs the modpack/)).toBeNull();
   });
 
   test("has nothing to copy for an unlinked instance with nothing ticked", () => {
-    renderStep({ ...LINKED, pack: null }, false);
+    renderStep(UNLINKED, false);
 
     expect(screen.getByText("Nothing to copy")).toBeTruthy();
   });
 
-  test("only copies into the Createrington instance", () => {
-    renderStep({ ...LINKED, createrington: "createrington" }, true);
+  test("only copies into a Createrington instance that is ready to play", () => {
+    renderStep({ ...OURS, installs: false }, true);
 
     expect(screen.getByText("Copies 4.9 GB")).toBeTruthy();
+    expect(
+      screen.getByText(/What you tick is copied into your Createrington/),
+    ).toBeTruthy();
+  });
+
+  test("says the Createrington modpack is installed first when the scan says so", () => {
+    renderStep(OURS, true);
+
+    expect(
+      screen.getByText("Installs the modpack, then copies 4.9 GB"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/The launcher installs it and copies what you tick/),
+    ).toBeTruthy();
   });
 });

@@ -14,7 +14,6 @@ import {
   gameOfFound,
   holdingAmount,
   holdingLine,
-  installsModpack,
   IMPORT_KIND_LABELS,
   isPresent,
   OTHER_LAUNCHERS,
@@ -106,7 +105,6 @@ export function ImportPickStep({
   onClose: () => void;
 }) {
   const holdings = importing.holdings;
-  const installs = installsModpack(found);
   const bytes = copiedBytes(importing.sizes, importing.ticked);
   return (
     <>
@@ -138,7 +136,7 @@ export function ImportPickStep({
           }
         />
         <p className="text-muted-foreground text-[13px] leading-5">
-          {becomesLine(found, installs)}
+          {becomesLine(found)}
         </p>
         <div
           role="group"
@@ -176,7 +174,7 @@ export function ImportPickStep({
         <p className="text-muted-foreground mr-auto text-xs tabular-nums">
           {holdings === null
             ? ""
-            : summaryLine(bytes, importing.ticked.size, !installs)}
+            : summaryLine(bytes, importing.ticked.size, !found.installs)}
         </p>
         <Button variant="outline" size="sm" onClick={onClose}>
           Cancel

@@ -12,6 +12,7 @@ use std::{
 
 use launcher_api::{PackOffer, Project, ProjectSource};
 use launcher_core::files::blocking;
+use launcher_install::{Installers, Instances};
 use serde::{Deserialize, Serialize};
 
 pub use error::{ImportError, ImportFailure, ImportFailureKind};
@@ -111,6 +112,8 @@ pub struct Found {
     pub pack: Option<LinkedPack>,
     /// The slug of the pack the app offers when `pack` is that pack: the instance's files go into the launcher's instance of it.
     pub createrington: Option<String>,
+    /// Whether importing the instance installs a modpack before it copies, as `start` goes about it: always for a pack its site knows, never for an instance without one, and for the pack the app offers unless the launcher's instance of it is ready to play.
+    pub installs: bool,
     /// In seconds since 1970. `None` when it was never played.
     pub last_played: Option<u64>,
     pub worlds: u32,
@@ -146,11 +149,13 @@ pub struct Scan {
     pub found: Vec<Found>,
 }
 
-/// Every instance of `launcher` under `roots`, each marked with the pack among `offers` it is. An instance whose game folder is gone is left out. Blocking work runs off the runtime.
+/// Every instance of `launcher` under `roots`, each marked with the pack among `offers` it is and with whether importing it installs a modpack, which the launcher's own `instances` decide for the pack the app offers. An instance whose game folder is gone is left out. Blocking work runs off the runtime.
 pub async fn scan(
     roots: &Roots,
     launcher: Launcher,
     offers: &[PackOffer],
+    installers: &Installers,
+    instances: &Instances,
 ) -> Result<Scan, ImportError> {
     let roots = roots.clone();
     let scanned = reading(launcher, move || match launcher {
@@ -162,6 +167,7 @@ pub async fn scan(
     for instance in &mut found {
         instance.createrington = ours(instance, offers);
     }
+    start::mark_installs(&mut found, installers, instances).await;
     found.sort_by(|a, b| {
         b.last_played
             .cmp(&a.last_played)
@@ -180,8 +186,10 @@ pub async fn find(
     launcher: Launcher,
     folder: &str,
     offers: &[PackOffer],
+    installers: &Installers,
+    instances: &Instances,
 ) -> Result<Found, ImportError> {
-    scan(roots, launcher, offers)
+    scan(roots, launcher, offers, installers, instances)
         .await?
         .found
         .into_iter()
@@ -256,7 +264,62 @@ pub(crate) fn seconds_of(time: &str) -> Option<u64> {
 
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::path::Path;
+    use std::{future::Future, path::Path, pin::Pin, sync::Arc};
+
+    use launcher_api::{AppSession, Build, PackOffer};
+    use launcher_content::Modrinth;
+    use launcher_core::config::Channel;
+    use launcher_install::{AppHost, Installers, Instances, PackSites};
+
+    struct NoSession;
+
+    impl AppSession for NoSession {
+        fn bearer(&self) -> Pin<Box<dyn Future<Output = Option<String>> + Send + '_>> {
+            Box::pin(async { None })
+        }
+
+        fn refused<'a>(&'a self, _: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+            Box::pin(async {})
+        }
+    }
+
+    /// The installers and instances of a launcher whose data folder is `root`, with the app and Modrinth out of reach.
+    pub(crate) fn launcher_in(root: &Path) -> (Installers, Instances) {
+        let nowhere = launcher_testing::unreachable_url();
+        let instances = Instances::new(root, Channel::Dev);
+        let app = AppHost {
+            base_url: nowhere.clone(),
+            build: Build {
+                version: "0.5.4".into(),
+                platform: "windows-x86_64".into(),
+            },
+            session: Arc::new(NoSession),
+        };
+        let sites = PackSites {
+            modrinth: Arc::new(Modrinth::at(&nowhere).unwrap()),
+            curseforge_key: None,
+        };
+        let installers = Installers::new(root, instances.clone(), app, sites).unwrap();
+        (installers, instances)
+    }
+
+    /// The pack `slug` as the app offers it, with CurseForge's project 1660984.
+    pub(crate) fn offer_of(slug: &str) -> PackOffer {
+        let offer: PackOffer = serde_json::from_str(&format!(
+            r#"{{"slug":"{slug}","source":"curseforge","name":"Createrington","latest":{{
+                "version":"1.6.0","minecraftVersion":"1.21.1","modLoader":{{"id":"neoforge-21.1.249"}},
+                "project":{{"source":"curseforge","id":"1660984","slug":"createrington-rails-n-sails","kind":"modpack","name":"Createrington Rails 'n Sails","url":"https://www.curseforge.com/minecraft/modpacks/createrington-rails-n-sails"}},
+                "javaMajorVersion":21,
+                "zip":{{"fileId":9343667,"fileName":"cr-rails-n-sails-1.6.0.zip","url":"https://edge.forgecdn.net/files/9343/667/cr-rails-n-sails-1.6.0.zip","size":1,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d","servedBy":"curseforge"}}
+            }}}}"#
+        ))
+        .unwrap();
+        assert!(offer
+            .latest
+            .as_ref()
+            .is_some_and(|latest| latest.project.is_some()));
+        offer
+    }
 
     pub(crate) fn write(path: &Path, contents: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -297,20 +360,7 @@ mod tests {
     }
 
     fn offer() -> PackOffer {
-        let offer: PackOffer = serde_json::from_str(
-            r#"{"slug":"createrington","source":"curseforge","name":"Createrington","latest":{
-                "version":"1.6.0","minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249"},
-                "project":{"source":"curseforge","id":"1660984","slug":"createrington-rails-n-sails","kind":"modpack","name":"Createrington Rails 'n Sails","url":"https://www.curseforge.com/minecraft/modpacks/createrington-rails-n-sails"},
-                "javaMajorVersion":21,
-                "zip":{"fileId":9343667,"fileName":"cr-rails-n-sails-1.6.0.zip","url":"https://edge.forgecdn.net/files/9343/667/cr-rails-n-sails-1.6.0.zip","size":1,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d","servedBy":"curseforge"}
-            }}"#,
-        )
-        .unwrap();
-        assert!(offer
-            .latest
-            .as_ref()
-            .is_some_and(|latest| latest.project.is_some()));
-        offer
+        testing::offer_of("createrington")
     }
 
     fn instance(manifest_name: &str, link: &str) -> String {
@@ -340,29 +390,48 @@ mod tests {
             home: home.to_path_buf(),
             data: home.to_path_buf(),
         };
+        let (installers, instances) = testing::launcher_in(&home.join("launcher"));
+        let launcher = Launcher::Curseforge;
 
-        let scanned = scan(&roots, Launcher::Curseforge, &[offer()])
+        let scanned = scan(&roots, launcher, &[offer()], &installers, &instances)
             .await
             .unwrap();
-        let ours = |folder: &str| {
-            let found = scanned
-                .found
-                .iter()
-                .find(|found| found.folder.ends_with(folder))
-                .unwrap();
-            found.createrington.as_deref()
+        let found = |folder: &str| {
+            let found = scanned.found.iter();
+            let mut found = found.filter(|found| found.folder.ends_with(folder));
+            found.next().unwrap()
         };
+        let ours = |folder: &str| found(folder).createrington.as_deref();
 
         assert_eq!(ours("Linked"), Some("createrington"));
         assert_eq!(ours("Imported"), Some("createrington"));
         assert_eq!(ours("Renamed"), Some("createrington"));
         assert_eq!(ours("Other"), None);
         assert_eq!(ours("Custom"), None);
-        let unoffered = scan(&roots, Launcher::Curseforge, &[]).await.unwrap();
+        assert!(
+            found("Linked").installs && found("Imported").installs,
+            "the launcher's instance of our pack has nothing installed yet"
+        );
+        assert!(found("Other").installs, "a pack its site knows");
+        assert!(!found("Custom").installs, "no pack, so only the game");
+        let unoffered = scan(&roots, launcher, &[], &installers, &instances)
+            .await
+            .unwrap();
         assert!(unoffered
             .found
             .iter()
             .all(|found| found.createrington.is_none()));
+        let installing: Vec<&str> = unoffered
+            .found
+            .iter()
+            .filter(|found| found.installs)
+            .map(|found| found.name.as_str())
+            .collect();
+        assert_eq!(
+            installing.len(),
+            2,
+            "without the app's offer only the two linked to a project install a pack: {installing:?}"
+        );
     }
 
     #[test]
