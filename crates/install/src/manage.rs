@@ -117,7 +117,7 @@ pub struct ContentVersions {
     pub target: ContentTarget,
     /// The ID of the instance's file of the project on this site, when it holds one.
     pub installed: Option<String>,
-    /// The file Install or Update means, whichever page this is: the installed one when no newer file is finished enough for the player's release level. `None` when the site lists no fitting file.
+    /// The file Install or Update means, whichever page this is: the installed one when no newer file is finished enough for the player's release level. `None` when the site lists no fitting file, and when nothing finished enough is newer than an installed file the site no longer lists among its newest.
     pub newest: Option<ContentFile>,
 }
 
@@ -202,7 +202,7 @@ fn installed_file_id(entry: &ContentEntry, added: &Added) -> Option<String> {
     }
 }
 
-/// The file Install means among `files`, a project's files newest first: the first one newer than the `installed` one that `fits` and is `finished` enough; without one the installed file itself, so nothing newer is offered; and with no installed file among them the first that fits, finished or not, since what counts as finished narrows updates, not whether a project can be installed.
+/// The file Install means among `files`, a project's files newest first: the first one newer than the `installed` one that `fits` and is `finished` enough; without one the installed file itself, so nothing newer is offered, or no file when the installed one is not among `files`. For a project the instance does not hold it is the first that fits, finished or not, since what counts as finished narrows updates, not whether a project can be installed.
 pub(crate) fn newest_among<'a>(
     files: &'a [ContentFile],
     installed: Option<&str>,
@@ -215,7 +215,10 @@ pub(crate) fn newest_among<'a>(
         .iter()
         .find(|file| fits(file) && finished(file))
         .or_else(|| installed_at.map(|at| &files[at]))
-        .or_else(|| files.iter().find(|file| fits(file)))
+        .or_else(|| match installed {
+            Some(_) => None,
+            None => files.iter().find(|file| fits(file)),
+        })
 }
 
 fn settles_newest(listed: &ContentFiles, installed: Option<&str>, level: ReleaseLevel) -> bool {

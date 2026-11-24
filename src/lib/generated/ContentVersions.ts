@@ -18,7 +18,7 @@ export type ContentVersions = {
    */
   installed: string | null;
   /**
-   * The file Install or Update means, whichever page this is: the installed one when no newer file is finished enough for the player's release level. `None` when the site lists no fitting file.
+   * The file Install or Update means, whichever page this is: the installed one when no newer file is finished enough for the player's release level. `None` when the site lists no fitting file, and when nothing finished enough is newer than an installed file the site no longer lists among its newest.
    */
   newest: ContentFile | null;
 };

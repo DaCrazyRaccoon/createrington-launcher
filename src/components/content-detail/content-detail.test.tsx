@@ -75,13 +75,13 @@ const ASKED: DetailSource = {
   versions: () => Promise.resolve(LISTED),
 };
 
-function renderDetail() {
+function renderDetail(asked: DetailSource = ASKED) {
   const onInstall = vi.fn();
   const rendered = renderWith(
     <Dialog open>
       <DialogContent>
         <ContentDetail
-          asked={ASKED}
+          asked={asked}
           project={PACK}
           blocked={false}
           installing={false}
@@ -105,6 +105,28 @@ describe("ContentDetail", () => {
     );
 
     expect(onInstall).toHaveBeenCalledWith(LISTED.newest);
+  });
+
+  test("an installed project with nothing newer to offer reads as installed", async () => {
+    renderDetail({
+      ...ASKED,
+      versions: () =>
+        Promise.resolve({ ...LISTED, installed: "1.0.0", newest: null }),
+    });
+
+    expect(await screen.findByText("Installed")).toBeTruthy();
+    expect(screen.queryByText("Not available")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Install / })).toBeNull();
+  });
+
+  test("a project with no file to install says so", async () => {
+    renderDetail({
+      ...ASKED,
+      versions: () =>
+        Promise.resolve({ ...LISTED, files: [], unfit: [], newest: null }),
+    });
+
+    expect(await screen.findByText("Not available")).toBeTruthy();
   });
 
   test("a version the answer marks as unfit cannot be installed", async () => {

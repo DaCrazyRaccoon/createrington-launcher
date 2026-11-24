@@ -45,11 +45,34 @@ fn the_newest_file_is_the_first_finished_one_ahead_of_the_installed_one() {
         "the beta ahead of it is not finished enough"
     );
     assert_eq!(
-        newest_of(&files, Some("gone"), release),
+        newest_of(&files, Some("older"), release),
         Some("release-1"),
-        "an installed file that is not listed counts as none"
+        "every listed file is newer than an installed one that is not listed"
     );
     assert_eq!(newest_of(&[], Some("beta-1"), release), None);
+}
+
+#[test]
+fn an_installed_file_that_is_not_listed_is_offered_nothing_less_finished_than_the_level() {
+    let betas = [
+        typed("beta-2", ReleaseType::Beta),
+        typed("beta-1", ReleaseType::Beta),
+    ];
+
+    assert_eq!(
+        newest_of(&betas, Some("older"), ReleaseLevel::Release),
+        None,
+        "an update to a beta is not offered at the release level"
+    );
+    assert_eq!(
+        newest_of(&betas, Some("older"), ReleaseLevel::Beta),
+        Some("beta-2")
+    );
+    assert_eq!(
+        newest_of(&betas, None, ReleaseLevel::Release),
+        Some("beta-2"),
+        "a project the instance does not hold still installs"
+    );
 }
 
 #[test]
@@ -190,4 +213,41 @@ async fn a_first_page_of_unfinished_files_asks_further_for_the_file_install_mean
         .await
         .unwrap();
     assert_eq!(row.file.id, "7001");
+}
+
+#[tokio::test]
+async fn an_installed_file_the_site_no_longer_lists_is_offered_no_update_below_the_level() {
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("manage-versions-newest-unlisted").await;
+    installer.modpack().install(&pack(&site)).await.unwrap();
+    let curseforge = FakeContent::new(ProjectSource::Curseforge)
+        .project("1011", "create", ContentKind::Mod)
+        .file(&site, "1011", "7003", "create-10b.jar", Some(b"ten"), &[])
+        .file(&site, "1011", "7002", "create-9b.jar", Some(b"nine"), &[])
+        .beta("7003")
+        .beta("7002");
+    let first = ContentPage { page: 0, limit: 20 };
+    let versions = |level| {
+        let manage = installer.manage();
+        let curseforge = &curseforge;
+        async move {
+            manage
+                .content_versions(curseforge, "1011", first, level)
+                .await
+                .unwrap()
+        }
+    };
+
+    let releases = versions(ReleaseLevel::Release).await;
+    assert_eq!(releases.installed.as_deref(), Some("11"));
+    assert_eq!(
+        releases.newest, None,
+        "the pack's file is not listed and only betas are newer"
+    );
+    let betas = versions(ReleaseLevel::Beta).await;
+    assert_eq!(betas.newest.map(|file| file.id).as_deref(), Some("7003"));
 }
