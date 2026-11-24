@@ -2,7 +2,7 @@
 import type { Instance } from "./Instance";
 
 /**
- * An import that started: the instance the files go into, and whether they wait for its install.
+ * An import that started: the new instance the files go into, and whether they wait for its install.
  */
 export type ImportStarted = {
   instance: Instance;

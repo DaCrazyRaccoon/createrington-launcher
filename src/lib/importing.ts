@@ -178,21 +178,13 @@ export function gameOfFound(found: FoundInstance): Game {
 
 export function packLine(found: FoundInstance): string {
   const pack = found.pack;
-  if (!pack) {
-    return found.createrington ? "Createrington modpack" : "No linked modpack";
-  }
+  if (!pack) return "No linked modpack";
   const name = pack.name ?? `${SITE_NAMES[pack.site] ?? pack.site} modpack`;
   return pack.version ? `${name} ${pack.version}` : name;
 }
 
 export function becomesLine(found: FoundInstance): string {
   const unchanged = `Nothing in ${IN_LAUNCHER[found.launcher]} changes.`;
-  if (found.createrington) {
-    const into = found.installs
-      ? "The launcher installs it and copies what you tick into your Createrington instance."
-      : "What you tick is copied into your Createrington instance.";
-    return `This is the Createrington modpack. ${into} ${unchanged}`;
-  }
   const pack = found.pack;
   if (pack) {
     const site = SITE_NAMES[pack.site] ?? pack.site;

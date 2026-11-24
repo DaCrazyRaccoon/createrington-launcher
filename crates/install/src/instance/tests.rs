@@ -1044,6 +1044,36 @@ async fn a_custom_instance_is_made_for_its_game_and_has_no_pack() {
 }
 
 #[tokio::test]
+async fn a_custom_instance_under_a_taken_name_is_made_next_to_the_one_that_has_it() {
+    let root = Scratch::new("instance-custom-twice");
+    let instances = Instances::new(&root, Channel::Dev);
+    let first = instances
+        .create_custom("My copy", "1.21.1", None)
+        .await
+        .unwrap();
+    std::fs::write(first.folder().join("options.txt"), "fov:1.0").unwrap();
+    let before = file_of(first.folder());
+
+    let second = instances
+        .create_custom("My copy", "1.21.1", None)
+        .await
+        .unwrap();
+
+    assert_ne!(second.id, first.id);
+    assert_eq!(second.folder(), root.join("instances/My copy (2)"));
+    assert_eq!(file_of(first.folder()), before);
+    assert_eq!(
+        std::fs::read_to_string(first.folder().join("options.txt")).unwrap(),
+        "fov:1.0"
+    );
+    assert_eq!(
+        std::fs::read_dir(second.folder()).unwrap().count(),
+        1,
+        "the new one holds its instance file and nothing of the first"
+    );
+}
+
+#[tokio::test]
 async fn a_custom_instance_with_a_loader_this_launcher_does_not_install_is_refused() {
     let root = Scratch::new("instance-custom-loader");
     let instances = Instances::new(&root, Channel::Dev);

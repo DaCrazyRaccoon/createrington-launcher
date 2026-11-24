@@ -19,11 +19,7 @@ export type FoundInstance = {
   loader: string | null;
   pack: LinkedPack | null;
   /**
-   * The slug of the pack the app offers when `pack` is that pack: the instance's files go into the launcher's instance of it.
-   */
-  createrington: string | null;
-  /**
-   * Whether importing the instance installs a modpack before it copies, as `start` goes about it: always for a pack its site knows, never for an instance without one, and for the pack the app offers unless the launcher's instance of it is ready to play.
+   * Whether importing the instance installs a modpack before it copies, as `start` goes about it: always for an instance linked to a modpack, whose new instance installs it, and never for one without.
    */
   installs: boolean;
   /**
