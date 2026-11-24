@@ -21,7 +21,6 @@ vi.mock("@/lib/auth", async (actual) => ({
   onMembershipChange: () => () => undefined,
 }));
 
-vi.mock("@/lib/packs", () => ({ forgetPacks: vi.fn() }));
 vi.mock("@/lib/toasts", () => ({ showFailure: vi.fn() }));
 
 const STEVE: Profile = {

@@ -19,34 +19,8 @@ export interface FeaturedPack {
   instance: Instance | null;
 }
 
-const OFFERS_FRESH_MS = 10 * 60 * 1000;
-
-let remembered: { at: number; offers: PackOffer[] } | null = null;
-let asking: Promise<PackOffer[]> | null = null;
-let generation = 0;
-
-export function listPacks(now = Date.now()): Promise<PackOffer[]> {
-  if (remembered && now - remembered.at < OFFERS_FRESH_MS) {
-    return Promise.resolve(remembered.offers);
-  }
-  if (asking) return asking;
-  const asked = generation;
-  const answer: Promise<PackOffer[]> = invoke<PackOffer[]>("packs_list")
-    .then((offers) => {
-      if (asked === generation) remembered = { at: now, offers };
-      return offers;
-    })
-    .finally(() => {
-      if (asking === answer) asking = null;
-    });
-  asking = answer;
-  return answer;
-}
-
-export function forgetPacks() {
-  generation += 1;
-  remembered = null;
-  asking = null;
+export function listPacks(): Promise<PackOffer[]> {
+  return invoke<PackOffer[]>("packs_list");
 }
 
 export function getPackInstance(pack: FeaturedPack): Promise<Instance> {

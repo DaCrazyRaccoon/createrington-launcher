@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use launcher_api::{ApiClient, Build};
+use launcher_api::{ApiClient, Build, PackOffer};
 use launcher_core::http::client_builder;
 use reqwest::Client;
 use serde::Serialize;
@@ -39,6 +39,7 @@ const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const RENEWAL_HOLD: Duration = Duration::from_secs(30);
 const RENEWAL_HOLD_CAP: Duration = Duration::from_secs(5 * 60);
+const OFFERS_FRESH_FOR: Duration = Duration::from_secs(10 * 60);
 
 struct Session {
     profile: Profile,
@@ -56,6 +57,12 @@ impl Session {
     fn owner(&self) -> String {
         plain_uuid(&self.profile.uuid)
     }
+}
+
+struct Offered {
+    to: (String, Membership),
+    at: Instant,
+    offers: Vec<PackOffer>,
 }
 
 #[derive(Default)]
@@ -187,6 +194,7 @@ pub struct Auth {
     saving: Mutex<()>,
     earlier_cleared: AtomicBool,
     session: RwLock<Option<Session>>,
+    offered: Mutex<Option<Offered>>,
     parked: StdMutex<HashMap<String, Session>>,
     flow: Mutex<()>,
     signing_in: Mutex<()>,
@@ -228,6 +236,7 @@ impl Auth {
             saving: Mutex::new(()),
             earlier_cleared: AtomicBool::new(false),
             session: RwLock::new(None),
+            offered: Mutex::new(None),
             parked: StdMutex::new(HashMap::new()),
             flow: Mutex::new(()),
             signing_in: Mutex::new(()),
