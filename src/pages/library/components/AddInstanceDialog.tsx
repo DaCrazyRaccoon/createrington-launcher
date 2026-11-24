@@ -7,12 +7,7 @@ import { fileVersion, projectKey, type ContentFile } from "@/lib/contents";
 import { failureText } from "@/lib/failure";
 import type { ImportStarted } from "@/lib/importing";
 import type { Instance } from "@/lib/instances";
-import {
-  detailsOfPacks,
-  packFits,
-  packVersionLine,
-  type PackHit,
-} from "@/lib/modpacks";
+import { detailsOfPacks, packVersionLine, type PackHit } from "@/lib/modpacks";
 import type { FeaturedPack } from "@/lib/packs";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { DialogContent, DialogTop } from "@/components/ui/dialog";
@@ -88,7 +83,6 @@ function PackDetail({
       refreshKey={null}
       wording={PACK_WORDING}
       versionLine={packVersionLine}
-      fits={packFits}
       leadStat={(newest) => ({
         label: "Newest",
         value: `${fileVersion(newest, hit.name, null)} · ${packVersionLine(newest)}`,

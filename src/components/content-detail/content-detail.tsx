@@ -62,7 +62,6 @@ interface ContentDetailProps {
   refreshKey: unknown;
   wording?: DetailWording;
   versionLine?: (file: ContentFile) => string;
-  fits?: (file: ContentFile) => boolean;
   leadStat?: (newest: ContentFile) => DetailStat;
   onBack?: () => void;
   onInstall: (file: ContentFile) => void;
@@ -83,10 +82,6 @@ const CONTENT_WORDING: DetailWording = {
 
 function fileNameOf(file: ContentFile): string {
   return file.fileName;
-}
-
-function everyFileFits(): boolean {
-  return true;
 }
 
 const LINKS: { key: keyof ProjectLinks; label: string }[] = [
@@ -262,7 +257,6 @@ export function ContentDetail({
   refreshKey,
   wording = CONTENT_WORDING,
   versionLine = fileNameOf,
-  fits = everyFileFits,
   leadStat,
   onBack,
   onInstall,
@@ -342,7 +336,6 @@ export function ContentDetail({
           failure={failure}
           wording={wording}
           versionLine={versionLine}
-          fits={fits}
           onInstall={install}
           onDismissFailure={onDismissFailure}
         />

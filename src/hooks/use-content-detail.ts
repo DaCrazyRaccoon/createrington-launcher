@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type {
   ContentFile,
-  ContentVersions,
   DetailSource,
+  ListedVersions,
   ProjectDetails,
   ProjectSource,
 } from "@/lib/contents";
@@ -19,7 +19,7 @@ export interface ContentDetail {
   detailsFailure: string | null;
   tab: DetailTab;
   page: number;
-  versions: ContentVersions | null;
+  versions: ListedVersions | null;
   versionsLoading: boolean;
   versionsFailure: string | null;
   newest: ContentFile | null;
@@ -38,7 +38,7 @@ interface Failed {
 }
 
 const UNKNOWN_FAILURE = "The site could not be asked.";
-const NONE_ANSWERED: ReadonlyMap<number, ContentVersions> = new Map();
+const NONE_ANSWERED: ReadonlyMap<number, ListedVersions> = new Map();
 
 export function useContentDetail(
   asked: DetailSource,

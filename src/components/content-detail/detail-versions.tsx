@@ -144,7 +144,6 @@ export function DetailVersions({
   failure,
   wording,
   versionLine,
-  fits,
   onInstall,
   onDismissFailure,
 }: {
@@ -157,7 +156,6 @@ export function DetailVersions({
   failure: string | null;
   wording: DetailWording;
   versionLine: (file: ContentFile) => string;
-  fits: (file: ContentFile) => boolean;
   onInstall: (file: ContentFile) => void;
   onDismissFailure: () => void;
 }) {
@@ -185,7 +183,7 @@ export function DetailVersions({
               version={fileVersion(file, project.name, versions.target)}
               line={versionLine(file)}
               installed={file.id === detail.installed}
-              fits={fits(file)}
+              fits={!versions.unfit.includes(file.id)}
               blocked={blocked || installing}
               readOnly={readOnly}
               installing={installing && file.id === chosen}
