@@ -65,7 +65,7 @@ pub(crate) trait LoaderFamily: Sync {
         minecraft_version: &str,
     ) -> Result<Vec<LoaderVersion>, InstallError>;
 
-    /// Everything the loader version still needs for `minecraft_version`, worked out before the first file is downloaded. An installer this needs is downloaded here, counted into `progress`. `None` when the version is made for another Minecraft version.
+    /// Everything the loader version still needs for `minecraft_version`, worked out before the install downloads anything. What the plan cannot be made without is downloaded here: an installer, counted into `progress`, and a library whose size or hash the publisher leaves out, which is not counted. `None` when the version is made for another Minecraft version.
     #[expect(
         clippy::too_many_arguments,
         reason = "every loader plans from the same inputs the installer already holds"

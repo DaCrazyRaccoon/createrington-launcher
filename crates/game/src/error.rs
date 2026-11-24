@@ -163,7 +163,7 @@ impl SettingsError {
     }
 }
 
-/// What the UI receives when the game cannot be started, a setting is refused or a log is not shared. Carries no token and no path.
+/// What the UI receives when the game cannot be started, a setting is refused or a log is not shared. Carries no token, and no path but what a failed hook command printed itself.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct GameFailure {
