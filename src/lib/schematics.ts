@@ -67,7 +67,7 @@ export function getSchematicBlocks(
   return invokeFor<SchematicBlock[]>("schematic_blocks", instance);
 }
 
-export function schematicBlockIcons(
+export function getSchematicBlockIcons(
   instance: string,
   blocks: string[],
 ): Promise<Record<string, string>> {
