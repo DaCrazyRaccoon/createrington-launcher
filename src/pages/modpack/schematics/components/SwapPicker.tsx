@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { plural } from "@/lib/format";
 import { Checkbox, Label, Skeleton } from "@createrington/ui";
 import {
   blockName,
@@ -141,7 +142,7 @@ export function SwapPicker({
             Swap {from.name}
           </span>
           <span className="text-muted-foreground text-xs tabular-nums">
-            {from.count === 1 ? "1 block" : `${countLabel(from.count)} blocks`}
+            {countLabel(from.count)} {plural(from.count, "block")}
           </span>
         </div>
         <CloseButton label="Close" onClick={onClose} />

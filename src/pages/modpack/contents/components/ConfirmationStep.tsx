@@ -12,7 +12,7 @@ import { RowLabel } from "@/components/ui/row";
 import { Check, ChevronLeft, ExternalLink } from "lucide-react";
 import type { Confirmation } from "@/pages/modpack/contents/hooks/use-add-content";
 import { type ContentFile, type PlannedDependency } from "@/lib/contents";
-import { sizeLabel } from "@/lib/format";
+import { counted, sizeLabel } from "@/lib/format";
 import { openPage as open } from "@/lib/links";
 import { ContentIcon, PlannedFile } from "@/components/content-tiles";
 
@@ -181,8 +181,7 @@ export function ConfirmationStep({
       </div>
       <DialogBottom>
         <p className="text-muted-foreground mr-auto text-xs tabular-nums">
-          {files.length} {files.length === 1 ? "file" : "files"},{" "}
-          {sizeLabel(bytes)} to download
+          {counted(files.length, "file")}, {sizeLabel(bytes)} to download
         </p>
         <Button variant="outline" size="sm" onClick={onBack}>
           Cancel

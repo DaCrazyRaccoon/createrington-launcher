@@ -21,8 +21,3 @@ export function pageItems(page: number, totalPages: number): PageItem[] {
   }
   return [0, "gap", page - 1, page, page + 1, "gap", last];
 }
-
-export function plural(count: number, noun: string): string {
-  if (count === 1) return noun;
-  return /[^aeiou]y$/.test(noun) ? `${noun.slice(0, -1)}ies` : `${noun}s`;
-}

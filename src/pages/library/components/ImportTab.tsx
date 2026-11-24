@@ -1,6 +1,7 @@
 import { Button, cn, Skeleton, Spinner } from "@createrington/ui";
 import { ChevronRight, FileUp, X } from "lucide-react";
 import { siteLabel } from "@/lib/contents";
+import { counted } from "@/lib/format";
 import {
   gameOfFound,
   OTHER_LAUNCHERS,
@@ -209,8 +210,7 @@ function FilePane({ file }: { file: PackFile }) {
           line={
             <span className="truncate">
               {siteLabel(preview.site)} · {preview.version} ·{" "}
-              {gameLine(preview.game)} · {preview.files}{" "}
-              {preview.files === 1 ? "file" : "files"}
+              {gameLine(preview.game)} · {counted(preview.files, "file")}
             </span>
           }
           action={
@@ -266,8 +266,7 @@ function footerLine(importing: Importing, source: ImportSource | null): string {
   const scan = importing.scans[source];
   if (!scan || scan === "failed" || !scan.installed) return "";
   const label = OTHER_LAUNCHERS.find(({ id }) => id === source)?.label;
-  const count = scan.found.length;
-  return `${count} ${count === 1 ? "instance" : "instances"} in the ${label}`;
+  return `${counted(scan.found.length, "instance")} in the ${label}`;
 }
 
 export function ImportTab({

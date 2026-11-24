@@ -17,6 +17,7 @@ import {
 import { useInstance } from "@/hooks/use-instance";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import type { Navigation } from "@/hooks/use-navigation";
+import { counted } from "@/lib/format";
 import { SECTION_LABELS, SECTIONS, type ModpackSection } from "@/lib/sections";
 import { failureOf, isInstalling, offerOf } from "@/lib/update";
 import { useSidebar } from "@/screens/hooks/use-sidebar";
@@ -50,7 +51,7 @@ interface SidebarProps {
 const NEWER_NOTE = "Update available";
 
 function updatesNote(count: number): string {
-  return count === 1 ? "1 update available" : `${count} updates available`;
+  return `${counted(count, "update")} available`;
 }
 
 export function Sidebar({

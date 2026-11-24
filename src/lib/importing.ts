@@ -1,4 +1,4 @@
-import { dayLabel, sizeLabel } from "./format";
+import { counted, dayLabel, sizeLabel } from "./format";
 import type { FoundInstance } from "./generated/FoundInstance";
 import type { ImportHolding } from "./generated/ImportHolding";
 import type { ImportKind } from "./generated/ImportKind";
@@ -103,10 +103,6 @@ export function tickedAtFirst(holdings: ImportHolding[]): Set<ImportKind> {
   );
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
 function namesLine(names: string[], count: number): string {
   const more = count - names.length;
   const shown = names.join(", ");
@@ -128,11 +124,11 @@ export function holdingLine(
     case "worlds":
       return namesLine(holding.names, count);
     case "screenshots":
-      return plural(count, "picture", "pictures");
+      return counted(count, "picture");
     case "packs":
-      return `${plural(count, "resource pack", "resource packs")}, ${plural(holding.second, "shader pack", "shader packs")}`;
+      return `${counted(count, "resource pack")}, ${counted(holding.second, "shader pack")}`;
     case "schematics":
-      return plural(count, "file", "files");
+      return counted(count, "file");
     case "mods":
       if (holding.count === null) return "The ones the modpack does not ship";
       return holding.off > 0
@@ -154,7 +150,7 @@ export function holdingAmount(
 ): string | null {
   if (!isPresent(holding) || holding.kind === "memory") return "";
   if (holding.kind === "mods") {
-    return holding.count === null ? "" : plural(holding.count, "mod", "mods");
+    return holding.count === null ? "" : counted(holding.count, "mod");
   }
   if (sizes === null) return null;
   const size = sizes.find((one) => one.kind === holding.kind);
@@ -233,7 +229,7 @@ export function lastPlayedLabel(seconds: number | null, now: Date): string {
 }
 
 export function worldsLine(count: number): string {
-  return count === 0 ? "No worlds" : plural(count, "world", "worlds");
+  return count === 0 ? "No worlds" : counted(count, "world");
 }
 
 export function foundMatches(found: FoundInstance, query: string): boolean {

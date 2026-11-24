@@ -1,5 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { dayInSentence, dayLabel, dayOf, sizeLabel, whenLabel } from "./format";
+import {
+  counted,
+  dayInSentence,
+  dayLabel,
+  dayOf,
+  plural,
+  sizeLabel,
+  whenLabel,
+} from "./format";
 
 const NOW = new Date(2026, 9, 25, 14, 0);
 const DAY: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
@@ -33,6 +41,28 @@ describe("sizeLabel", () => {
   test("never shows nothing for a file that is there", () => {
     expect(sizeLabel(0)).toBe("1 KB");
     expect(sizeLabel(300)).toBe("1 KB");
+  });
+});
+
+describe("plural", () => {
+  test("leaves the noun alone for one and adds an s for any other count", () => {
+    expect(plural(1, "file")).toBe("file");
+    expect(plural(0, "file")).toBe("files");
+    expect(plural(2, "resource pack")).toBe("resource packs");
+  });
+
+  test("turns a y after a consonant into ies", () => {
+    expect(plural(3, "entry")).toBe("entries");
+    expect(plural(1, "entry")).toBe("entry");
+    expect(plural(3, "day")).toBe("days");
+  });
+});
+
+describe("counted", () => {
+  test("puts the count before the noun it inflects", () => {
+    expect(counted(1, "world")).toBe("1 world");
+    expect(counted(0, "world")).toBe("0 worlds");
+    expect(counted(219, "mod")).toBe("219 mods");
   });
 });
 

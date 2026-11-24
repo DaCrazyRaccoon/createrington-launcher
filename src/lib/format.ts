@@ -22,6 +22,15 @@ export function sizeLabel(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / BYTES_PER_KB))} KB`;
 }
 
+export function plural(count: number, noun: string): string {
+  if (count === 1) return noun;
+  return /[^aeiou]y$/.test(noun) ? `${noun.slice(0, -1)}ies` : `${noun}s`;
+}
+
+export function counted(count: number, noun: string): string {
+  return `${count} ${plural(count, noun)}`;
+}
+
 export function dayOf(date: Date): number {
   return new Date(
     date.getFullYear(),
