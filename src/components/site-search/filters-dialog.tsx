@@ -11,12 +11,12 @@ import {
 } from "@createrington/ui";
 import type { Narrowable } from "@/hooks/use-site-search";
 import { useResultCount } from "@/hooks/use-result-count";
+import { LOADER_KINDS, LOADER_NAMES } from "@/lib/loaders";
 import {
   activeFilters,
   CATEGORIES_MAX,
   categoryGroups,
   filtersFor,
-  LOADER_LABELS,
   NO_NARROWING,
   resultCount,
   SITE_LABELS,
@@ -69,10 +69,7 @@ const KIND_NAMES: Record<ContentKind, string> = {
 
 const PACK_LOADERS: { id: string; label: string }[] = [
   { id: ANY, label: "Any" },
-  { id: "neoforge", label: LOADER_LABELS.neoforge },
-  { id: "forge", label: LOADER_LABELS.forge },
-  { id: "fabric", label: LOADER_LABELS.fabric },
-  { id: "quilt", label: LOADER_LABELS.quilt },
+  ...LOADER_KINDS.map((kind) => ({ id: kind, label: LOADER_NAMES[kind] })),
 ];
 
 function Categories({

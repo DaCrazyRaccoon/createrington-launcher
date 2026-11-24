@@ -1,9 +1,7 @@
 import type { Instance } from "./generated/Instance";
 import type { LastView } from "./generated/LastView";
-import type { LoaderKind } from "./generated/LoaderKind";
 import type { Opening } from "./generated/Opening";
 import type { PackAction } from "./generated/PackAction";
-import type { ReleaseGame } from "./generated/ReleaseGame";
 import { refreshed } from "./instances";
 import { invoke } from "./invoke";
 
@@ -20,13 +18,6 @@ export interface StartView {
 
 const LIBRARY: Opening = { last: { kind: "library" }, library: true };
 const MS_PER_SECOND = 1000;
-
-export const LOADER_NAMES: Record<LoaderKind, string> = {
-  neoforge: "NeoForge",
-  forge: "Forge",
-  fabric: "Fabric",
-  quilt: "Quilt",
-};
 
 export function getOpening(): Promise<Opening> {
   return invoke<Opening>("view_opening_get").catch(() => LIBRARY);
@@ -101,12 +92,6 @@ export function sorted<T extends { name: string; lastPlayed: number | null }>(
   sort: LibrarySort,
 ): T[] {
   return sort === "recent" ? byRecentPlay(items) : byName(items);
-}
-
-export function gameLine(game: ReleaseGame | null): string | null {
-  if (!game) return null;
-  const loader = game.loader ? LOADER_NAMES[game.loader] : "Minecraft";
-  return `${loader} ${game.minecraftVersion}`;
 }
 
 export function statusTone(

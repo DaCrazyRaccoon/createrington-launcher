@@ -11,7 +11,7 @@ import { ChevronLeft } from "lucide-react";
 import {
   becomesLine,
   copiedBytes,
-  fullGameLine,
+  gameOfFound,
   holdingAmount,
   holdingLine,
   installsModpack,
@@ -23,6 +23,7 @@ import {
   type FoundInstance,
   type ImportHolding,
 } from "@/lib/importing";
+import { gameDetails } from "@/lib/loaders";
 import { ContentIcon } from "@/components/content-tiles";
 import { IconButton } from "@/components/ui/icon-button";
 import { DialogBottom, DialogNotice, DialogTop } from "@/components/ui/dialog";
@@ -132,7 +133,7 @@ export function ImportPickStep({
           aside={launcherLabel(found)}
           line={
             <span className="truncate">
-              {packLine(found)} · {fullGameLine(found)}
+              {packLine(found)} · {gameDetails(gameOfFound(found))}
             </span>
           }
         />

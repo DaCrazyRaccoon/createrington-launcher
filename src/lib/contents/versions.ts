@@ -4,6 +4,7 @@ import type { ContentTarget } from "../generated/ContentTarget";
 import type { ContentUpdateRow } from "../generated/ContentUpdateRow";
 import type { ReleaseLevel } from "../generated/ReleaseLevel";
 import type { ReleaseType } from "../generated/ReleaseType";
+import { LOADER_KINDS, loaderName } from "../loaders";
 import { siteOf } from "./rows";
 
 export const RELEASE_TYPE_LABELS: Record<string, string> = {
@@ -56,20 +57,13 @@ export function newestOf(
   return files.find(fits) ?? null;
 }
 
-export const LOADER_LABELS: Record<string, string> = {
-  neoforge: "NeoForge",
-  forge: "Forge",
-  fabric: "Fabric",
-  quilt: "Quilt",
-};
-
 export function targetLabel(target: ContentTarget): string {
   const parts: string[] = [];
   if (target.minecraftVersion) {
     parts.push(`Minecraft ${target.minecraftVersion}`);
   }
   if (target.loader) {
-    parts.push(LOADER_LABELS[target.loader] ?? target.loader);
+    parts.push(loaderName(target.loader));
   }
   return parts.join(" and ");
 }
@@ -156,7 +150,7 @@ function versionFromWords(
   for (const word of words) rest = withoutWord(rest, word);
   const plain = rest.trim().replace(EDGE_SEPARATORS, "");
   if (VERSION_SHAPE.test(plain)) return plain;
-  const noise = Object.keys(LOADER_LABELS);
+  const noise: string[] = [...LOADER_KINDS];
   if (target?.minecraftVersion) {
     noise.push(`mc${target.minecraftVersion}`, target.minecraftVersion);
   }

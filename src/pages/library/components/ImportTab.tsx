@@ -2,7 +2,7 @@ import { Button, cn, Skeleton, Spinner } from "@createrington/ui";
 import { ChevronRight, FileUp, X } from "lucide-react";
 import { siteLabel } from "@/lib/contents";
 import {
-  gameLine,
+  gameOfFound,
   OTHER_LAUNCHERS,
   packLine,
   lastPlayedLabel,
@@ -10,7 +10,7 @@ import {
   type FoundInstance,
   type OtherLauncher,
 } from "@/lib/importing";
-import { packGameLine } from "@/lib/modpacks";
+import { gameLine } from "@/lib/loaders";
 import { useToday } from "@/hooks/use-today";
 import { ContentIcon, PackageTile } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
@@ -134,7 +134,7 @@ function FoundRow({
             {found.name}
           </span>
           <span className="text-muted-foreground truncate text-xs leading-4">
-            {packLine(found)} · {gameLine(found)}
+            {packLine(found)} · {gameLine(gameOfFound(found))}
           </span>
         </span>
       </span>
@@ -209,7 +209,7 @@ function FilePane({ file }: { file: PackFile }) {
           line={
             <span className="truncate">
               {siteLabel(preview.site)} · {preview.version} ·{" "}
-              {packGameLine(preview.game)} · {preview.files}{" "}
+              {gameLine(preview.game)} · {preview.files}{" "}
               {preview.files === 1 ? "file" : "files"}
             </span>
           }

@@ -5,9 +5,9 @@ import type { ImportSize } from "./generated/ImportSize";
 import type { ImportStarted } from "./generated/ImportStarted";
 import type { LauncherScan } from "./generated/LauncherScan";
 import type { OtherLauncher } from "./generated/OtherLauncher";
-import { LOADER_LABELS } from "./contents";
 import { invokeInTurn } from "./instances";
 import { invoke } from "./invoke";
+import { loaderLine, loaderPartsOf, type Game } from "./loaders";
 import { gigabytes } from "./memory";
 import { sizeLabel } from "./saves";
 
@@ -174,24 +174,13 @@ export function copiedBytes(
     .reduce((total, size) => total + size.bytes, 0);
 }
 
-function loaderLine(loader: string | null): string {
-  if (!loader) return "Minecraft";
-  const [kind, ...version] = loader.split("-");
-  const name = LOADER_LABELS[kind] ?? kind;
-  return version.length > 0 ? `${name} ${version.join("-")}` : name;
-}
-
-export function gameLine(found: FoundInstance): string {
-  const loader = found.loader?.split("-")[0];
-  const name = loader ? (LOADER_LABELS[loader] ?? loader) : "Minecraft";
-  return `${name} ${found.minecraftVersion}`;
-}
-
-export function fullGameLine(found: FoundInstance): string {
-  const loader = loaderLine(found.loader);
-  return found.loader
-    ? `${loader} · Minecraft ${found.minecraftVersion}`
-    : `Minecraft ${found.minecraftVersion}`;
+export function gameOfFound(found: FoundInstance): Game {
+  const loader = found.loader ? loaderPartsOf(found.loader) : null;
+  return {
+    minecraftVersion: found.minecraftVersion,
+    loader: loader?.name ?? null,
+    loaderVersion: loader?.version ?? null,
+  };
 }
 
 export function packLine(found: FoundInstance): string {
@@ -220,8 +209,9 @@ export function becomesLine(found: FoundInstance, installs: boolean): string {
     const site = SITE_NAMES[pack.site] ?? pack.site;
     return `The launcher installs ${packLine(found)} from ${site} as a new instance and copies what you tick into it. ${unchanged}`;
   }
-  const game = found.loader
-    ? `${loaderLine(found.loader)} for Minecraft ${found.minecraftVersion}`
+  const { loader, loaderVersion } = gameOfFound(found);
+  const game = loader
+    ? `${loaderLine(loader, loaderVersion)} for Minecraft ${found.minecraftVersion}`
     : `Minecraft ${found.minecraftVersion}`;
   return `No modpack is linked to it, so the launcher makes a custom instance with ${game} and copies what you tick into it. ${unchanged}`;
 }

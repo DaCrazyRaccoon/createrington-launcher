@@ -2,7 +2,7 @@ import { Button } from "@createrington/ui";
 import { ExternalLink } from "lucide-react";
 import type { Membership } from "@/lib/auth";
 import { openApplyPage } from "@/lib/launcher";
-import { gameLine } from "@/lib/library";
+import { gameLine } from "@/lib/loaders";
 import type { FeaturedPack } from "@/lib/packs";
 import { showFailure } from "@/lib/toasts";
 import { EmptyState } from "@/components/ui/empty-state";

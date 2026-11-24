@@ -1,41 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { gameDetails, playedLabel } from "./overview";
-
-describe("gameDetails", () => {
-  test("names the loader with its version and the Minecraft version", () => {
-    expect(
-      gameDetails({
-        minecraftVersion: "1.21.1",
-        loader: "neoforge",
-        loaderVersion: "21.1.249",
-      }),
-    ).toBe("NeoForge 21.1.249 · Minecraft 1.21.1");
-  });
-
-  test("plain Minecraft has no loader", () => {
-    expect(
-      gameDetails({
-        minecraftVersion: "1.21.1",
-        loader: null,
-        loaderVersion: null,
-      }),
-    ).toBe("Minecraft 1.21.1");
-  });
-
-  test("a loader without a known version is named alone", () => {
-    expect(
-      gameDetails({
-        minecraftVersion: "1.20.1",
-        loader: "forge",
-        loaderVersion: null,
-      }),
-    ).toBe("Forge · Minecraft 1.20.1");
-  });
-
-  test("nothing is known before the pack is", () => {
-    expect(gameDetails(null)).toBeNull();
-  });
-});
+import { playedLabel } from "./overview";
 
 describe("playedLabel", () => {
   test("less than a minute is said so", () => {

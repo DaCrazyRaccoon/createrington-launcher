@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
 import type { MainAction } from "@/hooks/use-main-action";
-import { fileVersion, LOADER_LABELS } from "@/lib/contents";
+import { fileVersion } from "@/lib/contents";
+import { loaderName } from "@/lib/loaders";
 import type { PackVersion } from "@/lib/modpacks";
 import { VersionChangelogDialog } from "@/components/version-changelog-dialog";
 import { useVersionChangelog } from "@/hooks/use-version-changelog";
@@ -25,9 +26,7 @@ function rowOf(file: PackVersion, name: string): VersionRow<PackVersion> {
     version: fileVersion(file, name, null),
     releasedAt: file.publishedAt,
     minecraft: file.gameVersions.join(", "),
-    loader: file.loaders
-      .map((loader) => LOADER_LABELS[loader] ?? loader)
-      .join(", "),
+    loader: file.loaders.map(loaderName).join(", "),
     fits: file.fits,
     source: file,
   };

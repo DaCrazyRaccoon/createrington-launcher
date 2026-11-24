@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import type { Instance } from "./instances";
 import {
   byName,
-  gameLine,
   nameMatches,
   newestPlays,
   shownAfter,
@@ -143,53 +142,6 @@ describe("withPlayStart", () => {
     expect(withPlayStart({ a: 100 }, "a", 2_500)).toEqual({ a: 100 });
     expect(withPlayStart({ a: 1 }, "a", 2_500)).toEqual({ a: 2 });
     expect(withPlayStart({}, "b", 7_999)).toEqual({ b: 7 });
-  });
-});
-
-describe("gameLine", () => {
-  test("names the loader and the Minecraft version", () => {
-    expect(
-      gameLine({
-        minecraftVersion: "1.21.1",
-        loader: "neoforge",
-        loaderVersion: "21.1.249",
-      }),
-    ).toBe("NeoForge 1.21.1");
-    expect(
-      gameLine({
-        minecraftVersion: "1.19.4",
-        loader: "fabric",
-        loaderVersion: "0.16.5",
-      }),
-    ).toBe("Fabric 1.19.4");
-    expect(
-      gameLine({
-        minecraftVersion: "1.20.1",
-        loader: "forge",
-        loaderVersion: "47.4.0",
-      }),
-    ).toBe("Forge 1.20.1");
-    expect(
-      gameLine({
-        minecraftVersion: "1.20.1",
-        loader: "quilt",
-        loaderVersion: "0.29.2",
-      }),
-    ).toBe("Quilt 1.20.1");
-  });
-
-  test("names Minecraft for a loader the launcher does not know", () => {
-    expect(
-      gameLine({
-        minecraftVersion: "1.21.1",
-        loader: null,
-        loaderVersion: null,
-      }),
-    ).toBe("Minecraft 1.21.1");
-  });
-
-  test("is empty while nothing is known", () => {
-    expect(gameLine(null)).toBeNull();
   });
 });
 
