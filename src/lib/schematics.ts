@@ -1,7 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { counted, plural } from "./format";
 import type { Schematic } from "./generated/Schematic";
-import { invoke } from "@tauri-apps/api/core";
 import type { ItemCount } from "./generated/ItemCount";
 import type { SchematicBlock } from "./generated/SchematicBlock";
 import type { SchematicRow } from "./generated/SchematicRow";
@@ -9,6 +8,7 @@ import type { SchematicView } from "./generated/SchematicView";
 import type { SchematicViewRow } from "./generated/SchematicViewRow";
 import type { SubLevel } from "./generated/SubLevel";
 import { invokeFor } from "./instances";
+import { invoke } from "./invoke";
 
 export type {
   Schematic,

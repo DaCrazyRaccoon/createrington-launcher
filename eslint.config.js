@@ -43,11 +43,6 @@ const RAW_INVOKE_ALLOWED = [
     why: "the wrapper every other command goes through",
   },
   { files: ["src/lib/uiLog.ts"], why: "a failure to log is not logged again" },
-  {
-    files: ["src/lib/schematics.ts"],
-    why: "the atlas and the mesh come back as raw bytes",
-  },
-  { files: ["src/lib/screenshots.ts"], why: "a video goes up as a raw body" },
 ];
 
 const NATIVE_TITLE = {
