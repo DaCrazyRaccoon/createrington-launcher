@@ -7,7 +7,7 @@ import { isCutOff } from "@/lib/cutOff";
 import { counted } from "@/lib/format";
 import { statusTone } from "@/lib/library";
 import type { Modpack } from "@/lib/modpack";
-import { InstanceMenu } from "@/components/instance-menu";
+import { InstanceMenu } from "@/screens/components/sidebar/InstanceMenu";
 import { StatusDot } from "@/components/status-dot";
 import { Row } from "@/components/ui/row";
 import { StillImage } from "@/components/ui/still-image";

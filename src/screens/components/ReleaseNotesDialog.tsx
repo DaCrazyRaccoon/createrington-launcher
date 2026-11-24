@@ -17,8 +17,8 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
-import icon from "../../src-tauri/icons/icon.png";
-import type { ReleaseNotesView } from "@/hooks/use-release-notes";
+import icon from "../../../src-tauri/icons/icon.png";
+import type { ReleaseNotesView } from "@/screens/hooks/use-release-notes";
 import { releaseDay, type ChangeKind } from "@/lib/notes";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 

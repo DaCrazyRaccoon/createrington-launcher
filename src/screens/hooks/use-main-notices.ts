@@ -1,6 +1,6 @@
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import type { Navigation } from "@/hooks/use-navigation";
-import { useReleaseNotes } from "@/hooks/use-release-notes";
+import { useReleaseNotes } from "@/screens/hooks/use-release-notes";
 import { useCrashNotice } from "@/screens/hooks/use-crash-notice";
 import type { OwnedInstanceState } from "@/screens/hooks/use-instance-state";
 import { useSetAsideNotice } from "@/screens/hooks/use-set-aside-notice";

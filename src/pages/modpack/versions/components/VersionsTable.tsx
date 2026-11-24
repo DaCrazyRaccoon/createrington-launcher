@@ -10,7 +10,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { Hint } from "@/components/ui/hint";
 import { PagePanel } from "@/components/ui/page-panel";
-import { Paginator } from "@/components/ui/paginator";
+import { Paginator } from "@/pages/modpack/versions/components/Paginator";
 import { releaseDate } from "@/lib/changelog";
 import { VersionBadges } from "@/pages/modpack/versions/components/VersionBadges";
 import type { Paging } from "@/pages/modpack/versions/hooks/use-paged-list";
