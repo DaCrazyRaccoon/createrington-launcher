@@ -1,5 +1,15 @@
+import { availableParallelism } from "node:os";
 import path from "node:path";
 import { defineConfig } from "vitest/config";
+
+// Past ten workers the suite gets no faster and its heaviest tests start to
+// time out: measured in #665 on 20 threads (3 workers 149 s, 5 108 s, 10 99 s,
+// 20 95 s with timeouts).
+const MOST_WORKERS = 10;
+
+// A test that clicks through a whole dialog takes one to three seconds alone
+// and several times that while every worker is busy.
+const DOM_TEST_TIMEOUT_MS = 15_000;
 
 const WITH_DOM = [
   "src/*.test.{ts,tsx}",
@@ -18,10 +28,16 @@ export default defineConfig({
     },
   },
   test: {
+    maxWorkers: Math.max(1, Math.min(MOST_WORKERS, availableParallelism() - 1)),
     projects: [
       {
         extends: true,
-        test: { name: "dom", environment: "jsdom", include: WITH_DOM },
+        test: {
+          name: "dom",
+          environment: "jsdom",
+          include: WITH_DOM,
+          testTimeout: DOM_TEST_TIMEOUT_MS,
+        },
       },
       {
         extends: true,
