@@ -170,6 +170,37 @@ describe("useMainAction for our pack", () => {
     });
   });
 
+  test("counts an install as done and says so when the instance it replaces could not be removed", async () => {
+    const stays =
+      "The import is done, but the instance it replaces is still in your library: The game is running.";
+    const install = deferred<{ replaced: []; instanceStays: string }>();
+    const { result, backend, onFinished } = start({
+      commands: {
+        pack_state: NOT_INSTALLED,
+        install_start: () => install.promise,
+      },
+    });
+    await waitFor(() => expect(result.current.label).toBe("Install"));
+
+    act(() => result.current.run());
+    await waitFor(() =>
+      expect(backend.argsOf("install_start")).toHaveLength(1),
+    );
+    backend.answer("pack_state", UP_TO_DATE);
+    await act(async () =>
+      install.resolve({ replaced: [], instanceStays: stays }),
+    );
+
+    await waitFor(() => expect(result.current.label).toBe("Play"));
+    expect(showFailure).toHaveBeenCalledWith(stays);
+    expect(onFinished).toHaveBeenCalledWith({
+      purpose: "install",
+      version: "1.3.4",
+      replaced: [],
+    });
+    expect(result.current.outcome).toBeNull();
+  });
+
   test("keeps the progress where it was, without Cancel, from the end of the run until Play", async () => {
     const install = deferred<{ replaced: [] }>();
     const { result, backend } = start({

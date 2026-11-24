@@ -126,6 +126,10 @@ const RUNS: Record<Ran, { retry: Retry; rechecks: boolean }> = {
   remove: { retry: "remove", rechecks: true },
 };
 
+function tellInstanceStays(outcome: InstallOutcome | null) {
+  if (outcome?.instanceStays !== undefined) showFailure(outcome.instanceStays);
+}
+
 export function useMainAction(input: MainActionInput): MainAction {
   const { instance, ours, membership, askApp } = input;
   const [pack, setPack] = useState<PackState | null>(null);
@@ -366,6 +370,7 @@ export function useMainAction(input: MainActionInput): MainAction {
           if (isStillOpen()) setActivity(IDLE);
           return;
         }
+        tellInstanceStays(outcome);
         if (action !== "play") {
           return settle(isStillOpen).then((state) => {
             const finished = finishedOf(action, outcome, state);
@@ -406,16 +411,17 @@ export function useMainAction(input: MainActionInput): MainAction {
     setOutcome(null);
     setActivity(installing(purpose, false));
     return command()
-      .then((outcome) =>
-        (outcome ? settle(isStillOpen) : Promise.resolve(null)).then(
+      .then((outcome) => {
+        tellInstanceStays(outcome);
+        return (outcome ? settle(isStillOpen) : Promise.resolve(null)).then(
           (state) => {
             const finished = finishedOf(purpose, outcome, state);
             if (finished) report(finished);
             if (outcome) rest(isStillOpen);
             else if (isStillOpen()) setActivity(IDLE);
           },
-        ),
-      )
+        );
+      })
       .catch((error: unknown) =>
         (rechecks ? recheck(isStillOpen) : Promise.resolve(null)).then(() =>
           fail(error, retry, isStillOpen),

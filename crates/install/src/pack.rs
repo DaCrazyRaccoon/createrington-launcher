@@ -117,6 +117,10 @@ pub struct InstallOutcome {
     #[serde(skip)]
     #[cfg_attr(feature = "bindings", ts(skip))]
     pub replaces_instance: Option<InstanceId>,
+    /// Why the instance this one was to replace is still there, in words for the player: the install itself went through, and the caller that could not remove that instance says so here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub instance_stays: Option<String>,
 }
 
 /// The manifest of a pack zip in CurseForge's export format, as far as the install reads it.
