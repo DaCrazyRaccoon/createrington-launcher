@@ -1,11 +1,8 @@
-import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createElement } from "react";
+import { act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { renderWith } from "@/test/render";
 import { useScrollEdges, type ScrollEdges } from "./use-scroll-edges";
-
-(
-  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
 
 const VIEW_PX = 100;
 const CONTENT_PX = 300;
@@ -37,11 +34,10 @@ function Probe({ count }: { count: number }) {
 }
 
 describe("useScrollEdges", () => {
-  let host: HTMLDivElement;
-  let root: Root;
+  let shown: ReturnType<typeof renderWith>;
 
   function area(): HTMLElement {
-    const element = host.firstElementChild;
+    const element = shown.container.firstElementChild;
     if (!(element instanceof HTMLElement)) throw new Error("nothing rendered");
     return element;
   }
@@ -64,15 +60,12 @@ describe("useScrollEdges", () => {
     observers = 0;
     disconnects = 0;
     vi.stubGlobal("ResizeObserver", FakeResizeObserver);
-    host = document.createElement("div");
-    root = createRoot(host);
-    act(() => root.render(createElement(Probe, { count: 0 })));
+    shown = renderWith(createElement(Probe, { count: 0 }));
     Object.defineProperty(area(), "clientHeight", { value: VIEW_PX });
     Object.defineProperty(area(), "scrollHeight", { value: CONTENT_PX });
   });
 
   afterEach(() => {
-    act(() => root.unmount());
     vi.unstubAllGlobals();
   });
 
@@ -86,14 +79,14 @@ describe("useScrollEdges", () => {
   });
 
   test("keeps one observer across renders", () => {
-    act(() => root.render(createElement(Probe, { count: 1 })));
-    act(() => root.render(createElement(Probe, { count: 2 })));
+    shown.rerender(createElement(Probe, { count: 1 }));
+    shown.rerender(createElement(Probe, { count: 2 }));
     expect(observers).toBe(1);
     expect(disconnects).toBe(0);
   });
 
   test("stops observing when the area goes", () => {
-    act(() => root.render(null));
+    shown.unmount();
     expect(disconnects).toBe(1);
   });
 });
