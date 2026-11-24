@@ -132,8 +132,10 @@ export function LibraryPage({
         />
       ),
       onOpen: () => onOpen(entry.id),
-      onMenu: (event) =>
-        setMenu({ id: entry.id, at: menuPointOf(event), open: true }),
+      onMenu: (event) => {
+        event.preventDefault();
+        setMenu({ id: entry.id, at: menuPointOf(event), open: true });
+      },
     };
   }
 

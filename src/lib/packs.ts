@@ -49,7 +49,7 @@ export function forgetPacks() {
   asking = null;
 }
 
-export function instanceOfPack(pack: FeaturedPack): Promise<Instance> {
+export function getPackInstance(pack: FeaturedPack): Promise<Instance> {
   const project = pack.project
     ? {
         name: pack.project.name,

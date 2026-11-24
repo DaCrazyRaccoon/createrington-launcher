@@ -172,9 +172,10 @@ export function ServersPage({ notice, onJoin }: ServersPageProps) {
                 instancesOf={instancesOf}
                 onStar={(row) => servers.star(row.key)}
                 onJoin={(row) => pickFor(row, "join")}
-                onMenu={(row, event) =>
-                  setMenu({ row, at: menuPointOf(event), open: true })
-                }
+                onMenu={(row, event) => {
+                  event.preventDefault();
+                  setMenu({ row, at: menuPointOf(event), open: true });
+                }}
               />
             )}
           </DataTableScroller>

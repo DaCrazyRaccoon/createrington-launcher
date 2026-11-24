@@ -49,8 +49,8 @@ const TRACK_STEPS = 1000;
 
 function PlaybackTrack({ playback, disabled }: PlaybackBarProps) {
   const progress = useSyncExternalStore(
-    playback.subscribe,
-    playback.getProgress,
+    playback.onProgress,
+    playback.progressNow,
   );
 
   return (

@@ -44,7 +44,7 @@ export function useSchematicPlayback({
   const live = useRef<Live>({ kind, progress: 1, speed, loop });
   const listeners = useRef(new Set<() => void>());
 
-  const subscribe = useCallback((listener: () => void) => {
+  const onProgress = useCallback((listener: () => void) => {
     const all = listeners.current;
     all.add(listener);
     return () => {
@@ -52,7 +52,7 @@ export function useSchematicPlayback({
     };
   }, []);
 
-  const getProgress = useCallback(() => live.current.progress, []);
+  const progressNow = useCallback(() => live.current.progress, []);
 
   const show = useCallback(
     (shown: AnimationKind, at: number) => {
@@ -176,8 +176,8 @@ export function useSchematicPlayback({
     speed,
     loop,
     cinematic,
-    subscribe,
-    getProgress,
+    onProgress,
+    progressNow,
     labelAt,
     resume,
     toggle,

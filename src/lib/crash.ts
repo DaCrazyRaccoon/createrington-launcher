@@ -19,6 +19,6 @@ export function crashText({ code, cause }: Crash): string {
   return `Minecraft ended with exit code ${code}.`;
 }
 
-export function refusedFlags(cause: CrashCause | null): boolean {
+export function isFlagRefusal(cause: CrashCause | null): boolean {
   return cause?.kind === "bad-flag";
 }
