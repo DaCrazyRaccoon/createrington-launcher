@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import { askedInvoke } from "@/test/asked";
 import {
   invokeInTurn,
   isInTurn,
@@ -8,37 +9,10 @@ import {
   stopWaitingRuns,
   type Instance,
 } from "./instances";
-import { invoke } from "./invoke";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 
-interface Asked {
-  command: string;
-  instance: unknown;
-  answer: (value: unknown) => void;
-  refuse: (error: unknown) => void;
-}
-
-const asked: Asked[] = [];
-
-function settled(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
-function commands(): string[] {
-  return asked.map((call) => call.command);
-}
-
-beforeEach(() => {
-  asked.length = 0;
-  vi.mocked(invoke).mockReset();
-  vi.mocked(invoke).mockImplementation(
-    (command: string, args?: Record<string, unknown>) =>
-      new Promise((answer, refuse) => {
-        asked.push({ command, instance: args?.instance, answer, refuse });
-      }),
-  );
-});
+const { asked, commands, settled } = askedInvoke();
 
 describe("invokeInTurn", () => {
   test("runs the commands of an instance one at a time, in the order asked", async () => {
@@ -47,7 +21,7 @@ describe("invokeInTurn", () => {
     const third = invokeInTurn<string>("content_remove", "a");
     await settled();
     expect(commands()).toEqual(["content_switch"]);
-    expect(asked[0].instance).toBe("a");
+    expect(asked[0].args?.instance).toBe("a");
 
     asked[0].answer("one");
     await expect(first).resolves.toBe("one");
@@ -88,7 +62,7 @@ describe("invokeInTurn", () => {
     void invokeInTurn("content_switch", "a");
     void invokeInTurn("content_switch", "b");
     await settled();
-    expect(asked.map((call) => call.instance)).toEqual(["a", "b"]);
+    expect(asked.map((call) => call.args?.instance)).toEqual(["a", "b"]);
     asked[0].answer(null);
     asked[1].answer(null);
     await settled();
@@ -268,7 +242,7 @@ describe("openInstanceFolder", () => {
     await settled();
 
     expect(commands()).toEqual(["install_start", "instance_folder_open"]);
-    expect(asked[1].instance).toBe("folder");
+    expect(asked[1].args?.instance).toBe("folder");
     asked[1].answer(undefined);
     await expect(opened).resolves.toBeUndefined();
 

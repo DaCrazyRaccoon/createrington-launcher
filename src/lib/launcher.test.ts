@@ -1,41 +1,10 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
-import { invoke } from "./invoke";
+import { describe, expect, test, vi } from "vitest";
+import { askedInvoke } from "@/test/asked";
 import { launcherCrashText, reportNoPage, reportPage } from "./launcher";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 
-interface Asked {
-  command: string;
-  args: unknown;
-  answer: () => void;
-  refuse: (error: unknown) => void;
-}
-
-const asked: Asked[] = [];
-
-function settled(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
-function commands(): string[] {
-  return asked.map((call) => call.command);
-}
-
-beforeEach(() => {
-  asked.length = 0;
-  vi.mocked(invoke).mockReset();
-  vi.mocked(invoke).mockImplementation(
-    (command: string, args?: Record<string, unknown>) =>
-      new Promise((answer, refuse) => {
-        asked.push({
-          command,
-          args,
-          answer: () => answer(undefined),
-          refuse,
-        });
-      }),
-  );
-});
+const { asked, commands, settled } = askedInvoke();
 
 describe("reporting the page", () => {
   test("reports reach the launcher one at a time, in the order they were made", async () => {
