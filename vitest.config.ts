@@ -15,9 +15,13 @@ const WITH_DOM = [
   "src/*.test.{ts,tsx}",
   "src/!(lib)/**/*.test.{ts,tsx}",
   "src/lib/browserGuard.test.ts",
+  "src/lib/cutOff.test.ts",
+  "src/lib/frame.test.ts",
   "src/lib/keyboardFocus.test.ts",
   "src/lib/keptPictures.test.ts",
   "src/lib/rich-text/**/*.test.ts",
+  "src/lib/rowOpening.test.ts",
+  "src/lib/titleBar.test.ts",
   "src/lib/viewerKeys.test.ts",
 ];
 
