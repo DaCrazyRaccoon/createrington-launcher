@@ -6,7 +6,6 @@ use std::{
 
 use launcher_api::{
     ContentFile, ContentPage, ContentTarget, PackFolder, Project, ProjectSource, ReleaseLevel,
-    CONTENT_MAX_PAGE_SIZE,
 };
 use launcher_content::{latest_fitting, ContentSource, HashedFile};
 use launcher_core::causes::with_causes;
@@ -23,7 +22,7 @@ use crate::{
     hash::Sha1,
     history::{DownloadAction, DownloadItem},
     installer::{seconds_now, Installer, Settled, Step},
-    manage::{entry_at, fits, target_for, target_of, Present},
+    manage::{entry_at, fits, newest_file, target_for, target_of, Present},
     marker::InstalledFile,
     pack::{self, key},
     placing::{clear_content_staging, free_path, swap_in},
@@ -183,7 +182,7 @@ impl<'a> ContentAdding<'a> {
         Self { installer }
     }
 
-    /// The plan for the newest file of the project with this ID that fits this modpack and is finished enough for `level`, as `content_plan` makes it. A project whose first page of fitting files holds none that finished gives its newest fitting file: the level narrows updates, not whether a project can be installed. `ContentUnfit` when the site lists nothing fitting.
+    /// The plan for the file Install means for the project with this ID, as `newest_file` picks it for a project the instance does not hold, made as `content_plan` makes it. `ContentUnfit` when the site lists nothing fitting.
     pub async fn content_plan_newest(
         self,
         source: &impl ContentSource,
@@ -202,18 +201,8 @@ impl<'a> ContentAdding<'a> {
             .await?
             .ok_or(InstallError::NotInstalled)?;
         let target = target_for(&game, &project.kind)?;
-        let page = ContentPage {
-            page: 0,
-            limit: CONTENT_MAX_PAGE_SIZE,
-        };
-        let files = source.files(project_id, &target, page).await?.files;
-        let admitted = files
-            .iter()
-            .position(|file| level.admits(&file.release_type))
-            .unwrap_or_default();
-        let file = files
-            .into_iter()
-            .nth(admitted)
+        let file = newest_file(source, project_id, &target, None, level)
+            .await?
             .ok_or_else(|| InstallError::ContentUnfit(project.name.clone()))?;
         self.plan_of(source, file, project).await
     }

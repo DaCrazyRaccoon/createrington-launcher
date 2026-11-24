@@ -22,6 +22,7 @@ mod support;
 
 mod fit;
 mod matching;
+mod newest;
 mod removing;
 mod search;
 mod switch;

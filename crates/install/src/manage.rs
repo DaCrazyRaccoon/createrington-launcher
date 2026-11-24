@@ -1,8 +1,9 @@
 use std::{collections::HashMap, io, path::PathBuf};
 
 use launcher_api::{
-    ContentFile, ContentFilters, ContentKind, ContentLoader, ContentPage, ContentQuery,
-    ContentTarget, PackFolder, Pagination, Project, ProjectHit, ProjectSource, ReleaseLevel,
+    ContentFile, ContentFiles, ContentFilters, ContentKind, ContentLoader, ContentPage,
+    ContentQuery, ContentSort, ContentTarget, PackFolder, Pagination, Project, ProjectHit,
+    ProjectSource, ReleaseLevel, CONTENT_MAX_PAGE_SIZE,
 };
 use launcher_content::{ContentSource, InstalledContent, NewestFile, ProjectDetails};
 use launcher_core::{causes::with_causes, files::blocking_or_none};
@@ -30,6 +31,8 @@ pub struct ContentHits {
     pub pagination: Pagination,
     /// The Minecraft version and loader every result fits.
     pub target: ContentTarget,
+    /// The order the results come in: the picked one, or the one a search without a pick comes in.
+    pub sort: ContentSort,
 }
 
 /// A search result and what the instance holds of its project.
@@ -114,6 +117,8 @@ pub struct ContentVersions {
     pub target: ContentTarget,
     /// The ID of the instance's file of the project on this site, when it holds one.
     pub installed: Option<String>,
+    /// The file Install or Update means, whichever page this is: the installed one when no newer file is finished enough for the player's release level. `None` when the site lists no fitting file, and when nothing finished enough is newer than an installed file the site no longer lists among its newest.
+    pub newest: Option<ContentFile>,
 }
 
 fn kind_of(folder: PackFolder) -> ContentKind {
@@ -195,6 +200,50 @@ fn installed_file_id(entry: &ContentEntry, added: &Added) -> Option<String> {
             .map(AddedFile::file_id),
         ContentOrigin::ByHand => None,
     }
+}
+
+/// The file Install means among `files`, a project's files newest first: the first one newer than the `installed` one that `fits` and is `finished` enough; without one the installed file itself, so nothing newer is offered, or no file when the installed one is not among `files`. For a project the instance does not hold it is the first that fits, finished or not, since what counts as finished narrows updates, not whether a project can be installed.
+pub(crate) fn newest_among<'a>(
+    files: &'a [ContentFile],
+    installed: Option<&str>,
+    fits: impl Fn(&ContentFile) -> bool,
+    finished: impl Fn(&ContentFile) -> bool,
+) -> Option<&'a ContentFile> {
+    let installed_at = installed.and_then(|id| files.iter().position(|file| file.id == id));
+    let ahead = &files[..installed_at.unwrap_or(files.len())];
+    ahead
+        .iter()
+        .find(|file| fits(file) && finished(file))
+        .or_else(|| installed_at.map(|at| &files[at]))
+        .or_else(|| match installed {
+            Some(_) => None,
+            None => files.iter().find(|file| fits(file)),
+        })
+}
+
+fn settles_newest(listed: &ContentFiles, installed: Option<&str>, level: ReleaseLevel) -> bool {
+    let installed_at = installed.and_then(|id| listed.files.iter().position(|file| file.id == id));
+    let ahead = &listed.files[..installed_at.unwrap_or(listed.files.len())];
+    installed_at.is_some()
+        || listed.pagination.total_pages <= 1
+        || ahead.iter().any(|file| level.admits(&file.release_type))
+}
+
+/// The file Install or Update means for the project with this ID on `source`, as `newest_among` picks it among the first files that fit `target`, as many as a site hands out at once: one rule for a search row and for the project's detail.
+pub(crate) async fn newest_file(
+    source: &impl ContentSource,
+    project_id: &str,
+    target: &ContentTarget,
+    installed: Option<&str>,
+    level: ReleaseLevel,
+) -> Result<Option<ContentFile>, InstallError> {
+    let page = ContentPage {
+        page: 0,
+        limit: CONTENT_MAX_PAGE_SIZE,
+    };
+    let files = source.files(project_id, target, page).await?.files;
+    let finished = |file: &ContentFile| level.admits(&file.release_type);
+    Ok(newest_among(&files, installed, |_| true, finished).cloned())
 }
 
 /// The entry at `path` among `entries`, by the path's key.
@@ -326,7 +375,7 @@ impl<'a> ContentManager<'a> {
         Ok(())
     }
 
-    /// One page of what `source` lists of a kind for this modpack's Minecraft version and loader (no loader for a resource pack or a shader), narrowed by `filters`; without a sort, the most downloaded first when `text` is empty. Each result is marked with the instance's file of the same project.
+    /// One page of what `source` lists of a kind for this modpack's Minecraft version and loader (no loader for a resource pack or a shader), narrowed by `filters`, in the order the answer names. Each result is marked with the instance's file of the same project.
     pub async fn content_search(
         self,
         source: &impl ContentSource,
@@ -348,6 +397,7 @@ impl<'a> ContentManager<'a> {
             filters,
             page,
         };
+        let sort = query.sort_on(&source.site());
         let found = source.search(&query).await?;
         let entries = self.entries(record.as_ref(), &added).await?;
         let present = self.present(&entries).await;
@@ -369,6 +419,7 @@ impl<'a> ContentManager<'a> {
             projects,
             pagination: found.pagination,
             target,
+            sort,
         })
     }
 
@@ -604,12 +655,13 @@ impl<'a> ContentManager<'a> {
         Ok(details)
     }
 
-    /// One page of the files of the project with this ID that fit this modpack, newest first, naming the one the instance holds.
+    /// One page of the files of the project with this ID that fit this modpack, newest first, naming the one the instance holds and the one Install or Update means at `level`, as `newest_file` picks it. The first page mostly says that by itself; a later page, and a first page of files that are all less finished than `level`, cost one more request.
     pub async fn content_versions(
         self,
         source: &impl ContentSource,
         project_id: &str,
         page: ContentPage,
+        level: ReleaseLevel,
     ) -> Result<ContentVersions, InstallError> {
         let site = source.site();
         let cached = self
@@ -649,11 +701,19 @@ impl<'a> ContentManager<'a> {
             .iter()
             .filter(|entry| entry.project_key().as_ref() == Some(&wanted))
             .find_map(|entry| installed_file_id(entry, &added));
+        let held = installed.as_deref();
+        let newest = if page.page == 0 && settles_newest(&listed, held, level) {
+            let finished = |file: &ContentFile| level.admits(&file.release_type);
+            newest_among(&listed.files, held, |_| true, finished).cloned()
+        } else {
+            newest_file(source, project_id, &target, held, level).await?
+        };
         Ok(ContentVersions {
             files: listed.files,
             pagination: listed.pagination,
             target,
             installed,
+            newest,
         })
     }
 

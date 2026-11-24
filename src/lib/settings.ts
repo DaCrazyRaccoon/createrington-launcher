@@ -31,14 +31,12 @@ export type {
 
 type SiteKey = "curseforgeShown" | "modrinthShown";
 
-type ContentKey =
-  SiteKey | "createringtonPacksShown" | "defaultSite" | "updateReleases";
+type ContentKey = SiteKey | "createringtonPacksShown" | "defaultSite";
 
 export interface ContentPreferences {
   sites: ContentSite[];
   createrington: boolean;
   defaultSite: ContentSite;
-  releases: ReleaseLevel;
 }
 
 const SITES: [ContentSite, SiteKey][] = [
@@ -52,7 +50,6 @@ export const DEFAULT_CONTENT: ContentPreferences = {
   sites: ALL_SITES,
   createrington: true,
   defaultSite: "curseforge",
-  releases: "alpha",
 };
 
 export function contentPreferences(
@@ -64,7 +61,6 @@ export function contentPreferences(
     sites: sites.length > 0 ? sites : ALL_SITES,
     createrington: values.createringtonPacksShown,
     defaultSite: values.defaultSite,
-    releases: values.updateReleases,
   };
 }
 

@@ -19,6 +19,7 @@ use self::{
 use crate::{
     error::ContentError,
     key::KeyError,
+    offered::CURSEFORGE_MOST_RESULTS,
     requests::{if_found, Requests, Rules},
     shared::{
         curseforge::{
@@ -41,7 +42,7 @@ const MINECRAFT: u32 = 432;
 const KEY_HEADER: &str = "x-api-key";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const UNREACHABLE_HOLD: Duration = Duration::from_secs(30);
-const MOST_RESULTS: u64 = 10_000;
+const MOST_RESULTS: u64 = CURSEFORGE_MOST_RESULTS as u64;
 const BATCH: usize = 100;
 
 /// CurseForge, asked directly with the player's own key. Answers in the same shape as through the app, with the same rules: only mods, resource packs, shaders and modpacks of Minecraft, a file the author blocks is manual, and a project is remembered for an hour.
@@ -121,7 +122,7 @@ impl ContentSource for CurseforgeApi {
         ProjectSource::Curseforge
     }
 
-    /// Most popular first without a sort, as through the app. A kind CurseForge has no class for answers nothing.
+    /// In the order `ContentQuery::sort_on` names, as through the app. A kind CurseForge has no class for answers nothing.
     async fn search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
         let page = query.page.clamped();
         let Some(class) = class_of(&query.kind) else {
@@ -133,7 +134,10 @@ impl ContentSource for CurseforgeApi {
         let mut pairs = vec![
             ("gameId", MINECRAFT.to_string()),
             ("classId", class.to_string()),
-            ("sortField", sort_field(query.filters.sort).to_string()),
+            (
+                "sortField",
+                sort_field(query.sort_on(&ProjectSource::Curseforge)).to_string(),
+            ),
             ("sortOrder", "desc".to_owned()),
             ("index", page.offset().to_string()),
             ("pageSize", page_size_within(page).to_string()),

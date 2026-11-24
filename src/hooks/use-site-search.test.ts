@@ -7,6 +7,7 @@ import {
   type ContentSite,
 } from "@/lib/contents";
 import { deferred, fails, type Args, type Commands } from "@/test/backend";
+import { FILTERS_OFFERED } from "@/test/content";
 import { renderHookWith } from "@/test/render";
 import { useSiteSearch } from "./use-site-search";
 
@@ -33,6 +34,7 @@ function hitsOf(name: string): ContentHits {
     ],
     pagination: { page: 0, limit: 20, total: 60, totalPages: PAGES },
     target: { minecraftVersion: "1.21.1", loader: "neoforge" },
+    sort: "relevance",
   };
 }
 
@@ -53,7 +55,12 @@ function start(
         blockedSite,
         paused,
       }),
-    { content_search: pageOf, content_categories: [], ...commands },
+    {
+      content_search: pageOf,
+      content_categories: [],
+      content_filters: FILTERS_OFFERED,
+      ...commands,
+    },
   );
 }
 
@@ -66,6 +73,44 @@ function asked(calls: Args[]): string[] {
 }
 
 describe("useSiteSearch", () => {
+  test("names the sort the site says before an answer, then the answer's, and a picked one at once", async () => {
+    const first = deferred<ContentHits>();
+    const typed = deferred<ContentHits>();
+    const { result, backend } = start({
+      content_search: ({ text, filters }: Args) =>
+        (filters as { sort: string | null }).sort !== null
+          ? pageOf({ source: "sorted", page: 0 })
+          : text === ""
+            ? first.promise
+            : typed.promise,
+    });
+    expect(result.current.sort).toBeNull();
+    await waitFor(() => expect(result.current.sort).toBe("downloads"));
+
+    await act(async () => {
+      first.resolve({ ...hitsOf("curseforge 0"), sort: "updated" });
+      await first.promise;
+    });
+    await waitFor(() => expect(result.current.sort).toBe("updated"));
+
+    act(() => result.current.setText("sodium"));
+    act(() => result.current.submit());
+    expect(shownOf(result.current.results)).toBe("curseforge 0");
+    expect(result.current.sort).toBe("relevance");
+    await act(async () => {
+      typed.resolve({ ...hitsOf("typed 0"), sort: "newest" });
+      await typed.promise;
+    });
+    await waitFor(() => expect(result.current.sort).toBe("newest"));
+    expect(shownOf(result.current.results)).toBe("typed 0");
+
+    act(() => result.current.setSort("updated"));
+    expect(result.current.sort).toBe("updated");
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const calls = backend.argsOf("content_search");
+    expect(calls[calls.length - 1].filters).toMatchObject({ sort: "updated" });
+  });
+
   test("asks the other site from its first page and drops the filters", async () => {
     const { result, backend } = start();
     await waitFor(() =>

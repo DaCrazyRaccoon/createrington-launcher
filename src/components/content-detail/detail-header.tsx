@@ -41,24 +41,24 @@ function ProjectAction({
     );
   }
   const target = detail.versions?.target ?? null;
+  const held = detail.versions?.files.find(
+    (file) => file.id === detail.installed,
+  );
+  const installed = (
+    <Installed>
+      {wording.installed(held ? fileVersion(held, name, target) : null)}
+    </Installed>
+  );
   if (readOnly) {
     if (detail.installed === null) {
       return detail.versionsLoading ? <Skeleton className="h-8 w-20" /> : null;
     }
-    const installed = detail.versions?.files.find(
-      (file) => file.id === detail.installed,
-    );
-    return (
-      <Installed>
-        {wording.installed(
-          installed ? fileVersion(installed, name, target) : null,
-        )}
-      </Installed>
-    );
+    return installed;
   }
   const newest = detail.newest;
   if (!newest) {
     if (detail.versionsLoading) return <Skeleton className="h-8 w-20" />;
+    if (detail.installed !== null) return installed;
     return <Muted>{wording.unfit}</Muted>;
   }
   const version = fileVersion(newest, name, target);

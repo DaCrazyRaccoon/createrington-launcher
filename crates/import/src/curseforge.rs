@@ -196,6 +196,7 @@ fn found_of(instance: Instance, folder: &Path) -> Found {
         loader: loader.filter(|loader| !loader.is_empty()),
         pack,
         createrington: None,
+        installs: false,
         last_played: instance.last_played.as_deref().and_then(seconds_of),
         worlds: worlds_in(folder).len() as u32,
         memory_mb,

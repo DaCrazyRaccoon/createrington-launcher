@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { newestOf } from "@/lib/contents";
 import type {
   ContentFile,
-  ContentVersions,
   DetailSource,
+  ListedVersions,
   ProjectDetails,
   ProjectSource,
 } from "@/lib/contents";
-import type { ReleaseLevel } from "@/lib/settings";
 import { failureText } from "@/lib/failure";
 import {
   useVersionChangelog,
@@ -21,7 +19,7 @@ export interface ContentDetail {
   detailsFailure: string | null;
   tab: DetailTab;
   page: number;
-  versions: ContentVersions | null;
+  versions: ListedVersions | null;
   versionsLoading: boolean;
   versionsFailure: string | null;
   newest: ContentFile | null;
@@ -40,15 +38,13 @@ interface Failed {
 }
 
 const UNKNOWN_FAILURE = "The site could not be asked.";
-const NONE_ANSWERED: ReadonlyMap<number, ContentVersions> = new Map();
+const NONE_ANSWERED: ReadonlyMap<number, ListedVersions> = new Map();
 
 export function useContentDetail(
   asked: DetailSource,
   source: ProjectSource,
   projectId: string,
   refreshKey: unknown,
-  fits: (file: ContentFile) => boolean,
-  releases: ReleaseLevel,
 ): ContentDetail {
   const [details, setDetails] = useState<ProjectDetails | null>(null);
   const [detailsFailure, setDetailsFailure] = useState<string | null>(null);
@@ -127,9 +123,7 @@ export function useContentDetail(
     versionsLoading: shown === null && versionsFailure?.key !== versionsKey,
     versionsFailure:
       versionsFailure?.key === versionsKey ? versionsFailure.message : null,
-    newest: first
-      ? newestOf(first.files, first.installed, fits, releases)
-      : null,
+    newest: first?.newest ?? shown?.newest ?? null,
     installed: (shown ?? first)?.installed ?? null,
     changelog: changelog.changelog,
     setTab,

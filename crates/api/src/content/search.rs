@@ -7,7 +7,7 @@ use super::{
 use crate::{
     client::ApiClient,
     error::ApiError,
-    pack::{Pagination, Project},
+    pack::{Pagination, Project, ProjectSource},
 };
 
 /// A project as a search lists it.
@@ -39,6 +39,14 @@ pub enum ContentSort {
 }
 
 impl ContentSort {
+    /// The order a search on `site` comes in when the player picked none: the most downloaded first on Modrinth while there is no text, the most relevant first everywhere else.
+    pub fn unpicked(site: &ProjectSource, has_text: bool) -> Self {
+        match (site, has_text) {
+            (ProjectSource::Modrinth, false) => Self::Downloads,
+            _ => Self::Relevance,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Relevance => "relevance",
@@ -91,7 +99,7 @@ impl ContentAge {
 pub struct ContentFilters {
     /// IDs as the asked site's `ContentCategory::id`, at most `CONTENT_CATEGORIES_MAX`.
     pub categories: Vec<String>,
-    /// `None` is the most relevant first with a text, the most downloaded first without one.
+    /// `None` leaves the order to the site, as `ContentQuery::sort_on` names it.
     pub sort: Option<ContentSort>,
     pub environment: Option<ContentEnvironment>,
     pub updated_within: Option<ContentAge>,
@@ -129,6 +137,15 @@ pub struct ContentQuery {
     pub page: ContentPage,
 }
 
+impl ContentQuery {
+    /// The order the search comes in on `site`: the picked one, or `ContentSort::unpicked`. Every search is asked with it, so no site is left to pick an order of its own.
+    pub fn sort_on(&self, site: &ProjectSource) -> ContentSort {
+        let has_text = !self.text.trim().is_empty();
+        let unpicked = || ContentSort::unpicked(site, has_text);
+        self.filters.sort.unwrap_or_else(unpicked)
+    }
+}
+
 #[derive(Deserialize)]
 struct CategoriesAnswer {
     categories: Vec<ContentCategory>,
@@ -148,9 +165,8 @@ impl ApiClient {
         for category in query.filters.categories.iter().take(CONTENT_CATEGORIES_MAX) {
             pairs.push(("categoryId", category.clone()));
         }
-        if let Some(sort) = query.filters.sort {
-            pairs.push(("sort", sort.name().to_owned()));
-        }
+        let sort = query.sort_on(&ProjectSource::Curseforge);
+        pairs.push(("sort", sort.name().to_owned()));
         let path = with_query(SEARCH_PATH, &borrowed(&pairs));
         self.get_as_within(&path, access_token, CONTENT_TIMEOUT)
             .await

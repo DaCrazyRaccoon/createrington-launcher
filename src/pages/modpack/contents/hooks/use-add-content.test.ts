@@ -8,6 +8,7 @@ import type {
 import { deferred, fails, type Commands } from "@/test/backend";
 import {
   BLOCKED_FILE,
+  FILTERS_OFFERED,
   JEI,
   JEI_FOUND,
   JEI_PLAN,
@@ -61,7 +62,12 @@ function renderAdding(commands: Commands) {
         onStart,
         onLostFailure,
       }),
-    { content_search: JEI_FOUND, content_categories: [], ...commands },
+    {
+      content_search: JEI_FOUND,
+      content_categories: [],
+      content_filters: FILTERS_OFFERED,
+      ...commands,
+    },
   );
   return { ...rendered, onStart, onLostFailure, reload };
 }

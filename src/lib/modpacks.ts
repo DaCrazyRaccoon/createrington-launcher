@@ -1,8 +1,12 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import type { ContentSite, DetailSource, SearchSource } from "./contents";
+import type {
+  ContentSite,
+  DetailSource,
+  ListedVersions,
+  SearchSource,
+} from "./contents";
 import type { ContentFile } from "./generated/ContentFile";
 import type { ContentFilters } from "./generated/ContentFilters";
-import type { ContentVersions } from "./generated/ContentVersions";
 import type { Instance } from "./generated/Instance";
 import type { PackFilePreview } from "./generated/PackFilePreview";
 import type { PackHits } from "./generated/PackHits";
@@ -112,17 +116,15 @@ export function isPackFile(path: string): boolean {
   );
 }
 
-export function versionsOfPacks(versions: PackVersions): ContentVersions {
+export function versionsOfPacks(versions: PackVersions): ListedVersions {
   return {
     files: versions.files,
     pagination: versions.pagination,
     target: { minecraftVersion: null, loader: null },
     installed: versions.held,
+    newest: versions.files.find((file) => file.id === versions.newest) ?? null,
+    unfit: versions.files.filter((file) => !file.fits).map((file) => file.id),
   };
-}
-
-export function packFits(file: ContentFile): boolean {
-  return (file as Partial<PackVersion>).fits !== false;
 }
 
 export function packVersionLine(file: ContentFile): string {

@@ -3,17 +3,20 @@ import {
   activeFilters,
   filtersFor,
   getContentCategories,
+  getFiltersOffered,
   NO_NARROWING,
   type ContentCategory,
   type ContentKind,
   type ContentSite,
   type ContentSort,
   type ContentTarget,
+  type FiltersOffered,
   type Narrowing,
   type SearchSource,
 } from "@/lib/contents";
 import { failureText } from "@/lib/failure";
 import { useLatest } from "@/hooks/use-latest";
+import { useLoaded } from "@/hooks/use-loaded";
 import { useSearchQuery } from "@/hooks/use-search-query";
 
 export interface SiteSearch<Hits> {
@@ -25,9 +28,10 @@ export interface SiteSearch<Hits> {
   resultsKey: string | null;
   loading: boolean;
   failure: string | null;
-  sort: ContentSort;
+  sort: ContentSort | null;
   categoryList: ContentCategory[] | null;
   categoriesFailed: boolean;
+  offered: FiltersOffered | null;
   narrowing: Narrowing;
   filterCount: number;
   setKind: (kind: ContentKind) => void;
@@ -50,6 +54,7 @@ export interface Narrowable extends Pick<
   | "sort"
   | "categoryList"
   | "categoriesFailed"
+  | "offered"
   | "narrowing"
   | "filterCount"
   | "setSort"
@@ -82,7 +87,7 @@ const UNKNOWN_FAILURE = "The site could not be asked.";
 const NONE_ANSWERED: ReadonlyMap<string, never> = new Map<string, never>();
 const NONE_LISTED: ReadonlyMap<string, ContentCategory[]> = new Map();
 
-export function useSiteSearch<Hits>(
+export function useSiteSearch<Hits extends { sort: ContentSort }>(
   source: SearchSource<Hits>,
   { firstSite, firstKind, blockedSite, paused = false }: SiteSearchOptions,
 ): SiteSearch<Hits> {
@@ -101,14 +106,21 @@ export function useSiteSearch<Hits>(
   const [categoryLists, setCategoryLists] = useState(NONE_LISTED);
   const [categoriesFailed, setCategoriesFailed] = useState<string | null>(null);
   const asked = useLatest(source);
-  const filters = useMemo(
-    () => filtersFor(narrowing, sort, site, kind),
-    [narrowing, sort, site, kind],
-  );
+  const filters = useMemo(() => filtersFor(narrowing, sort), [narrowing, sort]);
   const key = [site, kind, query, page, JSON.stringify(filters)].join("\n");
   const listKey = `${site}\n${kind}`;
+  const offered = useLoaded(() => getFiltersOffered(site, kind), {
+    key: listKey,
+  });
+  const unpicked = offered.value
+    ? query
+      ? offered.value.sortWithText
+      : offered.value.sortWithoutText
+    : null;
   const latestKey = useLatest(key);
   const searching = !paused && site !== blockedSite;
+  const answer = answered.get(key);
+  const results = answer ?? shown?.hits ?? null;
 
   useEffect(() => {
     const known = answered.has(key);
@@ -201,12 +213,7 @@ export function useSiteSearch<Hits>(
 
   const countWith = useCallback(
     (next: Narrowing) =>
-      asked.current.count(
-        site,
-        kind,
-        query,
-        filtersFor(next, sort, site, kind),
-      ),
+      asked.current.count(site, kind, query, filtersFor(next, sort)),
     [asked, site, kind, query, sort],
   );
 
@@ -242,13 +249,14 @@ export function useSiteSearch<Hits>(
     site,
     text,
     page,
-    results: answered.get(key) ?? shown?.hits ?? null,
+    results,
     resultsKey: answered.has(key) ? key : (shown?.key ?? null),
     loading: searching && !answered.has(key) && failure?.key !== key,
     failure: failure?.key === key ? failure.message : null,
-    sort: sort ?? (query || site === "curseforge" ? "relevance" : "downloads"),
+    sort: sort ?? answer?.sort ?? unpicked,
     categoryList: categoryLists.get(listKey) ?? null,
     categoriesFailed: categoriesFailed === listKey,
+    offered: offered.value,
     narrowing,
     filterCount: activeFilters(filters),
     setKind,

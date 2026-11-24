@@ -3,6 +3,7 @@ import type {
   ContentHit,
   ContentHits,
   ContentPlan,
+  FiltersOffered,
 } from "@/lib/contents";
 
 export const SERVED_FILE: ContentFile = {
@@ -65,8 +66,22 @@ export const JEI_PLAN: ContentPlan = {
   elsewhere: null,
 };
 
+export const FILTERS_OFFERED: FiltersOffered = {
+  environment: true,
+  updatedWithin: true,
+  license: true,
+  openSource: true,
+  loader: false,
+  minecraftVersion: false,
+  sortWithoutText: "downloads",
+  sortWithText: "relevance",
+  mostCategories: 10,
+  mostResults: null,
+};
+
 export const JEI_FOUND: ContentHits = {
   projects: [JEI],
   pagination: { page: 0, limit: 20, total: 1, totalPages: 1 },
   target: { minecraftVersion: "1.21.1", loader: "neoforge" },
+  sort: "relevance",
 };

@@ -47,6 +47,7 @@ export type InstallFailureKind =
   | "update-required"
   | "content-missing"
   | "content-conflict"
+  | "content-unmanaged"
   | "content-duplicate-mod"
   | "content-in-pack"
   | "content-added-from"

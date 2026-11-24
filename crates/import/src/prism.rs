@@ -128,6 +128,7 @@ fn found_of(settings: &HashMap<String, String>, instance: &Path) -> Option<Found
         loader,
         pack,
         createrington: None,
+        installs: false,
         last_played: value("lastLaunchTime")
             .and_then(|ms| ms.parse::<u64>().ok())
             .map(|ms| ms / 1000)

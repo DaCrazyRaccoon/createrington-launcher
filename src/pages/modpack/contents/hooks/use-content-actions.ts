@@ -3,6 +3,7 @@ import { useLatest } from "@/hooks/use-latest";
 import {
   contentKey,
   getRemovePlan,
+  isManual,
   planContentFile,
   removeContent,
   switchContent,
@@ -157,8 +158,8 @@ export function useContentActions(
             plan().then(
               (planned) => {
                 if (!isShown()) return;
-                if (planned.file.download.url) refuse(refusal);
-                else explain(planned);
+                if (isManual(planned.file)) explain(planned);
+                else refuse(refusal);
               },
               () => {
                 if (isShown()) refuse(refusal);
@@ -174,8 +175,8 @@ export function useContentActions(
       plan().then(
         (planned) => {
           if (!isShown()) return;
-          if (planned.file.download.url) download();
-          else explain(planned);
+          if (isManual(planned.file)) explain(planned);
+          else download();
         },
         (error: unknown) => {
           if (isShown()) refuse(error);

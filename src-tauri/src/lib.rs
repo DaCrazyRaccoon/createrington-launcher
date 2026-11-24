@@ -342,6 +342,7 @@ pub fn run() {
             commands::content::content_search,
             commands::content::content_count,
             commands::content::content_categories,
+            commands::content::content_filters,
             commands::content::content_plan_newest,
             commands::content::content_plan,
             commands::content::content_folder_open,

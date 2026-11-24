@@ -360,6 +360,7 @@ mod tests {
                 version: None,
             }),
             createrington: None,
+            installs: false,
             last_played: None,
             worlds: 0,
             memory_mb: Some(8192),

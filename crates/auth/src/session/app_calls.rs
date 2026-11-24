@@ -1,4 +1,4 @@
-use std::{future::Future, pin::Pin};
+use std::{future::Future, pin::Pin, time::Instant};
 
 use launcher_api::{
     ApiError, AppContent, AppSession, ContentCategory, ContentFile, ContentFileBatch, ContentFiles,
@@ -7,14 +7,42 @@ use launcher_api::{
     PackReleases, PackSource,
 };
 
-use super::{log_failure, Auth};
+use super::{log_failure, Auth, Offered, OFFERS_FRESH_FOR};
 use crate::{error::AuthError, membership::Membership, uuid::plain_uuid};
 
 impl Auth {
-    /// Every pack the app offers to the player.
+    /// Every pack the app offers to the player. What the app said serves again for ten minutes, to the account it was said to and while the app thinks the same of it: another account, or a changed membership, asks the app anew. A second asker waits for the answer under way, and a failure is not kept.
     pub async fn packs(&self) -> Result<Vec<PackOffer>, ApiError> {
-        self.ask_app(|token| async move { self.api.packs(&token).await })
+        let mut offered = self.offered.lock().await;
+        let asking = self.offered_to().await;
+        if let Some(kept) = offered.as_ref() {
+            if Some(&kept.to) == asking.as_ref() && kept.at.elapsed() < OFFERS_FRESH_FOR {
+                return Ok(kept.offers.clone());
+            }
+        }
+        *offered = None;
+        let offers = self
+            .ask_app(|token| async move { self.api.packs(&token).await })
+            .await?;
+        if let Some(to) = self
+            .offered_to()
             .await
+            .filter(|now| Some(now) == asking.as_ref())
+        {
+            *offered = Some(Offered {
+                to,
+                at: Instant::now(),
+                offers: offers.clone(),
+            });
+        }
+        Ok(offers)
+    }
+
+    async fn offered_to(&self) -> Option<(String, Membership)> {
+        let session = self.session.read().await;
+        session
+            .as_ref()
+            .map(|session| (session.owner(), session.profile.membership))
     }
 
     /// One page of the releases of the pack with this slug the player can install, newest first. `page` counts from 0.

@@ -187,6 +187,77 @@ async fn packs_on_offer_are_asked_for_as_the_player() {
     );
 }
 
+const TEST_SERVER_OFFER: &str = r#"{"success":true,"data":{"packs":[{"slug":"test-server","source":"sandbox","name":"Test server","summary":null,"iconUrl":null,"server":null,"latest":null}]}}"#;
+
+#[tokio::test]
+async fn packs_on_offer_serve_again_without_asking_the_app() {
+    let (app, asked) = app_answering(vec![(200, TEST_SERVER_OFFER)]).await;
+    let auth = Setup::steve()
+        .tokens(
+            MemoryStore::holding("refresh-token"),
+            MemoryStore::holding("abc:app-refresh-token"),
+        )
+        .app(&app)
+        .signed_in()
+        .auth();
+
+    let (first, second) = tokio::join!(auth.packs(), auth.packs());
+    let third = auth.packs().await.unwrap();
+
+    assert_eq!(first.unwrap()[0].slug, "test-server");
+    assert_eq!(second.unwrap()[0].slug, "test-server");
+    assert_eq!(third[0].slug, "test-server");
+    let asked = lines_of(&asked);
+    assert_eq!(asked.len(), 1, "one question for three askers: {asked:?}");
+}
+
+#[tokio::test]
+async fn packs_the_app_failed_to_offer_are_asked_for_again() {
+    let down = r#"{"success":false,"error":{"message":"down"}}"#;
+    let (app, asked) = app_answering(vec![(503, down), (200, TEST_SERVER_OFFER)]).await;
+    let auth = Setup::steve()
+        .tokens(
+            MemoryStore::holding("refresh-token"),
+            MemoryStore::holding("abc:app-refresh-token"),
+        )
+        .app(&app)
+        .signed_in()
+        .auth();
+
+    assert!(auth.packs().await.is_err());
+    let offered = auth.packs().await.unwrap();
+
+    assert_eq!(offered[0].slug, "test-server");
+    assert_eq!(lines_of(&asked).len(), 2);
+}
+
+#[tokio::test]
+async fn packs_offered_to_a_member_are_not_served_once_the_app_turned_the_player_away() {
+    let (app, asked) = app_answering(vec![(200, TEST_SERVER_OFFER)]).await;
+    let auth = Setup::steve()
+        .tokens(
+            MemoryStore::holding("refresh-token"),
+            MemoryStore::holding("abc:app-refresh-token"),
+        )
+        .app(&app)
+        .signed_in()
+        .auth();
+    auth.packs().await.unwrap();
+
+    auth.turn_away(&steve().uuid, Membership::Banned).await;
+    let refused = auth.packs().await;
+
+    assert!(
+        refused.is_err(),
+        "the offer to the member is not the banned player's"
+    );
+    assert_eq!(
+        lines_of(&asked).len(),
+        1,
+        "a banned player has no app session to ask with"
+    );
+}
+
 #[tokio::test]
 async fn call_the_app_refuses_for_the_version_asks_for_an_update_and_keeps_the_player() {
     let (app, asked) = app_answering(vec![(426, UPDATE_REQUIRED)]).await;

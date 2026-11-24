@@ -3,12 +3,14 @@ import { describe, expect, test } from "vitest";
 import { NO_NARROWING, type ContentCategory } from "@/lib/contents";
 import type { PackHits } from "@/lib/modpacks";
 import type { Args } from "@/test/backend";
+import { FILTERS_OFFERED } from "@/test/content";
 import { renderHookWith } from "@/test/render";
 import { useAddInstance, type PackSite } from "./use-add-instance";
 
 const NO_HITS: PackHits = {
   projects: [],
   pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
+  sort: "relevance",
 };
 
 const CATEGORIES: Record<string, ContentCategory[]> = {
@@ -27,6 +29,7 @@ function start(firstSite: PackSite) {
     pack_search: NO_HITS,
     minecraft_versions: ["1.21.1"],
     content_categories: ({ source }: Args) => CATEGORIES[String(source)],
+    content_filters: FILTERS_OFFERED,
   });
 }
 
@@ -108,13 +111,16 @@ describe("useAddInstance", () => {
     expect(result.current.categoriesFailed).toBe(false);
   });
 
-  test("names the sort each site gives a search without a text", async () => {
-    const { result } = start("curseforge");
-    expect(result.current.sort).toBe("relevance");
+  test("names the sort each site's answer came in", async () => {
+    const { result, backend } = start("curseforge");
+    backend.answer("pack_search", ({ source }: Args) => ({
+      ...NO_HITS,
+      sort: source === "modrinth" ? "downloads" : "relevance",
+    }));
+    await waitFor(() => expect(result.current.sort).toBe("relevance"));
 
     act(() => result.current.setPackSite("modrinth"));
 
-    expect(result.current.sort).toBe("downloads");
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.sort).toBe("downloads"));
   });
 });

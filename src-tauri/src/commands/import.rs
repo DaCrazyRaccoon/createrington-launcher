@@ -25,25 +25,32 @@ async fn offers(auth: &Auth) -> Vec<PackOffer> {
     })
 }
 
-async fn found(launcher: Launcher, folder: &str, auth: &Auth) -> Result<Found, ImportError> {
-    launcher_import::find(&roots(launcher)?, launcher, folder, &offers(auth).await).await
+async fn found(launcher: Launcher, folder: &str, app: &AppHandle) -> Result<Found, ImportError> {
+    let offers = offers(app.state::<Auth>().inner()).await;
+    let (installers, instances) = (app.state::<Installers>(), app.state::<Instances>());
+    let roots = roots(launcher)?;
+    launcher_import::find(&roots, launcher, folder, &offers, &installers, &instances).await
 }
 
 #[tauri::command]
 pub(crate) async fn import_scan(
     launcher: Launcher,
     auth: State<'_, Auth>,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
 ) -> Result<Scan, ImportFailure> {
-    Ok(launcher_import::scan(&roots(launcher)?, launcher, &offers(&auth).await).await?)
+    let offers = offers(&auth).await;
+    let roots = roots(launcher)?;
+    Ok(launcher_import::scan(&roots, launcher, &offers, &installers, &instances).await?)
 }
 
 #[tauri::command]
 pub(crate) async fn import_holdings(
     launcher: Launcher,
     folder: String,
-    auth: State<'_, Auth>,
+    app: AppHandle,
 ) -> Result<Vec<Holding>, ImportFailure> {
-    let found = found(launcher, &folder, &auth).await?;
+    let found = found(launcher, &folder, &app).await?;
     Ok(launcher_import::holdings(&found).await?)
 }
 
@@ -51,9 +58,9 @@ pub(crate) async fn import_holdings(
 pub(crate) async fn import_sizes(
     launcher: Launcher,
     folder: String,
-    auth: State<'_, Auth>,
+    app: AppHandle,
 ) -> Result<Vec<KindSize>, ImportFailure> {
-    let found = found(launcher, &folder, &auth).await?;
+    let found = found(launcher, &folder, &app).await?;
     Ok(launcher_import::sizes(&found).await?)
 }
 
@@ -71,7 +78,9 @@ pub(crate) async fn import_start(
         return Err(InstallError::GameRunning.into());
     }
     let offers = offers(app.state::<Auth>().inner()).await;
-    let found = launcher_import::find(&roots(launcher)?, launcher, &folder, &offers).await?;
+    let roots = roots(launcher)?;
+    let found =
+        launcher_import::find(&roots, launcher, &folder, &offers, &installers, &instances).await?;
     let started =
         launcher_import::start(&installers, &instances, &found, &kinds, &offers, |source| {
             site_of(&app, source)

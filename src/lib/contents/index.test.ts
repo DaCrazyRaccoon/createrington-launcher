@@ -1,17 +1,17 @@
 import { describe, expect, test, vi } from "vitest";
 import {
   activeFilters,
-  admits,
   categoryGroups,
   contentKey,
   detailProjectOf,
   fileVersion,
   filtersFor,
+  isManual,
   isReplaceable,
-  newestOf,
   NO_NARROWING,
   pathKey,
   replacedFileOf,
+  resultCount,
   searchQueryOf,
   siteOf,
   twinKeys,
@@ -137,18 +137,20 @@ describe("filtersFor", () => {
     minecraftVersion: "1.21.1",
   };
 
-  test("sends the loader and the Minecraft version for modpacks only", () => {
-    const packs = filtersFor(narrowing, null, "modrinth", "modpack");
-    expect(packs.loader).toBe("fabric");
-    expect(packs.minecraftVersion).toBe("1.21.1");
-    expect(packs.environment).toBeNull();
-    expect(activeFilters(packs)).toBe(3);
+  test("sends what the player picked with the sort, and counts the picks", () => {
+    const sent = filtersFor(narrowing, "newest");
+    expect(sent).toEqual({ ...narrowing, sort: "newest" });
+    expect(sent.categories).not.toBe(narrowing.categories);
+    expect(activeFilters(sent)).toBe(4);
+    expect(activeFilters(filtersFor(NO_NARROWING, null))).toBe(0);
+  });
+});
 
-    const mods = filtersFor(narrowing, "newest", "modrinth", "mod");
-    expect(mods.loader).toBeNull();
-    expect(mods.minecraftVersion).toBeNull();
-    expect(mods.environment).toBe("client");
-    expect(activeFilters(mods)).toBe(2);
+describe("resultCount", () => {
+  test("a count that reaches where the site stops counting means that many or more", () => {
+    expect(resultCount(9_999, 10_000)).toBe("9,999");
+    expect(resultCount(10_000, 10_000)).toBe("10,000+");
+    expect(resultCount(48_211, null)).toBe("48,211");
   });
 });
 
@@ -306,50 +308,18 @@ describe("isReplaceable", () => {
   });
 });
 
-describe("newestOf", () => {
-  const typed = (id: string, releaseType: string): ContentFile => ({
-    ...siteFile(`${id}.jar`, id, null),
-    id,
-    releaseType,
-  });
-  const always = () => true;
-  const files = [
-    typed("beta-2", "beta"),
-    typed("release-1", "release"),
-    typed("beta-1", "beta"),
-  ];
-
-  test("the newest file the level admits, ahead of the installed one", () => {
-    expect(newestOf(files, "beta-1", always, "release")?.id).toBe("release-1");
-    expect(newestOf(files, "beta-1", always, "beta")?.id).toBe("beta-2");
-    expect(newestOf(files, null, always, "release")?.id).toBe("release-1");
-  });
-
-  test("an installed file above the level is the newest, never an older one", () => {
-    expect(newestOf(files, "beta-2", always, "release")?.id).toBe("beta-2");
-  });
-
-  test("a project without a file at the level still installs its newest fitting one", () => {
-    const betas = [typed("beta-2", "beta"), typed("beta-1", "beta")];
-    expect(newestOf(betas, null, always, "release")?.id).toBe("beta-2");
+describe("isManual", () => {
+  test("a file without an address is the player's to download", () => {
+    const blocked = siteFile("create.jar", "Create", null);
+    expect(isManual(blocked)).toBe(true);
     expect(
-      newestOf(betas, null, (file) => file.id === "beta-1", "release")?.id,
-    ).toBe("beta-1");
-    expect(newestOf(betas, null, () => false, "release")).toBeNull();
-  });
-});
-
-describe("admits", () => {
-  test("a level admits the files finished enough for it", () => {
-    expect(admits("release", "release")).toBe(true);
-    expect(admits("release", "beta")).toBe(false);
-    expect(admits("beta", "beta")).toBe(true);
-    expect(admits("beta", "alpha")).toBe(false);
-    expect(admits("alpha", "alpha")).toBe(true);
-  });
-
-  test("a mark neither site names counts only when everything does", () => {
-    expect(admits("beta", "nightly")).toBe(false);
-    expect(admits("alpha", "nightly")).toBe(true);
+      isManual({
+        ...blocked,
+        download: {
+          servedBy: "curseforge",
+          url: "https://edge.forgecdn.net/files/1/2/create.jar",
+        },
+      }),
+    ).toBe(false);
   });
 });

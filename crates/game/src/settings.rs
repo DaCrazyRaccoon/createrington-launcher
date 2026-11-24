@@ -5,7 +5,7 @@ use std::{
 
 use launcher_api::ReleaseLevel;
 use launcher_core::{causes::with_causes, time::seconds_now};
-use launcher_install::{Instance, ParallelDownloads};
+use launcher_install::{InstallError, Instance, ParallelDownloads};
 use serde::Serialize;
 
 use crate::{
@@ -120,6 +120,14 @@ impl Settings {
     #[cfg(test)]
     pub(crate) async fn content_management(&self, instance: &Instance) -> bool {
         self.read_own(instance).await.content_management
+    }
+
+    /// Refuses with `InstallError::ContentUnmanaged` unless the player turned content management on for this instance: asked before content is added, updated, switched or deleted, so the switch holds whoever asks.
+    pub async fn check_content_management(&self, instance: &Instance) -> Result<(), InstallError> {
+        match self.read_own(instance).await.content_management {
+            true => Ok(()),
+            false => Err(InstallError::ContentUnmanaged),
+        }
     }
 
     /// When the game of this instance was last started, in seconds since 1970. `None` until it has been.

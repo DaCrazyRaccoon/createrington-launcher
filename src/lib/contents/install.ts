@@ -16,6 +16,10 @@ import { invokeFor, invokeInTurn } from "../instances";
 import { KIND_OF_FOLDER } from "./kinds";
 import { displayName } from "./rows";
 
+export function isManual(file: ContentFile): boolean {
+  return file.download.url === null;
+}
+
 export function planContent(
   instance: string,
   source: ProjectSource,

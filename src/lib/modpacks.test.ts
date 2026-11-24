@@ -2,7 +2,6 @@ import { describe, expect, test, vi } from "vitest";
 import type { ContentFile } from "./contents";
 import {
   isPackFile,
-  packFits,
   packVersionLine,
   versionsOfPacks,
   type PackVersion,
@@ -54,15 +53,12 @@ describe("versionsOfPacks", () => {
       files: [version("new", true), version("quilt", false, ["quilt"])],
       pagination: PAGINATION,
       held: "new",
-      newest: null,
+      newest: "new",
     });
     expect(converted.installed).toBe("new");
+    expect(converted.newest?.id).toBe("new");
     expect(converted.target).toEqual({ minecraftVersion: null, loader: null });
-    expect(converted.files.map(packFits)).toEqual([true, false]);
-  });
-
-  test("a plain content file counts as fitting", () => {
-    expect(packFits(file("x", ["fabric"], ["1.21.1"]))).toBe(true);
+    expect(converted.unfit).toEqual(["quilt"]);
   });
 });
 

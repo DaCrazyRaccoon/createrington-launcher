@@ -5,6 +5,7 @@ mod curseforge;
 mod error;
 mod key;
 mod modrinth;
+mod offered;
 mod requests;
 mod searches;
 mod shared;
@@ -23,6 +24,7 @@ pub use key::{
     KeyStoreError,
 };
 pub use modrinth::Modrinth;
+pub use offered::FiltersOffered;
 pub use searches::{Remembering, Searches};
 pub use shared::curseforge::latest_fitting;
 pub use site::Site;
