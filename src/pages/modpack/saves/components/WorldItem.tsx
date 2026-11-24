@@ -22,10 +22,10 @@ import {
   MODE_LABELS,
   newestBackupOf,
   playedLine,
-  sizeLabel,
   type Backup,
   type WorldRow,
 } from "@/lib/saves";
+import { sizeLabel } from "@/lib/format";
 import { createShortcut } from "@/lib/shortcuts";
 import { showFailure, showShortcutMade } from "@/lib/toasts";
 import { whenLabel } from "@/lib/when";

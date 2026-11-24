@@ -1,9 +1,9 @@
+import { sizeLabel } from "./format";
 import type { LogsUsage } from "./generated/LogsUsage";
 import type { StorageUsage } from "./generated/StorageUsage";
 import type { Tidied } from "./generated/Tidied";
 import { invoke } from "./invoke";
 import { LOADER_NAMES } from "./loaders";
-import { sizeLabel } from "./saves";
 
 export type { LogsUsage, StorageUsage, Tidied };
 

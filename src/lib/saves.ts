@@ -155,11 +155,3 @@ export function newestBackupOf(
       null,
     );
 }
-
-export function sizeLabel(bytes: number): string {
-  const gb = bytes / 1_000_000_000;
-  if (gb >= 1) return `${gb >= 10 ? Math.round(gb) : gb.toFixed(1)} GB`;
-  const mb = bytes / 1_000_000;
-  if (mb >= 1) return `${Math.round(mb)} MB`;
-  return `${Math.max(1, Math.round(bytes / 1000))} KB`;
-}

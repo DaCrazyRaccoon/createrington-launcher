@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Eraser, Trash2 } from "lucide-react";
-import { sizeLabel } from "@/lib/saves";
+import { sizeLabel } from "@/lib/format";
 import {
   freeable,
   partLabel,

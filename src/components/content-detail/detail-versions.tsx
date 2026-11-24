@@ -4,7 +4,6 @@ import {
   fileVersion,
   formatCount,
   formatDate,
-  formatSize,
   releaseTypeLabel,
   releaseTypeTone,
   targetLabel,
@@ -13,6 +12,7 @@ import {
   type DetailProject,
   type ReleaseType,
 } from "@/lib/contents";
+import { sizeLabel } from "@/lib/format";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ListRow } from "@/components/ui/list-row";
 import { Muted } from "@/components/ui/muted";
@@ -61,7 +61,7 @@ function VersionRow({
   onInstall: (file: ContentFile) => void;
 }) {
   const date = formatDate(file.publishedAt);
-  const parts = [formatSize(file.size)];
+  const parts = [sizeLabel(file.size)];
   if (date) parts.push(date);
   if (file.downloads !== null) {
     parts.push(`${formatCount(file.downloads)} downloads`);

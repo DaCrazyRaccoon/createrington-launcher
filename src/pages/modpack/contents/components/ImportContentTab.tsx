@@ -1,6 +1,7 @@
 import { Button, cn, Spinner } from "@createrington/ui";
 import { Check, FileUp, Plus } from "lucide-react";
-import { formatSize, type PackFolder } from "@/lib/contents";
+import type { PackFolder } from "@/lib/contents";
+import { sizeLabel } from "@/lib/format";
 import {
   importSummary,
   nameInFolder,
@@ -96,7 +97,7 @@ function FileRow({ file }: { file: ImportFile }) {
               )
             )}
             <span className="truncate">
-              {[file.version, file.fileName, formatSize(file.size)]
+              {[file.version, file.fileName, sizeLabel(file.size)]
                 .filter(Boolean)
                 .join(" · ")}
             </span>

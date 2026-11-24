@@ -6,7 +6,6 @@ import {
   isValidWorldName,
   newestBackupOf,
   playedLine,
-  sizeLabel,
   worldMatches,
   type Backup,
   type WorldRow,
@@ -110,15 +109,5 @@ describe("row lines", () => {
     const other = { ...BACKUP, file: "c.zip", folder: "Other", madeAt: 20 };
     expect(newestBackupOf([older, other, newer], "New World")).toBe(newer);
     expect(newestBackupOf([other], "New World")).toBeNull();
-  });
-});
-
-describe("sizeLabel", () => {
-  it("reads like a file manager", () => {
-    expect(sizeLabel(1_400_000_000)).toBe("1.4 GB");
-    expect(sizeLabel(12_400_000_000)).toBe("12 GB");
-    expect(sizeLabel(212_300_000)).toBe("212 MB");
-    expect(sizeLabel(4_000)).toBe("4 KB");
-    expect(sizeLabel(0)).toBe("1 KB");
   });
 });

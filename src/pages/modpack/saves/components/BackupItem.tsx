@@ -5,7 +5,8 @@ import {
 } from "@createrington/ui";
 import { FolderOpen, Trash2 } from "lucide-react";
 import { backupKey, type Saves } from "@/pages/modpack/saves/hooks/use-saves";
-import { sizeLabel, type Backup, type WorldRow } from "@/lib/saves";
+import { sizeLabel } from "@/lib/format";
+import type { Backup, WorldRow } from "@/lib/saves";
 import { whenLabel } from "@/lib/when";
 import { Hint } from "@/components/ui/hint";
 import { Pill } from "@/components/ui/pill";

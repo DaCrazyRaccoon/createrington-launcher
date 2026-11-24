@@ -1,4 +1,4 @@
-import { formatSize } from "@/lib/contents";
+import { sizeLabel } from "@/lib/format";
 import { WEBVIEW_LATER, type CacheUsage } from "@/lib/troubleshooting";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
@@ -38,7 +38,7 @@ export function ClearCacheDialog({
             <li key={name} className="flex justify-between gap-4">
               <span>{name}</span>
               <span className="text-muted-foreground tabular-nums">
-                {formatSize(of(usage))}
+                {sizeLabel(of(usage))}
               </span>
             </li>
           ))}

@@ -1,3 +1,4 @@
+import { sizeLabel } from "./format";
 import type { FoundInstance } from "./generated/FoundInstance";
 import type { ImportHolding } from "./generated/ImportHolding";
 import type { ImportKind } from "./generated/ImportKind";
@@ -9,7 +10,6 @@ import { invokeInTurn } from "./instances";
 import { invoke } from "./invoke";
 import { loaderLine, loaderPartsOf, type Game } from "./loaders";
 import { gigabytes } from "./memory";
-import { sizeLabel } from "./saves";
 
 export type {
   FoundInstance,
