@@ -20,6 +20,7 @@ const COGS: FoundInstance = {
     name: "Cogs & Steam",
     version: "2.1.0",
   },
+  existing: [],
   installs: true,
   lastPlayed: null,
   worlds: 2,

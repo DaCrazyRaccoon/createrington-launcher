@@ -359,6 +359,7 @@ mod tests {
                 name: None,
                 version: None,
             }),
+            existing: Vec::new(),
             installs: false,
             last_played: None,
             worlds: 0,

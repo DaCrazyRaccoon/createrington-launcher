@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   becomesLine,
   copiedBytes,
+  existingLine,
   foundMatches,
   gameOfFound,
   holdingAmount,
@@ -30,6 +31,7 @@ const RAILS: FoundInstance = {
     name: "Createrington Rails 'n Sails",
     version: "1.5.2",
   },
+  existing: [],
   installs: true,
   lastPlayed: 1_792_764_922,
   worlds: 4,
@@ -97,6 +99,17 @@ describe("found instances", () => {
     );
     expect(becomesLine(UNLINKED)).toBe(
       "No modpack is linked to it, so the launcher makes a custom instance with NeoForge 21.1.222 for Minecraft 1.21.1 and copies what you tick into it. Nothing in the Modrinth App changes.",
+    );
+  });
+
+  it("ask about the instance, or the instances, the launcher has of the modpack", () => {
+    const one = { id: "a", name: "Rails 'n Sails", folder: "Rails 'n Sails" };
+    const two = { ...one, id: "b", folder: "Rails 'n Sails (2)" };
+    expect(existingLine({ ...RAILS, existing: [one] })).toBe(
+      "Rails 'n Sails is already in your library. Make a second copy of it, or replace it with the one from the CurseForge app?",
+    );
+    expect(existingLine({ ...RAILS, existing: [one, two] })).toBe(
+      "2 instances of this modpack are already in your library. Make another copy, or replace one of them with the one from the CurseForge app?",
     );
   });
 

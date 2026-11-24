@@ -5,7 +5,7 @@ use launcher_install::{
 };
 use tauri::{AppHandle, State};
 
-use super::{instance_if_none_running, instance_if_not_running, tidy_shared};
+use super::{instance_if_none_running, instance_if_not_running, remove_replaced, tidy_shared};
 use crate::notify::{self, Purpose};
 
 #[tauri::command]
@@ -29,6 +29,7 @@ pub(crate) async fn install_start(
     }
     let outcome = result?;
     tidy_shared(&app);
+    remove_replaced(outcome.replaces_instance.as_ref(), &app).await?;
     Ok(outcome)
 }
 
@@ -51,6 +52,7 @@ pub(crate) async fn install_release(
     notify::install_done(&app, &instance.name, Purpose::Install, &result).await;
     let outcome = result?;
     tidy_shared(&app);
+    remove_replaced(outcome.replaces_instance.as_ref(), &app).await?;
     Ok(outcome)
 }
 
@@ -72,6 +74,7 @@ pub(crate) async fn install_newest(
     notify::install_done(&app, &instance.name, Purpose::Install, &result).await;
     let outcome = result?;
     tidy_shared(&app);
+    remove_replaced(outcome.replaces_instance.as_ref(), &app).await?;
     Ok(outcome)
 }
 

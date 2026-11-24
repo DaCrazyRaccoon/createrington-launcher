@@ -53,6 +53,9 @@ export const IMPORT_KIND_LABELS: Record<ImportKind, string> = {
   other: "Other files",
 };
 
+export const REPLACE_NOTE =
+  "Replacing removes that instance with its worlds, settings and screenshots once the import is done.";
+
 const UNTICKED: ImportKind[] = ["other"];
 const MS_PER_SECOND = 1000;
 
@@ -77,11 +80,13 @@ export function getImportSizes(found: FoundInstance): Promise<ImportSize[]> {
 export function startImport(
   found: FoundInstance,
   kinds: ImportKind[],
+  replaces: string | null,
 ): Promise<ImportStarted> {
   return invoke<ImportStarted>("import_start", {
     launcher: found.launcher,
     folder: found.folder,
     kinds,
+    replaces,
   });
 }
 
@@ -195,6 +200,15 @@ export function becomesLine(found: FoundInstance): string {
     ? `${loaderLine(loader, loaderVersion)} for Minecraft ${found.minecraftVersion}`
     : `Minecraft ${found.minecraftVersion}`;
   return `No modpack is linked to it, so the launcher makes a custom instance with ${game} and copies what you tick into it. ${unchanged}`;
+}
+
+export function existingLine(found: FoundInstance): string {
+  const from = `the one from ${IN_LAUNCHER[found.launcher]}`;
+  const [only] = found.existing;
+  if (found.existing.length === 1 && only) {
+    return `${only.name} is already in your library. Make a second copy of it, or replace it with ${from}?`;
+  }
+  return `${counted(found.existing.length, "instance")} of this modpack are already in your library. Make another copy, or replace one of them with ${from}?`;
 }
 
 export function summaryLine(

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Button,
   Checkbox,
@@ -29,6 +30,7 @@ import { DialogBottom, DialogNotice, DialogTop } from "@/components/ui/dialog";
 import { SummaryCard } from "@/components/ui/info-card";
 import { Notice } from "@/components/ui/notice";
 import { RowLabel } from "@/components/ui/row";
+import { ExistingInstanceDialog } from "@/pages/library/components/ExistingInstanceDialog";
 import type { Importing } from "@/pages/library/hooks/use-import";
 
 const KIND_ROWS = 12;
@@ -104,8 +106,14 @@ export function ImportPickStep({
   importing: Importing;
   onClose: () => void;
 }) {
+  const [asking, setAsking] = useState(false);
   const holdings = importing.holdings;
   const bytes = copiedBytes(importing.sizes, importing.ticked);
+
+  function start(replaces: string | null) {
+    setAsking(false);
+    importing.start(replaces);
+  }
   return (
     <>
       <DialogTop>
@@ -183,11 +191,19 @@ export function ImportPickStep({
           size="sm"
           className="w-20"
           disabled={holdings === null || importing.starting}
-          onClick={importing.start}
+          onClick={() =>
+            found.existing.length > 0 ? setAsking(true) : start(null)
+          }
         >
           {importing.starting ? <Spinner /> : "Import"}
         </Button>
       </DialogBottom>
+      <ExistingInstanceDialog
+        found={asking ? found : null}
+        onClose={() => setAsking(false)}
+        onCopy={() => start(null)}
+        onReplace={start}
+      />
     </>
   );
 }

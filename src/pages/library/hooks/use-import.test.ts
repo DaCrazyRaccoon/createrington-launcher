@@ -20,6 +20,7 @@ const COGS: FoundInstance = {
   minecraftVersion: "1.21.1",
   loader: "neoforge-21.1.222",
   pack: null,
+  existing: [],
   installs: false,
   lastPlayed: 200,
   worlds: 1,
@@ -326,9 +327,9 @@ describe("useImport, the start", () => {
       import_start: () => answer.promise,
     });
 
-    act(() => result.current.start());
+    act(() => result.current.start(null));
     expect(result.current.starting).toBe(true);
-    act(() => result.current.start());
+    act(() => result.current.start(null));
 
     await act(async () => answer.resolve(STARTED));
 
@@ -340,14 +341,25 @@ describe("useImport, the start", () => {
         launcher: "modrinth",
         folder: COGS.folder,
         kinds: ["worlds", "options"],
+        replaces: null,
       },
+    ]);
+  });
+
+  test("names the instance the player picked to replace", async () => {
+    const { result, backend } = await picked({ import_start: STARTED });
+
+    await act(async () => result.current.start("the-one-they-have"));
+
+    expect(backend.argsOf("import_start")).toEqual([
+      expect.objectContaining({ replaces: "the-one-they-have" }),
     ]);
   });
 
   test("starts nothing before an instance is picked", async () => {
     const { result, backend } = await scanned({ import_start: STARTED });
 
-    act(() => result.current.start());
+    act(() => result.current.start(null));
 
     expect(result.current.starting).toBe(false);
     expect(backend.argsOf("import_start")).toEqual([]);
@@ -358,7 +370,7 @@ describe("useImport, the start", () => {
       import_start: fails(UNREADABLE),
     });
 
-    act(() => result.current.start());
+    act(() => result.current.start(null));
     await waitFor(() =>
       expect(result.current.failure).toBe("The folder is locked."),
     );
@@ -366,7 +378,7 @@ describe("useImport, the start", () => {
     expect(onImported).not.toHaveBeenCalled();
 
     backend.answer("import_start", STARTED);
-    act(() => result.current.start());
+    act(() => result.current.start(null));
 
     expect(result.current.failure).toBeNull();
     await waitFor(() => expect(onImported).toHaveBeenCalledWith(STARTED));
@@ -375,7 +387,7 @@ describe("useImport, the start", () => {
   test("says so in its own words when the failure is not one Rust named", async () => {
     const { result } = await picked({ import_start: unnamed });
 
-    act(() => result.current.start());
+    act(() => result.current.start(null));
 
     await waitFor(() =>
       expect(result.current.failure).toBe("The import could not be started."),

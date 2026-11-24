@@ -127,6 +127,7 @@ fn found_of(settings: &HashMap<String, String>, instance: &Path) -> Option<Found
         minecraft_version,
         loader,
         pack,
+        existing: Vec::new(),
         installs: false,
         last_played: value("lastLaunchTime")
             .and_then(|ms| ms.parse::<u64>().ok())

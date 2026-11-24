@@ -195,6 +195,7 @@ fn found_of(instance: Instance, folder: &Path) -> Found {
         minecraft_version: instance.game_version,
         loader: loader.filter(|loader| !loader.is_empty()),
         pack,
+        existing: Vec::new(),
         installs: false,
         last_played: instance.last_played.as_deref().and_then(seconds_of),
         worlds: worlds_in(folder).len() as u32,

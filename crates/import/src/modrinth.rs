@@ -141,6 +141,7 @@ fn found_of(profile: Profile, folder: &Path) -> Option<Found> {
         loader: loader_named(&loader, profile.mod_loader_version.as_deref()),
         minecraft_version: profile.game_version.filter(|version| !version.is_empty())?,
         pack,
+        existing: Vec::new(),
         installs: false,
         last_played,
         worlds: worlds_in(folder).len() as u32,
