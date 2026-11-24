@@ -9,6 +9,7 @@ import { useAddInstance, type PackSite } from "./use-add-instance";
 const NO_HITS: PackHits = {
   projects: [],
   pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
+  sort: "relevance",
 };
 
 const CATEGORIES: Record<string, ContentCategory[]> = {
@@ -108,13 +109,16 @@ describe("useAddInstance", () => {
     expect(result.current.categoriesFailed).toBe(false);
   });
 
-  test("names the sort each site gives a search without a text", async () => {
-    const { result } = start("curseforge");
-    expect(result.current.sort).toBe("relevance");
+  test("names the sort each site's answer came in", async () => {
+    const { result, backend } = start("curseforge");
+    backend.answer("pack_search", ({ source }: Args) => ({
+      ...NO_HITS,
+      sort: source === "modrinth" ? "downloads" : "relevance",
+    }));
+    await waitFor(() => expect(result.current.sort).toBe("relevance"));
 
     act(() => result.current.setPackSite("modrinth"));
 
-    expect(result.current.sort).toBe("downloads");
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await waitFor(() => expect(result.current.sort).toBe("downloads"));
   });
 });

@@ -2,7 +2,7 @@ use std::{collections::HashMap, time::SystemTime};
 
 use launcher_api::{
     ContentAge, ContentEnvironment, ContentKind, ContentQuery, ContentSearch, Project, ProjectHit,
-    CONTENT_CATEGORIES_MAX,
+    ProjectSource, CONTENT_CATEGORIES_MAX,
 };
 use launcher_core::time::seconds_at;
 use serde::Deserialize;
@@ -88,11 +88,7 @@ impl Modrinth {
         if let Some(age) = query.filters.updated_within {
             facets.push(vec![updated_facet(age, SystemTime::now())]);
         }
-        let index = match query.filters.sort {
-            Some(sort) => sort.name(),
-            None if query.text.trim().is_empty() => "downloads",
-            None => "relevance",
-        };
+        let index = query.sort_on(&ProjectSource::Modrinth).name();
         let parameters = [
             ("query", query.text.clone()),
             ("facets", serde_json::to_string(&facets).unwrap_or_default()),

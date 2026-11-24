@@ -121,7 +121,7 @@ impl ContentSource for CurseforgeApi {
         ProjectSource::Curseforge
     }
 
-    /// Most popular first without a sort, as through the app. A kind CurseForge has no class for answers nothing.
+    /// In the order `ContentQuery::sort_on` names, as through the app. A kind CurseForge has no class for answers nothing.
     async fn search(&self, query: &ContentQuery) -> Result<ContentSearch, ContentError> {
         let page = query.page.clamped();
         let Some(class) = class_of(&query.kind) else {
@@ -133,7 +133,10 @@ impl ContentSource for CurseforgeApi {
         let mut pairs = vec![
             ("gameId", MINECRAFT.to_string()),
             ("classId", class.to_string()),
-            ("sortField", sort_field(query.filters.sort).to_string()),
+            (
+                "sortField",
+                sort_field(query.sort_on(&ProjectSource::Curseforge)).to_string(),
+            ),
             ("sortOrder", "desc".to_owned()),
             ("index", page.offset().to_string()),
             ("pageSize", page_size_within(page).to_string()),

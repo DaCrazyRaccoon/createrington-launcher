@@ -192,12 +192,12 @@ fn kind_of(class_id: u64) -> Option<(ContentKind, &'static str)> {
     }
 }
 
-pub(super) fn sort_field(sort: Option<ContentSort>) -> u32 {
+pub(super) fn sort_field(sort: ContentSort) -> u32 {
     match sort {
-        None | Some(ContentSort::Relevance) => SORT_BY_POPULARITY,
-        Some(ContentSort::Downloads) => SORT_BY_TOTAL_DOWNLOADS,
-        Some(ContentSort::Newest) => SORT_BY_RELEASED_DATE,
-        Some(ContentSort::Updated) => SORT_BY_LAST_UPDATED,
+        ContentSort::Relevance => SORT_BY_POPULARITY,
+        ContentSort::Downloads => SORT_BY_TOTAL_DOWNLOADS,
+        ContentSort::Newest => SORT_BY_RELEASED_DATE,
+        ContentSort::Updated => SORT_BY_LAST_UPDATED,
     }
 }
 

@@ -33,6 +33,7 @@ function hitsOf(name: string): ContentHits {
     ],
     pagination: { page: 0, limit: 20, total: 60, totalPages: PAGES },
     target: { minecraftVersion: "1.21.1", loader: "neoforge" },
+    sort: "relevance",
   };
 }
 
@@ -66,6 +67,30 @@ function asked(calls: Args[]): string[] {
 }
 
 describe("useSiteSearch", () => {
+  test("names the sort the answer came in, and a picked one at once", async () => {
+    const downloads = deferred<ContentHits>();
+    const { result, backend } = start({
+      content_search: ({ source }: Args) =>
+        source === "modrinth" ? downloads.promise : pageOf({ source, page: 0 }),
+    });
+    expect(result.current.sort).toBeNull();
+    await waitFor(() => expect(result.current.sort).toBe("relevance"));
+
+    act(() => result.current.setSite("modrinth"));
+    expect(result.current.sort).toBe("relevance");
+    await act(async () => {
+      downloads.resolve({ ...hitsOf("modrinth 0"), sort: "downloads" });
+      await downloads.promise;
+    });
+    await waitFor(() => expect(result.current.sort).toBe("downloads"));
+
+    act(() => result.current.setSort("newest"));
+    expect(result.current.sort).toBe("newest");
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const calls = backend.argsOf("content_search");
+    expect(calls[calls.length - 1].filters).toMatchObject({ sort: "newest" });
+  });
+
   test("asks the other site from its first page and drops the filters", async () => {
     const { result, backend } = start();
     await waitFor(() =>

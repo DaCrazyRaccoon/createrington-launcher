@@ -26,6 +26,7 @@ const CREATERINGTON: FeaturedPack = {
 const NO_HITS: PackHits = {
   projects: [],
   pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
+  sort: "relevance",
 };
 
 const SEARCH: Commands = {

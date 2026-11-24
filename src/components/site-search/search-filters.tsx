@@ -28,7 +28,10 @@ export function SortMenu({ search }: { search: Narrowable }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <FilterButton aria-label={`Sort by ${label}`} className="w-33">
+        <FilterButton
+          aria-label={label ? `Sort by ${label}` : "Sort"}
+          className="w-33"
+        >
           <ArrowDownWideNarrow />
           <span className="flex-1 text-left">{label}</span>
           <ChevronDown className="size-3.5" />

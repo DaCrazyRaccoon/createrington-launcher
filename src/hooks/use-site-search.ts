@@ -13,6 +13,7 @@ import {
   type SearchSource,
 } from "@/lib/contents";
 import { failureText } from "@/lib/failure";
+import { useLastShown } from "@/hooks/use-last-shown";
 import { useLatest } from "@/hooks/use-latest";
 import { useSearchQuery } from "@/hooks/use-search-query";
 
@@ -25,7 +26,7 @@ export interface SiteSearch<Hits> {
   resultsKey: string | null;
   loading: boolean;
   failure: string | null;
-  sort: ContentSort;
+  sort: ContentSort | null;
   categoryList: ContentCategory[] | null;
   categoriesFailed: boolean;
   narrowing: Narrowing;
@@ -82,7 +83,7 @@ const UNKNOWN_FAILURE = "The site could not be asked.";
 const NONE_ANSWERED: ReadonlyMap<string, never> = new Map<string, never>();
 const NONE_LISTED: ReadonlyMap<string, ContentCategory[]> = new Map();
 
-export function useSiteSearch<Hits>(
+export function useSiteSearch<Hits extends { sort: ContentSort }>(
   source: SearchSource<Hits>,
   { firstSite, firstKind, blockedSite, paused = false }: SiteSearchOptions,
 ): SiteSearch<Hits> {
@@ -109,6 +110,8 @@ export function useSiteSearch<Hits>(
   const listKey = `${site}\n${kind}`;
   const latestKey = useLatest(key);
   const searching = !paused && site !== blockedSite;
+  const results = answered.get(key) ?? shown?.hits ?? null;
+  const sortUsed = useLastShown(results?.sort ?? null);
 
   useEffect(() => {
     const known = answered.has(key);
@@ -242,11 +245,11 @@ export function useSiteSearch<Hits>(
     site,
     text,
     page,
-    results: answered.get(key) ?? shown?.hits ?? null,
+    results,
     resultsKey: answered.has(key) ? key : (shown?.key ?? null),
     loading: searching && !answered.has(key) && failure?.key !== key,
     failure: failure?.key === key ? failure.message : null,
-    sort: sort ?? (query || site === "curseforge" ? "relevance" : "downloads"),
+    sort: sort ?? sortUsed,
     categoryList: categoryLists.get(listKey) ?? null,
     categoriesFailed: categoriesFailed === listKey,
     narrowing,

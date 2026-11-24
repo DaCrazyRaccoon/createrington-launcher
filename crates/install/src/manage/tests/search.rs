@@ -21,6 +21,11 @@ async fn a_search_marks_what_the_instance_holds() {
         )
         .await
         .unwrap();
+    assert_eq!(
+        mods.sort,
+        launcher_api::ContentSort::Downloads,
+        "what Modrinth lists without a text and without a pick"
+    );
 
     let marks: Vec<(String, Option<(String, bool)>)> = mods
         .projects
@@ -89,6 +94,7 @@ async fn a_search_asks_the_site_for_its_kind_words_and_filters_and_for_the_loade
         .await
         .unwrap();
     assert_eq!(packs.projects.len(), 1);
+    assert_eq!(packs.sort, launcher_api::ContentSort::Relevance);
     assert_eq!(packs.target.loader, None, "only a mod needs the loader");
     assert_eq!(
         modrinth.asked().last().unwrap(),

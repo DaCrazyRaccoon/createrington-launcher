@@ -69,4 +69,5 @@ export const JEI_FOUND: ContentHits = {
   projects: [JEI],
   pagination: { page: 0, limit: 20, total: 1, totalPages: 1 },
   target: { minecraftVersion: "1.21.1", loader: "neoforge" },
+  sort: "relevance",
 };

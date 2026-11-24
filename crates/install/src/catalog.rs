@@ -2,7 +2,8 @@ use std::path::Path;
 
 use launcher_api::{
     ContentFile, ContentFilters, ContentKind, ContentLoader, ContentPage, ContentQuery,
-    ContentTarget, Pagination, Project, ProjectHit, ProjectSource, CONTENT_MAX_PAGE_SIZE,
+    ContentSort, ContentTarget, Pagination, Project, ProjectHit, ProjectSource,
+    CONTENT_MAX_PAGE_SIZE,
 };
 use launcher_content::{ContentSource, HashedFile, Modrinth, PackFit, ProjectDetails};
 use launcher_core::causes::with_causes;
@@ -30,6 +31,8 @@ const UNNAMED_PACK: &str = "Modpack";
 pub struct PackHits {
     pub projects: Vec<PackHit>,
     pub pagination: Pagination,
+    /// The order the results come in: the picked one, or the one a search without a pick comes in.
+    pub sort: ContentSort,
 }
 
 /// A modpack a search found, and the instance made from it.
@@ -168,7 +171,7 @@ impl<'a> PackCatalog<'a> {
         Self { installers }
     }
 
-    /// One page of the modpacks on `site` this launcher can install that match `text`, narrowed by `filters`; without a sort, the most downloaded first when `text` is empty. Each is marked with the instance that already holds its pack.
+    /// One page of the modpacks on `site` this launcher can install that match `text`, narrowed by `filters`, in the order the answer names. Each is marked with the instance that already holds its pack.
     pub async fn search_packs(
         self,
         site: &impl ContentSource,
@@ -177,11 +180,11 @@ impl<'a> PackCatalog<'a> {
         page: ContentPage,
     ) -> Result<PackHits, InstallError> {
         let fit = self.installers.pack_fit().await?;
-        let found = site
-            .search_packs(&pack_query(text, filters, page), &fit)
-            .await?;
-        let instances = self.installers.shared.instances.list().await?;
+        let query = pack_query(text, filters, page);
         let of = site.site();
+        let sort = query.sort_on(&of);
+        let found = site.search_packs(&query, &fit).await?;
+        let instances = self.installers.shared.instances.list().await?;
         let projects = found
             .projects
             .into_iter()
@@ -194,6 +197,7 @@ impl<'a> PackCatalog<'a> {
         Ok(PackHits {
             projects,
             pagination: found.pagination,
+            sort,
         })
     }
 

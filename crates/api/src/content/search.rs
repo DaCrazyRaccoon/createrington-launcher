@@ -7,7 +7,7 @@ use super::{
 use crate::{
     client::ApiClient,
     error::ApiError,
-    pack::{Pagination, Project},
+    pack::{Pagination, Project, ProjectSource},
 };
 
 /// A project as a search lists it.
@@ -91,7 +91,7 @@ impl ContentAge {
 pub struct ContentFilters {
     /// IDs as the asked site's `ContentCategory::id`, at most `CONTENT_CATEGORIES_MAX`.
     pub categories: Vec<String>,
-    /// `None` is the most relevant first with a text, the most downloaded first without one.
+    /// `None` leaves the order to the site, as `ContentQuery::sort_on` names it.
     pub sort: Option<ContentSort>,
     pub environment: Option<ContentEnvironment>,
     pub updated_within: Option<ContentAge>,
@@ -129,6 +129,19 @@ pub struct ContentQuery {
     pub page: ContentPage,
 }
 
+impl ContentQuery {
+    /// The order the search comes in on `site`: the picked one, and without a pick the most downloaded first on Modrinth while there is no text, the most relevant first everywhere else. Every search is asked with it, so no site is left to pick an order of its own.
+    pub fn sort_on(&self, site: &ProjectSource) -> ContentSort {
+        match self.filters.sort {
+            Some(sort) => sort,
+            None if *site == ProjectSource::Modrinth && self.text.trim().is_empty() => {
+                ContentSort::Downloads
+            }
+            None => ContentSort::Relevance,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct CategoriesAnswer {
     categories: Vec<ContentCategory>,
@@ -148,9 +161,8 @@ impl ApiClient {
         for category in query.filters.categories.iter().take(CONTENT_CATEGORIES_MAX) {
             pairs.push(("categoryId", category.clone()));
         }
-        if let Some(sort) = query.filters.sort {
-            pairs.push(("sort", sort.name().to_owned()));
-        }
+        let sort = query.sort_on(&ProjectSource::Curseforge);
+        pairs.push(("sort", sort.name().to_owned()));
         let path = with_query(SEARCH_PATH, &borrowed(&pairs));
         self.get_as_within(&path, access_token, CONTENT_TIMEOUT)
             .await

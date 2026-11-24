@@ -2,8 +2,8 @@ use std::{collections::HashMap, io, path::PathBuf};
 
 use launcher_api::{
     ContentFile, ContentFiles, ContentFilters, ContentKind, ContentLoader, ContentPage,
-    ContentQuery, ContentTarget, PackFolder, Pagination, Project, ProjectHit, ProjectSource,
-    ReleaseLevel, CONTENT_MAX_PAGE_SIZE,
+    ContentQuery, ContentSort, ContentTarget, PackFolder, Pagination, Project, ProjectHit,
+    ProjectSource, ReleaseLevel, CONTENT_MAX_PAGE_SIZE,
 };
 use launcher_content::{ContentSource, InstalledContent, NewestFile, ProjectDetails};
 use launcher_core::{causes::with_causes, files::blocking_or_none};
@@ -31,6 +31,8 @@ pub struct ContentHits {
     pub pagination: Pagination,
     /// The Minecraft version and loader every result fits.
     pub target: ContentTarget,
+    /// The order the results come in: the picked one, or the one a search without a pick comes in.
+    pub sort: ContentSort,
 }
 
 /// A search result and what the instance holds of its project.
@@ -370,7 +372,7 @@ impl<'a> ContentManager<'a> {
         Ok(())
     }
 
-    /// One page of what `source` lists of a kind for this modpack's Minecraft version and loader (no loader for a resource pack or a shader), narrowed by `filters`; without a sort, the most downloaded first when `text` is empty. Each result is marked with the instance's file of the same project.
+    /// One page of what `source` lists of a kind for this modpack's Minecraft version and loader (no loader for a resource pack or a shader), narrowed by `filters`, in the order the answer names. Each result is marked with the instance's file of the same project.
     pub async fn content_search(
         self,
         source: &impl ContentSource,
@@ -392,6 +394,7 @@ impl<'a> ContentManager<'a> {
             filters,
             page,
         };
+        let sort = query.sort_on(&source.site());
         let found = source.search(&query).await?;
         let entries = self.entries(record.as_ref(), &added).await?;
         let present = self.present(&entries).await;
@@ -413,6 +416,7 @@ impl<'a> ContentManager<'a> {
             projects,
             pagination: found.pagination,
             target,
+            sort,
         })
     }
 

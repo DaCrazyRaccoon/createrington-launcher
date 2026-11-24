@@ -93,6 +93,11 @@ async fn packs_are_searched_and_counted_within_the_fit() {
     assert_eq!(found.projects[0].hit.project.kind, ContentKind::Modpack);
     assert_eq!(found.projects[0].instance, None);
     assert_eq!(found.pagination.total, 2);
+    assert_eq!(
+        found.sort,
+        launcher_api::ContentSort::Relevance,
+        "the order of a search with a text and without a pick"
+    );
     let searches = || {
         site.targets()
             .iter()
