@@ -18,7 +18,7 @@ import {
   type LibrarySort,
 } from "@/lib/library";
 import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
-import { whenLabel } from "@/lib/when";
+import { whenLabel } from "@/lib/format";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";

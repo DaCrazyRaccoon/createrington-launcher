@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { sizeLabel } from "./format";
+import { dayInSentence, dayLabel, dayOf, sizeLabel, whenLabel } from "./format";
+
+const NOW = new Date(2026, 9, 25, 14, 0);
+const DAY: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
+const DAY_AND_YEAR: Intl.DateTimeFormatOptions = { ...DAY, year: "numeric" };
+const TIME: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
 
 describe("sizeLabel", () => {
   test("reads like a file manager", () => {
@@ -28,5 +33,87 @@ describe("sizeLabel", () => {
   test("never shows nothing for a file that is there", () => {
     expect(sizeLabel(0)).toBe("1 KB");
     expect(sizeLabel(300)).toBe("1 KB");
+  });
+});
+
+describe("dayOf", () => {
+  test("is the same for every moment of one day and differs for the next", () => {
+    expect(dayOf(new Date(2026, 9, 25, 0, 0))).toBe(
+      dayOf(new Date(2026, 9, 25, 23, 59)),
+    );
+    expect(dayOf(new Date(2026, 9, 26, 0, 0))).toBeGreaterThan(dayOf(NOW));
+  });
+});
+
+describe("dayLabel", () => {
+  test("names today and yesterday by the calendar day, not by hours", () => {
+    expect(dayLabel(new Date(2026, 9, 25, 0, 5), NOW)).toBe("Today");
+    expect(dayLabel(new Date(2026, 9, 25, 23, 59), NOW)).toBe("Today");
+    expect(dayLabel(new Date(2026, 9, 24, 23, 59), NOW)).toBe("Yesterday");
+    expect(dayLabel(new Date(2026, 9, 24, 0, 0), NOW)).toBe("Yesterday");
+  });
+
+  test("gives the date for anything older, with the year once it is another one", () => {
+    const older = new Date(2026, 9, 3, 9);
+    expect(dayLabel(older, NOW)).toBe(older.toLocaleDateString(undefined, DAY));
+    const lastYear = new Date(2025, 8, 2);
+    expect(dayLabel(lastYear, NOW)).toBe(
+      lastYear.toLocaleDateString(undefined, DAY_AND_YEAR),
+    );
+  });
+
+  test("gives the date for a day that is still to come", () => {
+    const tomorrow = new Date(2026, 9, 26, 1);
+    expect(dayLabel(tomorrow, NOW)).toBe(
+      tomorrow.toLocaleDateString(undefined, DAY),
+    );
+  });
+
+  test("names yesterday across the turn of a year", () => {
+    const newYear = new Date(2027, 0, 1, 9);
+    expect(dayLabel(new Date(2026, 11, 31, 22), newYear)).toBe("Yesterday");
+  });
+});
+
+describe("dayInSentence", () => {
+  test("writes the named days in lower case and leaves a date as it is", () => {
+    expect(dayInSentence(new Date(2026, 9, 25, 0, 5), NOW)).toBe("today");
+    expect(dayInSentence(new Date(2026, 9, 24, 23, 59), NOW)).toBe("yesterday");
+    const older = new Date(2026, 9, 3, 9);
+    expect(dayInSentence(older, NOW)).toBe(
+      older.toLocaleDateString(undefined, DAY),
+    );
+  });
+});
+
+describe("whenLabel", () => {
+  test("puts the time after today, yesterday and a date of this year", () => {
+    const early = new Date(2026, 9, 25, 0, 5);
+    expect(whenLabel(early, NOW)).toBe(
+      `Today, ${early.toLocaleTimeString(undefined, TIME)}`,
+    );
+    const late = new Date(2026, 9, 24, 23, 55);
+    expect(whenLabel(late, NOW)).toBe(
+      `Yesterday, ${late.toLocaleTimeString(undefined, TIME)}`,
+    );
+    const older = new Date(2026, 9, 4, 18, 2);
+    expect(whenLabel(older, NOW)).toBe(
+      `${older.toLocaleDateString(undefined, DAY)}, ${older.toLocaleTimeString(undefined, TIME)}`,
+    );
+  });
+
+  test("gives the date with its year, and no time, once the year is another one", () => {
+    const then = new Date(2025, 11, 31, 12, 0);
+    expect(whenLabel(then, NOW)).toBe(
+      then.toLocaleDateString(undefined, DAY_AND_YEAR),
+    );
+  });
+
+  test("keeps the time for yesterday across the turn of a year", () => {
+    const newYear = new Date(2027, 0, 1, 9);
+    const eve = new Date(2026, 11, 31, 22, 10);
+    expect(whenLabel(eve, newYear)).toBe(
+      `Yesterday, ${eve.toLocaleTimeString(undefined, TIME)}`,
+    );
   });
 });

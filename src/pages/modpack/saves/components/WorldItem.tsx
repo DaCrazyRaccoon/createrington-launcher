@@ -25,10 +25,9 @@ import {
   type Backup,
   type WorldRow,
 } from "@/lib/saves";
-import { sizeLabel } from "@/lib/format";
+import { sizeLabel, whenLabel } from "@/lib/format";
 import { createShortcut } from "@/lib/shortcuts";
 import { showFailure, showShortcutMade } from "@/lib/toasts";
-import { whenLabel } from "@/lib/when";
 import { Hint } from "@/components/ui/hint";
 import { Pill, type PillTone } from "@/components/ui/pill";
 import {

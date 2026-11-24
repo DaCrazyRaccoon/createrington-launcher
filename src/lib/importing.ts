@@ -1,4 +1,4 @@
-import { sizeLabel } from "./format";
+import { dayLabel, sizeLabel } from "./format";
 import type { FoundInstance } from "./generated/FoundInstance";
 import type { ImportHolding } from "./generated/ImportHolding";
 import type { ImportKind } from "./generated/ImportKind";
@@ -55,9 +55,6 @@ export const KIND_LABELS: Record<ImportKind, string> = {
 
 const UNTICKED: ImportKind[] = ["other"];
 const MS_PER_SECOND = 1000;
-const MS_PER_DAY = 86_400_000;
-const DAY: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
-const DAY_AND_YEAR: Intl.DateTimeFormatOptions = { ...DAY, year: "numeric" };
 
 export function scanLauncher(launcher: OtherLauncher): Promise<LauncherScan> {
   return invoke<LauncherScan>("import_scan", { launcher });
@@ -230,22 +227,9 @@ export function summaryLine(
     : `Installs the modpack, then copies ${copies}`;
 }
 
-function dayOf(date: Date): number {
-  return new Date(
-    date.getFullYear(),
-    date.getMonth(),
-    date.getDate(),
-  ).getTime();
-}
-
 export function lastPlayedLabel(seconds: number | null, now: Date): string {
   if (seconds === null) return "Never played";
-  const at = new Date(seconds * MS_PER_SECOND);
-  const days = Math.round((dayOf(now) - dayOf(at)) / MS_PER_DAY);
-  if (days <= 0) return "Today";
-  if (days === 1) return "Yesterday";
-  const format = at.getFullYear() === now.getFullYear() ? DAY : DAY_AND_YEAR;
-  return at.toLocaleDateString(undefined, format);
+  return dayLabel(new Date(seconds * MS_PER_SECOND), now);
 }
 
 export function worldsLine(count: number): string {

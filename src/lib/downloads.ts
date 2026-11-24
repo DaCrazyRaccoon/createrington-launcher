@@ -1,4 +1,5 @@
 import { follow } from "./events";
+import { whenLabel } from "./format";
 import type { ContentKind } from "./generated/ContentKind";
 import type { DownloadAction } from "./generated/DownloadAction";
 import type { DownloadEntry } from "./generated/DownloadEntry";
@@ -16,9 +17,7 @@ import {
   statusProgress,
   type InstallProgress,
 } from "./mainAction";
-import { whenLabel } from "./when";
 
-export { dayOf } from "./when";
 export type {
   DownloadAction,
   DownloadEntry,
