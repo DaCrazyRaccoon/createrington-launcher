@@ -1,6 +1,6 @@
 import type { PackChange, PackChangelog } from "./releases";
 
-export type ChangeKind = "added" | "updated" | "removed";
+export type PackChangeKind = "added" | "updated" | "removed";
 
 const SWITCH_LABELS = ["Enabled", "Disabled"];
 

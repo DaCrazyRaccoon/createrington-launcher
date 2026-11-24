@@ -15,8 +15,8 @@ import {
   holdingAmount,
   holdingLine,
   installsModpack,
+  IMPORT_KIND_LABELS,
   isPresent,
-  KIND_LABELS,
   OTHER_LAUNCHERS,
   packLine,
   summaryLine,
@@ -49,7 +49,7 @@ function KindRow({
 }) {
   const present = isPresent(holding);
   const amount = holdingAmount(holding, importing.sizes);
-  const label = KIND_LABELS[holding.kind];
+  const label = IMPORT_KIND_LABELS[holding.kind];
   return (
     <RowLabel
       disabled={!present}

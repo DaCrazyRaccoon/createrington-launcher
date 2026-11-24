@@ -38,7 +38,7 @@ const SITE_NAMES: Record<string, string> = {
   modrinth: "Modrinth",
 };
 
-export const KIND_LABELS: Record<ImportKind, string> = {
+export const IMPORT_KIND_LABELS: Record<ImportKind, string> = {
   worlds: "Worlds",
   options: "Options and keybinds",
   servers: "Server list",
