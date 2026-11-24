@@ -25,7 +25,9 @@ export function listWorlds(instance: string): Promise<WorldRow[]> {
   return invokeFor<WorldRow[]>("saves_list", instance);
 }
 
-export function worldSizes(instance: string): Promise<Record<string, number>> {
+export function getWorldSizes(
+  instance: string,
+): Promise<Record<string, number>> {
   return invokeFor<Record<string, number>>("saves_sizes", instance);
 }
 

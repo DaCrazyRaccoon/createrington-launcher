@@ -1,12 +1,12 @@
 import type { Identifier } from "deepslate/core";
 import { BlockDefinition, BlockModel } from "deepslate/render";
-import { atlasBytes, type SchematicView } from "../schematics";
+import { getAtlasBytes, type SchematicView } from "../schematics";
 import { TRANSLUCENT_COPYCAT } from "./copycats";
 import { meshPieces, type MeshResources } from "./parts";
 
 export async function loadAtlas(key: string): Promise<ImageData> {
   const image = await createImageBitmap(
-    new Blob([await atlasBytes(key)], { type: "image/png" }),
+    new Blob([await getAtlasBytes(key)], { type: "image/png" }),
   );
   try {
     const canvas = document.createElement("canvas");

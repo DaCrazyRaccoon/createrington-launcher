@@ -205,9 +205,7 @@ pub struct Auth {
 }
 
 impl Auth {
-    /// `vault` keeps each account's Microsoft refresh token and the one of the main app at `api_base_url`,
-    /// `account_store` the list of accounts, `membership_store` the app's last verdict on each account.
-    /// The app is told which `build` is calling on every request.
+    /// `vault` keeps every `Token` of each account, `account_store` the list of accounts, `membership_store` the last verdict of the main app at `api_base_url` on each account. The app is told which `build` is calling on every request.
     pub fn new(
         client_id: Option<&str>,
         api_base_url: &str,

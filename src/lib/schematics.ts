@@ -46,7 +46,7 @@ export function listSchematics(instance: string): Promise<SchematicRow[]> {
   return invokeFor<SchematicRow[]>("schematics_list", instance);
 }
 
-export function schematicsShown(instance: string): Promise<boolean> {
+export function areSchematicsShown(instance: string): Promise<boolean> {
   return invokeFor<boolean>("schematics_shown", instance);
 }
 
@@ -61,11 +61,13 @@ export function viewSchematic(
   });
 }
 
-export function schematicBlocks(instance: string): Promise<SchematicBlock[]> {
+export function getSchematicBlocks(
+  instance: string,
+): Promise<SchematicBlock[]> {
   return invokeFor<SchematicBlock[]>("schematic_blocks", instance);
 }
 
-export function schematicBlockIcons(
+export function getSchematicBlockIcons(
   instance: string,
   blocks: string[],
 ): Promise<Record<string, string>> {
@@ -243,11 +245,11 @@ export function fileNameProblem(stem: string): string | null {
   return null;
 }
 
-export function atlasBytes(key: string): Promise<ArrayBuffer> {
+export function getAtlasBytes(key: string): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>("schematic_atlas", { key });
 }
 
-export function meshBytes(key: string): Promise<ArrayBuffer> {
+export function getMeshBytes(key: string): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>("schematic_mesh_data", { key });
 }
 

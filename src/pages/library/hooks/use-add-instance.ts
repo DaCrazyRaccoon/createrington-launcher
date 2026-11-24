@@ -11,7 +11,7 @@ import type { Instance } from "@/lib/instances";
 import {
   addPackVersion,
   getMinecraftVersions,
-  newestPack,
+  getNewestPack,
   searchOfPacks,
   type PackHit,
   type PackHits,
@@ -109,7 +109,7 @@ export function useAddInstance(
 
   const install = useCallback(
     (hit: PackHit) => {
-      const newest = newestPack(
+      const newest = getNewestPack(
         site,
         hit.id,
         narrowing.loader,

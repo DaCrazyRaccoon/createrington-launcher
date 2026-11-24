@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  schematicBlockIcons,
-  schematicBlocks,
+  getSchematicBlockIcons,
+  getSchematicBlocks,
   type SchematicBlock,
 } from "@/lib/schematics";
 import { showFailure } from "@/components/toasts/show";
@@ -18,7 +18,7 @@ const catalogs = new Map<string, Promise<SchematicBlock[]>>();
 function catalogOf(instance: string): Promise<SchematicBlock[]> {
   let found = catalogs.get(instance);
   if (!found) {
-    found = schematicBlocks(instance);
+    found = getSchematicBlocks(instance);
     found.catch(() => catalogs.delete(instance));
     catalogs.set(instance, found);
   }
@@ -58,7 +58,7 @@ export function useBlockCatalog(
       for (let start = 0; start < missing.length; start += ICONS_AT_ONCE) {
         const batch = missing.slice(start, start + ICONS_AT_ONCE);
         batch.forEach((id) => asked.current.add(id));
-        schematicBlockIcons(instance, batch)
+        getSchematicBlockIcons(instance, batch)
           .then((found) =>
             setIcons((now) => {
               const next = { ...now };
