@@ -11,7 +11,7 @@ import {
   useContentDetail,
   type ContentDetail as Detail,
   type DetailTab,
-} from "@/hooks/use-content-detail";
+} from "@/components/content-detail/use-content-detail";
 import {
   fileVersion,
   formatCount,
