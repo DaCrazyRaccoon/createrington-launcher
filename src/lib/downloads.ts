@@ -12,6 +12,7 @@ import type { RunningDownload } from "./generated/RunningDownload";
 import type { RunningDownloads } from "./generated/RunningDownloads";
 import { isInTurn, wasDropped } from "./instances";
 import { invoke } from "./invoke";
+import { listenerSet } from "./listeners";
 import {
   labelOnly,
   percent,
@@ -155,11 +156,11 @@ export function finishedLabel(finishedAt: number, now: Date): string {
 
 let pending: PendingDownload[] = [];
 let announcements = 0;
-const pendingListeners = new Set<() => void>();
+const pendingListeners = listenerSet();
 
 function setPending(next: PendingDownload[]) {
   pending = next;
-  pendingListeners.forEach((listener) => listener());
+  pendingListeners.tell();
 }
 
 export function pendingDownloadsNow(): PendingDownload[] {
@@ -167,10 +168,7 @@ export function pendingDownloadsNow(): PendingDownload[] {
 }
 
 export function onPendingDownloads(listener: () => void): () => void {
-  pendingListeners.add(listener);
-  return () => {
-    pendingListeners.delete(listener);
-  };
+  return pendingListeners.add(listener);
 }
 
 export function announced<T>(

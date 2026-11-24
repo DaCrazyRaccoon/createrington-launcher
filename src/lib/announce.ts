@@ -1,3 +1,4 @@
+import { listenerSet } from "./listeners";
 import { percent, type InstallProgress } from "./mainAction";
 import type { UpdateDownload } from "./update";
 
@@ -15,18 +16,15 @@ export interface Heard {
 }
 
 let spoken: Spoken = { text: "", id: 0 };
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 
 export function announce(text: string): void {
   spoken = { text, id: spoken.id + 1 };
-  listeners.forEach((listener) => listener());
+  listeners.tell();
 }
 
 export function onSpoken(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return listeners.add(listener);
 }
 
 export function lastSpoken(): Spoken {
