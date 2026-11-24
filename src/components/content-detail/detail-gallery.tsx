@@ -8,7 +8,7 @@ import {
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useLastShown } from "@/hooks/use-last-shown";
 import type { ProjectDetails } from "@/lib/contents";
-import { pictureUrl } from "@/lib/richText";
+import { pictureUrl } from "@/lib/rich-text";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { DialogContent } from "@/components/ui/dialog";
 

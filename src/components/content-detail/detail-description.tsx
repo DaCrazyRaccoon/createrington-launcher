@@ -1,7 +1,7 @@
 import { Button, Skeleton } from "@createrington/ui";
 import type { ContentDetail as Detail } from "@/hooks/use-content-detail";
 import type { ProjectSource } from "@/lib/contents";
-import { formatOf } from "@/lib/richText";
+import { formatOf } from "@/lib/rich-text";
 import { RichText } from "@/components/rich-text";
 import { Notice } from "@/components/ui/notice";
 

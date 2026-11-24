@@ -7,7 +7,7 @@ const WITH_DOM = [
   "src/lib/browserGuard.test.ts",
   "src/lib/keyboardFocus.test.ts",
   "src/lib/keptPictures.test.ts",
-  "src/lib/richText/**/*.test.ts",
+  "src/lib/rich-text/**/*.test.ts",
   "src/lib/viewerKeys.test.ts",
 ];
 

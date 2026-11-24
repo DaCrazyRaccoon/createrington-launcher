@@ -7,7 +7,7 @@ import {
   type RichBlock,
   type RichFormat,
   type RichInline,
-} from "@/lib/richText";
+} from "@/lib/rich-text";
 import { Hint } from "@/components/ui/hint";
 
 interface RichTextProps {
