@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { schematicsShown } from "@/lib/schematics";
+import { areSchematicsShown } from "@/lib/schematics";
 
 const STORAGE_PREFIX = "schematics-shown:";
 
@@ -33,7 +33,7 @@ export function useSchematicsShown(
   useEffect(() => {
     if (playing) return;
     let stale = false;
-    schematicsShown(instance)
+    areSchematicsShown(instance)
       .then((answer) => {
         if (stale) return;
         store(instance, answer);

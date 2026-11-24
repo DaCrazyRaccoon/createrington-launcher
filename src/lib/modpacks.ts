@@ -68,7 +68,7 @@ export function getInstancePackVersions(
   return invokeFor<PackVersions>("instance_pack_versions", instance, { page });
 }
 
-export function newestPack(
+export function getNewestPack(
   source: ContentSite,
   projectId: string,
   loader: string | null,

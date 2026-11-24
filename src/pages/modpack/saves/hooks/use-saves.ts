@@ -12,7 +12,7 @@ import {
   renameWorld,
   restoreBackup,
   revealBackup,
-  worldSizes,
+  getWorldSizes,
   type Backup,
   type Restore,
   type WorldRow,
@@ -61,7 +61,7 @@ export function useSaves(
     () => Promise.all([listWorlds(instance), listBackups(instance)]),
     { key: instance, active, reloadOn: [playing] },
   );
-  const sizes = useLoaded(() => worldSizes(instance), {
+  const sizes = useLoaded(() => getWorldSizes(instance), {
     key: instance,
     active: lists.value !== null,
     reloadOn: [lists.value],

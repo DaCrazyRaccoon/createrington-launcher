@@ -1,4 +1,4 @@
-import { meshBytes, type SchematicView } from "../schematics";
+import { getMeshBytes, type SchematicView } from "../schematics";
 import type { Look } from "../theme";
 import {
   ALL_SHOWN,
@@ -96,7 +96,7 @@ export async function createScene(
 ): Promise<Scene> {
   const [atlas, meshData] = await Promise.all([
     loadAtlas(view.atlas),
-    view.meshData ? meshBytes(view.meshData).catch(() => null) : null,
+    view.meshData ? getMeshBytes(view.meshData).catch(() => null) : null,
   ]);
   const look = paletteLook(view);
   const { materials, listed, materialOf } = listingOf(view.palette);

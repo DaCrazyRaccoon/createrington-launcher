@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pictureKeeper } from "@/lib/keptPictures";
+import { pictureKeeper } from "./keptPictures";
 
 const urlOf = (name: string) => `http://shot.localhost/?name=${name}.png`;
 

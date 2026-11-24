@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { followKeyboardFocus, isFocusByKeyboard } from "@/lib/keyboardFocus";
+import { followKeyboardFocus, isFocusByKeyboard } from "./keyboardFocus";
 
 let stop: () => void;
 

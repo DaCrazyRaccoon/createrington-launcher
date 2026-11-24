@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isSection, SECTION_LABELS, SECTIONS } from "@/lib/sections";
+import { isSection, SECTION_LABELS, SECTIONS } from "./sections";
 
 test("the sections come in the order the sidebar shows them", () => {
   expect(SECTIONS).toEqual([

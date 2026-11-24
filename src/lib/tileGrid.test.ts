@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tileGridShape } from "@/lib/tileGrid";
+import { tileGridShape } from "./tileGrid";
 
 const SIZES = { minTileWidth: 240, gap: 12, captionHeight: 22 };
 
