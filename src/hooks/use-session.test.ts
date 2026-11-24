@@ -21,7 +21,7 @@ vi.mock("@/lib/auth", async (actual) => ({
   onMembershipChange: () => () => undefined,
 }));
 
-vi.mock("@/lib/toasts", () => ({ showFailure: vi.fn() }));
+vi.mock("@/components/toasts/show", () => ({ showFailure: vi.fn() }));
 
 const STEVE: Profile = {
   name: "Steve",

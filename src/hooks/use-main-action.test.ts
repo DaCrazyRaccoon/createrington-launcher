@@ -6,11 +6,11 @@ import type { GameExit, GameFailure } from "@/lib/game";
 import type { HookFailure } from "@/lib/hooks";
 import type { InstallStatus, PackState, ReleaseGame } from "@/lib/install";
 import { deferred, fails, type Args, type Commands } from "@/test/backend";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 import { renderHookWith } from "@/test/render";
 import { useMainAction } from "./use-main-action";
 
-vi.mock("@/lib/toasts", () => ({ showFailure: vi.fn() }));
+vi.mock("@/components/toasts/show", () => ({ showFailure: vi.fn() }));
 
 const IDLE_STATUS: InstallStatus = {
   running: false,

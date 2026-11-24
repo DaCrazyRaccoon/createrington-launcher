@@ -13,7 +13,7 @@ import {
   type Schematic,
   type Swaps,
 } from "@/lib/schematics";
-import { showFailure, showSaved } from "@/lib/toasts";
+import { showFailure, showSaved } from "@/components/toasts/show";
 import type { CanvasKeys } from "@/lib/viewerKeys";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { IconButton } from "@/components/ui/icon-button";

@@ -4,7 +4,7 @@ import { FolderOpen } from "lucide-react";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import type { Failure } from "@/lib/failure";
 import type { LauncherInfo } from "@/lib/launcher";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 import { openDataFolder } from "@/lib/troubleshooting";
 import { Gate } from "@/screens/Gate";
 

@@ -13,7 +13,7 @@ import { Check, ChevronLeft, ExternalLink } from "lucide-react";
 import type { Confirmation } from "@/pages/modpack/contents/hooks/use-add-content";
 import { type ContentFile, type PlannedDependency } from "@/lib/contents";
 import { counted, sizeLabel } from "@/lib/format";
-import { openPage as open } from "@/lib/links";
+import { openPage as open } from "@/components/open-page";
 import { ContentIcon, PlannedFile } from "@/components/content-tiles";
 
 function dependencyName(dependency: PlannedDependency): string {

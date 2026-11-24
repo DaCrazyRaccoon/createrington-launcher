@@ -2,7 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Button } from "@createrington/ui";
 import { FolderOpen } from "lucide-react";
 import { openLogFolder } from "@/lib/logs";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 import { logError } from "@/lib/uiLog";
 import { TitleBar } from "@/components/title-bar/title-bar";
 

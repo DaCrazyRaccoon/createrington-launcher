@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Camera } from "@/lib/schematic/camera";
 import type { Scene } from "@/lib/schematic/scene";
 import { captureName, saveScreenshot } from "@/lib/screenshots";
-import { showFailure, showSaved } from "@/lib/toasts";
+import { showFailure, showSaved } from "@/components/toasts/show";
 
 export interface LastDraw {
   camera: Camera;

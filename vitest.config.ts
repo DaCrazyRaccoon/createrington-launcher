@@ -8,7 +8,6 @@ const WITH_DOM = [
   "src/lib/keyboardFocus.test.ts",
   "src/lib/keptPictures.test.ts",
   "src/lib/richText/**/*.test.ts",
-  "src/lib/toasts.test.ts",
   "src/lib/viewerKeys.test.ts",
 ];
 

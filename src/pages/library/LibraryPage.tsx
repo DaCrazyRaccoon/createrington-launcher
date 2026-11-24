@@ -10,7 +10,7 @@ import { openInstanceFolder, type Instance } from "@/lib/instances";
 import { openApplyPage } from "@/lib/launcher";
 import type { FeaturedPack } from "@/lib/packs";
 import { createShortcut } from "@/lib/shortcuts";
-import { showFailure, showShortcutMade } from "@/lib/toasts";
+import { showFailure, showShortcutMade } from "@/components/toasts/show";
 import { byRecentPlay, sorted, type LibrarySort } from "@/lib/library";
 import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
 import { textMatches, whenLabel } from "@/lib/format";

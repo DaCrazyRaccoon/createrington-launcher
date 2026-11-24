@@ -24,7 +24,7 @@ import {
   type ProjectDetails,
   type ProjectLinks,
 } from "@/lib/contents";
-import { openPage } from "@/lib/links";
+import { openPage } from "@/components/open-page";
 import { linkUrl } from "@/lib/richText";
 import { isWebLink } from "@/lib/webLink";
 import { IconButton } from "@/components/ui/icon-button";

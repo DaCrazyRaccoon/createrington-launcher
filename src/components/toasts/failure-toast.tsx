@@ -1,6 +1,6 @@
 import { Button } from "@createrington/ui";
-import type { ToastAction } from "@/components/finished-toast";
-import { ToastCard } from "@/components/ui/toast-card";
+import type { ToastAction } from "@/components/toasts/finished-toast";
+import { ToastCard } from "@/components/toasts/toast-card";
 
 interface FailureToastProps {
   message: string;

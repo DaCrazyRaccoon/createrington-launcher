@@ -9,7 +9,7 @@ import type { CurseforgeAccess } from "@/lib/curseforge";
 import type { Instance } from "@/lib/instances";
 import { canAskSite } from "@/lib/mainAction";
 import type { Modpack } from "@/lib/modpack";
-import { showBackedUp, showFinished } from "@/lib/toasts";
+import { showBackedUp, showFinished } from "@/components/toasts/show";
 
 interface InstanceActionInput {
   instance: Instance;

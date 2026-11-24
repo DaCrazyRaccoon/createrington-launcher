@@ -1,5 +1,5 @@
 import { Button } from "@createrington/ui";
-import { ToastCard, type ToastTone } from "@/components/ui/toast-card";
+import { ToastCard, type ToastTone } from "@/components/toasts/toast-card";
 
 export interface ToastAction {
   label: string;

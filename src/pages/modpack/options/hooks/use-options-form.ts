@@ -19,7 +19,7 @@ import {
   type LauncherValues,
   type OptionsChange,
 } from "@/lib/settings";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 import { useDraft, type Draft, type Store } from "@/hooks/use-draft";
 
 export interface OptionsForm {

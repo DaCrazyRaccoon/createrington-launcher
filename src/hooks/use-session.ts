@@ -15,7 +15,7 @@ import {
   type Profile,
 } from "@/lib/auth";
 import { isFailure } from "@/lib/failure";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 
 export type SessionView =
   | { status: "loading" }

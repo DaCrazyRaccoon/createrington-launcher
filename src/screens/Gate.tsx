@@ -6,7 +6,7 @@ import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { channelName, type LauncherInfo } from "@/lib/launcher";
 import { openLogFolder } from "@/lib/logs";
 import { failureOf, isInstalling, offerOf } from "@/lib/update";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 import { TitleBar } from "@/components/title-bar/title-bar";
 
 interface GateProps {

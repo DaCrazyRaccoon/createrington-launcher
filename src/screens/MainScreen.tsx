@@ -8,7 +8,7 @@ import { stopGame } from "@/lib/game";
 import type { Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
 import type { OpenIntent } from "@/lib/mainAction";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 import { Downloads } from "@/screens/components/Downloads";
 import { ReleaseNotesDialog } from "@/screens/components/ReleaseNotesDialog";
 import { TitleBar } from "@/components/title-bar/title-bar";

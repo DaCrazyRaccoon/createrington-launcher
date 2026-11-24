@@ -12,7 +12,7 @@ import type { MainAction } from "@/hooks/use-main-action";
 import { openInstanceFolder } from "@/lib/instances";
 import type { Modpack } from "@/lib/modpack";
 import { GAME_SETTINGS } from "@/lib/gameSettings";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 import { LogShareResult } from "@/components/log-share-result";
 import { SaveBar } from "@/components/save-bar";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";

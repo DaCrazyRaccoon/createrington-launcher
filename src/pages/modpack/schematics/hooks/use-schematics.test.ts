@@ -5,7 +5,7 @@ import { deferred, fails, type Args } from "@/test/backend";
 import { renderHookWith } from "@/test/render";
 import { useSchematics } from "./use-schematics";
 
-vi.mock("@/lib/toasts", () => ({ showFailure: vi.fn() }));
+vi.mock("@/components/toasts/show", () => ({ showFailure: vi.fn() }));
 
 const UNREADABLE = { kind: "io", message: "The folder could not be read." };
 

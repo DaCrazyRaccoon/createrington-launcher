@@ -61,7 +61,6 @@ const IMPORT_BREACHES = [
     ],
     until: "#664",
   },
-  { rule: "lib-imports-no-ui", files: ["src/lib/toasts.ts"], until: "#664" },
 ];
 
 const NATIVE_TITLE = {

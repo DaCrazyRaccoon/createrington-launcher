@@ -13,7 +13,11 @@ import {
 } from "@/lib/servers";
 import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
 import { createShortcut } from "@/lib/shortcuts";
-import { showFailure, showSaved, showShortcutMade } from "@/lib/toasts";
+import {
+  showFailure,
+  showSaved,
+  showShortcutMade,
+} from "@/components/toasts/show";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";

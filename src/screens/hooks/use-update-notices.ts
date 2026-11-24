@@ -3,7 +3,7 @@ import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { counted } from "@/lib/format";
 import { setWantedNotices, wantedNotices } from "@/lib/notices";
 import type { LauncherValues } from "@/lib/settings";
-import { showFailure, showUpdate } from "@/lib/toasts";
+import { showFailure, showUpdate } from "@/components/toasts/show";
 import { failureOf, offerOf } from "@/lib/update";
 
 interface UpdateNoticesInput {

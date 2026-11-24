@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { invoke } from "./invoke";
-import { openPage } from "./links";
-import { showFailure } from "./toasts";
+import { invoke } from "@/lib/invoke";
+import { openPage } from "@/components/open-page";
+import { showFailure } from "@/components/toasts/show";
 
-vi.mock("./invoke", () => ({ invoke: vi.fn() }));
-vi.mock("./toasts", () => ({ showFailure: vi.fn() }));
+vi.mock("@/lib/invoke", () => ({ invoke: vi.fn() }));
+vi.mock("@/components/toasts/show", () => ({ showFailure: vi.fn() }));
 
 const asked = vi.mocked(invoke);
 

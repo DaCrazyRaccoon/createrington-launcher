@@ -1,12 +1,19 @@
 import { createElement } from "react";
 import { toast } from "@createrington/ui";
-import { announce } from "./announce";
-import { FailureToast } from "../components/failure-toast";
-import { FinishedToast, type ToastAction } from "../components/finished-toast";
-import { backedUpText, backupProblemText, type BackupsMade } from "./backups";
-import { failureText } from "./failure";
-import type { Finished } from "./mainAction";
-import { noticeOnDesktop, wantsNotice } from "./notices";
+import { announce } from "@/lib/announce";
+import { FailureToast } from "@/components/toasts/failure-toast";
+import {
+  FinishedToast,
+  type ToastAction,
+} from "@/components/toasts/finished-toast";
+import {
+  backedUpText,
+  backupProblemText,
+  type BackupsMade,
+} from "@/lib/backups";
+import { failureText } from "@/lib/failure";
+import type { Finished } from "@/lib/mainAction";
+import { noticeOnDesktop, wantsNotice } from "@/lib/notices";
 
 const TOAST_MS = 6000;
 const UNKNOWN_FAILURE = "Something went wrong inside the launcher.";
