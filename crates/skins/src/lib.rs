@@ -171,7 +171,7 @@ impl Skins {
             })
             .collect();
         let listed = match self.http() {
-            Ok(http) => self.trending.list(http).await,
+            Ok(http) => self.trending.list(http, &self.textures_url).await,
             Err(error) => {
                 log::warn!("the trending skins could not be asked for: {error}");
                 Vec::new()

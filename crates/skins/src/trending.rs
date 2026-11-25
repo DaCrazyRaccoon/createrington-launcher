@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use launcher_auth::is_texture;
+use launcher_auth::{is_texture, SkinVariant};
 use launcher_core::{
     files::{blocking_or_none, write_whole},
     state::{self, Versioned},
@@ -13,7 +13,9 @@ use launcher_core::{
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::sync::Mutex;
+use tokio::{sync::Mutex, task::JoinSet};
+
+use crate::picture::arms_at;
 
 pub(crate) const TRENDING_URL: &str = "https://api.crafty.gg/api/v2/skins/trending";
 const FRESH_FOR: u64 = 7 * 24 * 60 * 60;
@@ -57,6 +59,8 @@ struct Kept {
     #[serde(default)]
     asked_at: u64,
     #[serde(default)]
+    arms_checked: bool,
+    #[serde(default)]
     skins: Vec<Trend>,
 }
 
@@ -66,7 +70,9 @@ impl Versioned for Kept {
 
 impl Kept {
     fn is_fresh(&self) -> bool {
-        !self.skins.is_empty() && seconds_now().saturating_sub(self.asked_at) < FRESH_FOR
+        self.arms_checked
+            && !self.skins.is_empty()
+            && seconds_now().saturating_sub(self.asked_at) < FRESH_FOR
     }
 }
 
@@ -76,7 +82,7 @@ struct Known {
     failed_at: Option<Instant>,
 }
 
-/// The skins many players took to wearing this week, as crafty.gg lists them. The list is kept in a file and asked for again once it is a week old.
+/// The skins many players took to wearing this week, as crafty.gg lists them. The list is kept in a file and asked for again once it is a week old, or when the arms of its skins were never checked.
 pub(crate) struct Trending {
     path: PathBuf,
     url: String,
@@ -92,8 +98,8 @@ impl Trending {
         }
     }
 
-    /// The kept list while it is fresh, a new one after that, and the old one again when a new one cannot be had. Empty when there never was one.
-    pub(crate) async fn list(&self, http: &Client) -> Vec<Trend> {
+    /// The kept list while it is fresh, a new one after that, and the old one again when a new one cannot be had. Empty when there never was one. A skin a new list calls classic is slim all the same when its picture, asked of `textures_url`, was drawn for slim arms.
+    pub(crate) async fn list(&self, http: &Client, textures_url: &str) -> Vec<Trend> {
         let mut known = self.known.lock().await;
         if known.kept.is_none() {
             let path = self.path.clone();
@@ -112,7 +118,8 @@ impl Trending {
                 Ok(skins) if !skins.is_empty() => {
                     let kept = Kept {
                         asked_at: seconds_now(),
-                        skins,
+                        arms_checked: true,
+                        skins: with_arms_checked(http, textures_url, skins).await,
                     };
                     let path = self.path.clone();
                     let written = state::to_pretty(&kept);
@@ -173,11 +180,31 @@ impl Trending {
     }
 }
 
+async fn with_arms_checked(http: &Client, textures_url: &str, mut skins: Vec<Trend>) -> Vec<Trend> {
+    let mut asking = JoinSet::new();
+    for (at, skin) in skins.iter().enumerate() {
+        if skin.slim {
+            continue;
+        }
+        let http = http.clone();
+        let textures_url = textures_url.to_owned();
+        let texture = skin.texture.clone();
+        asking.spawn(async move { (at, arms_at(&http, &textures_url, &texture).await) });
+    }
+    while let Some(answered) = asking.join_next().await {
+        if let Ok((at, Some(SkinVariant::Slim))) = answered {
+            skins[at].slim = true;
+        }
+    }
+    skins
+}
+
 #[cfg(test)]
 mod tests {
     use launcher_testing::{Scratch, Site};
 
     use super::*;
+    use crate::picture::tests::png;
 
     const FIRST: &str = r#"{"success":true,"data":[
         {"hash":"aa11","slim":true,"players_count":30559,"banned":false,"deleted_at":null},
@@ -207,7 +234,7 @@ mod tests {
         let site = Site::in_turn([(200, "", FIRST), (200, "", SECOND)]).await;
         let trending = Trending::kept_at(path.clone(), &site.url("/trending"));
 
-        let listed = trending.list(&client()).await;
+        let listed = trending.list(&client(), &site.url("/texture")).await;
 
         assert_eq!(
             listed,
@@ -217,9 +244,15 @@ mod tests {
             site.targets(),
             ["/trending?days=7&page=1", "/trending?days=7&page=2"]
         );
-        assert_eq!(trending.list(&client()).await, listed);
+        assert_eq!(
+            trending.list(&client(), &site.url("/texture")).await,
+            listed
+        );
         let next_start = Trending::kept_at(path, &site.url("/trending"));
-        assert_eq!(next_start.list(&client()).await, listed);
+        assert_eq!(
+            next_start.list(&client(), &site.url("/texture")).await,
+            listed
+        );
         assert_eq!(site.targets().len(), 2);
     }
 
@@ -229,13 +262,14 @@ mod tests {
         let path = scratch.join("trending-skins.json");
         let old = Kept {
             asked_at: seconds_now() - FRESH_FOR - 60,
+            arms_checked: true,
             skins: vec![trend("0ld", false, 1)],
         };
         state::write(&path, &old).unwrap();
         let site = Site::in_turn([(200, "", SECOND), (200, "", r#"{"data":[]}"#)]).await;
         let trending = Trending::kept_at(path, &site.url("/trending"));
 
-        let listed = trending.list(&client()).await;
+        let listed = trending.list(&client(), &site.url("/texture")).await;
 
         assert_eq!(
             listed,
@@ -249,6 +283,7 @@ mod tests {
         let path = scratch.join("trending-skins.json");
         let old = Kept {
             asked_at: seconds_now() - FRESH_FOR - 60,
+            arms_checked: true,
             skins: vec![trend("0ld", false, 1)],
         };
         state::write(&path, &old).unwrap();
@@ -256,8 +291,14 @@ mod tests {
         site.answer("/trending?days=7&page=1", 503, "", "");
         let trending = Trending::kept_at(path, &site.url("/trending"));
 
-        assert_eq!(trending.list(&client()).await, [trend("0ld", false, 1)]);
-        assert_eq!(trending.list(&client()).await, [trend("0ld", false, 1)]);
+        assert_eq!(
+            trending.list(&client(), &site.url("/texture")).await,
+            [trend("0ld", false, 1)]
+        );
+        assert_eq!(
+            trending.list(&client(), &site.url("/texture")).await,
+            [trend("0ld", false, 1)]
+        );
         assert_eq!(site.targets().len(), 1);
     }
 
@@ -269,6 +310,63 @@ mod tests {
         let trending =
             Trending::kept_at(scratch.join("trending-skins.json"), &site.url("/trending"));
 
-        assert!(trending.list(&client()).await.is_empty());
+        assert!(trending
+            .list(&client(), &site.url("/texture"))
+            .await
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_skin_listed_as_classic_is_slim_when_its_picture_was_drawn_for_slim_arms() {
+        let scratch = Scratch::new("trending-arms");
+        let site = Site::open().await;
+        site.page(
+            "/trending?days=7&page=1",
+            r#"{"data":[
+                {"hash":"aa11","players_count":4},
+                {"hash":"bb22","players_count":3},
+                {"hash":"cc33","slim":true,"players_count":2},
+                {"hash":"dd44","players_count":1}]}"#,
+        );
+        site.page("/trending?days=7&page=2", r#"{"data":[]}"#);
+        site.page("/texture/aa11", png(64, 64, 1, true));
+        site.page("/texture/bb22", png(64, 64, 2, false));
+        site.page("/texture/cc33", png(64, 64, 3, false));
+        let trending =
+            Trending::kept_at(scratch.join("trending-skins.json"), &site.url("/trending"));
+
+        let listed = trending.list(&client(), &site.url("/texture")).await;
+
+        assert_eq!(
+            listed,
+            [
+                trend("aa11", true, 4),
+                trend("bb22", false, 3),
+                trend("cc33", true, 2),
+                trend("dd44", false, 1)
+            ]
+        );
+        assert_eq!(site.asked_for("/texture/cc33"), 0);
+    }
+
+    #[tokio::test]
+    async fn a_fresh_list_whose_arms_were_never_checked_is_asked_for_again() {
+        let scratch = Scratch::new("trending-unchecked");
+        let path = scratch.join("trending-skins.json");
+        let unchecked = Kept {
+            asked_at: seconds_now(),
+            arms_checked: false,
+            skins: vec![trend("0ld", false, 1)],
+        };
+        state::write(&path, &unchecked).unwrap();
+        let site = Site::in_turn([(200, "", SECOND), (200, "", r#"{"data":[]}"#)]).await;
+        let trending = Trending::kept_at(path, &site.url("/trending"));
+
+        let listed = trending.list(&client(), &site.url("/texture")).await;
+
+        assert_eq!(
+            listed,
+            [trend("aa11", true, 30559), trend("dd44", false, 12)]
+        );
     }
 }
