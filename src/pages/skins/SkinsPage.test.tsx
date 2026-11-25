@@ -693,12 +693,14 @@ describe("the sheet of the skin editor", () => {
       { keys: "[MouseRight>]", target: sheet },
     ]);
     expect(within(editor()).getByText("Body, front")).toBeDefined();
+    expect(sheet.parentElement?.style.cursor).toBe("grabbing");
     await user.pointer([
       { target: sheet, coords: { clientX: 109, clientY: 109 } },
       { keys: "[/MouseRight]", target: sheet },
     ]);
 
     expect(within(editor()).getByText("Head, front")).toBeDefined();
+    expect(sheet.parentElement?.style.cursor).toBe("");
   });
 });
 

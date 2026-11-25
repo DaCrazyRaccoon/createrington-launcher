@@ -26,6 +26,7 @@ const ZOOM_PER_NOTCH = 0.0018;
 const NO_ROOM: Size = { width: 0, height: 0 };
 const PAN_BUTTONS = [1, 2];
 const OUTLINED_FROM_SCALE = 5;
+const HELD = { cursor: "grabbing" };
 
 interface TextureCanvasProps {
   editor: SkinEditorState;
@@ -44,6 +45,7 @@ export function TextureCanvas({ editor, moving }: TextureCanvasProps) {
   const [zoomed, setZoomed] = useState<View | null>(null);
   const last = useRef<Point | null>(null);
   const pan = useRef<Pan | null>(null);
+  const [held, setHeld] = useState(false);
   const view = zoomed ?? fittedTo(room);
   const { sheet, revision, regions, grid, focus, marks, changing } = editor;
   const { register, zoomed: tellZoom } = editor;
@@ -200,6 +202,7 @@ export function TextureCanvas({ editor, moving }: TextureCanvasProps) {
     event.currentTarget.setPointerCapture(event.pointerId);
     if (moving || PAN_BUTTONS.includes(event.button)) {
       pan.current = { x: event.clientX, y: event.clientY };
+      setHeld(true);
       return;
     }
     if (event.button !== 0) return;
@@ -231,6 +234,7 @@ export function TextureCanvas({ editor, moving }: TextureCanvasProps) {
 
   function release() {
     pan.current = null;
+    setHeld(false);
     if (last.current) editor.release();
     last.current = null;
   }
@@ -246,6 +250,7 @@ export function TextureCanvas({ editor, moving }: TextureCanvasProps) {
         "relative min-h-0 flex-1 touch-none overflow-hidden",
         moving ? "cursor-grab active:cursor-grabbing" : "cursor-crosshair",
       )}
+      style={held ? HELD : undefined}
       onPointerDown={press}
       onPointerMove={move}
       onPointerUp={release}

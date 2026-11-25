@@ -39,6 +39,7 @@ const DRAG_FROM_PX = 3;
 const DIMMED = 0.3;
 const FLOATING = "border-border bg-background size-7 border";
 const TURNED = "var(--primary)";
+const HELD = { cursor: "grabbing" };
 const DOT_PLACE = { margin: "-7px 0 0 -7px" };
 const FIGURE_PLACE = { left: 12, bottom: 12 };
 
@@ -94,6 +95,7 @@ export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
   const [lit] = useState(litCanvas);
   const [flat, setFlat] = useState(false);
   const [aimed, setAimed] = useState(false);
+  const [held, setHeld] = useState(false);
   const { figure, register, changing } = editor;
   const latest = useLatest(editor);
 
@@ -259,6 +261,7 @@ export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
     event.currentTarget.setPointerCapture(event.pointerId);
     if (event.button === 1 || (event.button === 0 && moving)) {
       drag.current = { kind: "move", spot: spotAt(event) };
+      setHeld(true);
       return;
     }
     const pixel = event.button === 0 ? pixelAt(event) : null;
@@ -269,6 +272,7 @@ export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
     }
     const { yaw, pitch } = figure.cameraNow();
     figure.turnTo(yaw, pitch);
+    setHeld(true);
     drag.current = {
       kind: "turn",
       x: event.clientX,
@@ -316,6 +320,7 @@ export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
   function release() {
     if (drag.current?.kind === "paint") editor.release();
     drag.current = null;
+    setHeld(false);
   }
 
   function wheel(event: WheelEvent<HTMLCanvasElement>) {
@@ -387,6 +392,7 @@ export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
               ? "cursor-crosshair"
               : "cursor-grab active:cursor-grabbing",
           )}
+          style={held ? HELD : undefined}
           onPointerDown={press}
           onPointerMove={move}
           onPointerUp={release}
