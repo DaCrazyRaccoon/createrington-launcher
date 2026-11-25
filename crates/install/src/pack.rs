@@ -40,7 +40,7 @@ pub(crate) const SWAP_FILE: &str = "pack.installing.json";
 pub(crate) const STAGING_DIR: &str = "pack.new";
 /// What the overrides of one pack may hold together: its mods and resource packs are listed and downloaded, this is for what it ships next to them.
 pub(crate) const MAX_OVERRIDES_BYTES: u64 = 4_000_000_000;
-/// Marks an instance whose pack file is still being downloaded. One that carries it at the next start never got its pack and is removed.
+/// Marks an instance that is still being made: its pack file is being downloaded, or its folder is being copied from another instance. One that carries it at the next start was never finished and is removed.
 pub(crate) const ADDING_FILE: &str = "pack.adding";
 const INCOMING_SUFFIX: &str = ".new";
 const LAUNCHER_FILES: [&str; 14] = [

@@ -270,6 +270,8 @@ struct Stored {
     project: Option<InstanceProject>,
     #[serde(default, skip_serializing_if = "is_false")]
     unnamed_folder: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    own_name: bool,
 }
 
 impl Versioned for Stored {
@@ -322,6 +324,8 @@ pub struct Instance {
     newer: bool,
     #[serde(skip)]
     unnamed_folder: bool,
+    #[serde(skip)]
+    own_name: bool,
 }
 
 /// What became of an instance that was asked into the folder named after its modpack.
@@ -363,7 +367,7 @@ impl Instance {
         self.unnamed_folder && !self.newer
     }
 
-    /// Names the instance after this project and keeps what it shows of the project, as the app describes the pack. A project without a name leaves the instance its own. Answers whether the file changed. An instance of a newer launcher is left as it is. An instance file that cannot be read, or that a newer launcher wrote since, is an error and stays as it is. The instance file is read and written without the lock `Instances` lists under, which an instance cannot reach: the caller keeps two calls for one instance apart, and an ID a listing gave a copied folder in between is given again by the next listing.
+    /// Names the instance after this project and keeps what it shows of the project, as the app describes the pack. A project without a name leaves the instance its own, and so does an instance the player named, as a copy of another is. Answers whether the file changed. An instance of a newer launcher is left as it is. An instance file that cannot be read, or that a newer launcher wrote since, is an error and stays as it is. The instance file is read and written without the lock `Instances` lists under, which an instance cannot reach: the caller keeps two calls for one instance apart, and an ID a listing gave a copied folder in between is given again by the next listing.
     pub(crate) async fn describe(&self, project: &Project) -> Result<bool, InstallError> {
         if self.newer {
             return Ok(false);
@@ -373,6 +377,7 @@ impl Instance {
         let shown = InstanceProject::of(project);
         let name = match shown.name.as_str() {
             "" => record.name.clone(),
+            _ if record.own_name => record.name.clone(),
             name => name.to_owned(),
         };
         if record.name == name && record.project.as_ref() == Some(&shown) {
@@ -476,6 +481,7 @@ impl Instance {
             created_at: self.created_at,
             project: self.project.clone(),
             unnamed_folder: self.unnamed_folder,
+            own_name: self.own_name,
         }
     }
 }
@@ -540,6 +546,19 @@ fn numbered(folder: &str, number: u32) -> String {
 
 fn is_same_name(one: &str, other: &str) -> bool {
     one.to_lowercase() == other.to_lowercase()
+}
+
+fn unnumbered(name: &str) -> &str {
+    let Some((first, number)) = name.rsplit_once(" (") else {
+        return name;
+    };
+    let counted = number.strip_suffix(')').is_some_and(|digits| {
+        !digits.is_empty() && digits.bytes().all(|digit| digit.is_ascii_digit())
+    });
+    match counted && !first.is_empty() {
+        true => first,
+        false => name,
+    }
 }
 
 #[cfg(test)]
