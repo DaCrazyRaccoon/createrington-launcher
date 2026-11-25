@@ -112,9 +112,12 @@ test("leaves the name to Rust when the offer could not be read", async () => {
   const { user, backend } = renderDialog({
     instance_duplicate_offer: fails({ kind: "disk", message: "Unreadable." }),
   });
+  expect(document.querySelector("[data-slot=skeleton]")).toBeTruthy();
   await waitFor(() =>
-    expect(backend.argsOf("instance_duplicate_offer")).toHaveLength(1),
+    expect(document.querySelector("[data-slot=skeleton]")).toBeNull(),
   );
+  expect(backend.argsOf("instance_duplicate_offer")).toHaveLength(1);
+  expect(nameField().value).toBe("");
 
   await user.click(duplicateButton());
 

@@ -48,7 +48,9 @@ function DuplicateInstance({
   instance: Duplicated;
   onClose: () => void;
 }) {
-  const offer = useLoaded(() => getDuplicateOffer(instance.id)).value;
+  const { value: offer, failed } = useLoaded(() =>
+    getDuplicateOffer(instance.id),
+  );
   const [typed, setTyped] = useState<string | null>(null);
   const [worlds, setWorlds] = useState(true);
   const name = typed ?? offer?.name ?? "";
@@ -100,11 +102,9 @@ function DuplicateInstance({
           </span>
         </span>
         <span className="text-muted-foreground text-right text-[13px] whitespace-nowrap tabular-nums">
-          {!offer ? (
-            <Skeleton className="ml-auto h-3.5 w-11" />
-          ) : (
-            !none && sizeLabel(offer.worldsSize)
-          )}
+          {offer
+            ? !none && sizeLabel(offer.worldsSize)
+            : !failed && <Skeleton className="ml-auto h-3.5 w-11" />}
         </span>
       </RowLabel>
       <AlertDialogFooter>
