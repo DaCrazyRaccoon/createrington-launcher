@@ -100,7 +100,8 @@ pub(crate) async fn instance_duplicate(
         .hold(&original, || game.is_running(&instance))
         .map_err(|error| match error {
             SavesError::GameRunning => InstallError::GameRunning,
-            _ => InstallError::InProgress,
+            SavesError::Busy => InstallError::WorldsChanging,
+            other => InstallError::Disk(std::io::Error::other(other)),
         })?;
     Ok(installers.duplicate(&original, &name, worlds).await?)
 }

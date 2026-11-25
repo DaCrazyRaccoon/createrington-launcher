@@ -114,6 +114,9 @@ pub enum InstallError {
     RepairUnavailable,
     #[error("Minecraft is running. Close the game first.")]
     GameRunning,
+    /// A world of the instance is being backed up, restored, renamed or deleted, so the instance cannot be read whole.
+    #[error("A world of this instance is still being changed. Try again when that is done.")]
+    WorldsChanging,
     #[error("A repair is checking the game files. Start the game once it is done.")]
     Repairing,
     #[error("The instance could not be removed completely. Close programs that use its game folder and try again.")]
@@ -309,7 +312,7 @@ impl InstallError {
     pub fn kind(&self) -> InstallFailureKind {
         use InstallFailureKind as Kind;
         match self {
-            Self::InProgress => Kind::InProgress,
+            Self::InProgress | Self::WorldsChanging => Kind::InProgress,
             Self::Cancelled => Kind::Cancelled,
             Self::Network(_) => Kind::Network,
             Self::Service { .. } => Kind::Service,
@@ -574,6 +577,19 @@ mod tests {
         assert_eq!(value["kind"], "unknown-version");
         assert_eq!(value["message"], "Minecraft 1.99 does not exist.");
         assert_eq!(value.as_object().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_world_being_changed_is_waited_for_like_a_run_and_says_what_it_is() {
+        let failure = InstallFailure::from(InstallError::WorldsChanging);
+        assert_eq!(failure.kind, InstallFailureKind::InProgress);
+        assert_eq!(
+            failure.message,
+            "A world of this instance is still being changed. Try again when that is done."
+        );
+        let running = InstallFailure::from(InstallError::InProgress);
+        assert_eq!(running.kind, InstallFailureKind::InProgress);
+        assert_ne!(running.message, failure.message);
     }
 
     #[test]
