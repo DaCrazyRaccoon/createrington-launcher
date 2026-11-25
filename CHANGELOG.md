@@ -1,3 +1,55 @@
+## v0.5.5 (2026-11-25)
+
+### import
+
+- [add] Ask before an import whether to make a new copy or replace the instance the launcher already has of the same modpack, with a pick when there are several; Replace removes the old instance only once the import is installed and copied, and an instance that cannot be removed then (for example while its game runs) is named in a notice next to a finished install
+- [fix] Make a new instance for every import that is linked to a modpack, including the Createrington pack, instead of writing another launcher's config, kubejs, options.txt, servers.dat and map data into the launcher's own instance
+- [fix] Compare every jar an import finds with the mods the instance carries, so a jar whose name holds a colon no longer ends up as a second copy of a mod
+
+### content
+
+- [fix] Offer no update below the player's release level when the installed file is no longer among a project's newest files, and show the installed version instead
+- [fix] Refuse a content change in Rust while content management is off for the instance
+- [fix] Give a published hash file that holds no hash one answer for every mod loader, "A download did not match its published hash. Try again."
+- [refactor] Ask CurseForge and Modrinth through one rate-limited request loop: both hold off for at most five minutes (Modrinth for up to an hour before), read a Retry-After given as a date and log a site that could not be reached
+
+### ui
+
+- [add] Ask before deleting a screenshot from the screenshot viewer
+- [fix] Say in Settings, on the Options page and in the Library when they could not be read, leave out the Settings rows that need what failed, and keep the Library's place while it loads
+- [fix] Say on the Contents page when its updates could not be checked, and cut a long notice above the contents off with its full text in a tooltip
+- [fix] Tell a list that could not be read in the words Rust gave, on Contents, Saves, Schematics, Screenshots, Servers and Versions
+- [fix] Tell the player when Stop, Cancel, the apply page or a link could not be opened, with every link opened through one helper
+- [fix] Confirm removing unused game files and clearing the cache with a red button
+- [fix] Keep the summary and the file name in the schematic save dialog while it closes, and forget a name typed and cancelled when the world rename dialog opens again
+- [fix] Keep a newer pending request, such as a join, when the main screen forgets the one it carried out
+- [refactor] Build every confirmation from ConfirmDialog, block a control with a reason through Blocked, load lists through useLoaded, and give sizes, days, counted nouns, loader names and content kinds one formatter each
+- [refactor] Move components and hooks with one owner into that page's folder, and share the site search, its result rows and paging, the Versions table and the viewer shell between their pages
+
+### game and servers
+
+- [fix] Show a server name with an emoji as the player typed it, reading servers.dat through the shared reader of Java's modified UTF-8
+- [fix] Look for javaw and read the machine's memory off the async runtime, and start the Java that is asked its version like every other command, waiting out a file still open for writing
+- [fix] Never offer a shortcut under the name of a Windows device (CON, NUL, COM1), prefixing it with `_` as the instance folder already is
+- [remove] Drop the move of the memory setting out of an instance's file: a memory value an old instance file still holds is no longer applied and stays in the file
+
+### errors and logs
+
+- [fix] Name work that never answered Stopped in install, saves, schematics, screenshots and shortcuts, instead of a full disk or a file that could not be read, and log the answer a lost task falls back to
+- [fix] Write every failed command into launcher.log with its whole chain of causes, without writing a sign-in failure twice
+- [fix] Stop reading an instances folder that could not be read as one without instances, and say what failed in the schematic viewer instead of asking to install the modpack
+
+### core
+
+- [security] Refuse a backslash in every relative path of a pack and a slash in every plain name, on every system
+- [security] Count the nesting depth of a structure correctly inside sub-levels, entities and contraptions, so the schematic reader's nesting limit holds there
+- [security] Update url to 2.5.9 for RUSTSEC-2026-0592 and cookie to 0.18.3 for RUSTSEC-2026-0594
+- [refactor] Keep the reader of the game's tag format in launcher-nbt, the launcher's SQLite stores in one Db wrapper, and the clock, file writes, size walker, name checks and blocking helpers in launcher-core
+- [refactor] Keep account tokens behind one Token enum, keep fields a newer launcher wrote in the accounts file instead of the list the window gets, and name every event in one generated enum
+- [refactor] Split the install, the download, the content listing and the schematic view into steps, and make what only one crate uses private
+- [chore] Test the pages, dialogs, hooks and lib modules of the window, split the crate tests by scenario, and give pnpm perf a fast build profile of its own
+- [chore] Share the CI steps of both staging jobs through scripts and actions, and generate only the types the window names
+
 ## v0.5.4 (2026-11-18)
 
 - [security] Update rustix to 1.1.6 for RUSTSEC-2026-0486, and typescript-eslint to pick up the fixed minimatch
