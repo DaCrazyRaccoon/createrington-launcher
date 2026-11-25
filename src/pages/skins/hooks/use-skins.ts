@@ -59,7 +59,7 @@ export interface Skins {
   choose: () => void;
   add: (paths: string[]) => void;
   remove: (skin: Skin) => void;
-  rename: (skin: Skin, name: string) => void;
+  rename: (skin: Skin, name: string) => Promise<void>;
   keepPainted: (
     painted: Painted,
     name: string,
@@ -186,10 +186,10 @@ export function useSkins(): Skins {
         .catch(showFailure);
     },
     rename(skin, name) {
-      if (!skin.saved) return;
-      renameSkin(skin.saved, name)
+      if (!skin.saved) return Promise.resolve();
+      return renameSkin(skin.saved, name)
         .then(() => saved.reload())
-        .catch(showFailure);
+        .then(() => undefined, showFailure);
     },
     keepPainted(painted, name, replaces) {
       setWearing(true);

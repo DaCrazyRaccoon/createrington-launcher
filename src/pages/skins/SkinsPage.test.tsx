@@ -4,7 +4,7 @@ import { showFailure, showSaved } from "@/components/toasts/show";
 import { InstanceContext, type InstanceState } from "@/hooks/use-instance";
 import type { Profile } from "@/lib/auth";
 import type { OfferedSkins, SavedSkin } from "@/lib/skins";
-import { fails } from "@/test/backend";
+import { deferred, fails } from "@/test/backend";
 import { renderWith } from "@/test/render";
 import { SkinsPage } from "./SkinsPage";
 
@@ -264,6 +264,33 @@ describe("SkinsPage", () => {
       { id: WINTER.id, name: "Summer coat" },
     ]);
     expect(title()).toBe("Summer coat");
+  });
+
+  test("shows the typed name while the launcher takes it, and the old one again when it is refused", async () => {
+    const taking = deferred<SavedSkin>();
+    const refused = { kind: "save", message: "The skin could not be saved." };
+    const { user, backend } = renderPage({
+      commands: { skin_rename: taking.promise },
+    });
+
+    await user.click(
+      await screen.findByRole("button", { name: "Winter coat" }),
+    );
+    await user.clear(nameField(stage()));
+    await user.type(nameField(stage()), "Summer coat{Enter}");
+    await waitFor(() => expect(backend.argsOf("skin_rename")).toHaveLength(1));
+
+    expect(title()).toBe("Summer coat");
+    taking.resolve({ ...WINTER, name: "Summer coat" });
+    await waitFor(() => expect(tilesOf("Your skins")).toContain("Winter coat"));
+    await waitFor(() => expect(title()).toBe("Winter coat"));
+
+    backend.answer("skin_rename", fails(refused));
+    await user.clear(nameField(stage()));
+    await user.type(nameField(stage()), "Autumn coat{Enter}");
+
+    await waitFor(() => expect(showFailure).toHaveBeenCalledWith(refused));
+    await waitFor(() => expect(title()).toBe("Winter coat"));
   });
 
   test("keeps the name when the typing is given up or leaves nothing", async () => {

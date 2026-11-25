@@ -6,7 +6,7 @@ interface SkinNameProps {
   name: string;
   typing?: boolean;
   className?: string;
-  onRename: (name: string) => void;
+  onRename: (name: string) => void | Promise<void>;
   onDone?: () => void;
 }
 
@@ -44,8 +44,14 @@ export function SkinName({
       onBlur={() => {
         const typed = dropped.current ? "" : (draft ?? "").trim();
         dropped.current = false;
-        setDraft(null);
-        if (typed !== "" && typed !== name) onRename(typed);
+        if (typed === "" || typed === name) {
+          setDraft(null);
+        } else {
+          setDraft(typed);
+          void Promise.resolve(onRename(typed)).finally(() =>
+            setDraft((now) => (now === typed ? null : now)),
+          );
+        }
         onDone?.();
       }}
       onKeyDown={(event) => {

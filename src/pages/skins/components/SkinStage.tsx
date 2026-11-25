@@ -22,7 +22,7 @@ interface SkinStageProps {
   onVariant: (variant: SkinVariant) => void;
   onWear: () => void;
   onEdit: () => void;
-  onRename?: (name: string) => void;
+  onRename?: (name: string) => Promise<void>;
   onNamed: () => void;
   onRemove?: () => void;
 }
