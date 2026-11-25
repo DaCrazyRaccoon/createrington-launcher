@@ -1,52 +1,12 @@
-use std::{collections::HashMap, fmt, path::Path};
+use std::{collections::HashMap, path::Path};
 
 use launcher_install::LaunchProfile;
 
 use super::Player;
-use crate::game_window::GameWindow;
+use crate::{game_window::GameWindow, target::Target};
 
 const LAUNCHER_NAME: &str = "createrington-launcher";
 const USER_TYPE: &str = "msa";
-
-/// Where the game goes on start instead of its title screen, when its version can.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QuickPlay<'a> {
-    /// Joins the server at this address.
-    Server(&'a str),
-    /// Opens the world in this folder of the instance's `saves`.
-    World(&'a str),
-}
-
-impl<'a> QuickPlay<'a> {
-    fn feature(self) -> &'static str {
-        match self {
-            Self::Server(_) => "is_quick_play_multiplayer",
-            Self::World(_) => "is_quick_play_singleplayer",
-        }
-    }
-
-    fn placeholder(self) -> &'static str {
-        match self {
-            Self::Server(_) => "quickPlayMultiplayer",
-            Self::World(_) => "quickPlaySingleplayer",
-        }
-    }
-
-    fn target(self) -> &'a str {
-        match self {
-            Self::Server(target) | Self::World(target) => target,
-        }
-    }
-}
-
-impl fmt::Display for QuickPlay<'_> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Server(server) => write!(formatter, "on {server}"),
-            Self::World(world) => write!(formatter, "in the world {world}"),
-        }
-    }
-}
 
 pub(super) fn arguments(
     profile: &LaunchProfile,
@@ -54,7 +14,7 @@ pub(super) fn arguments(
     game_directory: &Path,
     memory_mb: u64,
     jvm_flags: &[String],
-    quick_play: Option<QuickPlay<'_>>,
+    target: Option<&Target>,
     window: &GameWindow,
 ) -> Vec<String> {
     let width = window.size.map(|size| size.width.to_string());
@@ -76,14 +36,14 @@ pub(super) fn arguments(
         ("launcher_name", LAUNCHER_NAME),
         ("launcher_version", env!("CARGO_PKG_VERSION")),
     ]);
-    let joining = quick_play.and_then(|quick_play| {
-        let arguments = profile.feature_arguments.get(quick_play.feature());
+    let joining = target.and_then(|target| {
+        let arguments = profile.feature_arguments.get(target.feature());
         if arguments.is_none() {
             log::warn!(
-                "this version of Minecraft cannot start {quick_play}, it opens on the title screen"
+                "this version of Minecraft cannot start {target}, it opens on the title screen"
             );
         }
-        values.insert(quick_play.placeholder(), quick_play.target());
+        values.insert(target.placeholder(), target.place());
         arguments
     });
     if let (Some(width), Some(height)) = (&width, &height) {

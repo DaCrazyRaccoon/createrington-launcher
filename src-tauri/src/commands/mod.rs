@@ -25,8 +25,9 @@ use std::sync::Arc;
 use launcher_api::{ContentPage, ProjectSource, CONTENT_PAGE_SIZE};
 use launcher_auth::Auth;
 use launcher_content::{Curseforge, CurseforgeKey, Modrinth, Remembering, Searches, Site};
-use launcher_game::{Game, GameError};
+use launcher_game::{Game, GameError, Settings};
 use launcher_install::{InstallError, Installers, Instance, InstanceId, Instances};
+use launcher_shortcuts::Icons;
 use tauri::{AppHandle, Manager};
 
 async fn instance_if_not_running(
@@ -40,6 +41,18 @@ async fn instance_if_not_running(
     instances.find(id).await
 }
 
+async fn instance_if_content_may_change(
+    id: &InstanceId,
+    app: &AppHandle,
+) -> Result<Instance, InstallError> {
+    let instance =
+        instance_if_not_running(id, &app.state::<Instances>(), &app.state::<Game>()).await?;
+    app.state::<Arc<Settings>>()
+        .check_content_management(&instance)
+        .await?;
+    Ok(instance)
+}
+
 async fn instance_if_none_running(
     id: &InstanceId,
     instances: &Instances,
@@ -49,6 +62,41 @@ async fn instance_if_none_running(
         return Err(InstallError::GameRunning);
     }
     instances.find(id).await
+}
+
+async fn remove_instance(instance: &Instance, app: &AppHandle) -> Result<(), InstallError> {
+    app.state::<Installers>().remove(instance).await?;
+    app.state::<Game>().remove_logs(instance).await;
+    if let Err(error) = app.state::<Icons>().forget(&instance.id.to_string()).await {
+        log::warn!("the shortcut icon of {} stays: {error}", instance.id);
+    }
+    tidy_shared(app);
+    Ok(())
+}
+
+async fn remove_replaced(
+    replaced: Option<&InstanceId>,
+    app: &AppHandle,
+) -> Result<(), InstallError> {
+    let Some(id) = replaced else {
+        return Ok(());
+    };
+    let removed = async {
+        let instance =
+            instance_if_not_running(id, &app.state::<Instances>(), &app.state::<Game>()).await?;
+        remove_instance(&instance, app).await
+    };
+    match removed.await {
+        Ok(()) => {
+            log::info!("removed the instance {id}, which an import replaced");
+            Ok(())
+        }
+        Err(InstallError::UnknownInstance) => Ok(()),
+        Err(error) => {
+            log::warn!("the instance {id} an import replaced stays: {error}");
+            Err(InstallError::ReplacedStays(Box::new(error)))
+        }
+    }
 }
 
 fn tidy_shared(app: &AppHandle) {

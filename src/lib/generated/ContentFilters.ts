@@ -13,7 +13,7 @@ export type ContentFilters = {
    */
   categories: Array<string>;
   /**
-   * `None` is the most relevant first with a text, the most downloaded first without one.
+   * `None` leaves the order to the site, as `ContentQuery::sort_on` names it.
    */
   sort: ContentSort | null;
   environment: ContentEnvironment | null;

@@ -3,11 +3,13 @@ use std::{
     fs::Metadata,
     io,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use launcher_api::{Project, ProjectSource};
-use launcher_core::config::Channel;
+use launcher_core::{
+    config::Channel,
+    files::{is_device_name, is_refused_in_names},
+};
 use serde::{Deserialize, Deserializer, Serialize};
 use tokio::fs;
 use uuid::Uuid;
@@ -27,9 +29,6 @@ const MAIN_PACK_SLUG: &str = "createrington";
 const UNNAMED_FOLDER: &str = "Modpack";
 const FOLDER_NAME_LENGTH: usize = 64;
 const FOLDER_NAME_BYTES: usize = 200;
-const REFUSED_CHARACTERS: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
-const DEVICE_NAMES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
-const PORT_NAMES: [&str; 2] = ["COM", "LPT"];
 
 /// What tells one instance from another. It is made up when the instance is created and says nothing about what the instance holds.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -86,7 +85,7 @@ pub enum Origin {
 
 impl Origin {
     /// The slug of the pack the app offers for the instance. `None` for an instance without a pack.
-    pub fn pack_slug(&self) -> Option<&str> {
+    pub(crate) fn pack_slug(&self) -> Option<&str> {
         match self {
             Self::Createrington { slug } => Some(slug),
             Self::Custom { .. } | Self::Modrinth { .. } | Self::Curseforge { .. } => None,
@@ -94,7 +93,7 @@ impl Origin {
     }
 
     /// The site of the modpack an instance installs from the pack file it keeps, and the project's ID there when the site knows the file. `None` for every other instance.
-    pub fn pack_site(&self) -> Option<(ProjectSource, Option<&str>)> {
+    pub(crate) fn pack_site(&self) -> Option<(ProjectSource, Option<&str>)> {
         match self {
             Self::Modrinth { project_id, .. } => {
                 Some((ProjectSource::Modrinth, project_id.as_deref()))
@@ -107,7 +106,7 @@ impl Origin {
     }
 
     /// The ID of the pack file's version on its site, as `pack_site` names the site. `None` when the site does not know the file, and for every other instance.
-    pub fn pack_version_id(&self) -> Option<&str> {
+    pub(crate) fn pack_version_id(&self) -> Option<&str> {
         match self {
             Self::Modrinth { version_id, .. } => version_id.as_deref(),
             Self::Curseforge { file_id, .. } => file_id.as_deref(),
@@ -509,20 +508,10 @@ async fn is_empty_folder(folder: &Path) -> bool {
     }
 }
 
-fn now() -> u64 {
-    seconds(SystemTime::now())
-}
-
-fn seconds(time: SystemTime) -> u64 {
-    time.duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
-}
-
 fn folder_name(name: &str) -> String {
     let mut folder = String::new();
     for character in name.chars() {
-        let refused = character.is_control() || REFUSED_CHARACTERS.contains(&character);
-        if !refused && !character.is_whitespace() {
+        if !is_refused_in_names(character) && !character.is_whitespace() {
             folder.push(character);
         } else if !folder.is_empty() && !folder.ends_with(' ') {
             folder.push(' ');
@@ -540,19 +529,6 @@ fn folder_name(name: &str) -> String {
         folder if is_device_name(folder) => format!("_{folder}"),
         folder => folder.into(),
     }
-}
-
-fn is_device_name(folder: &str) -> bool {
-    let name = folder.split('.').next().unwrap_or_default().trim_end();
-    let name = name.to_uppercase();
-    if DEVICE_NAMES.contains(&name.as_str()) {
-        return true;
-    }
-    let mut characters = name.chars();
-    let port: String = characters.by_ref().take(3).collect();
-    let number = (characters.next(), characters.next());
-    PORT_NAMES.contains(&port.as_str())
-        && matches!(number, (Some('0'..='9' | '¹' | '²' | '³'), None))
 }
 
 fn numbered(folder: &str, number: u32) -> String {

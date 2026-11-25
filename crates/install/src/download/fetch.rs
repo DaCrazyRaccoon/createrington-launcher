@@ -11,6 +11,7 @@ use std::{
 };
 
 use launcher_api::{AppSession, Build};
+use launcher_core::{causes::with_causes, http::client_builder};
 use reqwest::{
     header::{
         HeaderValue, ACCEPT_RANGES, CONTENT_ENCODING, CONTENT_RANGE, ETAG, IF_RANGE, LAST_MODIFIED,
@@ -26,7 +27,6 @@ use tokio::{
 };
 
 use crate::{
-    error::with_causes,
     hash::Sha1,
     progress::Progress,
     retry::{self, Failed, Waits, RETRIES},
@@ -34,8 +34,8 @@ use crate::{
 
 use super::{
     is_in_place, move_into_place, name_of, part_path, AppHost, Batch, Download, DownloadError,
-    Guard, Hosts, ParallelDownloads, CONNECT_TIMEOUT, FAILED_FILES_LIMIT, LEAST_PACE,
-    MISMATCH_RETRIES, PACE_WINDOW, READ_TIMEOUT, REDIRECT_LIMIT,
+    Guard, Hosts, ParallelDownloads, FAILED_FILES_LIMIT, LEAST_PACE, MISMATCH_RETRIES, PACE_WINDOW,
+    READ_TIMEOUT, REDIRECT_LIMIT,
 };
 
 #[derive(Clone)]
@@ -155,7 +155,7 @@ impl Window {
 }
 
 /// Downloads files to disk and lets none into place that does not match its hash. A file of the app or of a content site is only asked for on the hosts of its source, see `Hosts`.
-pub struct Downloader {
+pub(crate) struct Downloader {
     clients: Clients,
     waits: Waits,
     pace: Pace,
@@ -164,13 +164,8 @@ pub struct Downloader {
 
 impl Downloader {
     /// `app` is where this build's storage files come from. An address of it that cannot be read leaves the storage files to the sandbox alone.
-    pub fn new(app: AppHost) -> Result<Self, reqwest::Error> {
-        let builder = || {
-            Client::builder()
-                .connect_timeout(CONNECT_TIMEOUT)
-                .read_timeout(READ_TIMEOUT)
-                .user_agent(concat!("CreateringtonLauncher/", env!("CARGO_PKG_VERSION")))
-        };
+    pub(crate) fn new(app: AppHost) -> Result<Self, reqwest::Error> {
+        let builder = || client_builder().read_timeout(READ_TIMEOUT);
         let address = Url::parse(&app.base_url)
             .inspect_err(|error| {
                 log::warn!(
@@ -192,7 +187,7 @@ impl Downloader {
     }
 
     /// Chooses how many files the batches from now on download at once. A batch under way keeps its count.
-    pub fn set_parallel(&self, count: ParallelDownloads) {
+    pub(crate) fn set_parallel(&self, count: ParallelDownloads) {
         self.parallel.store(count.count(), Ordering::Relaxed);
     }
 
@@ -243,7 +238,7 @@ impl Downloader {
     }
 
     /// Brings every file into place. A file that is already there with the right hash is not downloaded again.
-    pub async fn fetch(
+    pub(crate) async fn fetch(
         &self,
         downloads: Vec<Download>,
         progress: &Progress,
@@ -253,7 +248,7 @@ impl Downloader {
     }
 
     /// Like `fetch`, and gives up as soon as `stop` completes: the files under way are dropped and their parts removed before the batch ends with `Cancelled`, so nothing of them is left when the caller goes on.
-    pub async fn fetch_unless(
+    pub(crate) async fn fetch_unless(
         &self,
         downloads: Vec<Download>,
         progress: &Progress,
@@ -524,38 +519,56 @@ async fn receive(
     part: &mut Part<'_>,
     pace: Pace,
 ) -> Result<(), Failed<DownloadError>> {
-    let path = &part.path.clone();
-    let network = |source: reqwest::Error| {
-        if source.is_redirect() && download.hosts != Hosts::Any {
-            DownloadError::Address {
-                name: name_of(download),
-            }
-        } else {
-            DownloadError::Network {
-                name: name_of(download),
-                source: source.without_url(),
-            }
-        }
-    };
-    let io = |path: &Path| {
-        let path = path.to_owned();
-        move |source| DownloadError::Io { path, source }
-    };
-    let mismatch = || DownloadError::Mismatch {
-        name: name_of(download),
-    };
-
     let resumes_at = part.resumes_at(download.size);
+    let response = ask(via, download, resumes_at.as_ref()).await?;
+    let goes_on = resume(&response, download, part, resumes_at)?;
+    write(response, download, part, pace, goes_on).await?;
+    put_in_place(download, part).await?;
+    Ok(())
+}
+
+fn network_error(download: &Download, source: reqwest::Error) -> DownloadError {
+    if source.is_redirect() && download.hosts != Hosts::Any {
+        DownloadError::Address {
+            name: name_of(download),
+        }
+    } else {
+        DownloadError::Network {
+            name: name_of(download),
+            source: source.without_url(),
+        }
+    }
+}
+
+fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> DownloadError {
+    let path = path.to_owned();
+    move |source| DownloadError::Io { path, source }
+}
+
+fn mismatch(download: &Download) -> DownloadError {
+    DownloadError::Mismatch {
+        name: name_of(download),
+    }
+}
+
+async fn ask(
+    via: Via<'_>,
+    download: &Download,
+    resumes_at: Option<&(u64, HeaderValue)>,
+) -> Result<Response, Failed<DownloadError>> {
     let mut request = via.http.get(&download.url);
     if let Some(bearer) = via.bearer {
         request = request.bearer_auth(bearer);
     }
-    if let Some((offset, validator)) = &resumes_at {
+    if let Some((offset, validator)) = resumes_at {
         request = request
             .header(RANGE, format!("bytes={offset}-"))
             .header(IF_RANGE, validator);
     }
-    let mut response = request.send().await.map_err(network)?;
+    let response = request
+        .send()
+        .await
+        .map_err(|source| network_error(download, source))?;
     let status = response.status();
     if status.is_redirection() && via.on_app {
         return Err(DownloadError::Address {
@@ -564,7 +577,7 @@ async fn receive(
         .into());
     }
     if status == StatusCode::RANGE_NOT_SATISFIABLE && resumes_at.is_some() {
-        return Err(mismatch().into());
+        return Err(mismatch(download).into());
     }
     if !status.is_success() {
         return Err(Failed {
@@ -575,80 +588,107 @@ async fn receive(
             asked: retry::asked_wait(&response),
         });
     }
+    Ok(response)
+}
 
-    let goes_on = status == StatusCode::PARTIAL_CONTENT;
-    if goes_on {
+fn resume(
+    response: &Response,
+    download: &Download,
+    part: &mut Part<'_>,
+    resumes_at: Option<(u64, HeaderValue)>,
+) -> Result<bool, DownloadError> {
+    if response.status() == StatusCode::PARTIAL_CONTENT {
         let Some((offset, _)) =
-            resumes_at.filter(|(offset, _)| range_start(&response) == Some(*offset))
+            resumes_at.filter(|(offset, _)| range_start(response) == Some(*offset))
         else {
-            return Err(mismatch().into());
+            return Err(mismatch(download));
         };
         log::info!(
             "download of {} goes on at {offset} of {} bytes",
             download.path.display(),
             download.size
         );
-    } else {
-        if resumes_at.is_some() {
-            log::info!(
-                "the server sends {} whole again, its {} bytes so far are dropped",
-                download.path.display(),
-                part.received
-            );
-        }
-        part.start_over();
-        part.validator = resumable_by(&response);
+        return Ok(true);
     }
+    if resumes_at.is_some() {
+        log::info!(
+            "the server sends {} whole again, its {} bytes so far are dropped",
+            download.path.display(),
+            part.received
+        );
+    }
+    part.start_over();
+    part.validator = resumable_by(response);
+    Ok(false)
+}
 
+async fn write(
+    mut response: Response,
+    download: &Download,
+    part: &mut Part<'_>,
+    pace: Pace,
+    goes_on: bool,
+) -> Result<(), DownloadError> {
+    let path = &part.path.clone();
     if let Some(parent) = download.path.parent() {
-        fs::create_dir_all(parent).await.map_err(io(parent))?;
+        fs::create_dir_all(parent).await.map_err(io_error(parent))?;
     }
     let mut file = if goes_on {
         open_at(path, part.received).await
     } else {
         File::create(path).await
     }
-    .map_err(io(path))?;
-    let written = async {
-        let mut window = Window::open(download.size.saturating_sub(part.received));
-        while let Some(chunk) = response.chunk().await.map_err(network)? {
-            let length = chunk.len() as u64;
-            if part.received + length > download.size {
-                return Err(mismatch());
-            }
-            file.write_all(&chunk).await.map_err(io(path))?;
-            part.hasher.update(&chunk);
-            part.received += length;
-            part.progress.advance(length);
-            if !window.keeps(pace, length) {
-                log::warn!(
-                    "download of {} is cut at {} of {} bytes: fewer than {} bytes came in {} s",
-                    download.path.display(),
-                    part.received,
-                    download.size,
-                    pace.least,
-                    pace.window.as_secs_f32()
-                );
-                return Err(DownloadError::TooSlow {
-                    name: name_of(download),
-                });
-            }
-        }
-        Ok(())
-    }
-    .await;
-    let flushed = file.flush().await.map_err(io(path));
+    .map_err(io_error(path))?;
+    let written = write_chunks(&mut response, &mut file, download, part, pace).await;
+    let flushed = file.flush().await.map_err(io_error(path));
     drop(file);
     written?;
-    flushed?;
+    flushed
+}
 
+async fn write_chunks(
+    response: &mut Response,
+    file: &mut File,
+    download: &Download,
+    part: &mut Part<'_>,
+    pace: Pace,
+) -> Result<(), DownloadError> {
+    let mut window = Window::open(download.size.saturating_sub(part.received));
+    let network = |source| network_error(download, source);
+    while let Some(chunk) = response.chunk().await.map_err(network)? {
+        let length = chunk.len() as u64;
+        if part.received + length > download.size {
+            return Err(mismatch(download));
+        }
+        file.write_all(&chunk).await.map_err(io_error(&part.path))?;
+        part.hasher.update(&chunk);
+        part.received += length;
+        part.progress.advance(length);
+        if !window.keeps(pace, length) {
+            log::warn!(
+                "download of {} is cut at {} of {} bytes: fewer than {} bytes came in {} s",
+                download.path.display(),
+                part.received,
+                download.size,
+                pace.least,
+                pace.window.as_secs_f32()
+            );
+            return Err(DownloadError::TooSlow {
+                name: name_of(download),
+            });
+        }
+    }
+    Ok(())
+}
+
+async fn put_in_place(download: &Download, part: &mut Part<'_>) -> Result<(), DownloadError> {
     let whole = Sha1::from(mem::take(&mut part.hasher));
     if part.received != download.size || whole != download.sha1 {
-        return Err(mismatch().into());
+        return Err(mismatch(download));
     }
-    move_into_place(path, &download.path)
+    move_into_place(&part.path, &download.path)
         .await
-        .map_err(io(&download.path))?;
+        .map_err(io_error(&download.path))?;
     part.in_place = true;
     Ok(())
 }

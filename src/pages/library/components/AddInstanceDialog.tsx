@@ -1,37 +1,26 @@
 import { useState } from "react";
-import {
-  Dialog,
-  DialogDescription,
-  DialogTitle,
-  Tabs,
-} from "@createrington/ui";
+import { Dialog, DialogDescription, DialogTitle } from "@createrington/ui";
 import type { Membership } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
 import { firstSite, type ContentPreferences } from "@/lib/settings";
 import { fileVersion, projectKey, type ContentFile } from "@/lib/contents";
-import { isFailure } from "@/lib/failure";
+import { failureText } from "@/lib/failure";
 import type { ImportStarted } from "@/lib/importing";
 import type { Instance } from "@/lib/instances";
-import {
-  detailsOfPacks,
-  packFits,
-  packVersionLine,
-  type PackHit,
-} from "@/lib/modpacks";
+import { detailsOfPacks, packVersionLine, type PackHit } from "@/lib/modpacks";
 import type { FeaturedPack } from "@/lib/packs";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import { DialogContent, DialogTop as Header } from "@/components/ui/dialog";
-import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
+import { DialogContent, DialogTop } from "@/components/ui/dialog";
+import { Tabs, UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import {
   ContentDetail,
   type DetailWording,
-} from "@/pages/modpack/contents/components/ContentDetail";
+} from "@/components/content-detail/content-detail";
 import { CustomTab } from "@/pages/library/components/CustomTab";
 import { ImportPickStep } from "@/pages/library/components/ImportPickStep";
 import { ImportTab } from "@/pages/library/components/ImportTab";
 import type { FeaturedFailure } from "@/pages/library/components/FeaturedRows";
 import { ModpacksTab } from "@/pages/library/components/ModpacksTab";
-import type { FeaturedEntry } from "@/pages/library/hooks/use-library";
 import {
   useAddInstance,
   type AddInstance,
@@ -42,7 +31,7 @@ import { usePackFile } from "@/pages/library/hooks/use-pack-file";
 
 interface AddInstanceDialogProps {
   open: boolean;
-  featured: FeaturedEntry[] | null;
+  featured: FeaturedPack[] | null;
   featuredFailed: boolean;
   membership: Membership;
   curseforge: CurseforgeAccess | null;
@@ -94,7 +83,6 @@ function PackDetail({
       refreshKey={null}
       wording={PACK_WORDING}
       versionLine={packVersionLine}
-      fits={packFits}
       leadStat={(newest) => ({
         label: "Newest",
         value: `${fileVersion(newest, hit.name, null)} · ${packVersionLine(newest)}`,
@@ -140,7 +128,7 @@ function AddInstanceBody({
       .catch((error: unknown) =>
         setFailed({
           slug: pack.slug,
-          message: isFailure(error) ? error.message : INSTALL_FAILED,
+          message: failureText(error, INSTALL_FAILED),
         }),
       )
       .finally(() => setCreating(null));
@@ -164,7 +152,7 @@ function AddInstanceBody({
 
   return (
     <>
-      <Header>
+      <DialogTop>
         <DialogTitle className="text-base font-semibold">
           Add instance
         </DialogTitle>
@@ -172,11 +160,7 @@ function AddInstanceBody({
           Browse modpacks, import an instance of another launcher or a modpack
           file, or set up an instance of your own
         </DialogDescription>
-        <Tabs
-          value={tab}
-          className="contents"
-          onValueChange={(next) => setTab(next as AddTab)}
-        >
+        <Tabs value={tab} className="contents" onValueChange={setTab}>
           <UnderlineTabsList className="ml-7">
             {TABS.map(({ id, label }) => (
               <UnderlineTab key={id} value={id}>
@@ -185,7 +169,7 @@ function AddInstanceBody({
             ))}
           </UnderlineTabsList>
         </Tabs>
-      </Header>
+      </DialogTop>
       {tab === "modpacks" ? (
         <ModpacksTab
           add={add}

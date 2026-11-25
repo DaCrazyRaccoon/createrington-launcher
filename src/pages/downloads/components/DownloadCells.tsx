@@ -1,10 +1,7 @@
 import type { DownloadKind } from "@/lib/downloads";
 import { DownloadIcon } from "@/components/download-tiles";
 
-export const EDGE_PADDING = 24;
 export const ROW_HEIGHT = 53;
-export const HEAD_CELL =
-  "sticky top-0 z-10 bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] shadow-[inset_0_-1px_0_var(--border)]";
 
 interface NameCellProps {
   kind: DownloadKind;

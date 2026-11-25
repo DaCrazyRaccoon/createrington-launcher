@@ -3,22 +3,18 @@ use std::sync::Arc;
 use launcher_api::{ContentCategory, ContentFilters, ContentKind, PackFolder, ProjectSource};
 use launcher_auth::Auth;
 use launcher_content::{
-    Categories, Changelogs, Curseforge, CurseforgeKey, Modrinth, ProjectDetails,
+    Categories, Changelogs, Curseforge, CurseforgeKey, FiltersOffered, Modrinth, ProjectDetails,
 };
-use launcher_game::Game;
+use launcher_game::Settings;
 use launcher_install::{
-    ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdate, ContentVersions,
+    ContentHits, ContentInstalled, ContentItem, ContentPlan, ContentUpdateRows, ContentVersions,
     ImportFile, InstallError, InstallFailure, Installers, InstanceId, Instances, RemovePlan,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_opener::OpenerExt;
 
-use super::{instance_if_not_running, page_of, site_of};
-use crate::{
-    error::{OpenFailure, ShellError},
-    schemes::logo,
-};
+use super::{instance_if_content_may_change, page_of, site_of};
+use crate::{error::OpenFailure, open, schemes::logo};
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -34,23 +30,6 @@ pub(crate) struct ContentRow {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ContentRows {
     items: Vec<ContentRow>,
-    stale: bool,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ContentUpdateRow {
-    source: ProjectSource,
-    #[serde(flatten)]
-    update: ContentUpdate,
-}
-
-#[derive(Debug, Clone, Default, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ContentUpdateRows {
-    updates: Vec<ContentUpdateRow>,
     stale: bool,
 }
 
@@ -94,11 +73,10 @@ pub(crate) async fn content_switch(
     instance: InstanceId,
     path: String,
     enabled: bool,
-    instances: State<'_, Instances>,
+    app: AppHandle,
     installers: State<'_, Installers>,
-    game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
-    let instance = instance_if_not_running(&instance, &instances, &game).await?;
+    let instance = instance_if_content_may_change(&instance, &app).await?;
     Ok(installers
         .of(&instance)
         .manage()
@@ -116,27 +94,12 @@ pub(crate) async fn content_updates(
     let installer = app.state::<Installers>().of(&instance);
     let key = app.state::<Arc<CurseforgeKey>>().inner().clone();
     let curseforge = Curseforge::with_key(app.state::<Auth>().inner(), key);
-    let level = app.state::<Game>().release_level().await;
+    let level = app.state::<Arc<Settings>>().release_level().await;
     let modrinth = app.state::<Arc<Modrinth>>().inner().clone();
-    let manager = installer.manage();
-    let (from_curseforge, from_modrinth) = tokio::join!(
-        manager.content_updates(&curseforge, refresh, level),
-        manager.content_updates(modrinth.as_ref(), refresh, level),
-    );
-    let mut rows = ContentUpdateRows::default();
-    let answers = [
-        (ProjectSource::Curseforge, from_curseforge?),
-        (ProjectSource::Modrinth, from_modrinth?),
-    ];
-    for (source, answer) in answers {
-        rows.stale |= answer.stale;
-        rows.updates
-            .extend(answer.updates.into_iter().map(|update| ContentUpdateRow {
-                source: source.clone(),
-                update,
-            }));
-    }
-    Ok(rows)
+    Ok(installer
+        .manage()
+        .content_updates_of_both(&curseforge, modrinth.as_ref(), refresh, level)
+        .await?)
 }
 
 #[tauri::command]
@@ -192,6 +155,11 @@ pub(crate) async fn content_categories(
 }
 
 #[tauri::command]
+pub(crate) fn content_filters(source: ProjectSource, kind: ContentKind) -> FiltersOffered {
+    FiltersOffered::of(&source, &kind)
+}
+
+#[tauri::command]
 pub(crate) async fn content_plan_newest(
     instance: InstanceId,
     source: ProjectSource,
@@ -201,7 +169,7 @@ pub(crate) async fn content_plan_newest(
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
-    let level = app.state::<Game>().release_level().await;
+    let level = app.state::<Arc<Settings>>().release_level().await;
     let mut plan = installer
         .adding()
         .content_plan_newest(&site, &project_id, level)
@@ -236,10 +204,7 @@ pub(crate) async fn content_folder_open(
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
     let path = installer.manage().content_folder(folder).await?;
-    app.opener()
-        .open_path(path.to_string_lossy(), None::<&str>)
-        .map_err(|error| ShellError::folder(path, error))?;
-    Ok(())
+    Ok(open::folder(&app, path)?)
 }
 
 #[tauri::command]
@@ -269,9 +234,10 @@ pub(crate) async fn content_versions(
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
+    let level = app.state::<Arc<Settings>>().release_level().await;
     Ok(installer
         .manage()
-        .content_versions(&site, &project_id, page_of(page))
+        .content_versions(&site, &project_id, page_of(page), level)
         .await?)
 }
 
@@ -299,8 +265,7 @@ pub(crate) async fn content_install(
     chosen: Vec<String>,
     app: AppHandle,
 ) -> Result<ContentInstalled, InstallFailure> {
-    let instance =
-        instance_if_not_running(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
+    let instance = instance_if_content_may_change(&instance, &app).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
     Ok(installer
@@ -334,8 +299,7 @@ pub(crate) async fn content_import(
     paths: Vec<String>,
     app: AppHandle,
 ) -> Result<ContentInstalled, InstallFailure> {
-    let found =
-        instance_if_not_running(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
+    let found = instance_if_content_may_change(&instance, &app).await?;
     let curseforge = Curseforge::with_key(
         app.state::<Auth>().inner(),
         app.state::<Arc<CurseforgeKey>>().inner().clone(),
@@ -359,8 +323,7 @@ pub(crate) async fn content_update(
     file_id: String,
     app: AppHandle,
 ) -> Result<ContentInstalled, InstallFailure> {
-    let instance =
-        instance_if_not_running(&instance, &app.state::<Instances>(), &app.state::<Game>()).await?;
+    let instance = instance_if_content_may_change(&instance, &app).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
     Ok(installer.adding().content_update(&site, &file_id).await?)
@@ -385,11 +348,10 @@ pub(crate) async fn content_remove_plan(
 pub(crate) async fn content_remove(
     instance: InstanceId,
     paths: Vec<String>,
-    instances: State<'_, Instances>,
+    app: AppHandle,
     installers: State<'_, Installers>,
-    game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
-    let instance = instance_if_not_running(&instance, &instances, &game).await?;
+    let instance = instance_if_content_may_change(&instance, &app).await?;
     Ok(installers
         .of(&instance)
         .manage()

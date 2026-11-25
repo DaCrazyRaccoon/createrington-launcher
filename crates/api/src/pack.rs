@@ -1,12 +1,13 @@
 use std::{future::Future, time::Duration};
 
 use percent_encoding::{utf8_percent_encode, AsciiSet, CONTROLS};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 
 use crate::{
     client::ApiClient,
     content::{ContentKind, ContentLoader, ReleaseType},
     error::ApiError,
+    names::names,
 };
 
 const PACKS_PATH: &str = "/api/launcher/packs";
@@ -34,7 +35,7 @@ const RESOLVE_TIMEOUT: Duration = Duration::from_secs(90);
 #[serde(rename_all = "camelCase")]
 pub struct Pack {
     /// The modpack itself as its site publishes it: name, icon, summary, page. Its source decides which hosts the zip may come from when the zip does not say who serves it. `None` from an app that does not identify it yet, and when the app describes it in a way this launcher cannot read: such a zip is then only taken from CurseForge's CDN.
-    #[serde(default, deserialize_with = "readable_project")]
+    #[serde(default, deserialize_with = "readable")]
     pub project: Option<Project>,
     pub version: String,
     pub minecraft_version: String,
@@ -44,15 +45,19 @@ pub struct Pack {
     pub zip: PackZip,
 }
 
-fn readable_project<'de, D: Deserializer<'de>>(
+fn readable<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     deserializer: D,
-) -> Result<Option<Project>, D::Error> {
-    let Some(described) = Option::<serde_json::Value>::deserialize(deserializer)? else {
+) -> Result<Option<T>, D::Error> {
+    let Some(answered) = Option::<serde_json::Value>::deserialize(deserializer)? else {
         return Ok(None);
     };
-    Ok(serde_json::from_value(described)
+    Ok(serde_json::from_value(answered)
         .inspect_err(|error| {
-            log::warn!("the app describes the pack in a way this launcher cannot read: {error}")
+            let what = std::any::type_name::<T>();
+            let what = what.rsplit("::").next().unwrap_or(what);
+            log::warn!(
+                "the app answered a {what} in a form this launcher cannot read, left out: {error}"
+            )
         })
         .ok())
 }
@@ -122,6 +127,14 @@ pub enum PackFileSource {
     Other(String),
 }
 
+names!(PackFileSource {
+    Curseforge => "curseforge",
+    Modrinth => "modrinth",
+    CurseforgeCdn => "curseforge-cdn",
+    Storage => "storage",
+    Manual => "manual",
+});
+
 /// Where a project lives. A name this launcher does not know yet is kept as it came.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -133,15 +146,10 @@ pub enum ProjectSource {
     Other(String),
 }
 
-impl ProjectSource {
-    pub fn name(&self) -> &str {
-        match self {
-            Self::Curseforge => "curseforge",
-            Self::Modrinth => "modrinth",
-            Self::Other(name) => name,
-        }
-    }
-}
+names!(ProjectSource {
+    Curseforge => "curseforge",
+    Modrinth => "modrinth",
+});
 
 /// What the app knows about the project a file belongs to, for showing the file. The same shape for every source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -199,26 +207,8 @@ pub struct PackFile {
     #[serde(default)]
     pub page_url: Option<String>,
     /// `None` when the app has no row for the project, or answered one in a form this launcher does not read: the project only names and pictures the file, so it never fails an install.
-    #[serde(default, deserialize_with = "lenient_project")]
+    #[serde(default, deserialize_with = "readable")]
     pub project: Option<Project>,
-}
-
-fn lenient_project<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Project>, D::Error> {
-    let value = serde_json::Value::deserialize(deserializer)?;
-    if value.is_null() {
-        return Ok(None);
-    }
-    match serde_json::from_value(value) {
-        Ok(project) => Ok(Some(project)),
-        Err(error) => {
-            log::warn!(
-                "a project in the app's answer is in a form this launcher does not read: {error}"
-            );
-            Ok(None)
-        }
-    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -242,6 +232,11 @@ pub enum PackOrigin {
     #[serde(untagged)]
     Other(String),
 }
+
+names!(PackOrigin {
+    Curseforge => "curseforge",
+    Sandbox => "sandbox",
+});
 
 /// The Minecraft server a pack is played on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,19 +262,8 @@ pub struct PackOffer {
     pub icon_url: Option<String>,
     pub server: Option<PackServer>,
     /// `None` while no release is ready, and for one in a form this launcher cannot read.
-    #[serde(default, deserialize_with = "readable_latest")]
+    #[serde(default, deserialize_with = "readable")]
     pub latest: Option<Pack>,
-}
-
-fn readable_latest<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Pack>, D::Error> {
-    let Some(latest) = Option::<serde_json::Value>::deserialize(deserializer)? else {
-        return Ok(None);
-    };
-    Ok(serde_json::from_value(latest)
-        .inspect_err(|error| {
-            log::warn!("the app offers a release in a form this launcher cannot read: {error}")
-        })
-        .ok())
 }
 
 #[derive(Deserialize)]
@@ -873,38 +857,6 @@ mod tests {
             .to_ascii_lowercase()
             .contains("authorization: bearer app-token"));
         assert!(request.ends_with(r#"{"fileIds":[6641610,8584761,2,77]}"#));
-    }
-
-    #[test]
-    fn project_sources_are_written_back_as_the_app_named_them() {
-        for (source, json) in [
-            (ProjectSource::Curseforge, "\"curseforge\""),
-            (ProjectSource::Modrinth, "\"modrinth\""),
-            (ProjectSource::Other("gitea".into()), "\"gitea\""),
-        ] {
-            assert_eq!(serde_json::to_string(&source).unwrap(), json);
-            assert_eq!(serde_json::from_str::<ProjectSource>(json).unwrap(), source);
-            assert_eq!(format!("\"{}\"", source.name()), json);
-        }
-    }
-
-    #[test]
-    fn every_source_is_written_back_as_the_app_named_it() {
-        let sources = [
-            (PackFileSource::Curseforge, "\"curseforge\""),
-            (PackFileSource::Modrinth, "\"modrinth\""),
-            (PackFileSource::CurseforgeCdn, "\"curseforge-cdn\""),
-            (PackFileSource::Storage, "\"storage\""),
-            (PackFileSource::Manual, "\"manual\""),
-            (PackFileSource::Other("mirror".into()), "\"mirror\""),
-        ];
-        for (source, json) in sources {
-            assert_eq!(serde_json::to_string(&source).unwrap(), json);
-            assert_eq!(
-                serde_json::from_str::<PackFileSource>(json).unwrap(),
-                source
-            );
-        }
     }
 
     #[tokio::test]

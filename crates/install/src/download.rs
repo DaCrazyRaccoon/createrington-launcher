@@ -1,5 +1,6 @@
 use std::{
     collections::{hash_map::Entry, HashMap},
+    convert::identity,
     fmt, io,
     path::{Path, PathBuf},
     sync::Arc,
@@ -7,6 +8,7 @@ use std::{
 };
 
 use launcher_api::{AppSession, Build, ContentFile, PackFileSource};
+use launcher_core::files::{self, blocking, is_plain_name};
 use reqwest::Url;
 use serde::Serialize;
 use tokio::{fs, task::JoinError};
@@ -18,17 +20,14 @@ use crate::{
 
 mod fetch;
 
-pub use fetch::Downloader;
+pub(crate) use fetch::Downloader;
 
 const FAILED_FILES_LIMIT: usize = 8;
 const MISMATCH_RETRIES: u32 = 1;
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 const LEAST_PACE: u64 = 1024;
 const PACE_WINDOW: Duration = Duration::from_secs(60);
 pub(crate) const PART_SUFFIX: &str = ".part";
-const MOVE_ATTEMPTS: u32 = 5;
-const MOVE_WAIT: Duration = Duration::from_millis(200);
 const REDIRECT_LIMIT: usize = 5;
 const CURSEFORGE_HOSTS: [&str; 2] = ["edge.forgecdn.net", "mediafilez.forgecdn.net"];
 const MODRINTH_HOSTS: [&str; 1] = ["cdn.modrinth.com"];
@@ -51,7 +50,7 @@ pub struct ParallelDownloads(u32);
 
 impl ParallelDownloads {
     /// The count a launcher starts with.
-    pub const DEFAULT: u32 = 16;
+    pub(crate) const DEFAULT: u32 = 16;
     /// The fewest files in flight a player can choose.
     pub const LEAST: u32 = 1;
     /// The most files in flight a player can choose.
@@ -64,10 +63,6 @@ impl ParallelDownloads {
 
     pub fn count(self) -> u32 {
         self.0
-    }
-
-    pub fn is_default(&self) -> bool {
-        self.0 == Self::DEFAULT
     }
 }
 
@@ -92,13 +87,13 @@ pub enum Hosts {
     Listed,
     /// No host at all: a source this launcher does not know.
     Unknown,
-    /// Any address. Only for what Mojang's and NeoForge's own files name, which neither the app nor a content site has a say in.
+    /// Any address: the one variant that switches the host guard off. For the files of Java, of the Minecraft client and of every loader, whose addresses Mojang and the loader's publisher name and neither the app nor a content site has a say in.
     Any,
 }
 
 impl Hosts {
     /// The hosts of the source that the app, or a content site, says serves a file.
-    pub fn of(source: Option<&PackFileSource>) -> Self {
+    pub(crate) fn of(source: Option<&PackFileSource>) -> Self {
         match source {
             None => Self::Listed,
             Some(PackFileSource::Curseforge | PackFileSource::CurseforgeCdn) => Self::Curseforge,
@@ -238,18 +233,12 @@ pub enum ContentDownloadError {
     Name,
 }
 
-fn is_plain_file_name(name: &str) -> bool {
-    !name.is_empty()
-        && name != "."
-        && name != ".."
-        && !name
-            .chars()
-            .any(|character| matches!(character, '/' | '\\' | ':') || character.is_control())
-}
-
 impl Download {
     /// The download of a content file into `folder`, under the name its site gives it and checked against the SHA-1 its site publishes, whichever site that is. A file without an address is manual, and so is one of a source this launcher has no hosts for.
-    pub fn of_content(file: &ContentFile, folder: &Path) -> Result<Self, ContentDownloadError> {
+    pub(crate) fn of_content(
+        file: &ContentFile,
+        folder: &Path,
+    ) -> Result<Self, ContentDownloadError> {
         let hosts = Hosts::of(Some(&file.download.served_by));
         let url = file
             .download
@@ -257,7 +246,7 @@ impl Download {
             .clone()
             .filter(|_| hosts != Hosts::Unknown)
             .ok_or(ContentDownloadError::Manual)?;
-        if !is_plain_file_name(&file.file_name) {
+        if !is_plain_name(&file.file_name) {
             return Err(ContentDownloadError::Name);
         }
         Ok(Self {
@@ -381,30 +370,14 @@ pub(crate) fn part_path(path: &Path) -> PathBuf {
 }
 
 pub(crate) async fn move_into_place(part: &Path, path: &Path) -> io::Result<()> {
-    let mut attempt = 1;
-    loop {
-        match fs::rename(part, path).await {
-            Err(error) if attempt < MOVE_ATTEMPTS => {
-                log::warn!(
-                    "could not move {} into place, trying again: {error}",
-                    path.display()
-                );
-                attempt += 1;
-                tokio::time::sleep(MOVE_WAIT).await;
-            }
-            result => return result,
-        }
-    }
+    let (part, path) = (part.to_owned(), path.to_owned());
+    blocking(identity, move || files::move_into_place(&part, &path)).await
 }
 
 /// Writes a whole file so that it is either complete at `path` or not there at all.
 pub(crate) async fn write_in_place(path: &Path, contents: &[u8]) -> io::Result<()> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder).await?;
-    }
-    let part = part_path(path);
-    fs::write(&part, contents).await?;
-    move_into_place(&part, path).await
+    let (path, contents) = (path.to_owned(), contents.to_vec());
+    blocking(identity, move || files::write_whole(&path, &contents)).await
 }
 
 pub(crate) fn path_key(path: &Path) -> PathBuf {

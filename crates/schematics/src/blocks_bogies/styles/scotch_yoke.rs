@@ -1,4 +1,5 @@
-use crate::blocks_bogies::{piece, shaft_x, shaft_z, Renderer, Size};
+use super::shafts;
+use crate::blocks_bogies::{piece, Renderer, Size};
 
 pub(super) const RENDERERS: &[Renderer] = &[
     Renderer {
@@ -11,10 +12,9 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("extra_large/xl2c/l_pin"), 0, 20, 6),
             piece(bb!("extra_large/xl2c/r_slider"), 0, 0, 0),
             piece(bb!("extra_large/xl2c/l_slider"), 0, 0, 6),
-            shaft_z(0, 12, 8).mirrored(),
-            shaft_x(0, 12, -16).mirrored(),
             piece(bb!("extra_large/shared/wheels"), 0, 20, 0),
         ],
+        shafts: shafts::SINGLE_AXLE,
         gear: None,
     },
     Renderer {
@@ -28,10 +28,8 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("extra_large/xl4c/r_slider"), 0, 0, 0),
             piece(bb!("extra_large/xl4c/l_slider"), 0, 0, 6),
             piece(bb!("extra_large/shared/wheels"), 0, 20, 18).mirrored(),
-            shaft_z(0, 12, 9).mirrored(),
-            shaft_z(0, 12, 28).mirrored(),
-            shaft_x(0, 12, 34).mirrored(),
         ],
+        shafts: shafts::DOUBLE_AXLE_LARGE,
         gear: None,
     },
     Renderer {
@@ -45,9 +43,8 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("large/l4c/r_slider"), 0, 0, 0),
             piece(bb!("large/l4c/l_slider"), 0, 0, 4),
             piece(bb!("large/shared/wheels"), 0, 16, 14).mirrored(),
-            shaft_z(0, 12, 24).mirrored(),
-            shaft_x(0, 12, 30).mirrored(),
         ],
+        shafts: shafts::DOUBLE_AXLE_SMALL,
         gear: None,
     },
     Renderer {
@@ -62,11 +59,8 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("extra_large/xl6c/r_slider"), 0, 0, 0),
             piece(bb!("extra_large/xl6c/l_slider"), 0, 0, 6),
             piece(bb!("extra_large/shared/wheels"), 0, 20, 36).mirrored(),
-            shaft_x(0, 12, 52).mirrored(),
-            shaft_z(0, 12, -45).mirrored(),
-            shaft_z(0, 12, -27).mirrored(),
-            shaft_z(0, 12, -9).mirrored(),
         ],
+        shafts: shafts::TRIPLE_AXLE_LARGE,
         gear: None,
     },
     Renderer {
@@ -81,10 +75,8 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("large/l6c/r_slider"), 0, 0, 0),
             piece(bb!("large/l6c/l_slider"), 0, 0, 4),
             piece(bb!("large/shared/wheels"), 0, 16, 27).mirrored(),
-            shaft_z(0, 12, 37).mirrored(),
-            shaft_z(0, 12, 14).mirrored(),
-            shaft_x(0, 12, 43).mirrored(),
         ],
+        shafts: shafts::TRIPLE_AXLE_SMALL,
         gear: None,
     },
     Renderer {
@@ -99,12 +91,8 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("extra_large/xl8c/l_slider"), 0, 0, 6),
             piece(bb!("extra_large/shared/wheels"), 0, 20, 54).mirrored(),
             piece(bb!("extra_large/shared/wheels_s_b"), 0, 20, 18).mirrored(),
-            shaft_x(0, 12, 70).mirrored(),
-            shaft_z(0, 12, -63).mirrored(),
-            shaft_z(0, 12, -45).mirrored(),
-            shaft_z(0, 12, -27).mirrored(),
-            shaft_z(0, 12, -9).mirrored(),
         ],
+        shafts: shafts::QUADRUPLE_AXLE_LARGE,
         gear: None,
     },
     Renderer {
@@ -119,10 +107,8 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("large/l8c/l_slider"), 0, 0, 4),
             piece(bb!("large/shared/wheels"), 0, 16, 42).mirrored(),
             piece(bb!("large/shared/wheels_s_b"), 0, 16, 14).mirrored(),
-            shaft_z(0, 12, 28).mirrored(),
-            shaft_z(0, 12, 52).mirrored(),
-            shaft_x(0, 12, 58).mirrored(),
         ],
+        shafts: shafts::QUADRUPLE_AXLE_SMALL,
         gear: None,
     },
     Renderer {
@@ -138,13 +124,8 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("extra_large/xl10c/l_slider"), 0, 0, 6),
             piece(bb!("extra_large/shared/wheels"), 0, 20, 72).mirrored(),
             piece(bb!("extra_large/shared/wheels_s_b"), 0, 20, 36).mirrored(),
-            shaft_x(0, 12, 88).mirrored(),
-            shaft_z(0, 12, -81).mirrored(),
-            shaft_z(0, 12, -63).mirrored(),
-            shaft_z(0, 12, -45).mirrored(),
-            shaft_z(0, 12, -27).mirrored(),
-            shaft_z(0, 12, -9).mirrored(),
         ],
+        shafts: shafts::QUINTUPLE_AXLE_LARGE,
         gear: None,
     },
     Renderer {
@@ -160,13 +141,8 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("large/l10c/l_slider"), 0, 0, 4),
             piece(bb!("large/shared/wheels"), 0, 16, 54).mirrored(),
             piece(bb!("large/shared/wheels_s_b"), 0, 16, 27).mirrored(),
-            shaft_z(0, 12, 64).mirrored(),
-            shaft_x(0, 12, 70).mirrored(),
-            shaft_z(0, 12, -41),
-            shaft_z(0, 12, -14),
-            shaft_z(0, 12, 13),
-            shaft_z(0, 12, 40),
         ],
+        shafts: shafts::QUINTUPLE_AXLE_SMALL,
         gear: None,
     },
     Renderer {
@@ -188,11 +164,8 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("large/shared/wheels_b"), 0, 16, 14)
                 .turns()
                 .mirrored(),
-            shaft_z(0, 12, 80).mirrored(),
-            shaft_x(0, 12, 86).mirrored(),
-            shaft_z(0, 12, 56).mirrored(),
-            shaft_z(0, 12, 28).mirrored(),
         ],
+        shafts: shafts::SEXTUPLE_AXLE_SMALL,
         gear: None,
     },
 ];

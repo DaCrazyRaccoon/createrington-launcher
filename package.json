@@ -1,7 +1,7 @@
 {
   "name": "@createrington/launcher",
   "private": true,
-  "version": "0.5.4",
+  "version": "0.5.5",
   "type": "module",
   "packageManager": "pnpm@11.20.0",
   "scripts": {
@@ -9,6 +9,7 @@
     "dev:web": "vite",
     "build": "infisical run --env=prod -- tauri build --config src-tauri/tauri.production.conf.json",
     "build:staging": "infisical run --env=staging -- tauri build --config src-tauri/tauri.staging.conf.json",
+    "build:perf": "infisical run --env=staging -- tauri build --no-bundle --config src-tauri/tauri.staging.conf.json -- --profile perf",
     "build:web": "tsc && vite build",
     "bindings": "node scripts/bindings.mjs",
     "bindings:check": "node scripts/bindings.mjs --check",

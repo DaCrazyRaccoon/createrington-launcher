@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
 import { cn, Dialog, DialogDescription, DialogTitle } from "@createrington/ui";
+import { useLastShown } from "@/hooks/use-last-shown";
+import { Count } from "@/components/ui/count";
 import { Caption } from "@/components/ui/caption";
 import { DialogContent, DialogTop } from "@/components/ui/dialog";
 import { Pill } from "@/components/ui/pill";
@@ -15,15 +17,15 @@ import {
   hasChanges,
   isSwitchOnly,
   releaseDate,
-  type ChangeKind,
+  type PackChangeKind,
 } from "@/lib/changelog";
 import { isCutOff } from "@/lib/cutOff";
-import { openLink } from "@/lib/links";
+import { openPage } from "@/components/open-page";
 import type { PackChange, PackRelease } from "@/lib/releases";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { isWebLink } from "@/lib/webLink";
 import { Hint } from "@/components/ui/hint";
-import { Markdown } from "@/components/markdown";
+import { RichText } from "@/components/rich-text";
 import { VersionBadges } from "@/pages/modpack/versions/components/VersionBadges";
 
 interface ChangelogDialogProps {
@@ -34,7 +36,7 @@ interface ChangelogDialogProps {
 }
 
 const GROUPS: {
-  kind: ChangeKind;
+  kind: PackChangeKind;
   title: string;
   icon: LucideIcon;
   tone: string;
@@ -106,14 +108,26 @@ function UpdatedLabel({ previous, next }: { previous: string; next: string }) {
   );
 }
 
-function ModLabel({ change, kind }: { change: PackChange; kind: ChangeKind }) {
+function ModLabel({
+  change,
+  kind,
+}: {
+  change: PackChange;
+  kind: PackChangeKind;
+}) {
   if (kind === "updated" && change.previousLabel !== null) {
     return <UpdatedLabel previous={change.previousLabel} next={change.label} />;
   }
   return <FileLabel label={change.label} />;
 }
 
-function ModRow({ change, kind }: { change: PackChange; kind: ChangeKind }) {
+function ModRow({
+  change,
+  kind,
+}: {
+  change: PackChange;
+  kind: PackChangeKind;
+}) {
   const url = change.url && isWebLink(change.url) ? change.url : null;
 
   return (
@@ -124,7 +138,7 @@ function ModRow({ change, kind }: { change: PackChange; kind: ChangeKind }) {
           <button
             type="button"
             className="keep-descenders block max-w-full cursor-pointer truncate text-left text-[13px] font-medium underline-offset-4 hover:underline"
-            onClick={() => openLink(url).catch(() => undefined)}
+            onClick={() => openPage(url)}
           >
             {change.name}
           </button>
@@ -161,8 +175,7 @@ export function ChangelogDialog({
   latest,
   onClose,
 }: ChangelogDialogProps) {
-  const [shown, setShown] = useState(release);
-  if (release && release !== shown) setShown(release);
+  const shown = useLastShown(release);
   if (!shown) return null;
 
   const changelog = shown.changelog;
@@ -192,8 +205,10 @@ export function ChangelogDialog({
         </DialogTop>
         <div className="flex min-h-0 flex-col gap-3.5 overflow-y-auto px-5 pt-4 pb-5">
           {changelog.notes && (
-            <Markdown
+            <RichText
               source={changelog.notes}
+              format="markdown"
+              site="createrington"
               className="text-foreground/85 max-w-[70ch]"
             />
           )}
@@ -215,7 +230,8 @@ export function ChangelogDialog({
               <section key={group.kind}>
                 <Caption as="h3" className="mb-2 flex items-center gap-1.5">
                   <group.icon className={cn("size-3.5", group.tone)} />
-                  {group.title} ({changes.length})
+                  {group.title}
+                  <Count>{changes.length}</Count>
                 </Caption>
                 <ul className="grid grid-cols-2 gap-x-5 gap-y-2">
                   {changes.map((change) => (

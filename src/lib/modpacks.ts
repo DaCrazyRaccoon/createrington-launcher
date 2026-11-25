@@ -1,8 +1,12 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { LOADER_LABELS, type ContentSite, type DetailSource } from "./contents";
+import type {
+  ContentSite,
+  DetailSource,
+  ListedVersions,
+  SearchSource,
+} from "./contents";
 import type { ContentFile } from "./generated/ContentFile";
 import type { ContentFilters } from "./generated/ContentFilters";
-import type { ContentVersions } from "./generated/ContentVersions";
 import type { Instance } from "./generated/Instance";
 import type { PackFilePreview } from "./generated/PackFilePreview";
 import type { PackHits } from "./generated/PackHits";
@@ -10,16 +14,16 @@ import type { PackVersion } from "./generated/PackVersion";
 import type { PackVersions } from "./generated/PackVersions";
 import type { ProjectDetails } from "./generated/ProjectDetails";
 import type { ProjectSource } from "./generated/ProjectSource";
-import type { ReleaseGame } from "./generated/ReleaseGame";
 import { invokeFor } from "./instances";
 import { invoke } from "./invoke";
+import { loaderName } from "./loaders";
 
 export type { PackHit } from "./generated/PackHit";
 export type { PackFilePreview, PackHits, PackVersion, PackVersions };
 
 const PACK_FILE_EXTENSIONS = ["mrpack", "zip"];
 
-export function searchPacks(
+function searchPacks(
   source: ContentSite,
   text: string,
   filters: ContentFilters,
@@ -28,13 +32,19 @@ export function searchPacks(
   return invoke<PackHits>("pack_search", { source, text, filters, page });
 }
 
-export function countPacks(
+function countPacks(
   source: ContentSite,
   text: string,
   filters: ContentFilters,
 ): Promise<number> {
   return invoke<number>("pack_count", { source, text, filters });
 }
+
+export const searchOfPacks: SearchSource<PackHits> = {
+  search: (site, _kind, text, filters, page) =>
+    searchPacks(site, text, filters, page),
+  count: (site, _kind, text, filters) => countPacks(site, text, filters),
+};
 
 export function getPackDetails(
   source: ProjectSource,
@@ -58,7 +68,7 @@ export function getInstancePackVersions(
   return invokeFor<PackVersions>("instance_pack_versions", instance, { page });
 }
 
-export function newestPack(
+export function getNewestPack(
   source: ContentSite,
   projectId: string,
   loader: string | null,
@@ -106,28 +116,20 @@ export function isPackFile(path: string): boolean {
   );
 }
 
-export function versionsOfPacks(versions: PackVersions): ContentVersions {
+export function versionsOfPacks(versions: PackVersions): ListedVersions {
   return {
     files: versions.files,
     pagination: versions.pagination,
     target: { minecraftVersion: null, loader: null },
     installed: versions.held,
+    newest: versions.files.find((file) => file.id === versions.newest) ?? null,
+    unfit: versions.files.filter((file) => !file.fits).map((file) => file.id),
   };
 }
 
-export function packFits(file: ContentFile): boolean {
-  return (file as Partial<PackVersion>).fits !== false;
-}
-
 export function packVersionLine(file: ContentFile): string {
-  const loaders = file.loaders.map((loader) => LOADER_LABELS[loader] ?? loader);
-  const parts = [...loaders, ...file.gameVersions];
+  const parts = [...file.loaders.map(loaderName), ...file.gameVersions];
   return parts.length > 0 ? parts.join(" ") : file.fileName;
-}
-
-export function packGameLine(game: ReleaseGame): string {
-  const loader = game.loader ? LOADER_LABELS[game.loader] : "Minecraft";
-  return `${loader} ${game.minecraftVersion}`;
 }
 
 export const detailsOfPacks: DetailSource = {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isFailure } from "@/lib/failure";
+import { failureText } from "@/lib/failure";
 import {
   foundMatches,
   getHoldings,
@@ -37,17 +37,13 @@ export interface Importing {
   pick: (found: FoundInstance) => void;
   back: () => void;
   toggle: (kind: ImportKind) => void;
-  start: () => void;
+  start: (replaces: string | null) => void;
   dismissFailure: () => void;
 }
 
 const SCAN_FAILED = "The instances could not be read.";
 const HOLDINGS_FAILED = "The instance could not be read.";
 const START_FAILED = "The import could not be started.";
-
-function messageOf(error: unknown, fallback: string): string {
-  return isFailure(error) ? error.message : fallback;
-}
 
 function newestLauncher(
   scans: Partial<Record<OtherLauncher, Scanned>>,
@@ -126,7 +122,8 @@ export function useImport(
         });
       })
       .catch((error: unknown) => {
-        if (picks.current === at) setFailure(messageOf(error, HOLDINGS_FAILED));
+        if (picks.current === at)
+          setFailure(failureText(error, HOLDINGS_FAILED));
       });
   }, []);
 
@@ -147,15 +144,18 @@ export function useImport(
     });
   }, []);
 
-  const start = useCallback(() => {
-    if (!picked || starting) return;
-    setStarting(true);
-    setFailure(null);
-    startImport(picked, [...ticked])
-      .then((started) => onImported(started))
-      .catch((error: unknown) => setFailure(messageOf(error, START_FAILED)))
-      .finally(() => setStarting(false));
-  }, [picked, starting, ticked, onImported]);
+  const start = useCallback(
+    (replaces: string | null) => {
+      if (!picked || starting) return;
+      setStarting(true);
+      setFailure(null);
+      startImport(picked, [...ticked], replaces)
+        .then((started) => onImported(started))
+        .catch((error: unknown) => setFailure(failureText(error, START_FAILED)))
+        .finally(() => setStarting(false));
+    },
+    [picked, starting, ticked, onImported],
+  );
 
   const dismissFailure = useCallback(() => setFailure(null), []);
 

@@ -1,28 +1,16 @@
 import { Fragment } from "react";
-import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { TypedRow } from "@/pages/settings/components/TypedRow";
 import { HOOK_KEYS, HOOK_ROWS, HOOK_VARIABLES } from "@/lib/hooks";
-import { textOwners, type Overrides } from "@/lib/settings";
+import { ownersOf, typedText } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { SettingBlock, SettingsSection } from "@/components/ui/setting-rows";
 
 const ROWS = SETTINGS.hooks;
 
-interface HooksRowsProps {
-  form: SettingsForm;
-  overrides: Overrides | null;
-  playing: boolean;
-  onOpenOptions: (instance: string) => void;
-}
-
-export function HooksRows({
-  form,
-  overrides,
-  playing,
-  onOpenOptions,
-}: HooksRowsProps) {
-  const values = form.draft.values;
-  if (!values) return null;
+export function HooksRows() {
+  const { form, overrides } = useSettings();
+  if (!form.draft.values) return null;
 
   return (
     <>
@@ -32,15 +20,8 @@ export function HooksRows({
             key={hook}
             setting={ROWS[hook]}
             example={example}
-            text={HOOK_KEYS[hook].text}
-            on={HOOK_KEYS[hook].on}
-            values={values}
-            owners={
-              overrides ? textOwners(overrides[HOOK_KEYS[hook].text]) : null
-            }
-            form={form}
-            disabled={playing}
-            onOpenOptions={onOpenOptions}
+            field={HOOK_KEYS[hook].field}
+            owners={ownersOf(overrides?.[HOOK_KEYS[hook].field], typedText)}
           />
         ))}
       </SettingsSection>

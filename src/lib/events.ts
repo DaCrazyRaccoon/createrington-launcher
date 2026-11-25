@@ -1,7 +1,8 @@
 import { listen } from "@tauri-apps/api/event";
+import type { EventName } from "./generated/EventName";
 
 export function onEvent<T>(
-  event: string,
+  event: EventName,
   listener: (payload: T) => void,
 ): () => void {
   let stop: (() => void) | null = null;
@@ -21,7 +22,7 @@ export function onEvent<T>(
 }
 
 export function follow<T>(
-  event: string,
+  event: EventName,
   ask: () => Promise<T>,
   listener: (now: T) => void,
   concerns: (now: T) => boolean = () => true,

@@ -9,12 +9,12 @@ use image::{
     imageops::{self, FilterType},
     DynamicImage, ExtendedColorType, ImageFormat, RgbaImage,
 };
+use launcher_core::{
+    files::{blocking, write_whole},
+    http::client_builder,
+};
+use launcher_install::Instance;
 
-const USER_AGENT: &str = concat!(
-    "matejhozlar/createrington-launcher/",
-    env!("CARGO_PKG_VERSION"),
-    " (createrington.com)"
-);
 const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 const ICO_SIZES: [u32; 5] = [256, 64, 48, 32, 16];
@@ -43,10 +43,7 @@ pub struct Icons {
 
 impl Icons {
     pub fn new(dir: impl Into<PathBuf>) -> Result<Self, reqwest::Error> {
-        let http = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .timeout(TIMEOUT)
-            .build()?;
+        let http = client_builder().timeout(TIMEOUT).build()?;
         Ok(Self {
             http,
             dir: dir.into(),
@@ -54,7 +51,7 @@ impl Icons {
     }
 
     /// Downloads the picture at `url` and writes it as the icon named `key`, replacing the one written before. Answers the icon's path.
-    pub async fn icon(&self, key: &str, url: &str) -> Result<PathBuf, IconError> {
+    pub(crate) async fn icon(&self, key: &str, url: &str) -> Result<PathBuf, IconError> {
         let mut response = self.http.get(url).send().await?.error_for_status()?;
         if response
             .content_length()
@@ -70,10 +67,30 @@ impl Icons {
             }
         }
         let icon = tokio::task::spawn_blocking(move || icon_bytes(&bytes)).await??;
-        tokio::fs::create_dir_all(&self.dir).await?;
         let path = self.dir.join(format!("{key}.{ICON_EXTENSION}"));
-        write_replacing(&path, &icon).await?;
+        write_replacing(&path, icon).await?;
         Ok(path)
+    }
+
+    /// The icon a shortcut to `instance` shows: its modpack's picture, else the launcher's own `bundled` PNG on a desktop that needs an icon file, else none, for the program's own. A picture that cannot be had is no error, the next one is taken.
+    pub async fn icon_for(&self, instance: &Instance, bundled: Option<&[u8]>) -> Option<PathBuf> {
+        let picture = instance
+            .project
+            .as_ref()
+            .and_then(|project| project.icon_url.as_deref());
+        if let Some(url) = picture {
+            match self.icon(&instance.id.to_string(), url).await {
+                Ok(icon) => return Some(icon),
+                Err(error) => log::warn!("the shortcut shows the launcher's icon: {error}"),
+            }
+        }
+        match self.bundled(bundled?).await {
+            Ok(icon) => Some(icon),
+            Err(error) => {
+                log::warn!("the shortcut has no icon: {error}");
+                None
+            }
+        }
     }
 
     /// Removes the icon named `key`, once the instance it was made for is gone. An icon that is not there is no error.
@@ -85,8 +102,7 @@ impl Icons {
     }
 
     /// Writes the launcher's own PNG icon into the folder, for a shortcut whose modpack has no picture where the desktop needs an icon file. Answers its path.
-    pub async fn bundled(&self, png: &[u8]) -> Result<PathBuf, IconError> {
-        tokio::fs::create_dir_all(&self.dir).await?;
+    pub(crate) async fn bundled(&self, png: &[u8]) -> Result<PathBuf, IconError> {
         let path = self.dir.join(BUNDLED_ICON);
         write_replacing(&path, png).await?;
         Ok(path)
@@ -105,10 +121,9 @@ fn icon_bytes(picture: &[u8]) -> Result<Vec<u8>, image::ImageError> {
     }
 }
 
-async fn write_replacing(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let part = path.with_extension("part");
-    tokio::fs::write(&part, bytes).await?;
-    tokio::fs::rename(&part, path).await
+async fn write_replacing(path: &Path, bytes: impl Into<Vec<u8>>) -> std::io::Result<()> {
+    let (path, bytes) = (path.to_owned(), bytes.into());
+    blocking(std::convert::identity, move || write_whole(&path, &bytes)).await
 }
 
 fn squared(picture: DynamicImage) -> RgbaImage {
@@ -161,7 +176,8 @@ fn png(picture: &[u8]) -> Result<Vec<u8>, image::ImageError> {
 #[cfg(test)]
 mod tests {
     use image::{ImageReader, Rgba};
-    use launcher_testing::{Scratch, Site};
+    use launcher_install::InstanceProject;
+    use launcher_testing::{instance_in, Scratch, Site};
 
     use super::*;
 
@@ -215,6 +231,45 @@ mod tests {
 
         assert_eq!(path, dir.join("launcher.png"));
         assert_eq!(std::fs::read(&path).unwrap(), png);
+    }
+
+    fn with_picture(instance: &Instance, url: String) -> Instance {
+        let mut pictured = instance.clone();
+        pictured.project = Some(InstanceProject {
+            name: "Pack".to_owned(),
+            summary: None,
+            icon_url: Some(url),
+            url: String::new(),
+        });
+        pictured
+    }
+
+    #[tokio::test]
+    async fn a_shortcut_shows_the_modpacks_picture_then_the_launchers_then_none() {
+        let site = Site::open().await;
+        site.page("/pack.png", picture(32, 32, ImageFormat::Png));
+        site.page("/broken.png", "<html>not a picture</html>");
+        let dir = Scratch::new("icon-for");
+        let icons = Icons::new(dir.join("icons")).unwrap();
+        let plain = instance_in(&dir).await;
+        let id = plain.id.to_string();
+        let launchers = picture(16, 16, ImageFormat::Png);
+        let bundled = Some(launchers.as_slice());
+
+        let pictured = with_picture(&plain, site.url("/pack.png"));
+        let own = icons.icon_for(&pictured, bundled).await.unwrap();
+        assert_eq!(
+            own,
+            dir.join("icons").join(format!("{id}.{ICON_EXTENSION}"))
+        );
+
+        let broken = with_picture(&plain, site.url("/broken.png"));
+        let fallback = icons.icon_for(&broken, bundled).await.unwrap();
+        assert_eq!(fallback, dir.join("icons").join("launcher.png"));
+        assert_eq!(icons.icon_for(&broken, None).await, None);
+
+        assert_eq!(icons.icon_for(&plain, bundled).await, Some(fallback));
+        assert_eq!(icons.icon_for(&plain, None).await, None);
     }
 
     #[tokio::test]

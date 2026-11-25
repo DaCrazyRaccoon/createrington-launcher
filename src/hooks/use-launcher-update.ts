@@ -1,29 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isFailure } from "@/lib/failure";
+import { failureText, hasKind } from "@/lib/failure";
 import { onUpdateRequired } from "@/lib/invoke";
-import { openPage } from "@/lib/links";
+import { openPage } from "@/components/open-page";
 import {
   checkForUpdate,
   installUpdate,
+  isInstalling,
   onUpdateProgress,
+  progressOf,
   updatesAtStart,
-  type UpdateDownload,
+  type AvailableUpdate,
+  type UpdateStanding,
 } from "@/lib/update";
 
-export interface AvailableUpdate {
-  version: string;
-  downloadUrl: string;
-  manual: boolean;
-  installing: boolean;
-  progress: UpdateDownload | null;
-  error: string | null;
-}
-
-export interface LauncherUpdate {
-  available: AvailableUpdate | null;
-  required: boolean;
+export interface LauncherUpdate extends UpdateStanding {
   checking: boolean;
-  holding: boolean;
   install: () => void;
   download: () => void;
   recheck: () => void;
@@ -46,19 +37,21 @@ export function useLauncherUpdate(): LauncherUpdate {
     if (starting.current) return;
     starting.current = true;
     setAvailable(
-      (now) => now && { ...now, installing: true, progress: null, error: null },
+      (now) =>
+        now && { ...now, state: { status: "installing", progress: null } },
     );
     installUpdate().catch((error: unknown) => {
-      if (isFailure(error) && error.kind === "update-running") return;
+      if (hasKind(error, "update-running")) return;
       starting.current = false;
       setStartSettled(true);
       setAvailable(
         (now) =>
           now && {
             ...now,
-            installing: false,
-            progress: null,
-            error: isFailure(error) ? error.message : UNKNOWN_FAILURE,
+            state: {
+              status: "failed",
+              error: failureText(error, UNKNOWN_FAILURE),
+            },
           },
       );
     });
@@ -76,12 +69,10 @@ export function useLauncherUpdate(): LauncherUpdate {
               version: offer.version,
               downloadUrl: offer.downloadUrl,
               manual: offer.manual,
-              installing: false,
-              progress: null,
-              error: null,
+              state: { status: "offered" },
             }
           : null;
-        setAvailable((now) => (now?.installing ? now : found));
+        setAvailable((now) => (isInstalling(now) ? now : found));
         if (offer?.required) {
           refused.current = true;
           setRequired(true);
@@ -89,7 +80,7 @@ export function useLauncherUpdate(): LauncherUpdate {
         automatic = first && offer?.automatic === true;
         if (automatic) begin();
       })
-      .catch(() => setAvailable((now) => (now?.installing ? now : null)))
+      .catch(() => setAvailable((now) => (isInstalling(now) ? now : null)))
       .finally(() => {
         inFlight.current = null;
         setChecking(false);
@@ -124,12 +115,20 @@ export function useLauncherUpdate(): LauncherUpdate {
     [check],
   );
 
-  const installing = available?.installing ?? false;
+  const installing = isInstalling(available);
   useEffect(() => {
     if (!installing) return;
     return onUpdateProgress((progress) =>
       setAvailable((now) =>
-        now?.installing ? { ...now, progress: progress ?? now.progress } : now,
+        now && isInstalling(now)
+          ? {
+              ...now,
+              state: {
+                status: "installing",
+                progress: progress ?? progressOf(now),
+              },
+            }
+          : now,
       ),
     );
   }, [installing]);
@@ -144,7 +143,7 @@ export function useLauncherUpdate(): LauncherUpdate {
         openPage(available.downloadUrl);
         return;
       }
-      if (available?.installing) return;
+      if (installing) return;
       begin();
     },
     download() {

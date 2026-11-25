@@ -1,7 +1,6 @@
-import { invoke as invokeRaw } from "@tauri-apps/api/core";
 import type { ScreenshotRow } from "./generated/ScreenshotRow";
 import { invokeFor } from "./instances";
-import { invoke } from "./invoke";
+import { invoke, invokeBytes } from "./invoke";
 
 export type { ScreenshotRow };
 
@@ -44,8 +43,8 @@ export function saveScreenshot(
 
 export async function saveVideo(name: string, video: Blob): Promise<string> {
   const bytes = new Uint8Array(await video.arrayBuffer());
-  return invokeRaw<string>("video_save", bytes, {
-    headers: { [VIDEO_NAME_HEADER]: encodeURIComponent(name) },
+  return invokeBytes<string>("video_save", bytes, {
+    [VIDEO_NAME_HEADER]: encodeURIComponent(name),
   });
 }
 

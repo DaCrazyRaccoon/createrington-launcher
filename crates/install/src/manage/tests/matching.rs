@@ -1,14 +1,26 @@
 use super::*;
 
-#[tokio::test]
-async fn files_put_there_by_hand_are_matched_by_hash_on_modrinth_first_and_curseforge_for_the_rest()
-{
+struct ByHand {
+    installer: Installer,
+    source: crate::pack::tests::FakeSource,
+    instance: PathBuf,
+    alpha: Vec<u8>,
+    beta: Vec<u8>,
+    shader: Vec<u8>,
+    modrinth: FakeContent,
+    curseforge: FakeContent,
+    by_hand: [&'static str; 4],
+    _site: Site,
+    _root: launcher_testing::Scratch,
+}
+
+async fn files_put_in_by_hand(test: &str) -> ByHand {
     let InstallerSetup {
         installer,
         site,
         root,
         ..
-    } = installer("manage-identify").await;
+    } = installer(test).await;
     let source = pack(&site);
     installer.modpack().install(&source).await.unwrap();
     let instance = root.join("instances/dev");
@@ -42,6 +54,34 @@ async fn files_put_there_by_hand_are_matched_by_hash_on_modrinth_first_and_curse
         "mods/gamma.jar",
         "shaderpacks/Dropped.zip",
     ];
+    ByHand {
+        installer,
+        source,
+        instance,
+        alpha,
+        beta,
+        shader,
+        modrinth,
+        curseforge,
+        by_hand,
+        _site: site,
+        _root: root,
+    }
+}
+
+#[tokio::test]
+async fn files_put_there_by_hand_are_asked_about_but_not_recorded_while_the_instance_is_busy() {
+    let ByHand {
+        installer,
+        source,
+        instance,
+        modrinth,
+        curseforge,
+        by_hand,
+        _site,
+        _root,
+        ..
+    } = files_put_in_by_hand("manage-identify-busy").await;
 
     let held = {
         let _running = installer.claim().unwrap();
@@ -61,6 +101,29 @@ async fn files_put_there_by_hand_are_matched_by_hash_on_modrinth_first_and_curse
     assert_eq!(modrinth.asked(), ["identify 4"]);
     assert_eq!(curseforge.asked(), ["identify 3"]);
     assert!(added_record(&instance).await.files.is_empty());
+}
+
+#[tokio::test]
+async fn files_put_there_by_hand_are_matched_by_hash_on_modrinth_first_and_curseforge_for_the_rest()
+{
+    let ByHand {
+        installer,
+        source,
+        instance,
+        alpha,
+        beta,
+        shader,
+        modrinth,
+        curseforge,
+        _site,
+        _root,
+        ..
+    } = files_put_in_by_hand("manage-identify").await;
+    installer
+        .listing()
+        .contents(&source, &modrinth, &curseforge, false)
+        .await
+        .unwrap();
 
     let listed = installer
         .listing()
@@ -151,6 +214,24 @@ async fn files_put_there_by_hand_are_matched_by_hash_on_modrinth_first_and_curse
         ],
         "the record holds the file as the site described it"
     );
+}
+
+#[tokio::test]
+async fn a_file_matched_by_hash_is_replaced_and_offered_a_newer_file_like_any_added_file() {
+    let ByHand {
+        installer,
+        source,
+        modrinth,
+        curseforge,
+        _site,
+        _root,
+        ..
+    } = files_put_in_by_hand("manage-identify-then-add").await;
+    installer
+        .listing()
+        .contents(&source, &modrinth, &curseforge, false)
+        .await
+        .unwrap();
 
     let plan = installer
         .adding()
@@ -177,6 +258,24 @@ async fn files_put_there_by_hand_are_matched_by_hash_on_modrinth_first_and_curse
         [("mods/beta.jar".to_owned(), "8001".to_owned())],
         "the recorded file is offered the newer file of its project"
     );
+}
+
+#[tokio::test]
+async fn a_hash_no_site_knew_is_asked_about_again_after_a_day_and_a_recorded_one_never() {
+    let ByHand {
+        installer,
+        source,
+        modrinth,
+        curseforge,
+        _site,
+        _root,
+        ..
+    } = files_put_in_by_hand("manage-identify-again").await;
+    installer
+        .listing()
+        .contents(&source, &modrinth, &curseforge, false)
+        .await
+        .unwrap();
 
     installer.shared.cache.backdate(UNKNOWN_FOR_SECS + 1).await;
     installer
@@ -566,8 +665,7 @@ async fn a_release_that_ships_a_project_the_player_added_takes_its_place_and_say
         .shared
         .cache
         .remember(modrinth.projects.clone())
-        .await
-        .unwrap();
+        .await;
     assert_eq!(
         names(&mods),
         [

@@ -1,22 +1,13 @@
 import { useState } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@createrington/ui";
 import { Eraser, Trash2 } from "lucide-react";
-import { sizeLabel } from "@/lib/saves";
+import { sizeLabel } from "@/lib/format";
 import {
   freeable,
   partLabel,
   removeOldLogs,
   removeUnused,
 } from "@/lib/storage";
-import { showFailure, showSaved } from "@/lib/toasts";
+import { showFailure, showSaved } from "@/components/toasts/show";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { cacheHint, WEBVIEW_LATER } from "@/lib/troubleshooting";
 import { BusyButton } from "@/pages/settings/components/BusyButton";
@@ -24,9 +15,9 @@ import { ClearCacheDialog } from "@/pages/settings/components/ClearCacheDialog";
 import { ParallelDownloadsRow } from "@/pages/settings/components/ParallelDownloadsRow";
 import { UsageBreakdown } from "@/pages/settings/components/UsageBreakdown";
 import { useCache } from "@/pages/settings/hooks/use-cache";
-import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { useStorage } from "@/pages/settings/hooks/use-storage";
-import { AlertDialogContent } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Muted } from "@/components/ui/muted";
 import {
   SettingAction,
@@ -38,7 +29,6 @@ import {
 const ROWS = SETTINGS.storage;
 
 interface StorageRowsProps {
-  form: SettingsForm;
   open: boolean;
   busy: boolean;
 }
@@ -51,7 +41,8 @@ function Aside({ bytes }: { bytes: number | null }) {
   return bytes === null ? null : <Muted>{freeable(bytes)}</Muted>;
 }
 
-export function StorageRows({ form, open, busy }: StorageRowsProps) {
+export function StorageRows({ open, busy }: StorageRowsProps) {
+  const { form } = useSettings();
   const storage = useStorage(open);
   const cache = useCache(open);
   const [confirmingUnused, setConfirmingUnused] = useState(false);
@@ -147,37 +138,32 @@ export function StorageRows({ form, open, busy }: StorageRowsProps) {
           </div>
         </SettingRow>
       </SettingsSection>
-      <SettingsSection>
-        <ParallelDownloadsRow form={form} />
-      </SettingsSection>
-      <AlertDialog open={confirmingUnused} onOpenChange={setConfirmingUnused}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Remove unused game files?</AlertDialogTitle>
-            <AlertDialogDescription>
-              No instance runs on these anymore. An instance that needs one
-              again downloads it.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {unused && (
-            <ul className="flex flex-col gap-1 text-[13px]">
-              {unused.parts.map((part) => (
-                <li key={part}>{partLabel(part)}</li>
-              ))}
-            </ul>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={removeUnusedFiles}>
-              Remove
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {!form.failed && (
+        <SettingsSection>
+          <ParallelDownloadsRow />
+        </SettingsSection>
+      )}
+      <ConfirmDialog
+        open={confirmingUnused}
+        title="Remove unused game files?"
+        description="No instance runs on these anymore. An instance that needs one again downloads it."
+        confirmLabel="Remove"
+        tone="destructive"
+        onClose={() => setConfirmingUnused(false)}
+        onConfirm={removeUnusedFiles}
+      >
+        {unused && (
+          <ul className="flex flex-col gap-1 text-[13px]">
+            {unused.parts.map((part) => (
+              <li key={part}>{partLabel(part)}</li>
+            ))}
+          </ul>
+        )}
+      </ConfirmDialog>
       <ClearCacheDialog
         open={confirmingClear}
         usage={cache.usage}
-        onOpenChange={setConfirmingClear}
+        onClose={() => setConfirmingClear(false)}
         onClear={clearCache}
       />
     </>

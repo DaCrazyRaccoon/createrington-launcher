@@ -1,8 +1,8 @@
-import { Button, Tabs, TabsList } from "@createrington/ui";
+import { Button, TabsList } from "@createrington/ui";
 import { ArrowUpDown, LayoutGrid, List, type LucideIcon } from "lucide-react";
 import type { LibrarySort } from "@/lib/library";
 import type { LibraryView } from "@/pages/library/hooks/use-library-view";
-import { SegmentTab } from "@/components/ui/tabs";
+import { SegmentTab, Tabs } from "@/components/ui/tabs";
 import { Count } from "@/components/ui/count";
 
 export type LibraryFilter = "all" | "updates";
@@ -43,11 +43,7 @@ export function LibraryToolbar({
 }: LibraryToolbarProps) {
   return (
     <div className="bg-card sticky top-0 z-30 flex items-center gap-3 px-6 pt-3.5 pb-2.5">
-      <Tabs
-        value={filter}
-        className="contents"
-        onValueChange={(next) => onFilter(next as LibraryFilter)}
-      >
+      <Tabs value={filter} className="contents" onValueChange={onFilter}>
         <TabsList aria-label="Filter" className="h-8 p-0.5">
           {FILTERS.map(({ id, label }) => (
             <SegmentTab key={id} value={id}>
@@ -66,11 +62,7 @@ export function LibraryToolbar({
         <ArrowUpDown />
         {SORT_LABELS[sort]}
       </Button>
-      <Tabs
-        value={view}
-        className="contents"
-        onValueChange={(next) => onView(next as LibraryView)}
-      >
+      <Tabs value={view} className="contents" onValueChange={onView}>
         <TabsList aria-label="View" className="h-8 p-0.5">
           {VIEWS.map(({ id, label, icon: Icon }) => (
             <SegmentTab key={id} value={id} aria-label={label} className="px-2">

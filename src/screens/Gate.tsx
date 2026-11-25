@@ -5,8 +5,9 @@ import backdrop from "@/assets/sign-in-backdrop.webp";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { channelName, type LauncherInfo } from "@/lib/launcher";
 import { openLogFolder } from "@/lib/logs";
-import { showFailure } from "@/lib/toasts";
-import { TitleBar } from "@/components/title-bar";
+import { failureOf, isInstalling, offerOf } from "@/lib/update";
+import { showFailure } from "@/components/toasts/show";
+import { TitleBar } from "@/components/title-bar/title-bar";
 
 interface GateProps {
   info: LauncherInfo | null;
@@ -16,9 +17,11 @@ interface GateProps {
 }
 
 export function Gate({ info, update, loading, children }: GateProps) {
-  const { available, required, holding } = update;
-  const idle = !available?.installing && !available?.error;
-  const offer = required || holding || (loading && idle) ? null : available;
+  const offered = offerOf(update);
+  const quiet = offered?.state.status === "offered";
+  const offer = loading && quiet ? null : offered;
+  const installing = isInstalling(offer);
+  const failure = failureOf(offer);
 
   return (
     <div className="flex h-full flex-col">
@@ -55,15 +58,15 @@ export function Gate({ info, update, loading, children }: GateProps) {
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={offer.installing}
+                  disabled={installing}
                   onClick={update.install}
                 >
-                  {offer.installing ? "Updating" : "Update"}
+                  {installing ? "Updating" : "Update"}
                 </Button>
               </div>
-              {offer.error && (
+              {failure !== null && (
                 <p role="alert" className="text-destructive text-xs">
-                  {offer.error}
+                  {failure}
                 </p>
               )}
             </div>

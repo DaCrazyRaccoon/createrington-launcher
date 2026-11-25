@@ -1,27 +1,14 @@
 import { useState } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  Switch,
-} from "@createrington/ui";
+import { Switch } from "@createrington/ui";
 import { CurseforgeKeyRow } from "@/pages/settings/components/CurseforgeKeyRow";
-import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { SETTINGS } from "@/lib/settingsSearch";
-import { AlertDialogContent } from "@/components/ui/dialog";
-import { Hint } from "@/components/ui/hint";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Blocked } from "@/components/ui/blocked";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
 const ROWS = SETTINGS.integrations;
 const PRESENCE_OFF = "Turn on Rich Presence first";
-
-interface IntegrationsRowsProps {
-  form: SettingsForm;
-}
 
 interface PresenceSwitchProps {
   presence: boolean;
@@ -37,24 +24,14 @@ function PresenceSwitch({
   onChange,
 }: PresenceSwitchProps) {
   return (
-    <Hint text={PRESENCE_OFF} side="top" when={() => !presence}>
-      <span className="inline-flex">
-        <Switch
-          checked={checked}
-          aria-label={label}
-          aria-disabled={!presence || undefined}
-          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-          onCheckedChange={(on) => {
-            if (presence) onChange(on);
-          }}
-        />
-      </span>
-    </Hint>
+    <Blocked reason={presence ? null : PRESENCE_OFF} wrapped>
+      <Switch checked={checked} aria-label={label} onCheckedChange={onChange} />
+    </Blocked>
   );
 }
 
-export function IntegrationsRows({ form }: IntegrationsRowsProps) {
-  const { draft } = form;
+export function IntegrationsRows() {
+  const { draft } = useSettings().form;
   const values = draft.values;
   const presence = values?.discordPresence ?? false;
   const [confirmingServer, setConfirmingServer] = useState(false);
@@ -93,28 +70,16 @@ export function IntegrationsRows({ form }: IntegrationsRowsProps) {
         </SettingRow>
       </SettingsSection>
       <SettingsSection>
-        <CurseforgeKeyRow form={form} />
+        <CurseforgeKeyRow />
       </SettingsSection>
-      <AlertDialog open={confirmingServer} onOpenChange={setConfirmingServer}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{ROWS.server.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The address of every server you join from the launcher goes on
-              your Discord profile, where anyone who can see your activity reads
-              it. That includes a private server or a friend's home IP.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => draft.change({ discordShowsServer: true })}
-            >
-              Confirm
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirmingServer}
+        title={`${ROWS.server.name}?`}
+        description="The address of every server you join from the launcher goes on your Discord profile, where anyone who can see your activity reads it. That includes a private server or a friend's home IP."
+        confirmLabel="Confirm"
+        onClose={() => setConfirmingServer(false)}
+        onConfirm={() => draft.change({ discordShowsServer: true })}
+      />
     </>
   );
 }

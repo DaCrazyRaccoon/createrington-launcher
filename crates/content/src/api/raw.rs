@@ -4,7 +4,8 @@ use launcher_api::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{non_empty, MINECRAFT};
+use super::MINECRAFT;
+use crate::shared::non_empty;
 
 const SITE: &str = "https://www.curseforge.com/minecraft";
 const SORT_BY_POPULARITY: u32 = 2;
@@ -191,12 +192,12 @@ fn kind_of(class_id: u64) -> Option<(ContentKind, &'static str)> {
     }
 }
 
-pub(super) fn sort_field(sort: Option<ContentSort>) -> u32 {
+pub(super) fn sort_field(sort: ContentSort) -> u32 {
     match sort {
-        None | Some(ContentSort::Relevance) => SORT_BY_POPULARITY,
-        Some(ContentSort::Downloads) => SORT_BY_TOTAL_DOWNLOADS,
-        Some(ContentSort::Newest) => SORT_BY_RELEASED_DATE,
-        Some(ContentSort::Updated) => SORT_BY_LAST_UPDATED,
+        ContentSort::Relevance => SORT_BY_POPULARITY,
+        ContentSort::Downloads => SORT_BY_TOTAL_DOWNLOADS,
+        ContentSort::Newest => SORT_BY_RELEASED_DATE,
+        ContentSort::Updated => SORT_BY_LAST_UPDATED,
     }
 }
 
@@ -311,7 +312,7 @@ pub(super) fn file_of(raw: RawFile, project: &Project) -> Option<ContentFile> {
     let game_versions = raw.game_versions.unwrap_or_default();
     let loaders = game_versions
         .iter()
-        .map(|entry| ContentLoader::named(&entry.to_ascii_lowercase()))
+        .map(|entry| ContentLoader::named(entry))
         .filter(|loader| !matches!(loader, ContentLoader::Other(_)))
         .collect();
     let game_versions = game_versions

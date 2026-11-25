@@ -13,7 +13,9 @@ bindings = ["dep:ts-rs", "launcher-install/bindings"]
 [dependencies]
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 jiff = { workspace = true, features = ["tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
+launcher-core = { path = "../core" }
 launcher-install = { path = "../install" }
+launcher-nbt = { path = "../nbt" }
 log.workspace = true
 serde.workspace = true
 serde_json.workspace = true

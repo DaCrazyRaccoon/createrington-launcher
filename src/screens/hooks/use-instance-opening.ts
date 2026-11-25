@@ -2,8 +2,8 @@ import type { InstanceState } from "@/hooks/use-instance";
 import type { Navigation } from "@/hooks/use-navigation";
 import { carryImport, type ImportStarted } from "@/lib/importing";
 import { runsAtOnce, type OpenIntent } from "@/lib/mainAction";
-import { instanceOfPack, type FeaturedPack } from "@/lib/packs";
-import { showFailure } from "@/lib/toasts";
+import { getPackInstance, type FeaturedPack } from "@/lib/packs";
+import { showFailure } from "@/components/toasts/show";
 
 interface InstanceOpeningInput {
   state: InstanceState;
@@ -53,8 +53,8 @@ export function useInstanceOpening({
   }
 
   function installPack(pack: FeaturedPack) {
-    return instanceOfPack(pack)
-      .then((created) => openInstance(created.id, "install"))
+    return getPackInstance(pack)
+      .then((instance) => openInstance(instance.id, "install"))
       .catch((error: unknown) => {
         library.refresh();
         throw error;

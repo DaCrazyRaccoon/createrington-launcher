@@ -2,26 +2,26 @@ use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex, PoisonError,
+        Arc, Mutex, PoisonError,
     },
 };
 
 use launcher_auth::Auth;
 use launcher_game::{
-    Around, BackupsMade, Game, GameError, GameExit, GameFailure, GameFailureKind, LogShare, Player,
-    Playtime, QuickPlay, WhilePlaying,
+    AfterGame, Around, Game, GameError, GameExit, GameFailure, LogShare, Player, Playtime, RunOver,
+    Settings, Target, WhilePlaying,
 };
 use launcher_install::{InstallFailure, Installers, InstanceId, Instances};
 use launcher_presence::{Activity, Presence};
 use launcher_saves::Saves;
-use launcher_servers::ServerAddress;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 use super::{presence::shown_modpack, usable_instance};
-use crate::{notify, window};
-
-const BACKING_UP_EVENT: &str = "backing-up";
+use crate::{
+    events::{self, EventName},
+    notify, window,
+};
 
 /// Told to the window once the game has ended and its worlds are about to be backed up, so it can say so until the run ends.
 #[derive(Debug, Clone, Serialize)]
@@ -45,37 +45,11 @@ pub(crate) async fn game_start(
     let auth = app.state::<Auth>();
     let installers = app.state::<Installers>();
     let saves = app.state::<Saves>();
-    let server = server
-        .map(|server| ServerAddress::parse(&server).map(|address| address.to_string()))
-        .transpose()
-        .map_err(|error| GameFailure {
-            kind: GameFailureKind::Address,
-            message: error.to_string(),
-            hook: None,
-        })?;
+    let settings = app.state::<Arc<Settings>>();
     let instance = usable_instance(&instance, &instances).await?;
-    if let Some(world) = &world {
-        saves
-            .world(&instance, world)
-            .await
-            .map_err(|error| GameFailure {
-                kind: GameFailureKind::World,
-                message: error.to_string(),
-                hook: None,
-            })?;
-    }
-    let quick_play = match (&server, &world) {
-        (Some(_), Some(_)) => {
-            return Err(GameFailure {
-                kind: GameFailureKind::World,
-                message: "The game starts on a server or in a world, not both.".to_owned(),
-                hook: None,
-            })
-        }
-        (Some(server), None) => Some(QuickPlay::Server(server)),
-        (None, Some(world)) => Some(QuickPlay::World(world)),
-        (None, None) => None,
-    };
+    let target = Target::checked(&instance, server, world, &saves)
+        .await
+        .map_err(GameError::from)?;
     let allowed = || {
         installers.game_allowed(&instance)?;
         match saves.is_changing(&instance.id) {
@@ -89,55 +63,31 @@ pub(crate) async fn game_start(
     let profile = installer.profile().await.map_err(GameError::from)?;
     let presence = app.state::<Presence>();
     let after_exit = |before, ended_badly: bool| {
-        let (game, saves, instance, app) = (&game, &saves, &instance, &app);
+        let (settings, saves, instance, app) = (&settings, &saves, &instance, app.clone());
         async move {
-            let wanted = game.auto_backups(instance).await;
-            if !wanted.on {
-                return None;
-            }
-            let told = app.clone();
             let id = instance.id.clone();
-            let starting = move |worlds: usize| {
+            let starting = move |worlds| {
                 let event = BackingUp {
                     instance: id,
-                    worlds: u32::try_from(worlds).unwrap_or(u32::MAX),
+                    worlds,
                 };
-                if let Err(error) = told.emit(BACKING_UP_EVENT, event) {
-                    log::warn!("the window could not be told about the backup: {error}");
-                }
+                events::tell(&app, EventName::BackingUp, event);
             };
-            let kept = (!ended_badly).then_some(wanted.kept);
-            let made = saves.back_up_played(instance, before, kept, starting).await;
-            match made {
-                Ok(made) if made.backups.is_empty() && made.problem.is_none() => None,
-                Ok(made) => Some(BackupsMade {
-                    worlds: u32::try_from(made.backups.len()).unwrap_or(u32::MAX),
-                    failed: u32::try_from(made.failed.len()).unwrap_or(u32::MAX),
-                    problem: made.problem.map(|error| error.to_string()),
-                }),
-                Err(error) => Some(BackupsMade {
-                    worlds: 0,
-                    failed: 0,
-                    problem: Some(error.to_string()),
-                }),
-            }
+            let wanted = settings.auto_backups(instance).await;
+            wanted
+                .take(saves, instance, before, ended_badly, starting)
+                .await
         }
     };
-    let during = game.during_game().await;
+    let during = settings.during_game().await;
     let put_away = AtomicBool::new(false);
     let shown = Mutex::new(None);
+    let joined = target.as_ref().and_then(Target::server);
     let on_window = || {
-        match during.while_playing {
-            WhilePlaying::Open => {}
-            WhilePlaying::Minimised => window::minimize_main(&app),
-            WhilePlaying::Closed => window::hide_main(&app),
-        }
-        put_away.store(
-            during.while_playing != WhilePlaying::Open,
-            Ordering::Relaxed,
-        );
+        let away = window::put_away(&app, during.while_playing);
+        put_away.store(away, Ordering::Relaxed);
         let modpack = shown_modpack(&instance);
-        let playing = presence.play(Activity::playing(&modpack, server.as_deref()));
+        let playing = presence.play(Activity::playing(&modpack, joined));
         *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(playing);
     };
     let around = Around {
@@ -146,25 +96,29 @@ pub(crate) async fn game_start(
     };
     let exit = game
         .play_when(
-            &instance, &profile, player, quick_play, allowed, on_window, around,
+            &instance,
+            &profile,
+            player,
+            target.as_ref(),
+            allowed,
+            on_window,
+            around,
         )
         .await;
     drop(shown);
-    let ended_well = matches!(&exit, Ok(exit) if !exit.crashed);
-    let back = game.during_game().await.back_after_game;
-    let stays_away = ended_well && (quiet.unwrap_or(false) || !back);
     let was_in_front = notify::is_in_front(&app);
-    if put_away.load(Ordering::Relaxed) {
-        match during.while_playing {
-            WhilePlaying::Closed if ended_well && window::is_main_hidden(&app) => {
-                log::info!("the launcher closes with the game");
-                app.exit(0);
-            }
-            WhilePlaying::Minimised if stays_away => {}
-            _ => window::show_main(&app),
-        }
-    }
-    if matches!(&exit, Ok(exit) if exit.crashed) {
+    let over = RunOver {
+        put_away: match put_away.load(Ordering::Relaxed) {
+            true => during.while_playing,
+            false => WhilePlaying::Open,
+        },
+        ended_well: matches!(&exit, Ok(exit) if !exit.has_crashed()),
+        quiet: quiet.unwrap_or(false),
+        back_after_game: settings.during_game().await.back_after_game,
+        still_hidden: window::is_main_hidden(&app),
+    };
+    window::settle_after_game(&app, AfterGame::of(over));
+    if matches!(&exit, Ok(exit) if exit.has_crashed()) {
         notify::crashed(&app, &instance.name, was_in_front).await;
     }
     Ok(exit?)
@@ -188,11 +142,11 @@ pub(crate) fn game_stop(instance: InstanceId, game: State<'_, Game>) -> bool {
 #[tauri::command]
 pub(crate) async fn game_last_played(
     instances: State<'_, Instances>,
-    game: State<'_, Game>,
+    settings: State<'_, Arc<Settings>>,
 ) -> Result<HashMap<InstanceId, u64>, InstallFailure> {
     let mut played = HashMap::new();
     for instance in instances.list().await? {
-        if let Some(at) = game.last_played(&instance).await {
+        if let Some(at) = settings.last_played(&instance).await {
             played.insert(instance.id, at);
         }
     }
@@ -203,10 +157,10 @@ pub(crate) async fn game_last_played(
 pub(crate) async fn game_playtime(
     instance: InstanceId,
     instances: State<'_, Instances>,
-    game: State<'_, Game>,
+    settings: State<'_, Arc<Settings>>,
 ) -> Result<Playtime, InstallFailure> {
     let instance = instances.find(&instance).await?;
-    Ok(game.playtime(&instance).await)
+    Ok(settings.playtime(&instance).await)
 }
 
 #[tauri::command]

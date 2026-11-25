@@ -5,23 +5,28 @@ mod curseforge;
 mod error;
 mod key;
 mod modrinth;
+mod offered;
+mod requests;
 mod searches;
+mod shared;
 mod site;
 mod source;
 #[cfg(test)]
 mod testing;
 
-pub use api::{CurseforgeApi, CURSEFORGE_API};
+pub use api::CurseforgeApi;
 pub use categories::Categories;
 pub use changelogs::Changelogs;
-pub use curseforge::{latest_fitting, Curseforge};
+pub use curseforge::Curseforge;
 pub use error::ContentError;
 pub use key::{
     CurseforgeAccess, CurseforgeKey, KeyError, KeyFailure, KeyFailureKind, KeyStatus, KeyStore,
     KeyStoreError,
 };
-pub use modrinth::{Modrinth, MODRINTH_API};
+pub use modrinth::Modrinth;
+pub use offered::FiltersOffered;
 pub use searches::{Remembering, Searches};
+pub use shared::curseforge::latest_fitting;
 pub use site::Site;
 pub use source::{
     ContentSource, HashedFile, IdentifiedFile, InstalledContent, ModrinthPack, NewestFile, PackFit,

@@ -19,7 +19,7 @@ pub struct MemorySettings {
 
 impl MemorySettings {
     /// What the game of this instance starts with: its own setting, else the launcher's.
-    pub fn in_effect_mb(&self) -> u64 {
+    pub(crate) fn in_effect_mb(&self) -> u64 {
         self.custom_mb.unwrap_or(self.launcher_mb)
     }
 }
@@ -46,7 +46,7 @@ pub(crate) fn settings(
 }
 
 #[cfg(windows)]
-pub(crate) fn total_memory_mb() -> Option<u64> {
+pub(crate) async fn total_memory_mb() -> Option<u64> {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
     // SAFETY: MEMORYSTATUSEX is plain data, all zeroes is a valid value for it.
@@ -58,8 +58,8 @@ pub(crate) fn total_memory_mb() -> Option<u64> {
 }
 
 #[cfg(not(windows))]
-pub(crate) fn total_memory_mb() -> Option<u64> {
-    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+pub(crate) async fn total_memory_mb() -> Option<u64> {
+    let info = tokio::fs::read_to_string("/proc/meminfo").await.ok()?;
     let line = info.lines().find(|line| line.starts_with("MemTotal:"))?;
     let kilobytes: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
     Some(kilobytes / 1024)
@@ -123,9 +123,9 @@ mod tests {
         );
     }
 
-    #[test]
-    fn this_machine_reports_its_memory() {
-        assert!(total_memory_mb().is_some_and(|total| total > 256));
+    #[tokio::test]
+    async fn this_machine_reports_its_memory() {
+        assert!(total_memory_mb().await.is_some_and(|total| total > 256));
     }
 
     #[test]

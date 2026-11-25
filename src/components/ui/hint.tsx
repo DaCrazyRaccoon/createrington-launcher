@@ -1,5 +1,6 @@
 import { useState, type FocusEvent, type ReactElement } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@createrington/ui";
+import { isFocusByKeyboard } from "@/lib/keyboardFocus";
 
 interface HintProps {
   text: string;
@@ -11,23 +12,8 @@ interface HintProps {
 
 const WINDOW_EDGE_GAP_PX = 6;
 
-let focusMovesByKeyboard = false;
-
-function trackTab(event: KeyboardEvent) {
-  if (event.key !== "Tab") return;
-  if (event.altKey || event.ctrlKey || event.metaKey) return;
-  focusMovesByKeyboard = true;
-}
-
-document.addEventListener("keydown", trackTab, true);
-document.addEventListener(
-  "pointerdown",
-  () => (focusMovesByKeyboard = false),
-  true,
-);
-
 function skipFocusWithoutKeyboard(event: FocusEvent<HTMLElement>) {
-  if (!focusMovesByKeyboard) event.preventDefault();
+  if (!isFocusByKeyboard()) event.preventDefault();
 }
 
 export function Hint({ text, keys, side, when, children }: HintProps) {

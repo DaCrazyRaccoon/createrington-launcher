@@ -9,7 +9,7 @@ import type { CurseforgeAccess } from "@/lib/curseforge";
 import type { Instance } from "@/lib/instances";
 import { canAskSite } from "@/lib/mainAction";
 import type { Modpack } from "@/lib/modpack";
-import { showBackedUp, showFinished } from "@/lib/toasts";
+import { showBackedUp, showFinished } from "@/components/toasts/show";
 
 interface InstanceActionInput {
   instance: Instance;
@@ -38,26 +38,26 @@ export function useInstanceAction({
   useEffect(() => {
     open.current = instance.id;
   });
-  const action = useMainAction(
-    instance.id,
-    instance.origin.source === "createrington",
-    profile.membership,
-    canAskSite(instance.origin, profile, curseforge),
-    session.refuse,
-    (removed) => {
+  const action = useMainAction({
+    instance: instance.id,
+    ours: instance.origin.source === "createrington",
+    membership: profile.membership,
+    askApp: canAskSite(instance.origin, profile, curseforge),
+    onRefused: session.refuse,
+    onGone: (removed) => {
       if (removed === instance.id) navigation.go("library");
       return onInstanceRemoved();
     },
-    (finished) => {
+    onFinished: (finished) => {
       const finishedFor = instance.id;
       showFinished(finished, modpack.name, () => {
         const now = latest.current;
         if (now && open.current === finishedFor && !now.busy) now.run();
       });
     },
-    (made) => showBackedUp(made, modpack.name),
-    onInstanceDescribed,
-  );
+    onBackedUp: (made) => showBackedUp(made, modpack.name),
+    onDescribed: onInstanceDescribed,
+  });
   const progress = action.working ? action.progress : null;
   useProgressAnnouncement(
     progress ? actionStage(action.label, progress) : null,

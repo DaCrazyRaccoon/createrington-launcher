@@ -84,11 +84,14 @@ async fn a_refused_key_is_told_apart_from_other_refusals() {
 fn a_key_with_characters_a_header_cannot_carry_is_refused_before_any_request() {
     for key in ["", "abc def", "key\n", "clé", "\u{7f}"] {
         assert!(
-            matches!(CurseforgeApi::new(key), Err(KeyError::Malformed)),
+            matches!(
+                CurseforgeApi::at(CURSEFORGE_API, key),
+                Err(KeyError::Malformed)
+            ),
             "{key:?}"
         );
     }
-    assert!(CurseforgeApi::new(KEY).is_ok());
+    assert!(CurseforgeApi::at(CURSEFORGE_API, KEY).is_ok());
 }
 
 #[tokio::test]
@@ -876,7 +879,7 @@ fn a_game_version_starts_with_two_numbers() {
 #[ignore]
 async fn the_real_curseforge_answers_create_in_the_shape() {
     let key = std::env::var("CURSEFORGE_API_KEY").expect("CURSEFORGE_API_KEY");
-    let api = CurseforgeApi::new(&key).unwrap();
+    let api = CurseforgeApi::at(CURSEFORGE_API, &key).unwrap();
     api.check().await.unwrap();
 
     let query = ContentQuery {

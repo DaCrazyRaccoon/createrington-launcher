@@ -80,6 +80,25 @@ describe("useContents", () => {
     expect(backend.argsOf("instance_contents")).toHaveLength(2);
   });
 
+  test("says that the list failed and with what, and asks again on retry", async () => {
+    const offline = { kind: "network", message: "Offline." };
+    const { result, backend } = renderHookWith(
+      () => useContents("first", true, IDLE),
+      { instance_contents: fails(offline) },
+    );
+
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    expect(result.current.error).toEqual(offline);
+    expect(result.current.loading).toBe(false);
+
+    backend.answer("instance_contents", { items: CACHED, stale: false });
+    act(() => result.current.retry());
+
+    await waitFor(() => expect(result.current.items).toEqual(CACHED));
+    expect(result.current.failed).toBe(false);
+    expect(result.current.error).toBeNull();
+  });
+
   test("drops a refresh that answers after another instance was opened", async () => {
     const refreshed = deferred<ContentRows>();
     const other = [rowNamed("lithium")];

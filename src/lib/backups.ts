@@ -1,4 +1,5 @@
 import { onEvent } from "./events";
+import { counted } from "./format";
 import type { AutoBackupSettings } from "./generated/AutoBackupSettings";
 import type { BackingUp } from "./generated/BackingUp";
 import type { BackupsMade } from "./generated/BackupsMade";
@@ -6,20 +7,12 @@ import type { LauncherValues } from "./generated/LauncherValues";
 
 export type { AutoBackupSettings, BackupsMade };
 
-const BACKING_UP_EVENT = "backing-up";
-
-export const BACKUPS_NAME = "Back up worlds when the game closes";
-export const BACKUPS_HINT =
-  "Zips every world you played into the instance's backups folder";
-export const KEPT_NAME = "Keep the last";
-export const KEPT_HINT = "Older automatic backups of a world are deleted";
-
 export function keptLabel(count: number): string {
-  return count === 1 ? "1 backup" : `${count} backups`;
+  return counted(count, "backup");
 }
 
 export function worldsLabel(count: number): string {
-  return count === 1 ? "1 world" : `${count} worlds`;
+  return counted(count, "world");
 }
 
 export function backedUpText(made: BackupsMade, modpack: string): string {
@@ -55,7 +48,7 @@ export function onBackingUp(
   instance: string,
   listener: (worlds: number) => void,
 ): () => void {
-  return onEvent<BackingUp>(BACKING_UP_EVENT, (told) => {
+  return onEvent<BackingUp>("backing-up", (told) => {
     if (told.instance === instance) listener(told.worlds);
   });
 }

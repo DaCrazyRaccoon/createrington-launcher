@@ -1,5 +1,6 @@
-use std::{error::Error, io, path::PathBuf};
+use std::{io, path::PathBuf};
 
+use launcher_core::causes::with_causes;
 use launcher_install::{InstallError, InstallFailure};
 use launcher_saves::{SavesError, SavesFailure};
 use launcher_schematics::{SchematicsError, SchematicsFailure};
@@ -112,18 +113,15 @@ impl ShellError {
     }
 
     fn log(&self) {
-        let cause = self
-            .source()
-            .map(|cause| format!(" {cause}"))
-            .unwrap_or_default();
+        let line = with_causes(self);
         match self {
             Self::UpdateSignature(_)
             | Self::UpdateNetwork(_)
             | Self::UpdateDisk(_)
             | Self::UpdateInstaller(_)
-            | Self::Update(_) => log::error!("{self}{cause}"),
-            Self::Folder { path, .. } => log::warn!("{self} ({}){cause}", path.display()),
-            _ => log::warn!("{self}{cause}"),
+            | Self::Update(_) => log::error!("{line}"),
+            Self::Folder { path, .. } => log::warn!("{line} ({})", path.display()),
+            _ => log::warn!("{line}"),
         }
     }
 }
@@ -167,7 +165,6 @@ impl From<ShellError> for ShellFailure {
 }
 
 #[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(untagged)]
 pub(crate) enum OpenFailure {
     Install(InstallFailure),

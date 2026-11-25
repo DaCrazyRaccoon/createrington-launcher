@@ -4,11 +4,12 @@ import type { MainAction } from "@/hooks/use-main-action";
 import { useToday } from "@/hooks/use-today";
 import { statusTone } from "@/lib/library";
 import type { Modpack } from "@/lib/modpack";
-import { gameDetails, playedLabel } from "@/lib/overview";
-import { whenLabel } from "@/lib/when";
+import { gameDetails } from "@/lib/loaders";
+import { playedLabel } from "@/lib/overview";
+import { whenLabel } from "@/lib/format";
 import { InstanceIcon } from "@/components/instance-icon";
 import { StatusDot } from "@/components/status-dot";
-import { ActionBar } from "@/pages/modpack/components/ActionBar";
+import { ActionBar } from "@/pages/modpack/overview/components/ActionBar";
 import { usePlaytime } from "@/pages/modpack/overview/hooks/use-playtime";
 
 interface OverviewPageProps {

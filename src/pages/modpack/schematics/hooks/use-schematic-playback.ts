@@ -5,6 +5,7 @@ import {
   useState,
   type RefObject,
 } from "react";
+import { listenerSet } from "@/lib/listeners";
 import { playbackLabel, type AnimationKind } from "@/lib/schematic/animation";
 import type { Scene } from "@/lib/schematic/scene";
 
@@ -42,28 +43,25 @@ export function useSchematicPlayback({
   const [loop, setLoop] = useState(false);
   const [cinematic, setCinematic] = useState(true);
   const live = useRef<Live>({ kind, progress: 1, speed, loop });
-  const listeners = useRef(new Set<() => void>());
+  const [listeners] = useState(() => listenerSet());
 
-  const subscribe = useCallback((listener: () => void) => {
-    const all = listeners.current;
-    all.add(listener);
-    return () => {
-      all.delete(listener);
-    };
-  }, []);
+  const onProgress = useCallback(
+    (listener: () => void) => listeners.add(listener),
+    [listeners],
+  );
 
-  const getProgress = useCallback(() => live.current.progress, []);
+  const progressNow = useCallback(() => live.current.progress, []);
 
   const show = useCallback(
     (shown: AnimationKind, at: number) => {
       live.current.progress = at;
-      for (const listener of listeners.current) listener();
+      listeners.tell();
       const made = scene.current;
       if (!made) return;
       void made.animate(shown, at).then(redraw);
       redraw();
     },
-    [scene, redraw],
+    [scene, redraw, listeners],
   );
 
   useEffect(() => {
@@ -176,8 +174,8 @@ export function useSchematicPlayback({
     speed,
     loop,
     cinematic,
-    subscribe,
-    getProgress,
+    onProgress,
+    progressNow,
     labelAt,
     resume,
     toggle,

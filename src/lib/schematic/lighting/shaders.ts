@@ -1,3 +1,5 @@
+import { BUILT } from "../animation";
+
 const SKY = 0.68;
 const GROUND = 0.36;
 const SUNLIGHT = 0.42;
@@ -5,6 +7,7 @@ const DIMMED = 0.22;
 const DROP_BLOCKS = 1.5;
 const EXPLODE_SPREAD = 0.35;
 const GHOST_ALPHA = 0.16;
+const NEARLY_BUILT = BUILT - 0.5;
 
 const HIGHLIGHT_DECL = `
   uniform highp float highlighted;
@@ -28,6 +31,11 @@ const GHOST_FRAGMENT = `
     float alpha = ghost > 1.5 ? texColor.a * ${GHOST_ALPHA.toFixed(3)} : texColor.a;
 `;
 
+const TEXTURE_SAMPLE = `    vec4 texColor = texture2D(sampler, clamp(vTexCoord,
+      vTexLimit.xy + vec2(0.5, 0.5) * pixelSize,
+      vTexLimit.zw - vec2(0.5, 0.5) * pixelSize
+    ));`;
+
 const ANIMATION_DECL = `
   uniform highp float build;
   uniform highp float span;
@@ -37,7 +45,7 @@ const ANIMATION_DECL = `
   uniform highp mat4 mModel;
 
   vec4 animated(vec4 point) {
-    if (build > 1.5 && explode < 0.001) return mModel * point;
+    if (build > ${NEARLY_BUILT.toFixed(1)} && explode < 0.001) return mModel * point;
     float row = floor((blockPos.y + 0.5) / extent.z);
     float column = floor((row + 0.5) / extent.y);
     vec3 mid = vec3(column, row - column * extent.y, blockPos.y - row * extent.z) + 0.5;
@@ -134,10 +142,7 @@ ${GHOST_DECL}
   }
 
   void main(void) {
-    vec4 texColor = texture2D(sampler, clamp(vTexCoord,
-      vTexLimit.xy + vec2(0.5, 0.5) * pixelSize,
-      vTexLimit.zw - vec2(0.5, 0.5) * pixelSize
-    ));
+${TEXTURE_SAMPLE}
     if (texColor.a < 0.01) discard;
     vec3 normal = normalize(vNormal);
     float facing = dot(normal, sunDir);
@@ -195,10 +200,7 @@ export const FLAT_FRAGMENT = `
 ${GHOST_DECL}
 
   void main(void) {
-    vec4 texColor = texture2D(sampler, clamp(vTexCoord,
-      vTexLimit.xy + vec2(0.5, 0.5) * pixelSize,
-      vTexLimit.zw - vec2(0.5, 0.5) * pixelSize
-    ));
+${TEXTURE_SAMPLE}
     if (texColor.a < 0.01) discard;
 ${GHOST_FRAGMENT}
     gl_FragColor = vec4(texColor.xyz * vTintColor * vLighting, alpha);
@@ -239,10 +241,7 @@ export const DEPTH_FRAGMENT = `
   }
 
   void main(void) {
-    vec4 texColor = texture2D(sampler, clamp(vTexCoord,
-      vTexLimit.xy + vec2(0.5, 0.5) * pixelSize,
-      vTexLimit.zw - vec2(0.5, 0.5) * pixelSize
-    ));
+${TEXTURE_SAMPLE}
     if (texColor.a < 0.5) discard;
     gl_FragColor = pack(gl_FragCoord.z);
   }

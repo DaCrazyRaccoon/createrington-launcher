@@ -1,4 +1,6 @@
-use launcher_game::{Game, Notice};
+use std::sync::Arc;
+
+use launcher_game::{Notice, Settings};
 use launcher_install::{InstallError, InstallFailureKind, InstallOutcome};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_notification::NotificationExt;
@@ -37,7 +39,7 @@ pub(crate) async fn show(app: &AppHandle, notice: Notice, body: &str) {
 async fn send(app: &AppHandle, notice: Notice, body: &str, in_front: bool) {
     if in_front
         || !app
-            .state::<Game>()
+            .state::<Arc<Settings>>()
             .notifications()
             .await
             .shows_on_desktop(notice)

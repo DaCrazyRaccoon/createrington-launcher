@@ -18,9 +18,7 @@ export function HooksRows({ settings, form, disabled }: HooksRowsProps) {
           hint={hint}
           example={example}
           launcherValue={settings[HOOK_KEYS[hook].launcher]}
-          row={HOOK_KEYS[hook].text}
-          text={HOOK_KEYS[hook].text}
-          own={HOOK_KEYS[hook].own}
+          field={HOOK_KEYS[hook].field}
           form={form}
           disabled={disabled}
         />

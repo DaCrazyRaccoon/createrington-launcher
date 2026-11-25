@@ -1,8 +1,9 @@
-import { Button, cn, Skeleton } from "@createrington/ui";
-import { ChevronRight, FileUp, LoaderCircle, X } from "lucide-react";
+import { Button, cn, Skeleton, Spinner } from "@createrington/ui";
+import { ChevronRight, FileUp, X } from "lucide-react";
 import { siteLabel } from "@/lib/contents";
+import { counted } from "@/lib/format";
 import {
-  gameLine,
+  gameOfFound,
   OTHER_LAUNCHERS,
   packLine,
   lastPlayedLabel,
@@ -10,12 +11,13 @@ import {
   type FoundInstance,
   type OtherLauncher,
 } from "@/lib/importing";
-import { packGameLine } from "@/lib/modpacks";
+import { gameLine } from "@/lib/loaders";
 import { useToday } from "@/hooks/use-today";
 import { ContentIcon, PackageTile } from "@/components/content-tiles";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
+import { IconButton } from "@/components/ui/icon-button";
 import { Caption } from "@/components/ui/caption";
-import { DialogBottom as Footer, DialogNotice } from "@/components/ui/dialog";
+import { DialogBottom, DialogNotice } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SummaryCard } from "@/components/ui/info-card";
 import { ListRow, ListRowButton } from "@/components/ui/list-row";
@@ -133,7 +135,7 @@ function FoundRow({
             {found.name}
           </span>
           <span className="text-muted-foreground truncate text-xs leading-4">
-            {packLine(found)} · {gameLine(found)}
+            {packLine(found)} · {gameLine(gameOfFound(found))}
           </span>
         </span>
       </span>
@@ -208,21 +210,18 @@ function FilePane({ file }: { file: PackFile }) {
           line={
             <span className="truncate">
               {siteLabel(preview.site)} · {preview.version} ·{" "}
-              {packGameLine(preview.game)} · {preview.files}{" "}
-              {preview.files === 1 ? "file" : "files"}
+              {gameLine(preview.game)} · {counted(preview.files, "file")}
             </span>
           }
           action={
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Choose another file"
-              className="text-muted-foreground"
+            <IconButton
+              label="Choose another file"
+              className="size-8"
               disabled={file.adding}
               onClick={file.clear}
             >
               <X />
-            </Button>
+            </IconButton>
           }
         />
         <p className="text-muted-foreground truncate text-[13px]">
@@ -239,7 +238,7 @@ function FilePane({ file }: { file: PackFile }) {
       )}
     >
       {file.reading ? (
-        <LoaderCircle className="size-9 animate-spin" />
+        <Spinner className="size-9" />
       ) : (
         <FileUp className="size-9" />
       )}
@@ -267,8 +266,7 @@ function footerLine(importing: Importing, source: ImportSource | null): string {
   const scan = importing.scans[source];
   if (!scan || scan === "failed" || !scan.installed) return "";
   const label = OTHER_LAUNCHERS.find(({ id }) => id === source)?.label;
-  const count = scan.found.length;
-  return `${count} ${count === 1 ? "instance" : "instances"} in the ${label}`;
+  return `${counted(scan.found.length, "instance")} in the ${label}`;
 }
 
 export function ImportTab({
@@ -326,7 +324,7 @@ export function ImportTab({
           </DialogNotice>
         )
       )}
-      <Footer>
+      <DialogBottom>
         <p className="text-muted-foreground mr-auto text-xs">
           {footerLine(importing, source)}
         </p>
@@ -340,10 +338,10 @@ export function ImportTab({
             disabled={!file.preview || file.adding || unavailable}
             onClick={file.add}
           >
-            {file.adding ? <LoaderCircle className="animate-spin" /> : "Add"}
+            {file.adding ? <Spinner /> : "Add"}
           </Button>
         )}
-      </Footer>
+      </DialogBottom>
     </>
   );
 }

@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use launcher_api::{ContentDependency, PackFolder, Project, ProjectSource};
+use launcher_api::{ContentDependency, PackFolder, Project};
 use launcher_content::ContentSource;
 use serde::Serialize;
 use tokio::fs;
@@ -17,14 +17,15 @@ use crate::{
         self, AddedFile, AddedSource, ContentEntry, ContentOrigin, EntryKind, Identified,
         CONTENT_STAGING_DIR,
     },
-    download::move_into_place,
-    error::InstallError,
+    error::{blocking, InstallError},
     hash::{self, Sha1},
     identify,
     inspect::{self, FileInfo},
     installer::{seconds_now, Installer},
-    manage::{entry_at, is_gone},
-    pack::{content_path, key, toggled},
+    manage::entry_at,
+    pack::{key, toggled},
+    placing::{clear_content_staging, free_path, swap_in},
+    project_key::ProjectKey,
 };
 
 const MODPACK_MANIFESTS: [&str; 2] = ["manifest.json", "modrinth.index.json"];
@@ -51,7 +52,7 @@ pub struct ImportFile {
 
 /// What adding one picked file does.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(
     tag = "verdict",
     rename_all = "kebab-case",
@@ -140,7 +141,7 @@ impl<'a> ContentImport<'a> {
         let entries = manager.entries(record.as_ref(), &added).await?;
         let instance = installer.instance.folder();
         let staging = instance.join(CONTENT_STAGING_DIR);
-        clear_staging(&staging).await?;
+        clear_content_staging(&staging).await?;
 
         let now = seconds_now();
         let mut done = ContentInstalled::default();
@@ -189,16 +190,7 @@ impl<'a> ContentImport<'a> {
     ) -> Result<String, InstallError> {
         let instance = self.installer.instance.folder();
         let file_name = &planned.shown.file_name;
-        let enabled = replaced.is_none_or(|entry| entry.enabled);
-        let path = content_path(folder, file_name, enabled)?;
-        let same_place = replaced.is_some_and(|entry| key(&entry.path) == key(&path));
-        let taken = fs::try_exists(instance.join(&path)).await.unwrap_or(false)
-            || fs::try_exists(instance.join(toggled(&path)))
-                .await
-                .unwrap_or(false);
-        if taken && !same_place {
-            return Err(InstallError::ContentConflict);
-        }
+        let path = free_path(instance, folder, file_name, replaced).await?;
         fs::create_dir_all(staging)
             .await
             .map_err(InstallError::Disk)?;
@@ -206,29 +198,7 @@ impl<'a> ContentImport<'a> {
         fs::copy(&planned.source, &copy)
             .await
             .map_err(InstallError::Disk)?;
-        fs::create_dir_all(instance.join(folder.name()))
-            .await
-            .map_err(InstallError::Disk)?;
-        let target = instance.join(&path);
-        move_into_place(&copy, &target)
-            .await
-            .map_err(InstallError::Disk)?;
-        if let Some(entry) = replaced.filter(|_| !same_place) {
-            match fs::remove_file(instance.join(&entry.path)).await {
-                Ok(()) => {}
-                Err(error) if is_gone(&error) => {}
-                Err(error) => {
-                    log::warn!(
-                        "{} could not be removed, taking {path} back out: {error}",
-                        entry.path
-                    );
-                    if let Err(undo) = fs::remove_file(&target).await {
-                        log::warn!("{path} stays: {undo}");
-                    }
-                    return Err(InstallError::Disk(error));
-                }
-            }
-        }
+        swap_in(instance, &copy, folder, &path, replaced).await?;
         if let Some(entry) = replaced {
             added.forget_at(&entry.path);
         }
@@ -236,21 +206,12 @@ impl<'a> ContentImport<'a> {
         else {
             return Ok(path);
         };
-        let source = match identified.source {
-            ProjectSource::Curseforge => {
-                match (identified.project_id.parse(), identified.file_id.parse()) {
-                    (Ok(project_id), Ok(file_id)) => AddedSource::Curseforge {
-                        project_id,
-                        file_id,
-                    },
-                    _ => return Ok(path),
-                }
-            }
-            ProjectSource::Modrinth => AddedSource::Modrinth {
-                project_id: identified.project_id.clone(),
-                version_id: identified.file_id.clone(),
-            },
-            ProjectSource::Other(_) => return Ok(path),
+        let Some(source) = AddedSource::of(
+            &identified.source,
+            &identified.project_id,
+            &identified.file_id,
+        ) else {
+            return Ok(path);
         };
         added.files.push(AddedFile {
             source,
@@ -286,10 +247,34 @@ impl<'a> ContentImport<'a> {
             .map(|entry| (entry.path.clone(), entry.size))
             .collect();
         let (reads, installed_sha1s) =
-            tokio::task::spawn_blocking(move || read_all(&instance, unique, &installed))
-                .await
-                .map_err(|error| InstallError::Disk(io::Error::other(error)))?;
+            blocking(move || Ok(read_all(&instance, unique, &installed))).await?;
 
+        let matches = self.match_reads(&reads, modrinth, curseforge).await;
+        let cache = &installer.shared.cache;
+        let inspected =
+            identify::inspect_entries(installer.instance.folder(), entries.clone(), cache).await;
+        let by_mod_id = paths_by_mod_id(&inspected);
+
+        let mut taken = Taken::default();
+        let mut planned = Vec::with_capacity(reads.len());
+        for read in reads {
+            let held = Held {
+                entries: &entries,
+                sha1s: &installed_sha1s,
+                by_mod_id: &by_mod_id,
+            };
+            planned.push(plan_read(read, &matches, &held, &mut taken));
+        }
+        Ok(planned)
+    }
+
+    async fn match_reads(
+        self,
+        reads: &[Read],
+        modrinth: &impl ContentSource,
+        curseforge: &impl ContentSource,
+    ) -> Matches {
+        let installer = self.installer;
         let mut sha1s: Vec<String> = Vec::new();
         let mut fingerprints: HashMap<String, u32> = HashMap::new();
         for looked in reads.iter().filter_map(|read| read.looked.as_ref().ok()) {
@@ -299,151 +284,147 @@ impl<'a> ContentImport<'a> {
             }
             fingerprints.insert(sha1, looked.fingerprint);
         }
-        let cache = &installer.shared.cache;
-        let matches = identify::match_hashes(
-            &sha1s,
-            &fingerprints,
-            cache,
-            modrinth,
-            curseforge,
-            installer.may_ask_modrinth(),
-            installer.may_ask_fingerprints(),
-        )
-        .await;
+        let sites = installer.sites(modrinth, curseforge);
+        let matches = identify::match_hashes(&sha1s, &fingerprints, &sites).await;
         if matches.modrinth_failed {
             installer.modrinth_failed();
         }
         if matches.app_failed {
             installer.fingerprints_failed();
         }
-        let mut projects: HashMap<(ProjectSource, String), Project> = matches
+        let mut projects: HashMap<ProjectKey, Project> = matches
             .projects
             .into_iter()
-            .map(|project| ((project.source.clone(), project.id.clone()), project))
+            .map(|project| (ProjectKey::of(&project), project))
             .collect();
-        let missing: Vec<(ProjectSource, String)> = matches
+        let missing: Vec<ProjectKey> = matches
             .found
             .values()
-            .map(|(identified, _)| (identified.source.clone(), identified.project_id.clone()))
+            .map(|(identified, _)| identified.project_key())
             .filter(|key| !projects.contains_key(key))
             .collect();
         if !missing.is_empty() {
-            match cache.lookup(missing).await {
-                Ok(cached) => {
-                    for cached in cached {
-                        let key = (cached.project.source.clone(), cached.project.id.clone());
-                        projects.insert(key, cached.project);
-                    }
-                }
-                Err(error) => log::warn!("the project cache did not answer: {error}"),
+            for cached in sites.cache.lookup(missing).await {
+                projects.insert(ProjectKey::of(&cached.project), cached.project);
             }
         }
-        let inspected =
-            identify::inspect_entries(installer.instance.folder(), entries.clone(), cache).await;
-        let mut by_mod_id: HashMap<String, String> = HashMap::new();
-        for (entry, info) in &inspected {
-            let Some(mod_id) = info
-                .mod_id
-                .clone()
-                .filter(|_| entry.folder == PackFolder::Mods)
-            else {
-                continue;
-            };
-            let of_pack = matches!(entry.origin, ContentOrigin::Pack { .. });
-            by_mod_id
-                .entry(mod_id)
-                .and_modify(|path| {
-                    if of_pack {
-                        path.clone_from(&entry.path);
-                    }
-                })
-                .or_insert_with(|| entry.path.clone());
+        Matches {
+            found: matches.found,
+            projects,
         }
+    }
+}
 
-        let mut taken = Taken::default();
-        let mut planned = Vec::with_capacity(reads.len());
-        for read in reads {
-            let Read {
-                path,
-                source,
-                file_name,
-                size,
-                looked,
-            } = read;
-            let looked = match looked {
-                Ok(looked) => looked,
-                Err(verdict) => {
-                    planned.push(Planned {
-                        shown: ImportFile {
-                            path,
-                            title: identify::without_ending(&file_name),
-                            file_name,
-                            size,
-                            version: None,
-                            project: None,
-                            verdict,
-                        },
-                        source,
-                        sha1: None,
-                        identified: None,
-                    });
-                    continue;
-                }
-            };
-            let identified = matches.found.get(&looked.sha1.to_string()).cloned();
-            let project_key = identified
-                .as_ref()
-                .map(|(found, _)| (found.source.clone(), found.project_id.clone()));
-            let project = project_key
-                .as_ref()
-                .and_then(|key| projects.get(key))
-                .cloned();
-            let mod_id = looked.info.mod_id.clone();
-            let name = format!("{}/{file_name}", looked.folder.name());
-            let clash = Clash {
-                folder: looked.folder,
-                sha1: looked.sha1,
-                mod_id: mod_id.as_deref(),
-                project: project_key.as_ref(),
-                name: &name,
-            };
-            let verdict = match taken.by(&clash) {
-                Some(first) => ImportVerdict::Twice {
-                    of: first.to_owned(),
-                },
-                None => verdict_of(&clash, &entries, &installed_sha1s, &by_mod_id),
-            };
-            if matches!(verdict, ImportVerdict::Add { .. }) {
-                taken.take(&clash, &file_name);
-            }
-            planned.push(Planned {
+struct Matches {
+    found: HashMap<String, (Identified, Vec<ContentDependency>)>,
+    projects: HashMap<ProjectKey, Project>,
+}
+
+struct Held<'a> {
+    entries: &'a [ContentEntry],
+    sha1s: &'a HashMap<String, Sha1>,
+    by_mod_id: &'a HashMap<String, String>,
+}
+
+fn plan_read(read: Read, matches: &Matches, held: &Held<'_>, taken: &mut Taken) -> Planned {
+    let Read {
+        path,
+        source,
+        file_name,
+        size,
+        looked,
+    } = read;
+    let looked = match looked {
+        Ok(looked) => looked,
+        Err(verdict) => {
+            return Planned {
                 shown: ImportFile {
                     path,
-                    title: project
-                        .as_ref()
-                        .map(|project| project.name.clone())
-                        .or_else(|| looked.info.name.clone())
-                        .unwrap_or_else(|| identify::without_ending(&file_name)),
+                    title: identify::without_ending(&file_name),
                     file_name,
                     size,
-                    version: looked.info.version.clone(),
-                    project,
+                    version: None,
+                    project: None,
                     verdict,
                 },
                 source,
-                sha1: Some(looked.sha1),
-                identified,
-            });
+                sha1: None,
+                identified: None,
+            };
         }
-        Ok(planned)
+    };
+    let identified = matches.found.get(&looked.sha1.to_string()).cloned();
+    let project_key = identified.as_ref().map(|(found, _)| found.project_key());
+    let project = project_key
+        .as_ref()
+        .and_then(|key| matches.projects.get(key))
+        .cloned();
+    let mod_id = looked.info.mod_id.clone();
+    let name = format!("{}/{file_name}", looked.folder.name());
+    let clash = Clash {
+        folder: looked.folder,
+        sha1: looked.sha1,
+        mod_id: mod_id.as_deref(),
+        project: project_key.as_ref(),
+        name: &name,
+    };
+    let verdict = match taken.by(&clash) {
+        Some(first) => ImportVerdict::Twice {
+            of: first.to_owned(),
+        },
+        None => verdict_of(&clash, held),
+    };
+    if matches!(verdict, ImportVerdict::Add { .. }) {
+        taken.take(&clash, &file_name);
     }
+    Planned {
+        shown: ImportFile {
+            path,
+            title: project
+                .as_ref()
+                .map(|project| project.name.clone())
+                .or_else(|| looked.info.name.clone())
+                .unwrap_or_else(|| identify::without_ending(&file_name)),
+            file_name,
+            size,
+            version: looked.info.version.clone(),
+            project,
+            verdict,
+        },
+        source,
+        sha1: Some(looked.sha1),
+        identified,
+    }
+}
+
+fn paths_by_mod_id(inspected: &[(ContentEntry, FileInfo)]) -> HashMap<String, String> {
+    let mut by_mod_id: HashMap<String, String> = HashMap::new();
+    for (entry, info) in inspected {
+        let Some(mod_id) = info
+            .mod_id
+            .clone()
+            .filter(|_| entry.folder == PackFolder::Mods)
+        else {
+            continue;
+        };
+        let of_pack = matches!(entry.origin, ContentOrigin::Pack { .. });
+        by_mod_id
+            .entry(mod_id)
+            .and_modify(|path| {
+                if of_pack {
+                    path.clone_from(&entry.path);
+                }
+            })
+            .or_insert_with(|| entry.path.clone());
+    }
+    by_mod_id
 }
 
 struct Clash<'c> {
     folder: PackFolder,
     sha1: Sha1,
     mod_id: Option<&'c str>,
-    project: Option<&'c (ProjectSource, String)>,
+    project: Option<&'c ProjectKey>,
     name: &'c str,
 }
 
@@ -451,7 +432,7 @@ struct Clash<'c> {
 struct Taken {
     sha1s: HashMap<Sha1, String>,
     mod_ids: HashMap<String, String>,
-    projects: HashMap<(ProjectSource, String), String>,
+    projects: HashMap<ProjectKey, String>,
     names: HashMap<String, String>,
 }
 
@@ -477,15 +458,15 @@ impl Taken {
     }
 }
 
-fn verdict_of(
-    clash: &Clash,
-    entries: &[ContentEntry],
-    installed_sha1s: &HashMap<String, Sha1>,
-    by_mod_id: &HashMap<String, String>,
-) -> ImportVerdict {
-    let same_bytes = entries.iter().find(|entry| {
-        entry.folder == clash.folder && installed_sha1s.get(&entry.path) == Some(&clash.sha1)
-    });
+fn verdict_of(clash: &Clash, held: &Held<'_>) -> ImportVerdict {
+    let Held {
+        entries,
+        sha1s,
+        by_mod_id,
+    } = *held;
+    let same_bytes = entries
+        .iter()
+        .find(|entry| entry.folder == clash.folder && sha1s.get(&entry.path) == Some(&clash.sha1));
     if let Some(entry) = same_bytes {
         return ImportVerdict::Installed {
             at: entry.path.clone(),
@@ -622,14 +603,6 @@ fn folder_of(source: &Path, file_name: &str) -> Result<PackFolder, ImportVerdict
         return Ok(PackFolder::Resourcepacks);
     }
     Err(ImportVerdict::Unsupported)
-}
-
-async fn clear_staging(staging: &Path) -> Result<(), InstallError> {
-    match fs::remove_dir_all(staging).await {
-        Ok(()) => Ok(()),
-        Err(error) if is_gone(&error) => Ok(()),
-        Err(error) => Err(InstallError::Disk(error)),
-    }
 }
 
 #[cfg(test)]

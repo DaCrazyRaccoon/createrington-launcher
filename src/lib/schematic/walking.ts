@@ -1,9 +1,4 @@
-export type Vec3 = [number, number, number];
-
-export interface Box {
-  min: Vec3;
-  max: Vec3;
-}
+import type { Box, Vec3 } from "./vectors";
 
 export interface Body {
   feet: Vec3;

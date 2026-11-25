@@ -15,8 +15,7 @@ import {
   type Profile,
 } from "@/lib/auth";
 import { isFailure } from "@/lib/failure";
-import { forgetPacks } from "@/lib/packs";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 
 export type SessionView =
   | { status: "loading" }
@@ -111,12 +110,10 @@ export function useSession(): Session {
   const renewAfterSwitch = useCallback(
     (shown: Profile) => {
       const asked = ++turn.current;
-      forgetPacks();
       setView({ status: "signed-in", profile: shown });
       reloadAccounts();
       restoreSession()
         .then((profile) => {
-          if (profile && !isSamePlayer(profile.uuid, shown.uuid)) forgetPacks();
           settle(
             asked,
             profile ? { status: "signed-in", profile } : signedOut(null),
@@ -164,8 +161,6 @@ export function useSession(): Session {
         .then((profile) => {
           if (asked !== turn.current) return;
           if (profile && isUnchanged(profile, offline)) return;
-          if (profile && !isSamePlayer(profile.uuid, offline.uuid))
-            forgetPacks();
           settle(
             asked,
             profile ? { status: "signed-in", profile } : signedOut(null),
@@ -226,7 +221,6 @@ export function useSession(): Session {
       const active =
         view.status === "signed-in" &&
         (account === undefined || isSamePlayer(account, view.profile.uuid));
-      if (active) forgetPacks();
       signOut(account)
         .then((next) => {
           if (!active) return reloadAccounts();
@@ -246,7 +240,6 @@ export function useSession(): Session {
       signIn()
         .then((profile) => {
           ++turn.current;
-          forgetPacks();
           setView({ status: "signed-in", profile });
           reloadAccounts();
         })
@@ -259,7 +252,6 @@ export function useSession(): Session {
       cancelSignIn().catch(() => undefined);
     },
     refuse(error) {
-      forgetPacks();
       const asked = ++turn.current;
       void restoredView().then((next) =>
         settle(

@@ -13,7 +13,7 @@ use crate::content::EntryKind;
 
 const MAX_METADATA_BYTES: u64 = 1024 * 1024;
 /// The largest logo the window is given.
-pub const MAX_LOGO_BYTES: u64 = 4 * 1024 * 1024;
+pub(crate) const MAX_LOGO_BYTES: u64 = 4 * 1024 * 1024;
 const NEOFORGE_TOML: &str = "META-INF/neoforge.mods.toml";
 const FORGE_TOML: &str = "META-INF/mods.toml";
 const FABRIC_JSON: &str = "fabric.mod.json";
@@ -26,7 +26,7 @@ const FORMATTING_CODE: char = '§';
 
 /// What a file says about itself: a mod's `neoforge.mods.toml`, `mods.toml` or `fabric.mod.json`, a pack's `pack.mcmeta`. Every field is missing when the file does not say.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct FileInfo {
+pub(crate) struct FileInfo {
     pub name: Option<String>,
     /// The ID a mod registers itself under, the same whichever site serves it.
     pub mod_id: Option<String>,

@@ -1,6 +1,9 @@
+#![cfg_attr(not(test), warn(clippy::too_many_lines))]
+
 mod abandon;
 mod adding;
 mod archive;
+mod busy;
 mod cache;
 mod carry;
 mod catalog;
@@ -29,7 +32,7 @@ mod listing;
 mod loader;
 mod lock;
 mod manage;
-pub mod marker;
+mod marker;
 mod maven;
 mod metadata;
 mod minecraft;
@@ -37,10 +40,13 @@ mod modpack;
 mod mojang;
 mod mrpack;
 mod pack;
+mod part;
+mod placing;
 mod plan;
 mod processors;
 mod profile;
 mod progress;
+mod project_key;
 mod retry;
 mod rules;
 mod runs;
@@ -55,27 +61,21 @@ mod world_lock;
 pub use adding::{
     ContentAdding, ContentInstalled, ContentPlan, DependencyState, PlannedDependency,
 };
-pub use cache::{
-    CacheError, CachedFile, CachedInspection, CachedProject, CachedUpdate, ProjectCache,
-};
 pub use carry::{Carry, Carrying};
 pub use catalog::{PackCatalog, PackFilePreview, PackHit, PackHits};
 pub use content::{
-    logo, AddedFile, AddedSource, Choice, ChoiceOf, ContentEntry, ContentItem, ContentOrigin,
-    EntryKind, Replacement,
+    logo, AddedSource, Choice, ChoiceOf, ContentEntry, ContentItem, ContentOrigin, EntryKind,
+    Replacement,
 };
 pub use content_import::{ContentImport, ImportFile, ImportVerdict};
 pub use download::{
-    AppHost, ContentDownloadError, Download, DownloadError, Downloader, Hosts, ParallelDownloads,
+    AppHost, ContentDownloadError, Download, DownloadError, Hosts, ParallelDownloads,
 };
 pub use error::{InstallError, InstallFailure, InstallFailureKind, ManualFile};
-pub use hash::curseforge_fingerprint;
 pub use hash::{InvalidSha1, Sha1};
 pub use history::{
     DownloadAction, DownloadEntry, DownloadHistory, DownloadItem, DownloadKind, DownloadStatus,
-    HistoryError,
 };
-pub use inspect::{FileInfo, MAX_LOGO_BYTES};
 pub use installer::{InstallStatus, Installer, RunningDownload, Step, Waiting};
 pub use installers::{Installers, PackSites, SetupError};
 pub use instance::{Instance, InstanceId, InstanceProject, Instances, Origin};
@@ -83,17 +83,17 @@ pub use java::JavaRuntime;
 pub use layout::Layout;
 pub use listing::{Contents, ContentsListing};
 pub use loader::{Loader, LoaderKind, LoaderVersion};
-pub use lock::SharedLock;
 pub use manage::{
-    ContentHit, ContentHits, ContentManager, ContentUpdate, ContentUpdates, ContentVersions,
-    InstalledProject, RemovePlan,
+    ContentHit, ContentHits, ContentManager, ContentUpdate, ContentUpdateRow, ContentUpdateRows,
+    ContentUpdates, ContentVersions, InstalledProject, RemovePlan,
 };
 pub use marker::InstalledFile;
 pub use minecraft::client_jar_path;
 pub use modpack::Modpack;
 pub use pack::{InstallOutcome, Replaced};
 pub use profile::LaunchProfile;
-pub use progress::{Progress, ProgressSnapshot};
+pub use progress::ProgressSnapshot;
+pub use project_key::ProjectKey;
 pub use runs::{InstanceStatus, RunningDownloads, RunsChange};
 pub use storage::{InstanceUsage, StorageUsage};
 pub use tidy::Tidied;
@@ -110,7 +110,10 @@ pub(crate) mod testing {
         pin::Pin,
     };
 
-    use launcher_api::{AppSession, Build};
+    use launcher_api::{
+        AppSession, Build, ContentDependency, ContentDownload, ContentFile, ContentKind,
+        PackFileSource, Project, ProjectSource, ReleaseType,
+    };
     pub(crate) use launcher_testing::Site;
 
     /// Nobody is signed in at the app.
@@ -131,6 +134,90 @@ pub(crate) mod testing {
             version: "0.2.0".into(),
             platform: "windows-x86_64".into(),
         }
+    }
+
+    /// A project named after its `slug` that says nothing else about itself. A test sets what it reads on top, with struct update.
+    pub(crate) fn project(
+        source: ProjectSource,
+        id: &str,
+        slug: &str,
+        kind: ContentKind,
+    ) -> Project {
+        Project {
+            source,
+            id: id.into(),
+            slug: slug.into(),
+            kind,
+            name: slug.into(),
+            summary: None,
+            author: None,
+            icon_url: None,
+            url: String::new(),
+            latest_files: Vec::new(),
+        }
+    }
+
+    /// The project the fake pack of the tests is published as, under `name`.
+    pub(crate) fn pack_project(name: &str) -> Project {
+        Project {
+            name: name.into(),
+            summary: Some("A synthetic test pack".into()),
+            author: Some("author".into()),
+            icon_url: Some("https://media.example/pack.png".into()),
+            url: "https://www.curseforge.com/minecraft/modpacks/createrington-pack".into(),
+            ..project(
+                ProjectSource::Curseforge,
+                "995001",
+                "createrington-pack",
+                ContentKind::named("modpack"),
+            )
+        }
+    }
+
+    /// A release file shown under its file name that says nothing else about itself: no size, no hash, no page, nobody serves it. A test sets what it reads on top, with struct update.
+    pub(crate) fn content_file(
+        source: ProjectSource,
+        project_id: &str,
+        id: &str,
+        file_name: &str,
+    ) -> ContentFile {
+        ContentFile {
+            source,
+            project_id: project_id.into(),
+            id: id.into(),
+            file_name: file_name.into(),
+            size: 0,
+            sha1: String::new(),
+            page_url: String::new(),
+            download: ContentDownload {
+                served_by: PackFileSource::Manual,
+                url: None,
+            },
+            display_name: file_name.into(),
+            version: None,
+            release_type: ReleaseType::Release,
+            published_at: None,
+            game_versions: Vec::new(),
+            loaders: Vec::new(),
+            dependencies: Vec::new(),
+            downloads: None,
+            changelog: None,
+        }
+    }
+
+    /// What a file depends on: each project of `source` by its id, and whether it is required.
+    pub(crate) fn dependencies_on(
+        source: &ProjectSource,
+        projects: &[(&str, bool)],
+    ) -> Vec<ContentDependency> {
+        projects
+            .iter()
+            .map(|(project_id, required)| ContentDependency {
+                source: source.clone(),
+                project_id: (*project_id).into(),
+                required: *required,
+            })
+            .collect()
     }
 
     pub(crate) fn archive_of(entries: &[(&str, &[u8])]) -> Vec<u8> {

@@ -21,7 +21,7 @@ impl Layout {
     }
 
     /// The local data folder itself.
-    pub fn root(&self) -> &Path {
+    pub(crate) fn root(&self) -> &Path {
         &self.root
     }
 
@@ -31,7 +31,7 @@ impl Layout {
     }
 
     /// The folder every instance has its game folder in.
-    pub fn instances(&self) -> PathBuf {
+    pub(crate) fn instances(&self) -> PathBuf {
         self.root.join(INSTANCES_DIR)
     }
 
@@ -51,12 +51,12 @@ impl Layout {
     }
 
     /// The history of what was downloaded.
-    pub fn downloads(&self) -> PathBuf {
+    pub(crate) fn downloads(&self) -> PathBuf {
         self.data().join(DOWNLOADS_FILE)
     }
 
     /// The cache of what the app and the content sites said about projects.
-    pub fn projects(&self) -> PathBuf {
+    pub(crate) fn projects(&self) -> PathBuf {
         self.cache().join(PROJECTS_FILE)
     }
 
@@ -66,13 +66,23 @@ impl Layout {
     }
 }
 
+/// `path` when it stays below the folder it is joined to: plain names with forward slashes between them. A backslash is refused wherever it stands and on every system: Windows reads it as a slash, so a check that splits the text at `/` does not see the folders it makes.
 pub(crate) fn safe_relative(path: &str) -> Option<PathBuf> {
+    if path.contains('\\') {
+        return None;
+    }
     let path = Path::new(path);
     let mut parts = path.components().peekable();
     parts.peek()?;
     parts
         .all(|part| matches!(part, Component::Normal(_)))
         .then(|| path.to_owned())
+}
+
+/// `name` when it is one plain name, which stays in the folder it is put in and names nothing below it. A slash of either kind is refused wherever it stands and on every system: `a/` has one part too, and a marker named after it would land inside the folder it belongs next to.
+pub(crate) fn single_name(name: &str) -> Option<&str> {
+    let plain = !name.contains('/') && safe_relative(name).is_some();
+    plain.then_some(name)
 }
 
 #[cfg(test)]
@@ -88,6 +98,22 @@ mod tests {
         );
         for path in ["", "..", "../x", "bin/../../x", "/x", "bin/../x"] {
             assert_eq!(safe_relative(path), None, "{path}");
+        }
+        for path in [r"bin\java.exe", r"pack.json\x", r"bin/..\x", r"a\"] {
+            assert_eq!(safe_relative(path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn only_one_plain_name_is_a_single_name() {
+        for name in ["1.21.1", "java-runtime-delta", "create.jar"] {
+            assert_eq!(single_name(name), Some(name));
+        }
+        for name in ["", ".", "..", "../x", "a/b", "/x", "a/../b"] {
+            assert_eq!(single_name(name), None, "{name}");
+        }
+        for name in ["a/", "a/.", "a//", r"a\", r"a\b"] {
+            assert_eq!(single_name(name), None, "{name}");
         }
     }
 

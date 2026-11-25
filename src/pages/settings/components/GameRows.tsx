@@ -1,15 +1,20 @@
 import { RotateCcw } from "lucide-react";
-import {
-  isJvmDefault,
-  type SettingsForm,
-} from "@/pages/settings/hooks/use-settings-form";
+import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { BackupRows } from "@/pages/settings/components/BackupRows";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import { TypedRow } from "@/pages/settings/components/TypedRow";
 import { WindowRows } from "@/pages/settings/components/WindowRows";
-import { javaName } from "@/lib/jvm";
+import { problemOf } from "@/lib/draft";
+import { isJvmDefault, NO_JVM_EXTRAS } from "@/lib/gameForm";
+import {
+  ENVIRONMENT_EXAMPLE,
+  FLAGS_EXAMPLE,
+  javaName,
+  LAUNCHER_JAVA,
+  type PickedJava,
+} from "@/lib/jvm";
 import { gigabytes } from "@/lib/memory";
-import { textOwners, type Overrides } from "@/lib/settings";
+import { ownersOf, typedText } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { knownJavas, optionsWith } from "@/lib/javaOptions";
 import { JavaSelect } from "@/components/java-select";
@@ -21,24 +26,13 @@ import {
 } from "@/components/ui/setting-rows";
 
 const ROWS = SETTINGS.game;
-const LAUNCHER_JAVA = "Launcher's Java";
-const FLAGS_EXAMPLE =
-  "-XX:+UseStringDeduplication -Dfml.earlyWindowControl=false";
-const ENVIRONMENT_EXAMPLE = "MESA_GL_VERSION_OVERRIDE=4.5";
 
-interface GameRowsProps {
-  form: SettingsForm;
-  overrides: Overrides | null;
-  playing: boolean;
-  onOpenOptions: (instance: string) => void;
+function pickedName({ path, java }: PickedJava): string {
+  return java ? javaName(java) : path;
 }
 
-export function GameRows({
-  form,
-  overrides,
-  playing,
-  onOpenOptions,
-}: GameRowsProps) {
+export function GameRows() {
+  const { form, overrides, playing } = useSettings();
   const { stored, draft } = form;
   const values = draft.values;
   if (!stored || !values) return null;
@@ -46,16 +40,14 @@ export function GameRows({
   const javaOptions = optionsWith(
     knownJavas(
       stored.jvm.java,
-      overrides?.java.map(({ instance, path, java }) => ({
-        path,
+      overrides?.java.map(({ instance, value }) => ({
+        ...value,
         instance: instance.name,
-        java,
       })) ?? [],
     ),
     values.java,
   );
-  const refusal =
-    draft.refusal?.field === "java" ? draft.refusal.message : null;
+  const refusal = problemOf(draft.refusal, "java");
   const javaProblem =
     refusal ??
     javaOptions.find((java) => java.path === values.java)?.problem ??
@@ -66,13 +58,7 @@ export function GameRows({
       <SettingsSection>
         <OverriddenRow
           setting={ROWS.memory}
-          owners={
-            overrides?.memory.map(({ instance, memoryMb }) => ({
-              instance,
-              value: gigabytes(memoryMb),
-            })) ?? null
-          }
-          onOpenOptions={onOpenOptions}
+          owners={ownersOf(overrides?.memory, gigabytes)}
           control={
             <MemorySlider
               label={ROWS.memory.name}
@@ -90,13 +76,7 @@ export function GameRows({
           setting={ROWS.java}
           hint={javaProblem ?? undefined}
           problem={javaProblem !== null}
-          owners={
-            overrides?.java.map(({ instance, path, java }) => ({
-              instance,
-              value: java ? javaName(java) : path,
-            })) ?? null
-          }
-          onOpenOptions={onOpenOptions}
+          owners={ownersOf(overrides?.java, pickedName)}
           control={
             <JavaSelect
               label={ROWS.java.name}
@@ -113,55 +93,28 @@ export function GameRows({
         <TypedRow
           setting={ROWS.flags}
           example={FLAGS_EXAMPLE}
-          text="extraFlags"
-          on="extraFlagsOn"
-          values={values}
-          owners={overrides ? textOwners(overrides.flags) : null}
-          form={form}
-          disabled={playing}
-          onOpenOptions={onOpenOptions}
+          field="extraFlags"
+          owners={ownersOf(overrides?.flags, typedText)}
         />
         <TypedRow
           setting={ROWS.environment}
           example={ENVIRONMENT_EXAMPLE}
-          text="environment"
-          on="environmentOn"
-          values={values}
-          owners={overrides ? textOwners(overrides.environment) : null}
-          form={form}
-          disabled={playing}
-          onOpenOptions={onOpenOptions}
+          field="environment"
+          owners={ownersOf(overrides?.environment, typedText)}
         />
         <SettingRow setting={ROWS.reset}>
           <SettingAction
             tone="destructive"
-            disabled={playing || isJvmDefault(values)}
-            onClick={() =>
-              draft.change({
-                java: null,
-                extraFlags: "",
-                extraFlagsOn: false,
-                environment: "",
-                environmentOn: false,
-              })
-            }
+            disabled={playing || isJvmDefault(values.java !== null, values)}
+            onClick={() => draft.change({ java: null, ...NO_JVM_EXTRAS })}
           >
             <RotateCcw />
             Reset
           </SettingAction>
         </SettingRow>
       </SettingsSection>
-      <WindowRows
-        form={form}
-        overrides={overrides}
-        playing={playing}
-        onOpenOptions={onOpenOptions}
-      />
-      <BackupRows
-        form={form}
-        overrides={overrides}
-        onOpenOptions={onOpenOptions}
-      />
+      <WindowRows />
+      <BackupRows />
     </>
   );
 }

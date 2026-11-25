@@ -1,10 +1,16 @@
 import { describe, expect, test } from "vitest";
+import type { Instance } from "./instances";
 import {
+  choiceOf,
   contentPreferences,
   DEFAULT_CONTENT,
   firstSite,
   hiddenPages,
   offeredSites,
+  ownersOf,
+  setAsideText,
+  switchText,
+  typedText,
   type ContentPreferences,
 } from "./settings";
 
@@ -33,7 +39,6 @@ describe("contentPreferences", () => {
       sites: ["curseforge", "modrinth"],
       createrington: true,
       defaultSite: "curseforge",
-      releases: "beta",
     });
     expect(
       contentPreferences({
@@ -46,7 +51,6 @@ describe("contentPreferences", () => {
       sites: ["modrinth"],
       createrington: false,
       defaultSite: "modrinth",
-      releases: "beta",
     });
   });
 
@@ -126,5 +130,57 @@ describe("hiddenPages", () => {
         schematicsShown: false,
       }),
     ).toEqual(["servers", "schematics"]);
+  });
+});
+
+describe("choiceOf", () => {
+  test("no value of its own takes the launcher's", () => {
+    expect(choiceOf(null)).toEqual({ kind: "launcher" });
+  });
+
+  test("a value of its own travels as the value, also when it is off, zero or empty", () => {
+    expect(choiceOf(6144)).toEqual({ kind: "custom", value: 6144 });
+    expect(choiceOf(false)).toEqual({ kind: "custom", value: false });
+    expect(choiceOf(0)).toEqual({ kind: "custom", value: 0 });
+    expect(choiceOf("")).toEqual({ kind: "custom", value: "" });
+    expect(choiceOf({ width: 1280, height: 720 })).toEqual({
+      kind: "custom",
+      value: { width: 1280, height: 720 },
+    });
+  });
+});
+
+describe("ownersOf", () => {
+  const instance = { id: "a1b2", name: "All the Mods" } as Instance;
+
+  test("is nothing until the overrides are read", () => {
+    expect(ownersOf(undefined, String)).toBeNull();
+  });
+
+  test("names every instance with its value as the row shows it", () => {
+    expect(ownersOf([{ instance, value: true }], switchText)).toEqual([
+      { instance, value: "On" },
+    ]);
+    expect(
+      ownersOf(
+        [
+          { instance, value: "" },
+          { instance, value: "-XX:+UseZGC" },
+        ],
+        typedText,
+      ),
+    ).toEqual([
+      { instance, value: "None" },
+      { instance, value: "-XX:+UseZGC" },
+    ]);
+    expect(ownersOf([], switchText)).toEqual([]);
+  });
+});
+
+describe("setAsideText", () => {
+  test("says the defaults apply and where the unreadable file was kept", () => {
+    expect(setAsideText("settings.broken.json")).toBe(
+      "The launcher settings could not be read, so the defaults apply. The old file is kept as settings.broken.json.",
+    );
   });
 });

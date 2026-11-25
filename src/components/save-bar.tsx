@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, cn } from "@createrington/ui";
 import { Save, Undo2 } from "lucide-react";
-import type { Draft, DraftValues } from "@/hooks/use-draft";
+import type { Draft } from "@/hooks/use-draft";
+import type { DraftValues } from "@/lib/draft";
 
 const CHANGED = "You have unsaved changes";
 const LIT = {

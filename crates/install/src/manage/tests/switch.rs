@@ -28,7 +28,7 @@ async fn a_switched_pack_file_keeps_its_state_through_the_check_and_an_update_an
     assert_eq!(names(&mods), ["create.jar.disabled", "optional.jar"]);
     let added = added_record(&instance).await;
     assert_eq!(added.choices.len(), 2);
-    let create = (ProjectSource::Curseforge, "1011".to_owned());
+    let create = ProjectKey::curseforge(1011);
     assert_eq!(
         added.choice_for(Some(&create), 11).unwrap().enabled,
         Some(false)
@@ -120,7 +120,7 @@ async fn a_deleted_pack_file_stays_deleted_through_the_check_and_an_update_and_r
     assert_eq!(names(&mods), ["addon.jar", "optional.jar.disabled"]);
     assert!(!instance.join("shaderpacks/shader.zip").exists());
     let added = added_record(&instance).await;
-    let create = (ProjectSource::Curseforge, "1011".to_owned());
+    let create = ProjectKey::curseforge(1011);
     assert_eq!(added.choices.len(), 2);
     assert!(added.choice_for(Some(&create), 11).unwrap().removed);
     let record = pack::record(&instance).await.unwrap().unwrap();
@@ -128,7 +128,7 @@ async fn a_deleted_pack_file_stays_deleted_through_the_check_and_an_update_and_r
         .files
         .iter()
         .all(|file| file.file_id != Some(11) && file.file_id != Some(14)));
-    assert!(record.is_intact(&instance).await);
+    assert!(record.is_intact(&instance).await.unwrap());
     let listed = paths_and_origins(&installer).await;
     assert!(listed
         .iter()
@@ -317,4 +317,51 @@ async fn a_switch_finds_its_file_by_the_name_from_before_an_earlier_switch() {
         .content_switch("mods/gone.jar", true)
         .await;
     assert!(matches!(missing, Err(InstallError::ContentMissing)));
+}
+
+#[tokio::test]
+async fn a_jar_is_not_switched_on_while_a_switched_on_jar_carries_its_mod() {
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-switch-twin").await;
+    let source = pack(&site);
+    installer.modpack().install(&source).await.unwrap();
+    let instance = root.join("instances/dev");
+    let mods = instance.join("mods");
+    std::fs::write(mods.join("lithium.jar"), jar("lithium")).unwrap();
+    std::fs::write(mods.join("lithium-twin.jar.disabled"), jar("lithium")).unwrap();
+
+    let refused = installer
+        .manage()
+        .content_switch("mods/lithium-twin.jar.disabled", true)
+        .await;
+    assert!(matches!(
+        refused,
+        Err(InstallError::ContentDuplicateMod { mod_id, path })
+            if mod_id == "lithium" && path == "mods/lithium.jar"
+    ));
+    assert!(mods.join("lithium-twin.jar.disabled").exists());
+    assert!(!mods.join("lithium-twin.jar").exists());
+    assert!(mods.join("lithium.jar").exists());
+
+    installer
+        .manage()
+        .content_switch("mods/lithium.jar", false)
+        .await
+        .unwrap();
+    installer
+        .manage()
+        .content_switch("mods/lithium-twin.jar.disabled", true)
+        .await
+        .unwrap();
+    assert!(mods.join("lithium-twin.jar").exists());
+    assert!(mods.join("lithium.jar.disabled").exists());
+    installer
+        .manage()
+        .content_switch("mods/lithium-twin.jar", false)
+        .await
+        .unwrap();
 }

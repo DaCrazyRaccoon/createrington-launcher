@@ -2,16 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   becomesLine,
   copiedBytes,
+  existingLine,
   foundMatches,
-  fullGameLine,
-  gameLine,
+  gameOfFound,
   holdingAmount,
   holdingLine,
-  installsModpack,
+  isPresent,
   packLine,
   lastPlayedLabel,
   summaryLine,
   tickedAtFirst,
+  worldsLine,
   type FoundInstance,
   type ImportHolding,
   type ImportKind,
@@ -30,7 +31,8 @@ const RAILS: FoundInstance = {
     name: "Createrington Rails 'n Sails",
     version: "1.5.2",
   },
-  createrington: "createrington",
+  existing: [],
+  installs: true,
   lastPlayed: 1_792_764_922,
   worlds: 4,
   memoryMb: null,
@@ -43,7 +45,7 @@ const UNLINKED: FoundInstance = {
   name: "Createrington Cogs & Steam",
   loader: "neoforge-21.1.222",
   pack: null,
-  createrington: null,
+  installs: false,
   memoryMb: 8192,
 };
 
@@ -56,6 +58,7 @@ function holding(
     kind,
     entries,
     count: entries.length,
+    memoryMb: null,
     second: 0,
     off: 0,
     names: entries,
@@ -67,37 +70,47 @@ describe("found instances", () => {
   it("are told by their modpack and game", () => {
     expect(packLine(RAILS)).toBe("Createrington Rails 'n Sails 1.5.2");
     expect(packLine(UNLINKED)).toBe("No linked modpack");
-    expect(packLine({ ...RAILS, pack: null })).toBe("Createrington modpack");
     expect(
       packLine({
         ...RAILS,
         pack: { ...RAILS.pack!, site: "modrinth", name: null, version: null },
       }),
     ).toBe("Modrinth modpack");
-    expect(gameLine(RAILS)).toBe("NeoForge 1.21.1");
-    expect(fullGameLine(RAILS)).toBe("NeoForge 21.1.249 · Minecraft 1.21.1");
-    expect(fullGameLine({ ...RAILS, loader: null })).toBe("Minecraft 1.21.1");
+    expect(gameOfFound(RAILS)).toEqual({
+      minecraftVersion: "1.21.1",
+      loader: "neoforge",
+      loaderVersion: "21.1.249",
+    });
+    expect(gameOfFound({ ...RAILS, loader: "liteloader" })).toEqual({
+      minecraftVersion: "1.21.1",
+      loader: "liteloader",
+      loaderVersion: null,
+    });
+    expect(gameOfFound({ ...RAILS, loader: null })).toEqual({
+      minecraftVersion: "1.21.1",
+      loader: null,
+      loaderVersion: null,
+    });
   });
 
   it("say what they become", () => {
-    expect(becomesLine(RAILS, false)).toBe(
-      "This is the Createrington modpack. What you tick is copied into your Createrington instance. Nothing in the CurseForge app changes.",
-    );
-    expect(becomesLine({ ...RAILS, pack: null }, true)).toBe(
-      "This is the Createrington modpack. The launcher installs it and copies what you tick into your Createrington instance. Nothing in the CurseForge app changes.",
-    );
-    expect(becomesLine({ ...RAILS, createrington: null }, true)).toBe(
+    expect(becomesLine(RAILS)).toBe(
       "The launcher installs Createrington Rails 'n Sails 1.5.2 from CurseForge as a new instance and copies what you tick into it. Nothing in the CurseForge app changes.",
     );
-    expect(becomesLine(UNLINKED, true)).toBe(
+    expect(becomesLine(UNLINKED)).toBe(
       "No modpack is linked to it, so the launcher makes a custom instance with NeoForge 21.1.222 for Minecraft 1.21.1 and copies what you tick into it. Nothing in the Modrinth App changes.",
     );
   });
 
-  it("install a modpack only when one of a site is linked", () => {
-    expect(installsModpack({ ...RAILS, createrington: null })).toBe(true);
-    expect(installsModpack(RAILS)).toBe(false);
-    expect(installsModpack(UNLINKED)).toBe(false);
+  it("ask about the instance, or the instances, the launcher has of the modpack", () => {
+    const one = { id: "a", name: "Rails 'n Sails", folder: "Rails 'n Sails" };
+    const two = { ...one, id: "b", folder: "Rails 'n Sails (2)" };
+    expect(existingLine({ ...RAILS, existing: [one] })).toBe(
+      "Rails 'n Sails is already in your library. Make a second copy of it, or replace it with the one from the CurseForge app?",
+    );
+    expect(existingLine({ ...RAILS, existing: [one, two] })).toBe(
+      "2 instances of this modpack are already in your library. Make another copy, or replace one of them with the one from the CurseForge app?",
+    );
   });
 
   it("are searched by name and modpack", () => {
@@ -144,15 +157,15 @@ describe("holdings", () => {
     expect(holdingLine(holding("mods", []), "curseforge")).toBe(
       "None added in the CurseForge app",
     );
-    const memory = holding("memory", [], { count: 8192 });
+    const memory = holding("memory", [], { memoryMb: 8192 });
     expect(holdingLine(memory, "modrinth")).toBe("8 GB of memory");
     expect(
-      holdingLine(holding("memory", [], { count: 6000 }), "modrinth"),
+      holdingLine(holding("memory", [], { memoryMb: 6000 }), "modrinth"),
     ).toBe("5.9 GB of memory");
     expect(
-      holdingLine(holding("memory", [], { count: 2560 }), "modrinth"),
+      holdingLine(holding("memory", [], { memoryMb: 2560 }), "modrinth"),
     ).toBe("2.5 GB of memory");
-    expect(holdingLine(holding("memory", [], { count: null }), "prism")).toBe(
+    expect(holdingLine(holding("memory", []), "prism")).toBe(
       "Not set in Prism Launcher",
     );
     const mods = holding("mods", ["mods"], { count: 219, off: 1 });
@@ -183,7 +196,7 @@ describe("holdings", () => {
     const ticked = tickedAtFirst([
       holding("worlds", ["saves"]),
       holding("servers", []),
-      holding("memory", [], { count: 8192 }),
+      holding("memory", [], { memoryMb: 8192 }),
       holding("other", ["emi.json"]),
     ]);
     expect([...ticked]).toEqual(["worlds", "memory"]);
@@ -212,5 +225,26 @@ describe("holdings", () => {
     );
     expect(summaryLine(null, 2, true)).toBe("Copies what you tick");
     expect(summaryLine(0, 0, true)).toBe("Nothing to copy");
+  });
+});
+
+describe("isPresent", () => {
+  it("is true for a holding with entries and for a memory setting", () => {
+    expect(isPresent(holding("worlds", ["New World"]))).toBe(true);
+    expect(isPresent(holding("memory", [], { memoryMb: 8192 }))).toBe(true);
+  });
+
+  it("is false for a holding with neither, whatever it counts", () => {
+    expect(isPresent(holding("worlds", []))).toBe(false);
+    expect(isPresent(holding("mods", [], { count: 3 }))).toBe(false);
+    expect(isPresent(holding("memory", []))).toBe(false);
+  });
+});
+
+describe("worldsLine", () => {
+  it("counts the worlds of a found instance", () => {
+    expect(worldsLine(0)).toBe("No worlds");
+    expect(worldsLine(1)).toBe("1 world");
+    expect(worldsLine(4)).toBe("4 worlds");
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Button, cn } from "@createrington/ui";
 import {
   Check,
@@ -8,9 +8,12 @@ import {
   FolderOpen,
   Trash2,
 } from "lucide-react";
+import { useCopied } from "@/hooks/use-copied";
 import type { ScreenshotRow } from "@/lib/screenshots";
 import { CloseButton } from "@/components/ui/close-button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { IconButton } from "@/components/ui/icon-button";
+import { ViewerShell } from "@/components/viewer-shell/viewer-shell";
 
 interface ScreenshotViewerProps {
   screenshot: ScreenshotRow;
@@ -24,33 +27,7 @@ interface ScreenshotViewerProps {
   onReveal: () => void;
 }
 
-interface Keys {
-  previous: (() => void) | null;
-  next: (() => void) | null;
-  close: () => void;
-}
-
-const COPIED_MS = 1500;
-const FOCUSABLE = "button:not([disabled])";
 const STEP_BUTTON = "w-12 [&_svg]:size-7";
-
-function keepTabInside(dialog: HTMLElement, event: KeyboardEvent) {
-  const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));
-  const first = focusable[0];
-  const last = focusable[focusable.length - 1];
-  const active = document.activeElement;
-  const inside = active instanceof Node && dialog.contains(active);
-  if (!first || !last) {
-    event.preventDefault();
-    dialog.focus();
-  } else if (event.shiftKey && (!inside || active === first)) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && (!inside || active === last)) {
-    event.preventDefault();
-    first.focus();
-  }
-}
 
 export function ScreenshotViewer({
   screenshot,
@@ -63,54 +40,12 @@ export function ScreenshotViewer({
   onDelete,
   onReveal,
 }: ScreenshotViewerProps) {
-  const dialog = useRef<HTMLDivElement>(null);
-  const keys = useRef<Keys>({ previous: null, next: null, close: onClose });
-  const [copiedOf, setCopiedOf] = useState<string | null>(null);
+  const { copied: copiedOf, flash } = useCopied();
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const hasPrevious = position > 1;
   const hasNext = position < count;
   const copied = copiedOf === screenshot.name;
-
-  useEffect(() => {
-    keys.current = {
-      previous: hasPrevious ? () => onStep(position - 2) : null,
-      next: hasNext ? () => onStep(position) : null,
-      close: onClose,
-    };
-  });
-
-  useEffect(() => {
-    dialog.current?.focus();
-    function onKeyDown(event: KeyboardEvent) {
-      const now = keys.current;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        now.close();
-      } else if (event.key === "ArrowLeft" && now.previous) {
-        event.preventDefault();
-        now.previous();
-      } else if (event.key === "ArrowRight" && now.next) {
-        event.preventDefault();
-        now.next();
-      } else if (event.key === "Tab" && dialog.current) {
-        keepTabInside(dialog.current, event);
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
-  useEffect(() => {
-    const active = document.activeElement;
-    const inside = active instanceof Node && dialog.current?.contains(active);
-    if (!inside) dialog.current?.focus();
-  }, [hasPrevious, hasNext]);
-
-  useEffect(() => {
-    if (copiedOf === null) return;
-    const timer = setTimeout(() => setCopiedOf(null), COPIED_MS);
-    return () => clearTimeout(timer);
-  }, [copiedOf]);
 
   async function copy() {
     if (busy) return;
@@ -118,7 +53,7 @@ export function ScreenshotViewer({
     setBusy(true);
     const done = await onCopy();
     setBusy(false);
-    if (done) setCopiedOf(name);
+    if (done) flash(name);
   }
 
   async function remove() {
@@ -129,13 +64,12 @@ export function ScreenshotViewer({
   }
 
   return (
-    <div
-      ref={dialog}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Screenshot from ${label}`}
-      tabIndex={-1}
-      className="bg-background fixed inset-x-0 top-9 bottom-0 z-50 flex flex-col text-sm outline-none"
+    <ViewerShell
+      label={`Screenshot from ${label}`}
+      previous={hasPrevious ? () => onStep(position - 2) : null}
+      next={hasNext ? () => onStep(position) : null}
+      onClose={onClose}
+      layered={confirming}
     >
       <div className="flex h-13 shrink-0 items-center gap-3 pr-3 pl-6">
         <div className="flex min-w-0 flex-1 flex-col">
@@ -168,7 +102,9 @@ export function ScreenshotViewer({
           tone="destructive"
           size="sm"
           aria-disabled={busy || undefined}
-          onClick={remove}
+          onClick={() => {
+            if (!busy) setConfirming(true);
+          }}
         >
           <Trash2 />
           Delete
@@ -206,6 +142,15 @@ export function ScreenshotViewer({
           <ChevronRight />
         </IconButton>
       </div>
-    </div>
+      <ConfirmDialog
+        open={confirming}
+        title="Delete this screenshot?"
+        description={`${screenshot.name} goes to the recycle bin.`}
+        confirmLabel="Delete"
+        tone="destructive"
+        onClose={() => setConfirming(false)}
+        onConfirm={() => void remove()}
+      />
+    </ViewerShell>
   );
 }

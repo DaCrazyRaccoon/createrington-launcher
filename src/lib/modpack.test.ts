@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Instance } from "./instances";
-import { modpackOf, withFallbackIcon } from "./modpack";
+import { modpackOf, pictureOf, withFallbackIcon } from "./modpack";
 
 const PUBLISHED = "https://media.forgecdn.net/avatars/pack.png";
 
@@ -52,5 +52,18 @@ describe("withFallbackIcon", () => {
       ...modpack,
       icon: modpack.fallbackIcon,
     });
+  });
+});
+
+describe("pictureOf", () => {
+  test("is the dark picture on a dark look and the light one otherwise", () => {
+    const modpack = {
+      ...modpackOf(instance()),
+      picture: "dark.webp",
+      lightPicture: "light.webp",
+    };
+
+    expect(pictureOf(modpack, true)).toBe("dark.webp");
+    expect(pictureOf(modpack, false)).toBe("light.webp");
   });
 });

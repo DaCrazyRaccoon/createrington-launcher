@@ -65,13 +65,11 @@ pub struct ContentFile {
     pub changelog: Option<String>,
 }
 
-/// The files the app found by ID, in the order asked. An ID CurseForge does not know, or whose file `content_file` would not answer, comes back in `unknown_file_ids`.
+/// The files the app found by ID, in the order asked. An ID CurseForge does not know, or whose file `content_file` would not answer, is left out.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContentFileBatch {
     pub files: Vec<ContentFile>,
-    #[serde(default)]
-    pub unknown_file_ids: Vec<String>,
 }
 
 /// Which project and file one CurseForge fingerprint is.
@@ -82,13 +80,11 @@ pub struct FingerprintMatch {
     pub file: ContentFile,
 }
 
-/// What the app found by fingerprints. A fingerprint CurseForge does not know, or whose file is not a mod, a resource pack or a shader, comes back in `unmatched_fingerprints`.
+/// What the app found by fingerprints. A fingerprint CurseForge does not know, or whose file is not a mod, a resource pack or a shader, is left out.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContentFingerprints {
     pub matches: Vec<FingerprintMatch>,
-    #[serde(default)]
-    pub unmatched_fingerprints: Vec<u32>,
 }
 
 /// One page of a project's files, newest first.
@@ -164,7 +160,6 @@ impl ApiClient {
                 .post_as(FILES_PATH, access_token, &body, CONTENT_TIMEOUT)
                 .await?;
             found.files.extend(part.files);
-            found.unknown_file_ids.extend(part.unknown_file_ids);
         }
         Ok(found)
     }
@@ -200,9 +195,6 @@ impl ApiClient {
                 .post_as(FINGERPRINTS_PATH, access_token, &body, CONTENT_TIMEOUT)
                 .await?;
             found.matches.extend(part.matches);
-            found
-                .unmatched_fingerprints
-                .extend(part.unmatched_fingerprints);
         }
         Ok(found)
     }

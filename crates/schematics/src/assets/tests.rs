@@ -108,15 +108,11 @@ fn a_block_is_resolved_through_its_models_into_textures_also_from_a_nested_jar()
         .iter()
         .map(|id| (*id).to_owned())
         .collect();
-    let resolved = resolve(
-        Items::of(&index),
-        &blocks,
-        &BTreeSet::new(),
-        &UsedStates::new(),
-        &BTreeSet::new(),
-        &BTreeSet::new(),
-        &BTreeSet::new(),
-    );
+    let only_blocks = Wanted {
+        blocks: blocks.clone(),
+        ..Wanted::default()
+    };
+    let resolved = resolve(Items::of(&index), &only_blocks);
     assert_eq!(resolved.missing, ["create:shaft"]);
     assert_eq!(
         resolved.blockstates.keys().collect::<Vec<_>>(),
@@ -134,12 +130,10 @@ fn a_block_is_resolved_through_its_models_into_textures_also_from_a_nested_jar()
     .collect();
     let with_items = resolve(
         Items::of(&index),
-        &blocks,
-        &BTreeSet::new(),
-        &UsedStates::new(),
-        &BTreeSet::new(),
-        &BTreeSet::new(),
-        &listed,
+        &Wanted {
+            listed,
+            ..only_blocks
+        },
     );
     assert_eq!(with_items.missing, ["create:shaft"]);
     assert_eq!(
@@ -288,15 +282,14 @@ fn obj_models_of_parts_and_of_used_blockstates_become_meshes() {
         ),
     ]
     .into();
-    let resolved = resolve(
-        Items::of(&index),
-        &blocks,
-        &BTreeSet::new(),
-        &used,
-        &parts,
-        &swapped_in,
-        &BTreeSet::new(),
-    );
+    let wanted = Wanted {
+        blocks,
+        used,
+        parts,
+        swapped_in,
+        ..Wanted::default()
+    };
+    let resolved = resolve(Items::of(&index), &wanted);
     assert!(resolved.missing.is_empty());
     assert!(resolved
         .models
@@ -347,9 +340,7 @@ fn an_obj_model_reads_the_material_library_its_mtl_override_names() {
         ],
     );
     let index = Index::of(stamps(&client, &dir.join("mods")));
-    let mut files = Files {
-        open: HashMap::new(),
-    };
+    let mut files = Files::default();
     let model: Value = serde_json::from_str(
         r#"{"loader":"neoforge:obj","model":"create_bb:models/block/bogie/wheels.obj","mtl_override":"create_bb:models/block/bogie/textures.mtl","textures":{"wheel":"create_bb:block/bogie/wheel"}}"#,
     )
@@ -483,9 +474,8 @@ fn a_block_entity_draws_its_item_model_when_that_has_every_box_of_its_own_and_mo
     let index = Index::of(stamps(&client, &dir.join("mods")));
     let ids =
         |ids: &[&str]| -> BTreeSet<String> { ids.iter().map(|id| (*id).to_owned()).collect() };
-    let resolved = resolve(
-        Items::of(&index),
-        &ids(&[
+    let wanted = Wanted {
+        blocks: ids(&[
             "create:press",
             "create:fan",
             "create:stand",
@@ -496,7 +486,7 @@ fn a_block_entity_draws_its_item_model_when_that_has_every_box_of_its_own_and_mo
             "create:gauge",
             "create:valve",
         ]),
-        &ids(&[
+        entities: ids(&[
             "create:press",
             "create:fan",
             "create:pole",
@@ -506,11 +496,9 @@ fn a_block_entity_draws_its_item_model_when_that_has_every_box_of_its_own_and_mo
             "create:gauge",
             "create:valve",
         ]),
-        &UsedStates::new(),
-        &BTreeSet::new(),
-        &BTreeSet::new(),
-        &BTreeSet::new(),
-    );
+        ..Wanted::default()
+    };
+    let resolved = resolve(Items::of(&index), &wanted);
     let press = &resolved.blockstates["create:press"]["variants"];
     assert_eq!(press["facing=east"]["model"], "create:item/press");
     assert_eq!(press["facing=east"]["y"], 90);
@@ -612,9 +600,7 @@ fn an_id_that_climbs_out_of_its_folder_is_never_read() {
         ],
     );
     let index = Index::of(stamps(&client, &dir.join("mods")));
-    let mut files = Files {
-        open: HashMap::new(),
-    };
+    let mut files = Files::default();
     assert!(files
         .read(&index, "minecraft:x", "blockstates", "json")
         .is_some());

@@ -1,14 +1,4 @@
-import { useState } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@createrington/ui";
-import { AlertDialogContent } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 export interface StopTarget {
   id: string;
@@ -26,36 +16,17 @@ export function StopGameDialog({
   onClose,
   onConfirm,
 }: StopGameDialogProps) {
-  const [shown, setShown] = useState(target);
-  if (target !== null && target !== shown) setShown(target);
-
   return (
-    <AlertDialog
+    <ConfirmDialog
       open={target !== null}
-      onOpenChange={(open) => {
-        if (!open) onClose();
+      title={`Stop ${target?.name}?`}
+      description="The game is ended at once. Anything not saved since the last autosave is lost."
+      confirmLabel="Stop"
+      tone="destructive"
+      onClose={onClose}
+      onConfirm={() => {
+        if (target) onConfirm(target.id);
       }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Stop {shown?.name}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            The game is ended at once. Anything not saved since the last
-            autosave is lost.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            tone="destructive"
-            onClick={() => {
-              if (shown) onConfirm(shown.id);
-            }}
-          >
-            Stop
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    />
   );
 }

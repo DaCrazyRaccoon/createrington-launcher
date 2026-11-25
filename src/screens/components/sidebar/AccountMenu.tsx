@@ -7,7 +7,7 @@ import {
 } from "@createrington/ui";
 import { ChevronsUpDown, LogOut } from "lucide-react";
 import { isSamePlayer, type Account, type Profile } from "@/lib/auth";
-import { Hint } from "@/components/ui/hint";
+import { Blocked } from "@/components/ui/blocked";
 import { PlayerHead } from "@/components/player-head";
 import { SidebarItem } from "@/screens/components/sidebar/SidebarItem";
 
@@ -56,42 +56,27 @@ export function AccountMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="min-w-52">
         {others.map((account) => (
-          <Hint
+          <Blocked
             key={account.uuid}
-            text={SWITCH_WAITS}
+            reason={downloading ? SWITCH_WAITS : null}
             side="right"
-            when={() => downloading}
           >
-            <DropdownMenuItem
-              aria-disabled={downloading}
-              className="aria-disabled:cursor-default aria-disabled:opacity-50"
-              onSelect={(event) => {
-                if (downloading) event.preventDefault();
-                else onSwitch(account.uuid);
-              }}
-            >
+            <DropdownMenuItem onSelect={() => onSwitch(account.uuid)}>
               <PlayerHead
                 skinUrl={account.skinUrl}
                 className="size-4 rounded-[2px]"
               />
               <span className="truncate">{account.name}</span>
             </DropdownMenuItem>
-          </Hint>
+          </Blocked>
         ))}
         {others.length > 0 && <DropdownMenuSeparator />}
-        <Hint text={SWITCH_WAITS} side="right" when={() => handsOver}>
-          <DropdownMenuItem
-            aria-disabled={handsOver}
-            className="aria-disabled:cursor-default aria-disabled:opacity-50"
-            onSelect={(event) => {
-              if (handsOver) event.preventDefault();
-              else onSignOut();
-            }}
-          >
+        <Blocked reason={handsOver ? SWITCH_WAITS : null} side="right">
+          <DropdownMenuItem onSelect={onSignOut}>
             <LogOut />
             Sign out
           </DropdownMenuItem>
-        </Hint>
+        </Blocked>
         {version && (
           <>
             <DropdownMenuSeparator />

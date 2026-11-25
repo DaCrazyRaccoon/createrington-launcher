@@ -6,9 +6,8 @@ import {
   standingSpot,
   sweep,
   type Body,
-  type Box,
-  type Vec3,
 } from "./walking";
+import type { Box, Vec3 } from "./vectors";
 
 function cube(x: number, y: number, z: number): Box {
   return { min: [x, y, z], max: [x + 1, y + 1, z + 1] };

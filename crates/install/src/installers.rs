@@ -1,20 +1,20 @@
 use std::{
     collections::HashMap,
-    io,
     path::PathBuf,
     sync::{atomic::AtomicUsize, Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
 
 use launcher_content::{CurseforgeKey, Modrinth, PackFit};
+use launcher_core::{causes::with_causes, files::blocking_or_none};
 use tokio::sync::Notify;
 
 use crate::{
-    cache::{CacheError, ProjectCache},
+    cache::ProjectCache,
     catalog::{pack_fit_of, PackCatalog},
     download::{AppHost, Downloader, ParallelDownloads},
-    error::{with_causes, InstallError},
-    history::{DownloadHistory, HistoryError},
+    error::{blocking, InstallError},
+    history::DownloadHistory,
     installer::{InstallStatus, Installer, RunningDownload},
     instance::{Instance, InstanceId, Instances},
     java::{self, JavaRuntime},
@@ -24,6 +24,7 @@ use crate::{
     lock::SharedLock,
     mojang::{Mojang, Releases},
     runtime::Held,
+    sqlite::DbError,
     storage::{self, StorageUsage},
     tidy::{self, Tidied},
     upkeep::{self, CacheUsage},
@@ -46,9 +47,7 @@ pub enum SetupError {
     #[error("the HTTP client could not be made")]
     Client(#[from] reqwest::Error),
     #[error(transparent)]
-    Cache(#[from] CacheError),
-    #[error(transparent)]
-    History(#[from] HistoryError),
+    Store(#[from] DbError),
 }
 
 /// What the installers of every instance share: the launcher's folders and instances, the sources every install downloads from, the caches, and what the sources last said.
@@ -168,7 +167,7 @@ impl Installers {
     }
 
     /// What a modpack has to run on for this launcher to install it: NeoForge, Forge, Fabric or Quilt, on a version among `minecraft_versions`.
-    pub async fn pack_fit(&self) -> Result<PackFit, InstallError> {
+    pub(crate) async fn pack_fit(&self) -> Result<PackFit, InstallError> {
         self.shared.pack_fit().await
     }
 
@@ -192,7 +191,7 @@ impl Installers {
     }
 
     /// Whether a repair of any instance is on. It rewrites what the game runs on, so no game starts meanwhile.
-    pub fn is_repairing(&self) -> bool {
+    pub(crate) fn is_repairing(&self) -> bool {
         let installers: Vec<Arc<Installer>> = self.installers().values().cloned().collect();
         installers.iter().any(|installer| installer.is_repairing())
     }
@@ -339,10 +338,11 @@ impl Installers {
     /// The free space of the drive that holds the launcher's data, in bytes. `None` when the system does not answer.
     pub async fn free_space(&self) -> Option<u64> {
         let root = self.shared.layout.root().to_path_buf();
-        tokio::task::spawn_blocking(move || crate::disk::free_space(&root).ok())
-            .await
-            .ok()
-            .flatten()
+        blocking_or_none("the question for the free disk space", move || {
+            crate::disk::free_space(&root).ok()
+        })
+        .await
+        .flatten()
     }
 
     async fn claim_if_idle(
@@ -363,10 +363,8 @@ impl Installers {
 
     async fn claim_shared(&self) -> Result<Option<Held<'_>>, InstallError> {
         let folder = self.shared.layout.shared();
-        let claimed = tokio::task::spawn_blocking(move || SharedLock::try_claim(&folder))
-            .await
-            .map_err(|error| InstallError::Disk(io::Error::other(error)))?
-            .map_err(InstallError::Disk)?;
+        let claimed =
+            blocking(move || SharedLock::try_claim(&folder).map_err(InstallError::Disk)).await?;
         Ok(claimed.map(|lock| Held::new(lock, &self.shared.holding)))
     }
 

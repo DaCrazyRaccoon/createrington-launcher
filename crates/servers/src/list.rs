@@ -2,15 +2,15 @@ use std::{io, path::Path};
 
 use tokio::io::AsyncReadExt;
 
-use crate::nbt::{self, NbtError, Tag};
+use crate::nbt::{self, FormatError, Tag};
 
 /// The file the game keeps its server list in, inside the game folder.
-pub const SERVERS_FILE: &str = "servers.dat";
+pub(crate) const SERVERS_FILE: &str = "servers.dat";
 const MAX_FILE_SIZE: u64 = 8 * 1024 * 1024;
 
 /// One entry of the game's server list.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ListedServer {
+pub(crate) struct ListedServer {
     pub name: String,
     /// The address as the game stores it.
     pub address: String,
@@ -19,7 +19,7 @@ pub struct ListedServer {
 }
 
 /// The servers the game shows in its multiplayer screen: the entries of its list, without the ones it hides because they were reached through Direct Connect.
-pub fn read_server_list(bytes: &[u8]) -> Result<Vec<ListedServer>, NbtError> {
+pub(crate) fn read_server_list(bytes: &[u8]) -> Result<Vec<ListedServer>, FormatError> {
     let (_, root) = nbt::read(bytes)?;
     let entries = root
         .as_compound()
@@ -78,7 +78,7 @@ pub enum ListError {
     #[error("the server list could not be read")]
     Read(#[source] io::Error),
     #[error("the server list could not be understood: {0}")]
-    Format(#[from] NbtError),
+    Format(#[from] FormatError),
     #[error("the server list is larger than any the game writes")]
     TooLarge,
 }
@@ -154,6 +154,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_name_with_an_emoji_is_read_as_the_player_typed_it() {
+        let bytes = file(&[entry(
+            &[("name", "Base \u{1F3E0} caf\u{e9}"), ("ip", "a.example")],
+            None,
+        )]);
+        assert_eq!(
+            read_server_list(&bytes).unwrap()[0].name,
+            "Base \u{1F3E0} caf\u{e9}"
+        );
+    }
+
+    #[test]
     fn a_file_without_a_list_has_no_servers() {
         let mut bytes = vec![10];
         bytes.extend(string(""));
@@ -191,7 +203,7 @@ pub(crate) mod tests {
         std::fs::write(dir.join(SERVERS_FILE), [0x1f, 0x8b]).unwrap();
         assert!(matches!(
             load(&dir).await,
-            Err(ListError::Format(NbtError::Compressed))
+            Err(ListError::Format(FormatError::Compressed))
         ));
 
         let mut too_large = file(&[entry(&[("ip", "a.example")], None)]);

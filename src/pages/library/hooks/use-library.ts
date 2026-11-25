@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLoaded } from "@/hooks/use-loaded";
 import type { MainAction } from "@/hooks/use-main-action";
 import { isTurnedAway, type Profile } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
@@ -8,13 +9,13 @@ import { getPackState, type PackAction, type PackState } from "@/lib/install";
 import { listInstances, type Instance } from "@/lib/instances";
 import {
   byName,
-  gameLine,
   getLastPlayed,
   newestPlays,
   withPlayStart,
   statusTone,
   type StatusTone,
 } from "@/lib/library";
+import { gameLine } from "@/lib/loaders";
 import {
   actionOf,
   canAskSite,
@@ -52,15 +53,14 @@ export interface LibraryEntry {
   known: boolean;
 }
 
-export interface FeaturedEntry extends FeaturedPack {
-  entry: LibraryEntry | null;
-}
-
 export interface Library {
   entries: LibraryEntry[] | null;
-  featured: FeaturedEntry[] | null;
+  featured: FeaturedPack[] | null;
   featuredFailed: boolean;
+  failed: boolean;
+  error: unknown;
   playing: string | null;
+  retry: () => void;
   refresh: () => void;
 }
 
@@ -84,7 +84,6 @@ export function useLibrary(
   const membership = profile.membership;
   const player = profile.uuid;
   const offered = !isTurnedAway(membership);
-  const [instances, setInstances] = useState<Instance[] | null>(null);
   const [offers, setOffers] = useState<PackOffer[] | null>(null);
   const [offersFailed, setOffersFailed] = useState(false);
   const [states, setStates] = useState<Record<string, PackState>>({});
@@ -107,33 +106,29 @@ export function useLibrary(
   const refresh = useCallback(() => setAsked((count) => count + 1), []);
   const openId = open.id;
 
-  useEffect(() => {
-    if (!shown && asked === 0) return;
-    let stale = false;
-    listInstances()
-      .then((listed) => {
-        if (stale) return;
-        setInstances(listed);
-        listed
-          .filter((instance) => instance.id !== openId)
-          .forEach((instance) => {
-            getPackState(
-              instance.id,
-              canAskSite(instance.origin, profile, curseforge),
-            )
-              .then((state) => {
-                if (!stale) {
-                  setStates((now) => ({ ...now, [instance.id]: state }));
-                }
-              })
-              .catch(() => undefined);
-          });
-      })
-      .catch(() => undefined);
-    return () => {
-      stale = true;
-    };
-  }, [openId, shown, asked, profile, curseforge]);
+  const statesAsked = useRef(0);
+  const list = useLoaded(listInstances, {
+    active: shown || asked > 0,
+    reloadOn: [openId, shown, asked, profile, curseforge],
+    onLoaded(listed) {
+      const round = ++statesAsked.current;
+      listed
+        .filter((instance) => instance.id !== openId)
+        .forEach((instance) => {
+          getPackState(
+            instance.id,
+            canAskSite(instance.origin, profile, curseforge),
+          )
+            .then((state) => {
+              if (statesAsked.current === round) {
+                setStates((now) => ({ ...now, [instance.id]: state }));
+              }
+            })
+            .catch(() => undefined);
+        });
+    },
+  });
+  const instances = list.value;
 
   useEffect(() => {
     if (!shown || !offered) return;
@@ -250,21 +245,21 @@ export function useLibrary(
 
   const entries = buildEntries();
 
-  function featuredEntries(): FeaturedEntry[] | null {
+  function featuredPacks(): FeaturedPack[] | null {
     if (listed === null) return null;
     if (!offered) return [];
     if (offers === null) return null;
-    return featuredOf(offers, listed).map((pack) => ({
-      ...pack,
-      entry: entries?.find((entry) => entry.id === pack.instance?.id) ?? null,
-    }));
+    return featuredOf(offers, listed);
   }
 
   return {
     entries,
-    featured: featuredEntries(),
+    featured: featuredPacks(),
     featuredFailed: offered && offersFailed && offers === null,
+    failed: list.failed && instances === null,
+    error: list.error,
     playing,
+    retry: list.retry,
     refresh,
   };
 }

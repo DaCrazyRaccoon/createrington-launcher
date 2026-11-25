@@ -1,24 +1,23 @@
-use std::{
-    path::Path,
-    sync::{Arc, Mutex, PoisonError},
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::{path::Path, time::Duration};
 
 use launcher_api::{
     ContentDependency, ContentFile, ContentKind, PackFiles, Project, ProjectSource,
 };
 use launcher_content::{InstalledContent, NewestFile};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
-use crate::sqlite::{open_or_recreate, SqliteError};
+use crate::{
+    project_key::ProjectKey,
+    sqlite::{self, now, Db, DbError},
+};
 
 mod files;
 
-pub use files::CachedInspection;
+pub(crate) use files::CachedInspection;
 pub(crate) use files::{CachedHashes, CachedIdentity, IdentityAnswer};
 use files::{SWEEP_HASHES, SWEEP_IDENTITIES, SWEEP_INSPECTIONS};
 
-const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+const WHAT: &str = "project cache";
 const INSPECTIONS_KEPT_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const SCHEMA_VERSION: i64 = 5;
 const RESET: &str = "DROP TABLE IF EXISTS projects; DROP TABLE IF EXISTS pack_files; DROP TABLE IF EXISTS dependencies; DROP TABLE IF EXISTS updates; DROP TABLE IF EXISTS inspections; DROP TABLE IF EXISTS hashes; DROP TABLE IF EXISTS identities;";
@@ -118,42 +117,24 @@ const LOOKUP: &str = "SELECT source, id, slug, kind, name, summary, author, icon
     FROM projects WHERE source = ?1 AND id = ?2";
 const LOOKUP_FILE: &str = "SELECT source, project_id, seen_at FROM pack_files WHERE file_id = ?1";
 
-/// Why the cache could not answer. Nothing depends on the cache, so callers log and carry on.
-#[derive(Debug, thiserror::Error)]
-pub enum CacheError {
-    #[error("the project cache failed")]
-    Sqlite(#[from] rusqlite::Error),
-    #[error("the project cache stopped answering")]
-    Stopped,
-}
-
-impl SqliteError for CacheError {
-    fn sqlite(&self) -> Option<&rusqlite::Error> {
-        match self {
-            Self::Sqlite(error) => Some(error),
-            Self::Stopped => None,
-        }
-    }
-}
-
 /// A project as the cache holds it, with when the app last confirmed it, in seconds since 1970.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CachedProject {
+pub(crate) struct CachedProject {
     pub project: Project,
     pub seen_at: u64,
 }
 
 /// What the app last said about one pack file: the project it belongs to, or `None` when the app knows no project for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CachedFile {
+pub(crate) struct CachedFile {
     pub file_id: u64,
-    pub project: Option<(ProjectSource, String)>,
+    pub project: Option<ProjectKey>,
     pub seen_at: u64,
 }
 
 /// What a site last answered about the newest file of a project, for one installed file: `None` when nothing newer fits.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CachedUpdate {
+pub(crate) struct CachedUpdate {
     pub project_id: String,
     pub installed_id: String,
     pub newest: Option<NewestFile>,
@@ -162,164 +143,89 @@ pub struct CachedUpdate {
 
 /// What the app said about projects, kept across starts so the Contents page can name a file without waiting for an answer. Everything in it can be asked for again, so a damaged cache is set aside and made anew.
 #[derive(Clone)]
-pub struct ProjectCache {
-    connection: Arc<Mutex<Connection>>,
+pub(crate) struct ProjectCache {
+    db: Db,
 }
 
 impl ProjectCache {
     /// Opens the cache at `path`, making it when it is missing. Only a file that is no database, or a damaged one, is set aside and made again. A file that cannot be opened for any other reason, a busy one for instance, is left as it is: the cache then lives in memory for this run.
-    pub fn open(path: &Path) -> Result<Self, CacheError> {
-        Self::open_within(path, BUSY_TIMEOUT)
-    }
-
-    fn open_within(path: &Path, wait: Duration) -> Result<Self, CacheError> {
-        open_or_recreate(
-            path,
-            "project cache",
-            |path| Self::open_file(path, wait),
-            Self::in_memory,
-        )
+    pub(crate) fn open(path: &Path) -> Result<Self, DbError> {
+        Ok(Self {
+            db: Db::open(path, WHAT, prepare)?,
+        })
     }
 
     /// A cache that forgets everything when the launcher closes.
-    pub fn in_memory() -> Result<Self, CacheError> {
-        Self::prepared(Connection::open_in_memory()?, BUSY_TIMEOUT)
-    }
-
-    fn open_file(path: &Path, wait: Duration) -> Result<Self, CacheError> {
-        Self::prepared(Connection::open(path)?, wait)
-    }
-
-    fn prepared(connection: Connection, wait: Duration) -> Result<Self, CacheError> {
-        connection.busy_timeout(wait)?;
-        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if version != SCHEMA_VERSION {
-            if version != 0 {
-                log::info!("the project cache is version {version}, it is emptied for version {SCHEMA_VERSION}");
-            }
-            connection.execute_batch(RESET)?;
-            connection.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;
-        }
-        connection.execute_batch(SCHEMA)?;
-        let kept_since =
-            now().saturating_sub(i64::try_from(INSPECTIONS_KEPT_FOR.as_secs()).unwrap_or(i64::MAX));
-        connection.execute(SWEEP_INSPECTIONS, params![kept_since])?;
-        connection.execute(SWEEP_HASHES, params![kept_since])?;
-        connection.execute(SWEEP_IDENTITIES, params![kept_since])?;
+    #[cfg(test)]
+    pub(crate) fn in_memory() -> Result<Self, DbError> {
         Ok(Self {
-            connection: Arc::new(Mutex::new(connection)),
+            db: Db::in_memory(prepare)?,
         })
     }
 
     /// Forgets everything, so the app and the sites are asked anew. The file stays open and keeps its shape.
-    pub async fn clear(&self) -> Result<(), CacheError> {
-        self.blocking(|connection| {
-            connection.execute_batch(RESET)?;
-            connection.execute_batch(SCHEMA)?;
-            connection.execute_batch("VACUUM")
-        })
-        .await
+    pub(crate) async fn clear(&self) -> Result<(), DbError> {
+        self.db
+            .blocking(|connection| {
+                connection.execute_batch(RESET)?;
+                connection.execute_batch(SCHEMA)?;
+                connection.execute_batch("VACUUM")
+            })
+            .await
     }
 
-    /// Keeps what the app just said about these projects, in place of what it said before.
-    pub async fn remember(&self, projects: Vec<Project>) -> Result<(), CacheError> {
+    /// Keeps what the app just said about these projects, in place of what it said before. A cache that fails is logged.
+    pub(crate) async fn remember(&self, projects: Vec<Project>) {
         if projects.is_empty() {
-            return Ok(());
+            return;
         }
         let seen_at = now();
-        self.blocking(move |connection| {
-            let transaction = connection.transaction()?;
-            {
-                let mut remember = transaction.prepare(REMEMBER)?;
-                for project in &projects {
-                    remember.execute(params![
-                        project.source.name(),
-                        project.id,
-                        project.slug,
-                        project.kind.name(),
-                        project.name,
-                        project.summary,
-                        project.author,
-                        project.icon_url,
-                        project.url,
-                        seen_at,
-                    ])?;
-                }
-            }
-            transaction.commit()
+        self.keep("the projects", move |transaction| {
+            remember_projects(transaction, &projects, seen_at)
         })
-        .await
+        .await;
     }
 
     /// Keeps an answer of the app about pack files: the projects it named, and for every file asked about which project it belongs to, or that the app knows none, so the file is not asked about again for a while. A cache that fails is logged, nothing else depends on it.
-    pub async fn remember_files(&self, answer: &PackFiles) {
+    pub(crate) async fn remember_files(&self, answer: &PackFiles) {
         let projects: Vec<Project> = answer
             .files
             .iter()
             .filter_map(|file| file.project.clone())
             .collect();
-        let mut files: Vec<(u64, Option<(ProjectSource, String)>)> = answer
+        let mut files: Vec<(u64, Option<ProjectKey>)> = answer
             .files
             .iter()
-            .map(|file| {
-                let project = file
-                    .project
-                    .as_ref()
-                    .map(|project| (project.source.clone(), project.id.clone()));
-                (file.file_id, project)
-            })
+            .map(|file| (file.file_id, file.project.as_ref().map(ProjectKey::of)))
             .collect();
         files.extend(answer.unresolved_file_ids.iter().map(|id| (*id, None)));
         let seen_at = now();
-        let kept = self
-            .blocking(move |connection| {
-                let transaction = connection.transaction()?;
-                {
-                    let mut remember = transaction.prepare(REMEMBER)?;
-                    for project in &projects {
-                        remember.execute(params![
-                            project.source.name(),
-                            project.id,
-                            project.slug,
-                            project.kind.name(),
-                            project.name,
-                            project.summary,
-                            project.author,
-                            project.icon_url,
-                            project.url,
-                            seen_at,
-                        ])?;
-                    }
-                    let mut remember_file = transaction.prepare(REMEMBER_FILE)?;
-                    for (file_id, project) in &files {
-                        let (source, id) = match project {
-                            Some((source, id)) => {
-                                (Some(source.name().to_owned()), Some(id.clone()))
-                            }
-                            None => (None, None),
-                        };
-                        remember_file.execute(params![
-                            i64::try_from(*file_id).unwrap_or(i64::MAX),
-                            source,
-                            id,
-                            seen_at
-                        ])?;
-                    }
-                }
-                transaction.commit()
-            })
-            .await;
-        if let Err(error) = kept {
-            log::warn!("the project cache did not keep the app's answer: {error}");
-        }
+        self.keep("the app's answer", move |transaction| {
+            remember_projects(transaction, &projects, seen_at)?;
+            let mut remember_file = transaction.prepare(REMEMBER_FILE)?;
+            for (file_id, project) in &files {
+                let (source, id) = match project {
+                    Some(key) => (Some(key.source.name().to_owned()), Some(key.id.clone())),
+                    None => (None, None),
+                };
+                remember_file.execute(params![
+                    i64::try_from(*file_id).unwrap_or(i64::MAX),
+                    source,
+                    id,
+                    seen_at
+                ])?;
+            }
+            Ok(())
+        })
+        .await;
     }
 
-    /// What the app last said about these pack files. A file it was never asked about is left out.
-    pub async fn lookup_files(&self, file_ids: Vec<u64>) -> Result<Vec<CachedFile>, CacheError> {
+    /// What the app last said about these pack files. A file it was never asked about is left out. A cache that fails is logged and answers with nothing.
+    pub(crate) async fn lookup_files(&self, file_ids: Vec<u64>) -> Vec<CachedFile> {
         if file_ids.is_empty() {
-            return Ok(Vec::new());
+            return Vec::new();
         }
-        self.blocking(move |connection| {
+        self.read(move |connection| {
             let mut lookup = connection.prepare(LOOKUP_FILE)?;
             let mut found = Vec::new();
             for file_id in file_ids {
@@ -330,9 +236,10 @@ impl ProjectCache {
                         let seen_at: i64 = row.get(2)?;
                         Ok(CachedFile {
                             file_id,
-                            project: source
-                                .zip(id)
-                                .map(|(source, id)| (source_named(source), id)),
+                            project: source.zip(id).map(|(source, id)| ProjectKey {
+                                source: ProjectSource::named(&source),
+                                id,
+                            }),
                             seen_at: u64::try_from(seen_at).unwrap_or_default(),
                         })
                     })
@@ -344,26 +251,23 @@ impl ProjectCache {
         .await
     }
 
-    /// What the cache holds about these projects. A project it does not hold is left out.
-    pub async fn lookup(
-        &self,
-        keys: Vec<(ProjectSource, String)>,
-    ) -> Result<Vec<CachedProject>, CacheError> {
+    /// What the cache holds about these projects. A project it does not hold is left out. A cache that fails is logged and answers with nothing.
+    pub(crate) async fn lookup(&self, keys: Vec<ProjectKey>) -> Vec<CachedProject> {
         if keys.is_empty() {
-            return Ok(Vec::new());
+            return Vec::new();
         }
-        self.blocking(move |connection| {
+        self.read(move |connection| {
             let mut lookup = connection.prepare(LOOKUP)?;
             let mut found = Vec::new();
-            for (source, id) in &keys {
+            for key in &keys {
                 let cached = lookup
-                    .query_row(params![source.name(), id], |row| {
+                    .query_row(params![key.source.name(), key.id], |row| {
                         let source: String = row.get(0)?;
                         let kind: String = row.get(3)?;
                         let seen_at: i64 = row.get(9)?;
                         Ok(CachedProject {
                             project: Project {
-                                source: source_named(source),
+                                source: ProjectSource::named(&source),
                                 id: row.get(1)?,
                                 slug: row.get(2)?,
                                 kind: ContentKind::named(&kind),
@@ -386,7 +290,7 @@ impl ProjectCache {
     }
 
     /// Keeps what a site said each of these files needs or works with, in place of what it said before. A cache that fails is logged.
-    pub async fn remember_dependencies(&self, files: &[ContentFile]) {
+    pub(crate) async fn remember_dependencies(&self, files: &[ContentFile]) {
         if files.is_empty() {
             return;
         }
@@ -401,47 +305,40 @@ impl ProjectCache {
             })
             .collect();
         let seen_at = now();
-        let kept = self
-            .blocking(move |connection| {
-                let transaction = connection.transaction()?;
-                {
-                    let mut forget = transaction.prepare(FORGET_DEPENDENCIES)?;
-                    let mut remember = transaction.prepare(REMEMBER_DEPENDENCY)?;
-                    for (source, file_id, dependencies) in &files {
-                        forget.execute(params![source, file_id])?;
-                        for dependency in dependencies {
-                            remember.execute(params![
-                                source,
-                                file_id,
-                                dependency.source.name(),
-                                dependency.project_id,
-                                dependency.required,
-                                seen_at
-                            ])?;
-                        }
-                    }
+        self.keep("the dependencies", move |transaction| {
+            let mut forget = transaction.prepare(FORGET_DEPENDENCIES)?;
+            let mut remember = transaction.prepare(REMEMBER_DEPENDENCY)?;
+            for (source, file_id, dependencies) in &files {
+                forget.execute(params![source, file_id])?;
+                for dependency in dependencies {
+                    remember.execute(params![
+                        source,
+                        file_id,
+                        dependency.source.name(),
+                        dependency.project_id,
+                        dependency.required,
+                        seen_at
+                    ])?;
                 }
-                transaction.commit()
-            })
-            .await;
-        if let Err(error) = kept {
-            log::warn!("the project cache did not keep the dependencies: {error}");
-        }
+            }
+            Ok(())
+        })
+        .await;
     }
 
-    /// What a site last said one file needs or works with. Empty for a file never asked about, or without dependencies.
-    pub async fn lookup_dependencies(
+    /// What a site last said one file needs or works with. Empty for a file never asked about, or without dependencies. A cache that fails is logged and answers with nothing.
+    pub(crate) async fn lookup_dependencies(
         &self,
         source: ProjectSource,
         file_id: &str,
-    ) -> Result<Vec<ContentDependency>, CacheError> {
+    ) -> Vec<ContentDependency> {
         let file_id = file_id.to_owned();
-        self.blocking(move |connection| {
+        self.read(move |connection| {
             let mut lookup = connection.prepare(LOOKUP_DEPENDENCIES)?;
             let rows = lookup.query_map(params![source.name(), file_id], |row| {
                 let dep_source: String = row.get(0)?;
                 Ok(ContentDependency {
-                    source: source_named(dep_source),
+                    source: ProjectSource::named(&dep_source),
                     project_id: row.get(1)?,
                     required: row.get(2)?,
                 })
@@ -452,7 +349,7 @@ impl ProjectCache {
     }
 
     /// Keeps what a site said about the newest file of each installed file for one target (Minecraft version and loader), nothing newer included. A cache that fails is logged.
-    pub async fn remember_updates(
+    pub(crate) async fn remember_updates(
         &self,
         source: ProjectSource,
         target: &str,
@@ -463,44 +360,37 @@ impl ProjectCache {
         }
         let seen_at = now();
         let target = target.to_owned();
-        let kept = self
-            .blocking(move |connection| {
-                let transaction = connection.transaction()?;
-                {
-                    let mut remember = transaction.prepare(REMEMBER_UPDATE)?;
-                    for (installed, newest) in &answers {
-                        remember.execute(params![
-                            source.name(),
-                            target,
-                            installed.project_id,
-                            installed.file_id,
-                            newest.as_ref().map(|newest| &newest.file_id),
-                            newest.as_ref().map(|newest| &newest.file_name),
-                            newest.as_ref().and_then(|newest| newest.version.as_ref()),
-                            seen_at
-                        ])?;
-                    }
-                }
-                transaction.commit()
-            })
-            .await;
-        if let Err(error) = kept {
-            log::warn!("the project cache did not keep the newest files: {error}");
-        }
+        self.keep("the newest files", move |transaction| {
+            let mut remember = transaction.prepare(REMEMBER_UPDATE)?;
+            for (installed, newest) in &answers {
+                remember.execute(params![
+                    source.name(),
+                    target,
+                    installed.project_id,
+                    installed.file_id,
+                    newest.as_ref().map(|newest| &newest.file_id),
+                    newest.as_ref().map(|newest| &newest.file_name),
+                    newest.as_ref().and_then(|newest| newest.version.as_ref()),
+                    seen_at
+                ])?;
+            }
+            Ok(())
+        })
+        .await;
     }
 
-    /// What a site last said about the newest file of these installed files for one target. One never asked about is left out.
-    pub async fn lookup_updates(
+    /// What a site last said about the newest file of these installed files for one target. One never asked about is left out. A cache that fails is logged and answers with nothing.
+    pub(crate) async fn lookup_updates(
         &self,
         source: ProjectSource,
         target: &str,
         installed: Vec<InstalledContent>,
-    ) -> Result<Vec<CachedUpdate>, CacheError> {
+    ) -> Vec<CachedUpdate> {
         if installed.is_empty() {
-            return Ok(Vec::new());
+            return Vec::new();
         }
         let target = target.to_owned();
-        self.blocking(move |connection| {
+        self.read(move |connection| {
             let mut lookup = connection.prepare(LOOKUP_UPDATE)?;
             let mut found = Vec::new();
             for file in installed {
@@ -538,62 +428,95 @@ impl ProjectCache {
         .await
     }
 
+    async fn keep(
+        &self,
+        what: &str,
+        work: impl FnOnce(&Transaction<'_>) -> rusqlite::Result<()> + Send + 'static,
+    ) {
+        if let Err(error) = self.db.transaction(work).await {
+            log::warn!("the project cache did not keep {what}: {error}");
+        }
+    }
+
+    async fn read<T: Default + Send + 'static>(
+        &self,
+        work: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
+    ) -> T {
+        self.db.blocking(work).await.unwrap_or_else(|error| {
+            log::warn!("the project cache did not answer: {error}");
+            T::default()
+        })
+    }
+
     #[cfg(test)]
     pub(crate) async fn backdate(&self, seconds: u64) {
         let seconds = i64::try_from(seconds).unwrap_or(i64::MAX);
-        self.blocking(move |connection| {
-            for table in [
-                "projects",
-                "pack_files",
-                "dependencies",
-                "updates",
-                "identities",
-            ] {
-                connection.execute(
-                    &format!("UPDATE {table} SET seen_at = seen_at - ?1"),
-                    params![seconds],
-                )?;
-            }
-            Ok(())
-        })
-        .await
-        .unwrap();
+        self.db
+            .blocking(move |connection| {
+                for table in [
+                    "projects",
+                    "pack_files",
+                    "dependencies",
+                    "updates",
+                    "identities",
+                ] {
+                    connection.execute(
+                        &format!("UPDATE {table} SET seen_at = seen_at - ?1"),
+                        params![seconds],
+                    )?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 
     #[cfg(test)]
     pub(crate) async fn forget_file(&self, file_id: u64) {
-        self.blocking(move |connection| {
-            connection.execute(
-                "DELETE FROM pack_files WHERE file_id = ?1",
-                params![i64::try_from(file_id).unwrap_or(i64::MAX)],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    }
-
-    async fn blocking<T: Send + 'static>(
-        &self,
-        work: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
-    ) -> Result<T, CacheError> {
-        let connection = Arc::clone(&self.connection);
-        let done = tokio::task::spawn_blocking(move || {
-            let mut connection = connection.lock().unwrap_or_else(PoisonError::into_inner);
-            work(&mut connection)
-        })
-        .await
-        .map_err(|_| CacheError::Stopped)?;
-        Ok(done?)
+        self.db
+            .blocking(move |connection| {
+                connection.execute(
+                    "DELETE FROM pack_files WHERE file_id = ?1",
+                    params![i64::try_from(file_id).unwrap_or(i64::MAX)],
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 }
 
-fn source_named(name: String) -> ProjectSource {
-    match name.as_str() {
-        "curseforge" => ProjectSource::Curseforge,
-        "modrinth" => ProjectSource::Modrinth,
-        _ => ProjectSource::Other(name),
+fn prepare(connection: &mut Connection) -> Result<(), DbError> {
+    sqlite::empty_unless_version(connection, WHAT, SCHEMA_VERSION, RESET)?;
+    connection.execute_batch(SCHEMA)?;
+    let kept_since = sqlite::ago(INSPECTIONS_KEPT_FOR);
+    connection.execute(SWEEP_INSPECTIONS, params![kept_since])?;
+    connection.execute(SWEEP_HASHES, params![kept_since])?;
+    connection.execute(SWEEP_IDENTITIES, params![kept_since])?;
+    Ok(())
+}
+
+fn remember_projects(
+    transaction: &Transaction<'_>,
+    projects: &[Project],
+    seen_at: i64,
+) -> rusqlite::Result<()> {
+    let mut remember = transaction.prepare(REMEMBER)?;
+    for project in projects {
+        remember.execute(params![
+            project.source.name(),
+            project.id,
+            project.slug,
+            project.kind.name(),
+            project.name,
+            project.summary,
+            project.author,
+            project.icon_url,
+            project.url,
+            seen_at,
+        ])?;
     }
+    Ok(())
 }
 
 fn joined_ids(ids: &[String]) -> String {
@@ -611,14 +534,6 @@ fn listed_ids(joined: &str) -> Vec<String> {
         .filter(|id| !id.is_empty())
         .map(str::to_owned)
         .collect()
-}
-
-fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| {
-            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
-        })
 }
 
 #[cfg(test)]

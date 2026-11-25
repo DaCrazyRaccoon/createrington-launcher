@@ -1,9 +1,7 @@
-use super::{
-    Block, Data, NbtError, Reader, State, Template, COMPOUND, DOUBLE, FLOAT, INT, INT_ARRAY, LIST,
-    MAX_SIDE, STRING,
-};
+use launcher_nbt::{COMPOUND, DOUBLE, FLOAT, INT, INT_ARRAY, LIST, LONG, STRING};
 
-const LONG: u8 = 4;
+use super::{Block, Data, NbtError, Reader, State, StructureError, Template, MAX_SIDE};
+
 const MAX_KEPT_AHEAD: usize = 4096;
 const REACH: f64 = MAX_SIDE as f64;
 
@@ -218,115 +216,101 @@ fn unpacked(pos: i64) -> [i32; 3] {
 }
 
 impl Reader<'_> {
-    pub(super) fn entities(
-        &mut self,
-        with_data: bool,
-        depth: usize,
-    ) -> Result<Vec<Found>, NbtError> {
+    pub(super) fn entities(&mut self, with_data: bool) -> Result<Vec<Found>, StructureError> {
         let (item, count) = self.list_header()?;
         let mut found = Vec::with_capacity(count.min(MAX_KEPT_AHEAD));
-        for _ in 0..count {
+        self.items(count, |reader, _| {
             if item != COMPOUND {
-                self.skip(item, depth + 1)?;
-                continue;
+                return reader.pass(item);
             }
             let mut entity = Found::default();
-            while let Some((kind, name)) = self.entry()? {
+            reader.entries(|reader, kind, name| {
                 match (kind, name.as_str()) {
-                    (LIST, "pos") => entity.pos = self.place(depth + 2)?,
-                    (COMPOUND, "nbt") => self.entity_data(&mut entity, with_data, depth + 2)?,
-                    _ => self.skip(kind, depth + 1)?,
+                    (LIST, "pos") => entity.pos = reader.place()?,
+                    (COMPOUND, "nbt") => reader.entity_data(&mut entity, with_data)?,
+                    _ => reader.pass(kind)?,
                 }
-            }
+                Ok(())
+            })?;
             found.push(entity);
-        }
+            Ok(())
+        })?;
         Ok(found)
     }
 
-    fn entity_data(
-        &mut self,
-        found: &mut Found,
-        with_data: bool,
-        depth: usize,
-    ) -> Result<(), NbtError> {
-        while let Some((kind, name)) = self.entry()? {
+    fn entity_data(&mut self, found: &mut Found, with_data: bool) -> Result<(), StructureError> {
+        self.entries(|reader, kind, name| {
             match (kind, name.as_str()) {
-                (STRING, "id") => found.entity.id = crate::assets::full_id(&self.string()?),
-                (INT_ARRAY, "UUID") => found.uuid = self.uuid()?,
-                (FLOAT, "Angle") => found.angle = self.f32()?,
-                (FLOAT, "Yaw") => found.yaw = self.f32()?,
-                (FLOAT, "Pitch") => found.pitch = self.f32()?,
-                (STRING, "Axis") => found.axis = Some(self.string()?),
-                (STRING, "InitialOrientation") => found.initial = Some(self.string()?),
-                (COMPOUND, "Item") => found.entity.stacks.extend(self.stack(depth + 1)?),
+                (STRING, "id") => found.entity.id = crate::assets::full_id(&reader.string()?),
+                (INT_ARRAY, "UUID") => found.uuid = reader.uuid()?,
+                (FLOAT, "Angle") => found.angle = reader.f32()?,
+                (FLOAT, "Yaw") => found.yaw = reader.f32()?,
+                (FLOAT, "Pitch") => found.pitch = reader.f32()?,
+                (STRING, "Axis") => found.axis = Some(reader.string()?),
+                (STRING, "InitialOrientation") => found.initial = Some(reader.string()?),
+                (COMPOUND, "Item") => found.entity.stacks.extend(reader.stack()?),
                 (LIST, "ArmorItems" | "HandItems") => {
-                    let (item, count) = self.list_header()?;
-                    for _ in 0..count {
+                    let (item, count) = reader.list_header()?;
+                    reader.items(count, |reader, _| {
                         match item {
-                            COMPOUND => found.entity.stacks.extend(self.stack(depth + 2)?),
-                            _ => self.skip(item, depth + 2)?,
+                            COMPOUND => found.entity.stacks.extend(reader.stack()?),
+                            _ => reader.pass(item)?,
                         }
-                    }
+                        Ok(())
+                    })?;
                 }
-                (COMPOUND, "Contraption") => {
-                    while let Some((kind, name)) = self.entry()? {
-                        match (kind, name.as_str()) {
-                            (COMPOUND, "Blocks") => {
-                                found.carried = self.carried(with_data, depth + 2)?;
-                            }
-                            _ => self.skip(kind, depth + 1)?,
-                        }
+                (COMPOUND, "Contraption") => reader.entries(|reader, kind, name| {
+                    match (kind, name.as_str()) {
+                        (COMPOUND, "Blocks") => found.carried = reader.carried(with_data)?,
+                        _ => reader.pass(kind)?,
                     }
-                }
-                _ => self.skip(kind, depth)?,
+                    Ok(())
+                })?,
+                _ => reader.pass(kind)?,
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
-    fn carried(&mut self, with_data: bool, depth: usize) -> Result<Option<Carried>, NbtError> {
+    fn carried(&mut self, with_data: bool) -> Result<Option<Carried>, StructureError> {
         let mut palette = None;
         let mut blocks = None;
-        while let Some((kind, name)) = self.entry()? {
+        self.entries(|reader, kind, name| {
             match (kind, name.as_str()) {
-                (LIST, "Palette") => palette = Some(self.palette()?),
-                (LIST, "BlockList") => blocks = Some(self.carried_blocks(with_data, depth)?),
-                _ => self.skip(kind, depth)?,
+                (LIST, "Palette") => palette = Some(reader.palette()?),
+                (LIST, "BlockList") => blocks = Some(reader.carried_blocks(with_data)?),
+                _ => reader.pass(kind)?,
             }
-        }
+            Ok(())
+        })?;
         Ok(palette
             .zip(blocks)
             .map(|(palette, blocks)| Carried { palette, blocks }))
     }
 
-    fn carried_blocks(&mut self, with_data: bool, depth: usize) -> Result<Vec<Block>, NbtError> {
+    fn carried_blocks(&mut self, with_data: bool) -> Result<Vec<Block>, StructureError> {
         let (item, count) = self.list_header()?;
         let mut blocks = Vec::with_capacity(count.min(MAX_KEPT_AHEAD));
-        for _ in 0..count {
+        self.items(count, |reader, _| {
             if item != COMPOUND {
-                self.skip(item, depth + 1)?;
-                continue;
+                return reader.pass(item);
             }
             let mut pos = None;
             let mut state = None;
             let mut data = Data::default();
             let mut entity = false;
-            while let Some((kind, name)) = self.entry()? {
+            reader.entries(|reader, kind, name| {
                 match (kind, name.as_str()) {
-                    (LONG, "Pos") => {
-                        let bytes = self.take(8)?;
-                        let mut eight = [0u8; 8];
-                        eight.copy_from_slice(bytes);
-                        pos = Some(i64::from_be_bytes(eight));
-                    }
-                    (INT, "State") => state = Some(self.i32()?),
+                    (LONG, "Pos") => pos = Some(reader.i64()?),
+                    (INT, "State") => state = Some(reader.i32()?),
                     (COMPOUND, "Data") if with_data => {
                         entity = true;
-                        data = self.data()?;
+                        data = reader.data()?;
                     }
-                    _ => self.skip(kind, depth + 1)?,
+                    _ => reader.pass(kind)?,
                 }
-            }
+                Ok(())
+            })?;
             if let (Some(pos), Some(state)) = (pos, state) {
                 let [x, y, z] = unpacked(pos);
                 blocks.push(Block {
@@ -335,26 +319,25 @@ impl Reader<'_> {
                     entity,
                 });
             }
-        }
+            Ok(())
+        })?;
         Ok(blocks)
     }
 
-    fn place(&mut self, depth: usize) -> Result<Option<[f64; 3]>, NbtError> {
+    fn place(&mut self) -> Result<Option<[f64; 3]>, StructureError> {
         let (item, count) = self.list_header()?;
         if item != DOUBLE || count != 3 {
-            for _ in 0..count {
-                self.skip(item, depth)?;
-            }
+            self.items(count, |reader, _| reader.pass(item))?;
             return Ok(None);
         }
         Ok(Some([self.f64()?, self.f64()?, self.f64()?]))
     }
 
-    fn uuid(&mut self) -> Result<Option<[i32; 4]>, NbtError> {
+    fn uuid(&mut self) -> Result<Option<[i32; 4]>, StructureError> {
         let count = self.length()?;
         if count != 4 {
             let size = count.checked_mul(4).ok_or(NbtError::BadLength)?;
-            self.take(size)?;
+            self.pass_bytes(size)?;
             return Ok(None);
         }
         Ok(Some([self.i32()?, self.i32()?, self.i32()?, self.i32()?]))

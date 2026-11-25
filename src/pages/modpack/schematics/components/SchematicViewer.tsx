@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   AIR,
@@ -13,20 +13,18 @@ import {
   type Schematic,
   type Swaps,
 } from "@/lib/schematics";
-import { showFailure, showSaved } from "@/lib/toasts";
+import { showFailure, showSaved } from "@/components/toasts/show";
+import type { CanvasKeys } from "@/lib/viewerKeys";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { IconButton } from "@/components/ui/icon-button";
+import { ViewerShell } from "@/components/viewer-shell/viewer-shell";
 import { MaterialsList } from "@/pages/modpack/schematics/components/MaterialsList";
 import { SaveSchematicDialog } from "@/pages/modpack/schematics/components/SaveSchematicDialog";
 import { SchematicCanvas } from "@/pages/modpack/schematics/components/SchematicCanvas";
 import { SwapPicker } from "@/pages/modpack/schematics/components/SwapPicker";
-import {
-  DeleteSchematicAlert,
-  DiscardChangesAlert,
-} from "@/pages/modpack/schematics/components/ViewerAlerts";
 import { ViewerHeader } from "@/pages/modpack/schematics/components/ViewerHeader";
 import { useBlockCatalog } from "@/pages/modpack/schematics/hooks/use-block-catalog";
 import { useSchematicView } from "@/pages/modpack/schematics/hooks/use-schematic-view";
-import { useViewerKeys } from "@/pages/modpack/schematics/hooks/use-viewer-keys";
 
 interface SchematicViewerProps {
   instance: string;
@@ -48,13 +46,10 @@ interface OfFile<T> {
 }
 
 interface Discarding {
-  open: boolean;
-  what: string;
   then: (() => void) | null;
 }
 
 const NO_SWAPS: Swaps = {};
-const NOT_DISCARDING: Discarding = { open: false, what: "", then: null };
 const STEP_BUTTON = "w-10 [&_svg]:size-7";
 
 export function SchematicViewer({
@@ -70,7 +65,7 @@ export function SchematicViewer({
   onSaved,
   onOpenScreenshots,
 }: SchematicViewerProps) {
-  const dialog = useRef<HTMLDivElement>(null);
+  const canvasKeys = useRef<CanvasKeys | null>(null);
   const [busy, setBusy] = useState(false);
   const [highlight, setHighlight] = useState<OfFile<string | null>>({
     file: schematic.file,
@@ -84,8 +79,8 @@ export function SchematicViewer({
   const [counted, setCounted] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
   const [writing, setWriting] = useState(false);
-  const [discarding, setDiscarding] = useState(NOT_DISCARDING);
-  const [deleting, setDeleting] = useState({ open: false, name: "" });
+  const [discarding, setDiscarding] = useState<Discarding | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const swaps = edits.file === schematic.file ? edits.value : NO_SWAPS;
   const picking = pick?.file === schematic.file ? pick.value : null;
   const swapCount = Object.keys(swaps).length;
@@ -135,28 +130,9 @@ export function SchematicViewer({
   const hasNext = position < count;
   const label = `Schematic ${schematic.name}`;
   const meta = sizeLine(schematic);
-  const askDiscard = (then: (() => void) | null) =>
-    setDiscarding({
-      open: true,
-      what: `${modifiedLabel(swaps)} in ${schematic.name}`,
-      then,
-    });
+  const askDiscard = (then: (() => void) | null) => setDiscarding({ then });
   const guarded = (go: () => void) => (swapCount > 0 ? askDiscard(go) : go());
-  const layered =
-    picking !== null || saving || discarding.open || deleting.open;
-
-  useViewerKeys(dialog, {
-    previous: hasPrevious ? () => guarded(() => onStep(position - 2)) : null,
-    next: hasNext ? () => guarded(() => onStep(position)) : null,
-    close: () => guarded(onClose),
-    layered,
-  });
-
-  useEffect(() => {
-    const active = document.activeElement;
-    const inside = active instanceof Node && dialog.current?.contains(active);
-    if (!inside) dialog.current?.focus();
-  }, [hasPrevious, hasNext]);
+  const layered = picking !== null || saving || discarding !== null || deleting;
 
   async function remove() {
     if (busy) return;
@@ -195,13 +171,13 @@ export function SchematicViewer({
   }
 
   return (
-    <div
-      ref={dialog}
-      role="dialog"
-      aria-modal="true"
-      aria-label={label}
-      tabIndex={-1}
-      className="bg-background fixed inset-x-0 top-9 bottom-0 z-50 flex flex-col text-sm outline-none"
+    <ViewerShell
+      label={label}
+      previous={hasPrevious ? () => guarded(() => onStep(position - 2)) : null}
+      next={hasNext ? () => guarded(() => onStep(position)) : null}
+      onClose={() => guarded(onClose)}
+      layered={layered}
+      canvas={canvasKeys}
     >
       <ViewerHeader
         name={schematic.name}
@@ -214,7 +190,7 @@ export function SchematicViewer({
         onDiscard={() => askDiscard(null)}
         onSave={() => setSaving(true)}
         onReveal={onReveal}
-        onDelete={() => setDeleting({ open: true, name: schematic.name })}
+        onDelete={() => setDeleting(true)}
         onClose={() => guarded(onClose)}
       />
       <div className="flex min-h-0 flex-1 items-stretch gap-2 pr-4 pb-4 pl-2">
@@ -233,7 +209,7 @@ export function SchematicViewer({
           view={view}
           failure={failure}
           label={label}
-          layered={layered}
+          keys={canvasKeys}
           highlighted={highlighted}
           onHighlight={setHighlighted}
           onOpenScreenshots={onOpenScreenshots}
@@ -291,25 +267,28 @@ export function SchematicViewer({
         onClose={() => setSaving(false)}
         onSave={(name) => void save(name)}
       />
-      <DiscardChangesAlert
-        open={discarding.open}
-        what={discarding.what}
-        onCancel={() => setDiscarding({ ...discarding, open: false })}
-        onDiscard={() => {
-          setDiscarding({ ...discarding, open: false });
+      <ConfirmDialog
+        open={discarding !== null}
+        title="Discard the changes?"
+        description={`${modifiedLabel(swaps)} in ${schematic.name}, not saved yet.`}
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        tone="destructive"
+        onClose={() => setDiscarding(null)}
+        onConfirm={() => {
           setSwaps(NO_SWAPS);
-          discarding.then?.();
+          discarding?.then?.();
         }}
       />
-      <DeleteSchematicAlert
-        open={deleting.open}
-        name={deleting.name}
-        onCancel={() => setDeleting({ ...deleting, open: false })}
-        onDelete={() => {
-          setDeleting({ ...deleting, open: false });
-          void remove();
-        }}
+      <ConfirmDialog
+        open={deleting}
+        title={`Delete ${schematic.name}?`}
+        description="The schematic goes to the recycle bin."
+        confirmLabel="Delete"
+        tone="destructive"
+        onClose={() => setDeleting(false)}
+        onConfirm={() => void remove()}
       />
-    </div>
+    </ViewerShell>
   );
 }

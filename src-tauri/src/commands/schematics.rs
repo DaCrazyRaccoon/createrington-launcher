@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use launcher_install::{Installers, Instance, InstanceId, Instances};
+use launcher_core::causes::with_causes;
+use launcher_install::{InstallError, Installers, Instance, InstanceId, Instances};
 use std::collections::BTreeMap;
 
 use launcher_schematics::{
@@ -9,12 +10,8 @@ use launcher_schematics::{
 };
 use serde::Serialize;
 use tauri::{AppHandle, State};
-use tauri_plugin_opener::OpenerExt;
 
-use crate::{
-    error::{OpenFailure, ShellError},
-    schemes::schematic,
-};
+use crate::{error::OpenFailure, open, schemes::schematic};
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -43,14 +40,12 @@ fn schematic_row(instance: &InstanceId, schematic: Schematic) -> SchematicRow {
     }
 }
 
-async fn installed_minecraft(installers: &Installers, instance: &Instance) -> Option<String> {
-    let state = installers
-        .of(instance)
-        .versions()
-        .installed_state()
-        .await
-        .ok()?;
-    state.game.map(|game| game.minecraft_version)
+async fn installed_minecraft(
+    installers: &Installers,
+    instance: &Instance,
+) -> Result<Option<String>, InstallError> {
+    let state = installers.of(instance).versions().installed_state().await?;
+    Ok(state.game.map(|game| game.minecraft_version))
 }
 
 #[tauri::command]
@@ -76,7 +71,17 @@ pub(crate) async fn schematics_shown(
     schematics: State<'_, Schematics>,
 ) -> Result<bool, SchematicsFailure> {
     let found = instances.find(&instance).await?;
-    let version = installed_minecraft(&installers, &found).await;
+    let version = match installed_minecraft(&installers, &found).await {
+        Ok(version) => version,
+        Err(error) => {
+            log::warn!(
+                "what {} has installed is not known, its schematics are shown as if nothing is: {}",
+                found.name,
+                with_causes(&error)
+            );
+            None
+        }
+    };
     Ok(schematics.is_shown(&found, version.as_deref()).await)
 }
 
@@ -91,7 +96,7 @@ pub(crate) async fn schematic_view(
 ) -> Result<SchematicViewRow, SchematicsFailure> {
     let found = instances.find(&instance).await?;
     let version = installed_minecraft(&installers, &found)
-        .await
+        .await?
         .ok_or(SchematicsError::NotInstalled)?;
     let view = schematics
         .view(&found, &file, &version, swaps.unwrap_or_default())
@@ -111,7 +116,7 @@ pub(crate) async fn schematic_blocks(
 ) -> Result<Vec<SchematicBlock>, SchematicsFailure> {
     let found = instances.find(&instance).await?;
     let version = installed_minecraft(&installers, &found)
-        .await
+        .await?
         .ok_or(SchematicsError::NotInstalled)?;
     Ok(schematics.blocks(&found, &version).await?)
 }
@@ -126,7 +131,7 @@ pub(crate) async fn schematic_block_icons(
 ) -> Result<BTreeMap<String, String>, SchematicsFailure> {
     let found = instances.find(&instance).await?;
     let version = installed_minecraft(&installers, &found)
-        .await
+        .await?
         .ok_or(SchematicsError::NotInstalled)?;
     Ok(schematics.block_icons(&found, &version, blocks).await?)
 }
@@ -225,10 +230,7 @@ pub(crate) async fn schematic_reveal(
 ) -> Result<(), OpenFailure> {
     let found = instances.find(&instance).await?;
     let path = schematics.file(&found, &file).await?;
-    app.opener()
-        .reveal_item_in_dir(&path)
-        .map_err(|error| ShellError::folder(path, error))?;
-    Ok(())
+    Ok(open::reveal(&app, path)?)
 }
 
 #[tauri::command]
@@ -239,8 +241,5 @@ pub(crate) async fn schematics_folder_open(
 ) -> Result<(), OpenFailure> {
     let found = instances.find(&instance).await?;
     let folder = Schematics::folder_made(&found).await?;
-    app.opener()
-        .open_path(folder.to_string_lossy(), None::<&str>)
-        .map_err(|error| ShellError::folder(folder, error))?;
-    Ok(())
+    Ok(open::folder(&app, folder)?)
 }

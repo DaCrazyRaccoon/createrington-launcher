@@ -1,3 +1,4 @@
+import type { TypedField } from "./gameForm";
 import type { Hook } from "./generated/Hook";
 import type { HookFailure } from "./generated/HookFailure";
 import type { HookSettings } from "./generated/HookSettings";
@@ -34,27 +35,12 @@ export const HOOK_ROWS: HookRow[] = [
 ];
 
 export const HOOK_KEYS = {
-  "pre-launch": {
-    text: "preLaunch",
-    on: "preLaunchOn",
-    own: "preLaunchOwn",
-    launcher: "launcherPreLaunch",
-  },
-  wrapper: {
-    text: "wrapper",
-    on: "wrapperOn",
-    own: "wrapperOwn",
-    launcher: "launcherWrapper",
-  },
-  "post-exit": {
-    text: "postExit",
-    on: "postExitOn",
-    own: "postExitOwn",
-    launcher: "launcherPostExit",
-  },
+  "pre-launch": { field: "preLaunch", launcher: "launcherPreLaunch" },
+  wrapper: { field: "wrapper", launcher: "launcherWrapper" },
+  "post-exit": { field: "postExit", launcher: "launcherPostExit" },
 } as const satisfies Record<
   Hook,
-  { text: string; on: string; own: string; launcher: keyof HookSettings }
+  { field: TypedField; launcher: keyof HookSettings }
 >;
 
 export const HOOK_VARIABLES: { name: string; meaning: string }[] = [

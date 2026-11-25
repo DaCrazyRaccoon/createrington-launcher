@@ -1,30 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  activeFilters,
-  countContent,
-  filtersFor,
-  getContentCategories,
   installContent,
-  NO_NARROWING,
+  isManual,
   planContent,
   planContentFile,
   projectDownloadOf,
   projectKey,
-  searchContent,
+  searchOfInstance,
   updateContent,
-  type ContentCategory,
   type ContentFile,
   type ContentHit,
   type ContentHits,
   type ContentKind,
   type ContentPlan,
   type ContentSite,
-  type ContentSort,
-  type ContentTarget,
-  type Narrowing,
 } from "@/lib/contents";
-import { isFailure } from "@/lib/failure";
-import { useSearchQuery } from "@/hooks/use-search-query";
+import { failureText, hasKind } from "@/lib/failure";
+import {
+  useSiteSearch,
+  type Narrowable,
+  type SiteSearch,
+} from "@/hooks/use-site-search";
+import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
+import type { Contents } from "@/pages/modpack/contents/hooks/use-contents";
 
 export interface Confirmation {
   plan: ContentPlan;
@@ -32,42 +30,29 @@ export interface Confirmation {
   standsFor: string | null;
 }
 
-interface Manual {
-  key: string;
-  plan: ContentPlan;
+export type AddStep =
+  | { kind: "idle" }
+  | { kind: "planning"; key: string }
+  | ({ kind: "confirming" } & Confirmation)
+  | { kind: "manual"; key: string; plan: ContentPlan }
+  | { kind: "installing"; key: string };
+
+export interface AddContentInput {
+  instance: string;
+  firstKind: ContentKind;
+  firstSite: ContentSite;
+  blockedSite: ContentSite | null;
+  contents: Pick<Contents, "items" | "reload">;
+  track: ContentActions["track"];
+  onStart: () => void;
+  onLostFailure: (message: string) => void;
 }
 
-export interface AddContent {
-  kind: ContentKind;
-  site: ContentSite;
-  text: string;
-  page: number;
-  results: ContentHits | null;
-  resultsKey: string | null;
-  target: ContentTarget | null;
-  minecraftVersions: string[] | null;
-  loading: boolean;
-  failure: string | null;
-  planning: string | null;
-  installing: string | null;
+export interface AddContent
+  extends Omit<SiteSearch<ContentHits>, "refresh">, Narrowable {
+  step: AddStep;
+  busy: boolean;
   installedNow: ReadonlySet<string>;
-  manual: ContentPlan | null;
-  confirmation: Confirmation | null;
-  sort: ContentSort;
-  categoryList: ContentCategory[] | null;
-  categoriesFailed: boolean;
-  narrowing: Narrowing;
-  filterCount: number;
-  setSort: (sort: ContentSort) => void;
-  narrow: (narrowing: Narrowing) => void;
-  countWith: (narrowing: Narrowing) => Promise<number>;
-  retryCategories: () => void;
-  setKind: (kind: ContentKind) => void;
-  setSite: (site: ContentSite) => void;
-  setText: (text: string) => void;
-  submit: () => void;
-  goTo: (page: number) => void;
-  dismissFailure: () => void;
   install: (hit: ContentHit) => void;
   installFile: (hit: ContentHit, file: ContentFile) => void;
   toggle: (projectId: string) => void;
@@ -77,42 +62,10 @@ export interface AddContent {
   installElsewhere: (file: ContentFile) => void;
 }
 
-export type Narrowable = Pick<
-  AddContent,
-  | "kind"
-  | "site"
-  | "sort"
-  | "target"
-  | "minecraftVersions"
-  | "categoryList"
-  | "categoriesFailed"
-  | "narrowing"
-  | "filterCount"
-  | "setSort"
-  | "narrow"
-  | "countWith"
-  | "retryCategories"
->;
-
-interface Failed {
-  key: string;
-  message: string;
-}
-
-interface Shown {
-  key: string;
-  hits: ContentHits;
-}
-
 const UNKNOWN_FAILURE = "The site could not be asked.";
 const INSTALL_FAILURE = "The content could not be installed.";
 const NONE_INSTALLED: ReadonlySet<string> = new Set();
-const NONE_ANSWERED: ReadonlyMap<string, ContentHits> = new Map();
-const NONE_LISTED: ReadonlyMap<string, ContentCategory[]> = new Map();
-
-function messageOf(error: unknown, fallback: string): string {
-  return isFailure(error) ? error.message : fallback;
-}
+const IDLE: AddStep = { kind: "idle" };
 
 function requiredInstalls(plan: ContentPlan): string[] {
   return plan.dependencies
@@ -126,56 +79,34 @@ function hasChoices(plan: ContentPlan): boolean {
   return plan.dependencies.some((dependency) => dependency.state !== "present");
 }
 
-export function useAddContent(
-  instance: string,
-  firstKind: ContentKind,
-  firstSite: ContentSite,
-  blockedSite: ContentSite | null,
-  track: <T>(operation: Promise<T>) => Promise<T>,
-  onStart: () => void,
-  onLostFailure: (message: string) => void,
-  contents: unknown,
-  onReload: () => void,
-): AddContent {
-  const mounted = useRef(true);
-  const [kind, setKindState] = useState<ContentKind>(firstKind);
-  const [site, setSiteState] = useState<ContentSite>(firstSite);
-  const [text, setText] = useState("");
-  const { query, submit: submitQuery } = useSearchQuery(text);
-  const [page, setPage] = useState(0);
-  const [answered, setAnswered] =
-    useState<ReadonlyMap<string, ContentHits>>(NONE_ANSWERED);
-  const [outdated, setOutdated] = useState<string | null>(null);
-  const [shown, setShown] = useState<Shown | null>(null);
-  const [searchFailure, setSearchFailure] = useState<Failed | null>(null);
-  const [actionFailure, setActionFailure] = useState<string | null>(null);
-  const [planning, setPlanning] = useState<string | null>(null);
-  const [installing, setInstalling] = useState<string | null>(null);
-  const [installedNow, setInstalledNow] = useState(NONE_INSTALLED);
-  const [manual, setManual] = useState<Manual | null>(null);
-  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [listed, setListed] = useState(contents);
-  const [awaitsList, setAwaitsList] = useState(false);
-  const [sort, setSortState] = useState<ContentSort | null>(null);
-  const [narrowing, setNarrowing] = useState(NO_NARROWING);
-  const [categoryLists, setCategoryLists] = useState(NONE_LISTED);
-  const [categoriesFailed, setCategoriesFailed] = useState<string | null>(null);
-  const plans = useRef(0);
-  const filters = useMemo(
-    () => filtersFor(narrowing, sort, site, kind),
-    [narrowing, sort, site, kind],
-  );
-  const key = [site, kind, query, page, JSON.stringify(filters)].join("\n");
-  const listKey = `${site}\n${kind}`;
-  const shownKey = useRef(key);
+function isBusy(step: AddStep): step is Extract<AddStep, { key: string }> {
+  return step.kind === "planning" || step.kind === "installing";
+}
 
-  if (contents !== listed) {
-    setListed(contents);
-    if (awaitsList) {
-      setAwaitsList(false);
-      setOutdated(key);
-    }
-  }
+export function isBusyWith(step: AddStep, key: string): boolean {
+  return isBusy(step) && step.key === key;
+}
+
+export function useAddContent({
+  instance,
+  firstKind,
+  firstSite,
+  blockedSite,
+  contents,
+  track,
+  onStart,
+  onLostFailure,
+}: AddContentInput): AddContent {
+  const { items, reload } = contents;
+  const mounted = useRef(true);
+  const source = useMemo(() => searchOfInstance(instance), [instance]);
+  const search = useSiteSearch(source, { firstSite, firstKind, blockedSite });
+  const { refresh, dismissFailure: dismissSearchFailure } = search;
+  const [actionFailure, setActionFailure] = useState<string | null>(null);
+  const [step, setStep] = useState(IDLE);
+  const [installedNow, setInstalledNow] = useState(NONE_INSTALLED);
+  const awaitsList = useRef(false);
+  const plans = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
@@ -185,156 +116,35 @@ export function useAddContent(
   }, []);
 
   useEffect(() => {
-    shownKey.current = key;
-  });
-
-  useEffect(() => {
-    const known = answered.has(key);
-    if (site === blockedSite) return;
-    if ((known && outdated !== key) || searchFailure?.key === key) return;
-    let stale = false;
-    const refreshed = () => setOutdated((now) => (now === key ? null : now));
-    searchContent(instance, site, kind, query, filters, page)
-      .then((hits) => {
-        if (stale) return;
-        setAnswered((now) => new Map(now).set(key, hits));
-        setShown({ key, hits });
-        refreshed();
-      })
-      .catch((error: unknown) => {
-        if (stale) return;
-        if (known) {
-          refreshed();
-          return;
-        }
-        setShown(null);
-        setSearchFailure({ key, message: messageOf(error, UNKNOWN_FAILURE) });
-      });
-    return () => {
-      stale = true;
-    };
-  }, [
-    instance,
-    site,
-    blockedSite,
-    kind,
-    query,
-    filters,
-    page,
-    key,
-    answered,
-    outdated,
-    searchFailure,
-  ]);
-
-  useEffect(() => {
-    if (categoryLists.has(listKey) || categoriesFailed === listKey) return;
-    if (site === blockedSite) return;
-    let stale = false;
-    getContentCategories(site, kind)
-      .then((list) => {
-        if (!stale) setCategoryLists((now) => new Map(now).set(listKey, list));
-      })
-      .catch(() => {
-        if (!stale) setCategoriesFailed(listKey);
-      });
-    return () => {
-      stale = true;
-    };
-  }, [site, blockedSite, kind, listKey, categoryLists, categoriesFailed]);
-
-  const resetFilters = useCallback(() => {
-    setNarrowing(NO_NARROWING);
-    setCategoriesFailed(null);
-  }, []);
-
-  const setKind = useCallback(
-    (next: ContentKind) => {
-      setKindState(next);
-      setPage(0);
-      setShown(null);
-      resetFilters();
-    },
-    [resetFilters],
-  );
-
-  const setSite = useCallback(
-    (next: ContentSite) => {
-      setSiteState(next);
-      setPage(0);
-      setShown(null);
-      resetFilters();
-    },
-    [resetFilters],
-  );
-
-  const setSort = useCallback((next: ContentSort) => {
-    setSortState(next);
-    setPage(0);
-  }, []);
-
-  const narrow = useCallback((next: Narrowing) => {
-    setNarrowing(next);
-    setPage(0);
-  }, []);
-
-  const countWith = useCallback(
-    (next: Narrowing) =>
-      countContent(
-        instance,
-        site,
-        kind,
-        query,
-        filtersFor(next, sort, site, kind),
-      ),
-    [instance, site, kind, query, sort],
-  );
-
-  const retryCategories = useCallback(() => {
-    setCategoriesFailed(null);
-  }, []);
-
-  const changeText = useCallback((next: string) => {
-    setText(next);
-    setPage(0);
-  }, []);
-
-  const submit = useCallback(() => {
-    submitQuery();
-    setPage(0);
-  }, [submitQuery]);
-
-  const goTo = useCallback((next: number) => setPage(Math.max(0, next)), []);
+    if (!awaitsList.current) return;
+    awaitsList.current = false;
+    refresh();
+  }, [items, refresh]);
 
   const dismissFailure = useCallback(() => {
     setActionFailure(null);
-    setSearchFailure(null);
-  }, []);
+    dismissSearchFailure();
+  }, [dismissSearchFailure]);
 
   const run = useCallback(
     (keys: string[], operation: Promise<unknown>) => {
-      setConfirmation(null);
-      setInstalling(keys[0]);
+      const installing: AddStep = { kind: "installing", key: keys[0] };
+      setStep(installing);
       onStart();
       track(operation)
         .then(() => {
-          const kept = shownKey.current;
           setInstalledNow((now) => new Set([...now, ...keys]));
-          setAnswered((now) => {
-            const hits = now.get(kept);
-            return hits ? new Map([[kept, hits]]) : NONE_ANSWERED;
-          });
-          setOutdated(kept);
+          refresh();
         })
         .catch((error: unknown) => {
-          if (isFailure(error) && error.kind === "cancelled") return;
-          const message = messageOf(error, INSTALL_FAILURE);
+          if (hasKind(error, "cancelled")) return;
+          const message = failureText(error, INSTALL_FAILURE);
           if (mounted.current) setActionFailure(message);
           else onLostFailure(message);
         })
-        .finally(() => setInstalling(null));
+        .finally(() => setStep((now) => (now === installing ? IDLE : now)));
     },
-    [track, onStart, onLostFailure],
+    [track, onStart, onLostFailure, refresh],
   );
 
   const start = useCallback(
@@ -366,20 +176,20 @@ export function useAddContent(
       standsFor: string | null = null,
     ) => {
       const request = ++plans.current;
-      setPlanning(key);
+      setStep({ kind: "planning", key });
       planned
         .then((plan) => {
           if (plans.current !== request) return;
-          setPlanning(null);
-          if (!plan.file.download.url) {
-            setManual({ key, plan });
+          if (isManual(plan.file)) {
+            setStep({ kind: "manual", key, plan });
             return;
           }
           if (!hasChoices(plan)) {
             start(plan, [], standsFor);
             return;
           }
-          setConfirmation({
+          setStep({
+            kind: "confirming",
             plan,
             chosen: new Set(requiredInstalls(plan)),
             standsFor,
@@ -387,8 +197,8 @@ export function useAddContent(
         })
         .catch((error: unknown) => {
           if (plans.current !== request) return;
-          setPlanning(null);
-          setActionFailure(messageOf(error, UNKNOWN_FAILURE));
+          setStep(IDLE);
+          setActionFailure(failureText(error, UNKNOWN_FAILURE));
         });
     },
     [start],
@@ -404,7 +214,7 @@ export function useAddContent(
   const installFile = useCallback(
     (hit: ContentHit, file: ContentFile) => {
       const key = projectKey(hit);
-      if (file.download.url && (hit.installed || installedNow.has(key))) {
+      if (!isManual(file) && (hit.installed || installedNow.has(key))) {
         run(
           [key],
           updateContent(
@@ -422,8 +232,8 @@ export function useAddContent(
   );
 
   const toggle = useCallback((projectId: string) => {
-    setConfirmation((now) => {
-      if (!now) return now;
+    setStep((now) => {
+      if (now.kind !== "confirming") return now;
       const chosen = new Set(now.chosen);
       if (chosen.has(projectId)) chosen.delete(projectId);
       else chosen.add(projectId);
@@ -431,66 +241,38 @@ export function useAddContent(
     });
   }, []);
 
-  const cancelConfirmation = useCallback(() => setConfirmation(null), []);
+  const cancelConfirmation = useCallback(
+    () => setStep((now) => (now.kind === "confirming" ? IDLE : now)),
+    [],
+  );
 
   const confirmInstall = useCallback(() => {
-    if (!confirmation) return;
-    start(confirmation.plan, [...confirmation.chosen], confirmation.standsFor);
-  }, [confirmation, start]);
+    if (step.kind !== "confirming") return;
+    start(step.plan, [...step.chosen], step.standsFor);
+  }, [step, start]);
 
   const closeManual = useCallback(() => {
-    setManual(null);
-    setAwaitsList(true);
-    onReload();
-  }, [onReload]);
+    setStep((now) => (now.kind === "manual" ? IDLE : now));
+    awaitsList.current = true;
+    reload();
+  }, [reload]);
 
   const installElsewhere = useCallback(
     (file: ContentFile) => {
-      if (!manual) return;
-      setManual(null);
-      ask(
-        manual.key,
-        planContentFile(instance, file.source, file.id),
-        manual.key,
-      );
+      if (step.kind !== "manual") return;
+      ask(step.key, planContentFile(instance, file.source, file.id), step.key);
     },
-    [instance, manual, ask],
+    [instance, step, ask],
   );
 
-  const results = answered.get(key) ?? shown?.hits ?? null;
-
   return {
-    kind,
-    site,
-    text,
-    page,
-    results,
-    resultsKey: answered.has(key) ? key : (shown?.key ?? null),
-    target: results?.target ?? null,
+    ...search,
+    target: search.results?.target ?? null,
     minecraftVersions: null,
-    loading: !answered.has(key) && searchFailure?.key !== key,
-    failure:
-      actionFailure ??
-      (searchFailure?.key === key ? searchFailure.message : null),
-    planning,
-    installing,
+    failure: actionFailure ?? search.failure,
+    step,
+    busy: isBusy(step),
     installedNow,
-    manual: manual?.plan ?? null,
-    confirmation,
-    sort: sort ?? (query || site === "curseforge" ? "relevance" : "downloads"),
-    categoryList: categoryLists.get(listKey) ?? null,
-    categoriesFailed: categoriesFailed === listKey,
-    narrowing,
-    filterCount: activeFilters(filters),
-    setSort,
-    narrow,
-    countWith,
-    retryCategories,
-    setKind,
-    setSite,
-    setText: changeText,
-    submit,
-    goTo,
     dismissFailure,
     install,
     installFile,

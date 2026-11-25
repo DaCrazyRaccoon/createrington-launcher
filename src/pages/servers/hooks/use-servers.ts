@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLatest } from "@/hooks/use-latest";
+import { useLoaded } from "@/hooks/use-loaded";
+import { useStops } from "@/hooks/use-stops";
 import { listInstances, type Instance } from "@/lib/instances";
 import {
   checkServer,
   listServers,
   starServer,
   type ServerRow,
-  type ServerStatus,
 } from "@/lib/servers";
 
 export interface Servers {
   rows: ServerRow[] | null;
   instances: Instance[];
   failed: boolean;
+  error: unknown;
   refreshing: boolean;
   retry: () => void;
   refresh: () => void;
@@ -20,50 +23,47 @@ export interface Servers {
 
 const CHECK_INTERVAL_MS = 30_000;
 
+interface Listed {
+  rows: ServerRow[];
+  instances: Instance[];
+}
+
+const NO_INSTANCES: Instance[] = [];
+
+function listBoth(): Promise<Listed> {
+  return Promise.all([listServers(), listInstances()]).then(
+    ([rows, instances]) => ({ rows, instances }),
+  );
+}
+
 export function useServers(
   active: boolean,
   playing: boolean,
   removals: number,
 ): Servers {
-  const [rows, setRows] = useState<ServerRow[] | null>(null);
-  const [instances, setInstances] = useState<Instance[]>([]);
-  const [failed, setFailed] = useState(false);
   const [listing, setListing] = useState(false);
   const [checking, setChecking] = useState<ReadonlySet<string>>(new Set());
-  const [round, setRound] = useState(0);
   const generation = useRef(0);
-  const latestRows = useRef(rows);
-
-  useEffect(() => {
-    latestRows.current = rows;
+  const stops = useStops(playing);
+  const lists = useLoaded(listBoth, {
+    active,
+    reloadOn: [stops, removals],
+    onLoaded: (listed) => {
+      generation.current += 1;
+      check(listed.rows.map((row) => row.key));
+    },
   });
-
-  const [wasPlaying, setWasPlaying] = useState(playing);
-  const [seenRemovals, setSeenRemovals] = useState(removals);
-  if (playing !== wasPlaying) {
-    setWasPlaying(playing);
-    if (!playing) setRound(round + 1);
-  }
-  if (removals !== seenRemovals) {
-    setSeenRemovals(removals);
-    setRound(round + 1);
-  }
+  const { change, reload } = lists;
+  const rows = lists.value?.rows ?? null;
+  const latestRows = useLatest(rows);
 
   const patch = useCallback(
-    (key: string, change: (row: ServerRow) => ServerRow) =>
-      setRows(
-        (now) =>
-          now?.map((row) => (row.key === key ? change(row) : row)) ?? now,
-      ),
-    [],
-  );
-
-  const applyStatus = useCallback(
-    (key: string, status: ServerStatus, of: number) => {
-      if (of !== generation.current) return;
-      patch(key, (row) => ({ ...row, status }));
-    },
-    [patch],
+    (key: string, edit: (row: ServerRow) => ServerRow) =>
+      change((now) => ({
+        ...now,
+        rows: now.rows.map((row) => (row.key === key ? edit(row) : row)),
+      })),
+    [change],
   );
 
   const check = useCallback(
@@ -72,7 +72,10 @@ export function useServers(
       setChecking((now) => new Set([...now, ...keys]));
       keys.forEach((key) => {
         checkServer(key)
-          .then((status) => applyStatus(key, status, of))
+          .then((status) => {
+            if (of !== generation.current) return;
+            patch(key, (row) => ({ ...row, status }));
+          })
           .catch(() => {
             if (of !== generation.current) return;
             patch(key, (row) =>
@@ -90,28 +93,8 @@ export function useServers(
           );
       });
     },
-    [applyStatus, patch],
+    [patch],
   );
-
-  useEffect(() => {
-    if (!active) return;
-    const of = ++generation.current;
-    Promise.all([listServers(), listInstances()])
-      .then(([listed, known]) => {
-        if (of !== generation.current) return;
-        setRows(listed);
-        setInstances(known);
-        setFailed(false);
-        check(listed.map((row) => row.key));
-      })
-      .catch(() => {
-        if (of !== generation.current) return;
-        setFailed(true);
-      })
-      .finally(() => {
-        if (of === generation.current) setListing(false);
-      });
-  }, [active, round, check]);
 
   useEffect(() => {
     if (!active) return;
@@ -121,25 +104,26 @@ export function useServers(
       if (keys.length > 0) check(keys);
     }, CHECK_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [active, check]);
+  }, [active, check, latestRows]);
 
-  const reload = useCallback(() => {
+  const list = () => {
     setListing(true);
-    setRound((now) => now + 1);
-  }, []);
+    void reload().then(() => setListing(false));
+  };
 
   return {
     rows,
-    instances,
-    failed,
+    instances: lists.value?.instances ?? NO_INSTANCES,
+    failed: lists.failed,
+    error: lists.error,
     refreshing: listing || checking.size > 0,
     retry() {
-      setFailed(false);
-      reload();
+      lists.retry();
+      list();
     },
     refresh() {
       if (listing || checking.size > 0) return;
-      reload();
+      list();
     },
     star(key) {
       const was = latestRows.current?.find((row) => row.key === key)?.starred;

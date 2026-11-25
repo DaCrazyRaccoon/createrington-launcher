@@ -3,9 +3,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use launcher_core::files::{blocking_or_none, missing_is_fine, size_of};
 use serde::Serialize;
 
-use crate::{download::PART_SUFFIX, error::InstallError, installers::Shared, java, layout::Layout};
+use crate::{
+    download::PART_SUFFIX,
+    error::{blocking, InstallError},
+    installers::Shared,
+    java,
+    layout::Layout,
+};
 
 const WEBVIEW_MARKER: &str = "webview.clear";
 const SQLITE_SIDE_FILES: [&str; 2] = ["-wal", "-shm"];
@@ -32,18 +39,18 @@ pub struct CacheUsage {
 
 pub(crate) async fn usage(layout: &Layout) -> CacheUsage {
     let layout = layout.clone();
-    tokio::task::spawn_blocking(move || measure(&layout))
+    blocking_or_none("measuring the cache", move || measure(&layout))
         .await
         .unwrap_or_default()
 }
 
 fn measure(layout: &Layout) -> CacheUsage {
     let projects = sqlite_size(&layout.projects());
-    let webview = folder_size(&layout.webview());
+    let webview = size_of(&layout.webview());
     let leftovers = leftovers(layout).iter().map(|(_, size)| size).sum();
     let previews = kept_folders(layout)
         .iter()
-        .map(|folder| folder_size(folder))
+        .map(|folder| size_of(folder))
         .sum();
     CacheUsage {
         projects,
@@ -63,10 +70,7 @@ pub(crate) async fn clear(shared: &Shared) -> Result<(), InstallError> {
         .await
         .map_err(|error| InstallError::Disk(io::Error::other(error)))?;
     let layout = shared.layout.clone();
-    tokio::task::spawn_blocking(move || clear_files(&layout))
-        .await
-        .map_err(|error| InstallError::Disk(io::Error::other(error)))?
-        .map_err(InstallError::Disk)
+    blocking(move || clear_files(&layout).map_err(InstallError::Disk)).await
 }
 
 fn clear_files(layout: &Layout) -> io::Result<()> {
@@ -74,10 +78,7 @@ fn clear_files(layout: &Layout) -> io::Result<()> {
         fs::remove_file(&path)?;
     }
     for folder in kept_folders(layout) {
-        match fs::remove_dir_all(&folder) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-            _ => {}
-        }
+        missing_is_fine(fs::remove_dir_all(&folder))?;
     }
     fs::write(marker(layout), b"")
 }
@@ -88,10 +89,7 @@ pub fn clear_marked_webview(layout: &Layout) -> io::Result<bool> {
     if !marker.exists() {
         return Ok(false);
     }
-    match fs::remove_dir_all(layout.webview()) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-        _ => {}
-    }
+    missing_is_fine(fs::remove_dir_all(layout.webview()))?;
     fs::remove_file(&marker)?;
     Ok(true)
 }
@@ -99,10 +97,7 @@ pub fn clear_marked_webview(layout: &Layout) -> io::Result<bool> {
 /// Removes every Java runtime, so the next install or game start downloads it anew. The caller holds the shared folder with nothing running.
 pub(crate) async fn remove_java(shared: &Shared) -> Result<(), InstallError> {
     let java = shared.layout.shared().join(java::JAVA_DIR);
-    match tokio::fs::remove_dir_all(&java).await {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(InstallError::Disk(error)),
-        _ => Ok(()),
-    }
+    missing_is_fine(tokio::fs::remove_dir_all(&java).await).map_err(InstallError::Disk)
 }
 
 fn marker(layout: &Layout) -> PathBuf {
@@ -122,20 +117,6 @@ fn sqlite_size(path: &Path) -> u64 {
         name = path.as_os_str().to_owned();
     }
     size
-}
-
-fn folder_size(folder: &Path) -> u64 {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .map(|entry| match entry.file_type() {
-            Ok(kind) if kind.is_dir() => folder_size(&entry.path()),
-            Ok(kind) if kind.is_file() => file_size(&entry.path()),
-            _ => 0,
-        })
-        .sum()
 }
 
 fn kept_folders(layout: &Layout) -> Vec<PathBuf> {

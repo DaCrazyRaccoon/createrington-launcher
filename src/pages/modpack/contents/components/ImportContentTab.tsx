@@ -1,13 +1,14 @@
-import { Button, cn } from "@createrington/ui";
-import { Check, FileUp, LoaderCircle, Plus } from "lucide-react";
-import { formatSize, type PackFolder } from "@/lib/contents";
+import { Button, cn, Spinner } from "@createrington/ui";
+import { Check, FileUp, Plus } from "lucide-react";
+import { KIND_OF_FOLDER, kindLabel } from "@/lib/contents";
+import { sizeLabel } from "@/lib/format";
 import {
   importSummary,
   nameInFolder,
   type ImportFile,
 } from "@/lib/contentImport";
 import { ContentIcon, SitePill } from "@/components/content-tiles";
-import { DialogBottom as Footer, DialogNotice } from "@/components/ui/dialog";
+import { DialogBottom, DialogNotice } from "@/components/ui/dialog";
 import { Hint } from "@/components/ui/hint";
 import { ListRow } from "@/components/ui/list-row";
 import { Muted } from "@/components/ui/muted";
@@ -16,12 +17,6 @@ import { Pill } from "@/components/ui/pill";
 import type { ContentImport } from "@/pages/modpack/contents/hooks/use-content-import";
 
 const ROW = "grid-cols-[minmax(0,1fr)_auto] gap-3 px-5";
-
-const FOLDER_LABELS: Record<PackFolder, string> = {
-  mods: "Mod",
-  resourcepacks: "Resource pack",
-  shaderpacks: "Shader",
-};
 
 const NOT_CONTENT: ReadonlySet<ImportFile["verdict"]> = new Set([
   "modpack",
@@ -36,7 +31,7 @@ function Verdict({ file }: { file: ImportFile }) {
     case "add":
       return (
         <span className="flex flex-col items-end text-[13px] whitespace-nowrap">
-          <span>{FOLDER_LABELS[file.folder]}</span>
+          <span>{kindLabel(KIND_OF_FOLDER[file.folder])}</span>
           {file.replaces && (
             <span className="text-muted-foreground max-w-64 truncate text-xs">
               Replaces {nameInFolder(file.replaces)}
@@ -96,7 +91,7 @@ function FileRow({ file }: { file: ImportFile }) {
               )
             )}
             <span className="truncate">
-              {[file.version, file.fileName, formatSize(file.size)]
+              {[file.version, file.fileName, sizeLabel(file.size)]
                 .filter(Boolean)
                 .join(" · ")}
             </span>
@@ -124,11 +119,7 @@ function DropZone({
         dragging ? "border-primary bg-primary/5" : "border-border",
       )}
     >
-      {reading ? (
-        <LoaderCircle className="size-9 animate-spin" />
-      ) : (
-        <FileUp className="size-9" />
-      )}
+      {reading ? <Spinner className="size-9" /> : <FileUp className="size-9" />}
       <span className="text-foreground font-medium">
         Drop mods, resource packs or shaders here
       </span>
@@ -209,7 +200,7 @@ export function ImportContentTab({
           </Notice>
         </DialogNotice>
       )}
-      <Footer>
+      <DialogBottom>
         <p className="text-muted-foreground mr-auto text-xs tabular-nums">
           {importSummary(files)}
         </p>
@@ -224,15 +215,11 @@ export function ImportContentTab({
               disabled={!importing.canAdd || importing.adding || blocked}
               onClick={importing.add}
             >
-              {importing.adding ? (
-                <LoaderCircle className="animate-spin" />
-              ) : (
-                "Add"
-              )}
+              {importing.adding ? <Spinner /> : "Add"}
             </Button>
           </span>
         </Hint>
-      </Footer>
+      </DialogBottom>
     </>
   );
 }

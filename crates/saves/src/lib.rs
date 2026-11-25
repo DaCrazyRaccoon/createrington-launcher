@@ -9,24 +9,23 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
-    time::{SystemTime, UNIX_EPOCH},
+    time::SystemTime,
 };
 
+use launcher_core::files::{blocking_or_none, is_plain_name};
 use launcher_install::{Instance, InstanceId};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     backups::{backups_in, is_zip, prune, stamp_now, zip_into},
+    error::blocking,
     worlds::{list, read_world, saved_at, sizes, world_folders, worlds_before},
 };
 
 pub use error::{SavesError, SavesFailure, SavesFailureKind};
-pub use level::NbtError;
 
-/// The folder of an instance the game keeps its worlds in.
-pub const SAVES_DIR: &str = "saves";
-/// The folder of an instance the game writes its own world backups to, and the launcher too.
-pub const BACKUPS_DIR: &str = "backups";
+const SAVES_DIR: &str = "saves";
+const BACKUPS_DIR: &str = "backups";
 const ZIP: &str = ".zip";
 const AUTO_SUFFIX: &str = ".auto.zip";
 const ICON: &str = "icon.png";
@@ -60,7 +59,7 @@ impl GameMode {
 
 /// One world of an instance, as the page lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct World {
     /// The folder under `saves`, which tells the worlds of one instance apart and which the game opens it by.
@@ -274,7 +273,7 @@ impl Saves {
 
     /// The folder of a world of the instance, once the name is a plain folder name and the folder holds a world.
     pub async fn world(&self, instance: &Instance, folder: &str) -> Result<PathBuf, SavesError> {
-        if !files::is_plain_name(folder) {
+        if !is_plain_name(folder) {
             return Err(SavesError::UnknownWorld);
         }
         let path = Self::folder(instance).join(folder);
@@ -290,7 +289,7 @@ impl Saves {
         instance: &Instance,
         file: &str,
     ) -> Result<PathBuf, SavesError> {
-        if !files::is_plain_name(file) || !is_zip(file) {
+        if !is_plain_name(file) || !is_zip(file) {
             return Err(SavesError::UnknownBackup);
         }
         let path = Self::backups_folder(instance).join(file);
@@ -321,9 +320,11 @@ impl Saves {
     /// When each world of the instance was last saved, taken before its game starts. A missing saves folder holds no worlds.
     pub async fn worlds_before(&self, instance: &Instance) -> WorldsBefore {
         let folder = Self::folder(instance);
-        blocking(move || Ok(worlds_before(&folder)))
-            .await
-            .unwrap_or_default()
+        blocking_or_none("the look at the worlds before the game", move || {
+            worlds_before(&folder)
+        })
+        .await
+        .unwrap_or_default()
     }
 
     /// Zips every world the game saved since `before`, as `<date>_<folder>.auto.zip`, and then removes the oldest automatic backups of that world beyond `kept`; with `None` every older backup stays, for a run whose last save may be damaged. The player's own backups always stay. `starting` is told how many worlds there are to back up, before the first zip, and not at all when there is none. For once the game has ended: it does not ask whether the game runs.
@@ -530,23 +531,6 @@ fn name_of(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()
-}
-
-fn modified_at(metadata: &fs::Metadata) -> u64 {
-    metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map(|since| since.as_secs())
-        .unwrap_or(0)
-}
-
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, SavesError> + Send + 'static,
-) -> Result<T, SavesError> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|error| SavesError::Read(io::Error::other(error)))?
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ import {
   type RefObject,
 } from "react";
 import { captureName, revealVideo, saveVideo } from "@/lib/screenshots";
-import { showFailure, showSaved } from "@/lib/toasts";
+import { showFailure, showSaved } from "@/components/toasts/show";
 
 const FRAMES_PER_SECOND = 60;
 const TYPES = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];

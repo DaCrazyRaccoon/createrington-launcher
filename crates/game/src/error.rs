@@ -1,15 +1,18 @@
 use std::io;
 
 use launcher_auth::{AuthFailureKind, PlayerError};
+use launcher_core::causes::log_causes;
 use launcher_install::{InstallError, InstallFailureKind};
 use serde::Serialize;
 
 use crate::{
     game_window::WindowSizeRefused,
     hooks::{Hook, HookFailure, HookRefused},
+    java::JavaProblem,
     jvm::{EnvironmentRefused, FlagRefused},
     share::ShareError,
     sources::SitesHidden,
+    target::TargetRefused,
 };
 
 /// Why the game did not start or could not be followed. The text is what the player reads.
@@ -17,43 +20,68 @@ use crate::{
 pub enum GameError {
     #[error("The game is already running.")]
     AlreadyRunning,
-    /// The Java picked for the instance cannot start its game. The text says why.
-    #[error("{0}")]
-    Java(String),
+    /// A stored setting keeps the game from starting: the Java picked for the instance cannot run it.
     #[error(transparent)]
-    Flag(#[from] FlagRefused),
-    #[error(transparent)]
-    Environment(#[from] EnvironmentRefused),
-    #[error(transparent)]
-    HookRefused(#[from] HookRefused),
+    Settings(#[from] SettingsError),
     /// The pre-launch command failed, so the game was not started, or the wrapper could not start it.
     #[error(transparent)]
     Hook(#[from] HookFailure),
     #[error(transparent)]
-    WindowSize(#[from] WindowSizeRefused),
-    #[error(transparent)]
-    SitesHidden(#[from] SitesHidden),
-    #[error("Your sign-in has expired. Sign in again to play.")]
-    SignedOut,
-    #[error(transparent)]
     Install(#[from] InstallError),
-    #[error(transparent)]
-    Share(#[from] ShareError),
     #[error("Could not prepare the game folder. Check that the disk is not full.")]
     Folder(#[source] io::Error),
     #[error("Could not start the game.")]
     Start(#[source] io::Error),
     #[error("The launcher lost track of the game.")]
     Wait(#[source] io::Error),
-    #[error("Could not save the settings.")]
-    Settings(#[source] io::Error),
-    #[error("Could not read the stored settings, so nothing was changed.")]
-    UnreadableSettings(#[source] io::Error),
     #[error("A world of this instance is still being changed. Play once it is done.")]
     WorldInUse,
+    #[error(transparent)]
+    Target(#[from] TargetRefused),
 }
 
-/// What a failure of a game command is to the window, which branches on it: the game's own reasons, or the kind of the install or sign-in trouble underneath. Travels in kebab-case, `AlreadyRunning` as `already-running`.
+/// Why a setting was refused, was not stored or cannot be used. The text is what the player reads.
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    /// The program the player picks as the Java cannot start the game, so it is not kept.
+    #[error("{}", pick_text_of(.0))]
+    JavaRefused(JavaProblem),
+    /// The Java kept for the instance cannot start its game.
+    #[error("{}", launch_text_of(.0))]
+    JavaUnusable(JavaProblem),
+    #[error(transparent)]
+    Flag(#[from] FlagRefused),
+    #[error(transparent)]
+    Environment(#[from] EnvironmentRefused),
+    #[error(transparent)]
+    HookRefused(#[from] HookRefused),
+    #[error(transparent)]
+    WindowSize(#[from] WindowSizeRefused),
+    #[error(transparent)]
+    SitesHidden(#[from] SitesHidden),
+    #[error("Could not save the settings.")]
+    Save(#[source] io::Error),
+    #[error("Could not read the stored settings, so nothing was changed.")]
+    Unreadable(#[source] io::Error),
+}
+
+fn pick_text_of(problem: &JavaProblem) -> String {
+    match problem.java() {
+        Some(_) => problem.to_string(),
+        None => format!("This program cannot start the game. {problem}"),
+    }
+}
+
+fn launch_text_of(problem: &JavaProblem) -> String {
+    match problem.java() {
+        Some(_) => format!("{problem} Pick another in Options."),
+        None => format!(
+            "The Java picked for this instance cannot start it. {problem} Pick another in Options."
+        ),
+    }
+}
+
+/// What a failure of a game, settings or log command is to the window, which branches on it: the command's own reasons, or the kind of the install or sign-in trouble underneath. Travels in kebab-case, `AlreadyRunning` as `already-running`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
@@ -100,10 +128,26 @@ pub enum GameFailureKind {
 }
 
 impl GameError {
-    pub fn kind(&self) -> GameFailureKind {
+    pub(crate) fn kind(&self) -> GameFailureKind {
         match self {
             Self::AlreadyRunning => GameFailureKind::AlreadyRunning,
-            Self::Java(_) => GameFailureKind::Java,
+            Self::Settings(error) => error.kind(),
+            Self::Hook(_) => GameFailureKind::Hook,
+            Self::Install(error) => GameFailureKind::Install(error.kind()),
+            Self::Folder(_) => GameFailureKind::Folder,
+            Self::Start(_) => GameFailureKind::Start,
+            Self::Wait(_) => GameFailureKind::Wait,
+            Self::WorldInUse => GameFailureKind::WorldInUse,
+            Self::Target(TargetRefused::Address(_)) => GameFailureKind::Address,
+            Self::Target(TargetRefused::World(_) | TargetRefused::Both) => GameFailureKind::World,
+        }
+    }
+}
+
+impl SettingsError {
+    pub(crate) fn kind(&self) -> GameFailureKind {
+        match self {
+            Self::JavaRefused(_) | Self::JavaUnusable(_) => GameFailureKind::Java,
             Self::Flag(_) => GameFailureKind::Flag,
             Self::Environment(_) => GameFailureKind::Environment,
             Self::HookRefused(refused) => match refused.hook {
@@ -111,23 +155,15 @@ impl GameError {
                 Hook::Wrapper => GameFailureKind::Wrapper,
                 Hook::PostExit => GameFailureKind::PostExit,
             },
-            Self::Hook(_) => GameFailureKind::Hook,
             Self::WindowSize(_) => GameFailureKind::WindowSize,
             Self::SitesHidden(_) => GameFailureKind::SitesHidden,
-            Self::SignedOut => GameFailureKind::SignedOut,
-            Self::Install(error) => GameFailureKind::Install(error.kind()),
-            Self::Share(error) => error.kind(),
-            Self::Folder(_) => GameFailureKind::Folder,
-            Self::Start(_) => GameFailureKind::Start,
-            Self::Wait(_) => GameFailureKind::Wait,
-            Self::Settings(_) => GameFailureKind::Settings,
-            Self::UnreadableSettings(_) => GameFailureKind::SettingsUnreadable,
-            Self::WorldInUse => GameFailureKind::WorldInUse,
+            Self::Save(_) => GameFailureKind::Settings,
+            Self::Unreadable(_) => GameFailureKind::SettingsUnreadable,
         }
     }
 }
 
-/// What the UI receives when the game cannot be started. Carries no token and no path.
+/// What the UI receives when the game cannot be started, a setting is refused or a log is not shared. Carries no token, and no path but what a failed hook command printed itself.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct GameFailure {
@@ -141,6 +177,7 @@ pub struct GameFailure {
 
 impl From<GameError> for GameFailure {
     fn from(error: GameError) -> Self {
+        log_causes(&error);
         let kind = error.kind();
         let message = error.to_string();
         let hook = match error {
@@ -151,6 +188,28 @@ impl From<GameError> for GameFailure {
             kind,
             message,
             hook,
+        }
+    }
+}
+
+impl From<SettingsError> for GameFailure {
+    fn from(error: SettingsError) -> Self {
+        log_causes(&error);
+        Self {
+            kind: error.kind(),
+            message: error.to_string(),
+            hook: None,
+        }
+    }
+}
+
+impl From<ShareError> for GameFailure {
+    fn from(error: ShareError) -> Self {
+        log_causes(&error);
+        Self {
+            kind: error.kind(),
+            message: error.to_string(),
+            hook: None,
         }
     }
 }
@@ -174,6 +233,7 @@ mod tests {
     use launcher_auth::AuthError;
 
     use super::*;
+    use crate::java::JavaInfo;
 
     #[test]
     fn install_failure_keeps_its_own_kind_and_message() {
@@ -201,6 +261,48 @@ mod tests {
     }
 
     #[test]
+    fn a_java_problem_reads_as_a_refused_pick_or_as_a_launch_that_cannot_start() {
+        let too_old = JavaProblem::TooOld {
+            java: JavaInfo::for_tests("17.0.15", 17),
+            needed: 21,
+        };
+        let texts = [
+            SettingsError::JavaRefused(JavaProblem::Missing),
+            SettingsError::JavaRefused(too_old.clone()),
+            SettingsError::JavaUnusable(JavaProblem::NotJava),
+            SettingsError::JavaUnusable(too_old),
+        ]
+        .map(|error| {
+            assert_eq!(error.kind(), GameFailureKind::Java);
+            error.to_string()
+        });
+        assert_eq!(
+            texts,
+            [
+                "This program cannot start the game. The file is not there any more.",
+                "Java 17.0.15 is too old for this version of Minecraft, which asks for Java 21.",
+                "The Java picked for this instance cannot start it. The program did not answer as Java does. Pick another in Options.",
+                "Java 17.0.15 is too old for this version of Minecraft, which asks for Java 21. Pick another in Options.",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_refused_target_is_an_address_or_a_world_to_the_window() {
+        let both = GameFailure::from(GameError::from(TargetRefused::Both));
+        assert_eq!(both.kind, GameFailureKind::World);
+        assert_eq!(
+            both.message,
+            "The game joins a server or opens a world, not both."
+        );
+        let address = launcher_servers::ServerAddress::parse("a b").unwrap_err();
+        let address = GameFailure::from(GameError::from(TargetRefused::Address(address)));
+        assert_eq!(address.kind, GameFailureKind::Address);
+        assert_eq!(address.message, "This server address cannot be joined.");
+        assert_eq!(serde_json::to_value(address).unwrap()["kind"], "address");
+    }
+
+    #[test]
     fn failure_serialises_kind_and_message_only() {
         let value = serde_json::to_value(GameFailure::from(GameError::AlreadyRunning)).unwrap();
         assert_eq!(value["kind"], "already-running");
@@ -223,7 +325,7 @@ mod tests {
         assert_eq!(value["kind"], "hook");
         assert_eq!(value["hook"]["hook"], "pre-launch");
         assert_eq!(value["hook"]["output"], "fatal: not a git repository");
-        let value = serde_json::to_value(GameFailure::from(GameError::HookRefused(
+        let value = serde_json::to_value(GameFailure::from(SettingsError::HookRefused(
             crate::hooks::check(Hook::PostExit, "a \"b").unwrap_err(),
         )))
         .unwrap();

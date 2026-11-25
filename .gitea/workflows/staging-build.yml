@@ -25,7 +25,6 @@ env:
   CARGO_INCREMENTAL: "0"
   PACKAGE_NAME: createrington-launcher
   WINDOWS_TARGET: x86_64-pc-windows-msvc
-  CARGO_XWIN_VERSION: "0.23.1"
   MAVEN_BASE_URL: https://maven.createrington.com
   MAVEN_PREFIX: launcher/staging
   MAVEN_KEEP: "5"
@@ -57,17 +56,10 @@ jobs:
         uses: ./.gitea/actions/setup
 
       - name: Login to Infisical
-        env:
-          INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
-          INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
-        run: |
-          TOKEN=$(pnpm exec infisical login \
-            --method=universal-auth \
-            --client-id="$INFISICAL_CLIENT_ID" \
-            --client-secret="$INFISICAL_CLIENT_SECRET" \
-            --plain --silent)
-          echo "::add-mask::$TOKEN"
-          echo "INFISICAL_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+        uses: ./.gitea/actions/infisical-login
+        with:
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
 
       - name: Refuse an installer that is already published
         if: env.PUBLISH == 'true'
@@ -77,73 +69,34 @@ jobs:
         run: bash scripts/ci-maven.sh staging unpublished "$VERSION" "$FILE"
 
       - name: Install cross-compile packages
-        run: |
-          PACKAGES="build-essential pkg-config clang llvm lld file nsis"
-          if dpkg -s $PACKAGES > /dev/null 2>&1; then
-            echo "Already installed"
-            exit 0
-          fi
-          SUDO=""
-          if [ "$(id -u)" != "0" ]; then SUDO="sudo"; fi
-          $SUDO apt-get update
-          $SUDO apt-get install -y --no-install-recommends $PACKAGES
+        uses: ./.gitea/actions/apt-packages
+        with:
+          packages: build-essential pkg-config clang llvm lld file nsis
 
       - name: Setup Rust
         uses: ./.gitea/actions/setup-rust
 
-      - name: Add the Windows target
-        run: rustup target add "$WINDOWS_TARGET"
-
-      - name: Cache cargo-xwin
-        if: env.CI_PERSISTENT_RUST != '1'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - name: Setup cargo-xwin
+        uses: ./.gitea/actions/setup-xwin
         with:
-          path: |
-            ~/.cargo/bin/cargo-xwin
-            ~/.cache/cargo-xwin
-          key: ${{ runner.os }}-cargo-xwin-${{ env.CARGO_XWIN_VERSION }}
-
-      - name: Install cargo-xwin
-        run: |
-          cargo-xwin --version 2> /dev/null | grep -qF "cargo-xwin $CARGO_XWIN_VERSION" \
-            || cargo install --locked "cargo-xwin@$CARGO_XWIN_VERSION"
+          target: ${{ env.WINDOWS_TARGET }}
 
       - name: Check that the version can be announced
         if: env.PUBLISH == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -e
-          LAUNCHER_PUBLISH_URL=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_URL staging)
-          LAUNCHER_PUBLISH_TOKEN=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_TOKEN staging)
-          echo "::add-mask::$LAUNCHER_PUBLISH_TOKEN"
-          export LAUNCHER_PUBLISH_URL LAUNCHER_PUBLISH_TOKEN
-          node scripts/announce-release.mjs check staging "$VERSION"
+        run: bash scripts/ci-announce.sh staging check "$VERSION"
 
       - name: Check that the signing key works
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -e
-          PROBE="$(mktemp -d)/signing-probe"
-          echo "$VERSION" > "$PROBE"
-          bash scripts/ci-sign.sh "$PROBE" "$VERSION" staging
+        run: bash scripts/ci-sign-probe.sh staging "$VERSION"
 
       - name: Remove installers left in the cached build folder
         run: rm -rf "target/$WINDOWS_TARGET/release/bundle"
 
       - name: Build the Windows installer
-        run: |
-          set -e
-          LAUNCHER_CHANNEL=$(bash scripts/ci-secret.sh LAUNCHER_CHANNEL staging)
-          LAUNCHER_API_BASE_URL=$(bash scripts/ci-secret.sh LAUNCHER_API_BASE_URL staging)
-          MSA_CLIENT_ID=$(bash scripts/ci-secret.sh MSA_CLIENT_ID staging)
-          DISCORD_CLIENT_ID=$(bash scripts/ci-secret.sh DISCORD_CLIENT_ID staging)
-          LAUNCHER_UPDATER_PUBLIC_KEY=$(bash scripts/ci-secret.sh LAUNCHER_UPDATER_PUBLIC_KEY staging)
-          export LAUNCHER_CHANNEL LAUNCHER_API_BASE_URL MSA_CLIENT_ID DISCORD_CLIENT_ID LAUNCHER_UPDATER_PUBLIC_KEY
-          test "$LAUNCHER_CHANNEL" = "staging" || { echo "::error::LAUNCHER_CHANNEL must be staging in the Infisical staging environment"; exit 1; }
-          echo "Channel $LAUNCHER_CHANNEL, API $LAUNCHER_API_BASE_URL"
-          pnpm tauri build --config src-tauri/tauri.staging.conf.json --runner cargo-xwin --target "$WINDOWS_TARGET" --bundles nsis
+        run: bash scripts/ci-build.sh staging --config src-tauri/tauri.staging.conf.json --runner cargo-xwin --target "$WINDOWS_TARGET" --bundles nsis
 
       - name: Show the compile cache statistics
         if: always() && env.RUSTC_WRAPPER == 'sccache'
@@ -196,12 +149,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           FILE: ${{ steps.version.outputs.file }}
         run: |
-          set -e
-          LAUNCHER_PUBLISH_URL=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_URL staging)
-          LAUNCHER_PUBLISH_TOKEN=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_TOKEN staging)
-          echo "::add-mask::$LAUNCHER_PUBLISH_TOKEN"
-          export LAUNCHER_PUBLISH_URL LAUNCHER_PUBLISH_TOKEN
-          node scripts/announce-release.mjs publish staging "$VERSION" windows-x86_64 \
+          bash scripts/ci-announce.sh staging publish "$VERSION" windows-x86_64 \
             "$MAVEN_BASE_URL/$MAVEN_PREFIX/$VERSION/$FILE" \
             "release/$FILE.sig" || {
             echo "::error::Version $VERSION is published but the app does not know it. Fix the cause, remove the Windows files with 'R2_ACCOUNT_ID=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... R2_BUCKET=... node scripts/maven.mjs unpublish $MAVEN_PREFIX $VERSION $FILE' (values from the Infisical staging environment), and run this job again"
@@ -213,13 +161,7 @@ jobs:
         continue-on-error: true
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -e
-          LAUNCHER_PUBLISH_URL=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_URL staging)
-          export LAUNCHER_PUBLISH_URL
-          RELEASED=$(node scripts/released-versions.mjs staging "$VERSION")
-          echo "Offered to testers now: ${RELEASED:-nothing}"
-          bash scripts/ci-maven.sh staging prune "$MAVEN_KEEP" $RELEASED
+        run: bash scripts/ci-prune.sh staging "$MAVEN_KEEP" "$VERSION"
 
       - name: Tell the app which staging versions remain on maven
         if: env.PUBLISH == 'true'
@@ -258,17 +200,10 @@ jobs:
         uses: ./.gitea/actions/setup
 
       - name: Login to Infisical
-        env:
-          INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
-          INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
-        run: |
-          TOKEN=$(pnpm exec infisical login \
-            --method=universal-auth \
-            --client-id="$INFISICAL_CLIENT_ID" \
-            --client-secret="$INFISICAL_CLIENT_SECRET" \
-            --plain --silent)
-          echo "::add-mask::$TOKEN"
-          echo "INFISICAL_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+        uses: ./.gitea/actions/infisical-login
+        with:
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
 
       - name: Refuse packages that are already published
         if: env.PUBLISH == 'true'
@@ -279,17 +214,11 @@ jobs:
         run: bash scripts/ci-maven.sh staging unpublished "$VERSION" "$APPIMAGE" "$DEB"
 
       - name: Install Tauri system packages
-        run: |
-          PACKAGES="build-essential pkg-config file patchelf squashfs-tools desktop-file-utils
-            libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev libdbus-1-dev"
-          if dpkg -s $PACKAGES > /dev/null 2>&1; then
-            echo "Already installed"
-            exit 0
-          fi
-          SUDO=""
-          if [ "$(id -u)" != "0" ]; then SUDO="sudo"; fi
-          $SUDO apt-get update
-          $SUDO apt-get install -y --no-install-recommends $PACKAGES
+        uses: ./.gitea/actions/apt-packages
+        with:
+          packages: >-
+            build-essential pkg-config file patchelf squashfs-tools desktop-file-utils
+            libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev libdbus-1-dev
 
       - name: Setup Rust
         uses: ./.gitea/actions/setup-rust
@@ -300,38 +229,18 @@ jobs:
         if: env.PUBLISH == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -e
-          LAUNCHER_PUBLISH_URL=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_URL staging)
-          LAUNCHER_PUBLISH_TOKEN=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_TOKEN staging)
-          echo "::add-mask::$LAUNCHER_PUBLISH_TOKEN"
-          export LAUNCHER_PUBLISH_URL LAUNCHER_PUBLISH_TOKEN
-          node scripts/announce-release.mjs check staging "$VERSION"
+        run: bash scripts/ci-announce.sh staging check "$VERSION"
 
       - name: Check that the signing key works
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -e
-          PROBE="$(mktemp -d)/signing-probe"
-          echo "$VERSION" > "$PROBE"
-          bash scripts/ci-sign.sh "$PROBE" "$VERSION" staging
+        run: bash scripts/ci-sign-probe.sh staging "$VERSION"
 
       - name: Remove packages left in the cached build folder
         run: rm -rf target/release/bundle
 
       - name: Build the Linux packages
-        run: |
-          set -e
-          LAUNCHER_CHANNEL=$(bash scripts/ci-secret.sh LAUNCHER_CHANNEL staging)
-          LAUNCHER_API_BASE_URL=$(bash scripts/ci-secret.sh LAUNCHER_API_BASE_URL staging)
-          MSA_CLIENT_ID=$(bash scripts/ci-secret.sh MSA_CLIENT_ID staging)
-          DISCORD_CLIENT_ID=$(bash scripts/ci-secret.sh DISCORD_CLIENT_ID staging)
-          LAUNCHER_UPDATER_PUBLIC_KEY=$(bash scripts/ci-secret.sh LAUNCHER_UPDATER_PUBLIC_KEY staging)
-          export LAUNCHER_CHANNEL LAUNCHER_API_BASE_URL MSA_CLIENT_ID DISCORD_CLIENT_ID LAUNCHER_UPDATER_PUBLIC_KEY
-          test "$LAUNCHER_CHANNEL" = "staging" || { echo "::error::LAUNCHER_CHANNEL must be staging in the Infisical staging environment"; exit 1; }
-          echo "Channel $LAUNCHER_CHANNEL, API $LAUNCHER_API_BASE_URL"
-          pnpm tauri build --config src-tauri/tauri.staging.conf.json --bundles appimage,deb
+        run: bash scripts/ci-build.sh staging --config src-tauri/tauri.staging.conf.json --bundles appimage,deb
 
       - name: Show the compile cache statistics
         if: always() && env.RUSTC_WRAPPER == 'sccache'
@@ -394,12 +303,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           APPIMAGE: ${{ steps.version.outputs.appimage }}
         run: |
-          set -e
-          LAUNCHER_PUBLISH_URL=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_URL staging)
-          LAUNCHER_PUBLISH_TOKEN=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_TOKEN staging)
-          echo "::add-mask::$LAUNCHER_PUBLISH_TOKEN"
-          export LAUNCHER_PUBLISH_URL LAUNCHER_PUBLISH_TOKEN
-          node scripts/announce-release.mjs publish staging "$VERSION" linux-x86_64 \
+          bash scripts/ci-announce.sh staging publish "$VERSION" linux-x86_64 \
             "$MAVEN_BASE_URL/$MAVEN_PREFIX/$VERSION/$APPIMAGE" \
             "release/$APPIMAGE.sig" || {
             echo "::error::Version $VERSION is published but the app does not know it. Fix the cause, remove the Linux files with 'R2_ACCOUNT_ID=... R2_ACCESS_KEY_ID=... R2_SECRET_ACCESS_KEY=... R2_BUCKET=... node scripts/maven.mjs unpublish $MAVEN_PREFIX $VERSION $APPIMAGE $DEB' (values from the Infisical staging environment), and run this job again"
@@ -411,13 +315,7 @@ jobs:
         continue-on-error: true
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -e
-          LAUNCHER_PUBLISH_URL=$(bash scripts/ci-secret.sh LAUNCHER_PUBLISH_URL staging)
-          export LAUNCHER_PUBLISH_URL
-          RELEASED=$(node scripts/released-versions.mjs staging "$VERSION")
-          echo "Offered to testers now: ${RELEASED:-nothing}"
-          bash scripts/ci-maven.sh staging prune "$MAVEN_KEEP" $RELEASED
+        run: bash scripts/ci-prune.sh staging "$MAVEN_KEEP" "$VERSION"
 
       - name: Tell the app which staging versions remain on maven
         if: env.PUBLISH == 'true'

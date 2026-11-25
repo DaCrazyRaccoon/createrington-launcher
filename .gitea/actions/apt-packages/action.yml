@@ -1,0 +1,24 @@
+name: Install apt packages
+description: Install the given apt packages, unless the runner already has every one of them
+
+inputs:
+  packages:
+    description: The names of the packages, separated by spaces or line breaks.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install the packages
+      shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        if dpkg -s $PACKAGES > /dev/null 2>&1; then
+          echo "Already installed"
+          exit 0
+        fi
+        SUDO=""
+        if [ "$(id -u)" != "0" ]; then SUDO="sudo"; fi
+        $SUDO apt-get update
+        $SUDO apt-get install -y --no-install-recommends $PACKAGES

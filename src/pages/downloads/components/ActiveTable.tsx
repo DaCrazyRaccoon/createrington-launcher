@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { Progress } from "@createrington/ui";
 import { X } from "lucide-react";
-import { KIND_LABELS, type ActiveDownload } from "@/lib/downloads";
+import { downloadKindLabel, type ActiveDownload } from "@/lib/downloads";
 import { percent, progressFigures } from "@/lib/mainAction";
 import {
   DataTable,
@@ -11,8 +11,6 @@ import {
 } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
-  EDGE_PADDING,
-  HEAD_CELL,
   NameCell,
   ROW_HEIGHT,
 } from "@/pages/downloads/components/DownloadCells";
@@ -66,7 +64,7 @@ export function ActiveTable({ active, onCancel }: ActiveTableProps) {
         width: 124,
         grow: 1,
         cellClassName: "text-muted-foreground",
-        render: (item) => KIND_LABELS[item.kind],
+        render: (item) => downloadKindLabel(item.kind),
       },
       {
         key: "progress",
@@ -106,9 +104,7 @@ export function ActiveTable({ active, onCancel }: ActiveTableProps) {
           actions={actions}
           actionSlots={1}
           rowHeight={ROW_HEIGHT}
-          edgePadding={EDGE_PADDING}
-          headerClassName="[&_tr]:border-b-0"
-          headCellClassName={HEAD_CELL}
+          stickyHead
         />
       )}
     </DataTableScroller>

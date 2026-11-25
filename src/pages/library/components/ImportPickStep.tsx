@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Button,
   Checkbox,
@@ -5,32 +6,31 @@ import {
   DialogDescription,
   DialogTitle,
   Skeleton,
+  Spinner,
 } from "@createrington/ui";
-import { ChevronLeft, LoaderCircle } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import {
   becomesLine,
   copiedBytes,
-  fullGameLine,
+  gameOfFound,
   holdingAmount,
   holdingLine,
-  installsModpack,
+  IMPORT_KIND_LABELS,
   isPresent,
-  KIND_LABELS,
   OTHER_LAUNCHERS,
   packLine,
   summaryLine,
   type FoundInstance,
   type ImportHolding,
 } from "@/lib/importing";
+import { gameDetails } from "@/lib/loaders";
 import { ContentIcon } from "@/components/content-tiles";
-import {
-  DialogBottom as Footer,
-  DialogNotice,
-  DialogTop as Header,
-} from "@/components/ui/dialog";
+import { IconButton } from "@/components/ui/icon-button";
+import { DialogBottom, DialogNotice, DialogTop } from "@/components/ui/dialog";
 import { SummaryCard } from "@/components/ui/info-card";
 import { Notice } from "@/components/ui/notice";
 import { RowLabel } from "@/components/ui/row";
+import { ExistingInstanceDialog } from "@/pages/library/components/ExistingInstanceDialog";
 import type { Importing } from "@/pages/library/hooks/use-import";
 
 const KIND_ROWS = 12;
@@ -50,7 +50,7 @@ function KindRow({
 }) {
   const present = isPresent(holding);
   const amount = holdingAmount(holding, importing.sizes);
-  const label = KIND_LABELS[holding.kind];
+  const label = IMPORT_KIND_LABELS[holding.kind];
   return (
     <RowLabel
       disabled={!present}
@@ -106,29 +106,32 @@ export function ImportPickStep({
   importing: Importing;
   onClose: () => void;
 }) {
+  const [asking, setAsking] = useState(false);
   const holdings = importing.holdings;
-  const installs = installsModpack(found);
   const bytes = copiedBytes(importing.sizes, importing.ticked);
+
+  function start(replaces: string | null) {
+    setAsking(false);
+    importing.start(replaces);
+  }
   return (
     <>
-      <Header>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Back to the instances"
-          className="text-muted-foreground -ml-2.5"
+      <DialogTop>
+        <IconButton
+          label="Back to the instances"
+          className="-ml-2.5 size-8 [&_svg]:size-[18px]"
           disabled={importing.starting}
           onClick={importing.back}
         >
-          <ChevronLeft className="size-[18px]" />
-        </Button>
+          <ChevronLeft />
+        </IconButton>
         <DialogTitle className="ml-1 truncate text-base font-semibold">
           Import {found.name}
         </DialogTitle>
         <DialogDescription className="sr-only">
           Pick what comes along from the {launcherLabel(found)}
         </DialogDescription>
-      </Header>
+      </DialogTop>
       <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 py-4">
         <SummaryCard
           icon={<ContentIcon sources={[found.iconUrl]} className="size-9" />}
@@ -136,12 +139,12 @@ export function ImportPickStep({
           aside={launcherLabel(found)}
           line={
             <span className="truncate">
-              {packLine(found)} · {fullGameLine(found)}
+              {packLine(found)} · {gameDetails(gameOfFound(found))}
             </span>
           }
         />
         <p className="text-muted-foreground text-[13px] leading-5">
-          {becomesLine(found, installs)}
+          {becomesLine(found)}
         </p>
         <div
           role="group"
@@ -175,11 +178,11 @@ export function ImportPickStep({
           </Notice>
         </DialogNotice>
       )}
-      <Footer>
+      <DialogBottom>
         <p className="text-muted-foreground mr-auto text-xs tabular-nums">
           {holdings === null
             ? ""
-            : summaryLine(bytes, importing.ticked.size, !installs)}
+            : summaryLine(bytes, importing.ticked.size, !found.installs)}
         </p>
         <Button variant="outline" size="sm" onClick={onClose}>
           Cancel
@@ -188,15 +191,19 @@ export function ImportPickStep({
           size="sm"
           className="w-20"
           disabled={holdings === null || importing.starting}
-          onClick={importing.start}
+          onClick={() =>
+            found.existing.length > 0 ? setAsking(true) : start(null)
+          }
         >
-          {importing.starting ? (
-            <LoaderCircle className="animate-spin" />
-          ) : (
-            "Import"
-          )}
+          {importing.starting ? <Spinner /> : "Import"}
         </Button>
-      </Footer>
+      </DialogBottom>
+      <ExistingInstanceDialog
+        found={asking ? found : null}
+        onClose={() => setAsking(false)}
+        onCopy={() => start(null)}
+        onReplace={start}
+      />
     </>
   );
 }

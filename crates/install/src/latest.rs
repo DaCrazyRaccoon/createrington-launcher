@@ -85,6 +85,24 @@ impl Latest {
     }
 }
 
+#[cfg(test)]
+impl Latest {
+    /// Makes every word kept on a pack or a version `by` older, as if that much time had passed.
+    pub(crate) fn age(&self, by: Duration) {
+        let older = |asked_at: &mut Instant| {
+            *asked_at = asked_at
+                .checked_sub(by)
+                .expect("the clock of this computer started longer ago than that");
+        };
+        let mut packs = self.packs.lock().unwrap_or_else(PoisonError::into_inner);
+        packs.values_mut().for_each(|(asked_at, _)| older(asked_at));
+        let mut versions = self.versions.lock().unwrap_or_else(PoisonError::into_inner);
+        versions
+            .values_mut()
+            .for_each(|(asked_at, _)| older(asked_at));
+    }
+}
+
 /// One asking of a source about a pack. Dropping it, with or without an answer, lets the waiters go on.
 pub(crate) struct Asking<'a> {
     latest: &'a Latest,

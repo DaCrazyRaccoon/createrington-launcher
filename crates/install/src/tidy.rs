@@ -5,12 +5,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use launcher_core::files::{missing_is_fine, size_of};
 use serde::Serialize;
 use tokio::fs;
 
 use crate::{
-    disk::size_of,
-    error::InstallError,
+    error::{blocking, InstallError},
     installers::Shared,
     instance::{Instance, Origin},
     java,
@@ -19,6 +19,7 @@ use crate::{
     marker::{self, InstalledFile, Newer, Versioned},
     minecraft,
     pack::{key, PackRecord, Swap, RECORD_FILE, SWAP_FILE},
+    part::{self, FilesRecord},
 };
 
 /// What a tidy of the shared folder removed, or what one would remove.
@@ -59,8 +60,7 @@ impl Kind {
     ) -> Result<Option<marker::Shared<Vec<InstalledFile>>>, Newer> {
         match self {
             Self::Java => java::listed(marker).await,
-            Self::Minecraft => minecraft::listed(marker).await,
-            Self::Loader(kind) => kind.family().listed(marker).await,
+            Self::Minecraft | Self::Loader(_) => part::listed::<FilesRecord>(marker).await,
         }
     }
 }
@@ -102,9 +102,7 @@ pub(crate) async fn tidy(installers: &Shared) -> Result<Tidied, InstallError> {
     let Some(Plan { doomed, kept }) = plan(installers, &shared, Run::Tidy).await? else {
         return Ok(Tidied::default());
     };
-    let tidied = tokio::task::spawn_blocking(move || remove(&shared, doomed, &kept))
-        .await
-        .map_err(|error| InstallError::Disk(io::Error::other(error)))?;
+    let tidied = blocking(move || Ok(remove(&shared, doomed, &kept))).await?;
     if !tidied.parts.is_empty() {
         log::info!(
             "removed {} from the shared folder, which no instance runs on anymore: {} MB freed",
@@ -121,9 +119,7 @@ pub(crate) async fn unused(installers: &Shared) -> Result<Tidied, InstallError> 
     let Some(Plan { doomed, kept }) = plan(installers, &shared, Run::Estimate).await? else {
         return Ok(Tidied::default());
     };
-    tokio::task::spawn_blocking(move || measure(&shared, doomed, &kept))
-        .await
-        .map_err(|error| InstallError::Disk(io::Error::other(error)))
+    blocking(move || Ok(measure(&shared, doomed, &kept))).await
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -401,10 +397,7 @@ fn size_below(path: &Path, counted: &HashSet<PathBuf>) -> u64 {
 }
 
 fn marker_gone(marker: &Path) -> io::Result<()> {
-    match std::fs::remove_file(marker) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
+    missing_is_fine(std::fs::remove_file(marker))
 }
 
 fn removed_file(file: &Path) -> u64 {

@@ -1,74 +1,97 @@
-use launcher_install::{ContentItem, InstanceId, Instances};
-use tauri::{
-    http::{header, Response, StatusCode, Uri},
-    AppHandle, Manager, UriSchemeResponder, Url,
-};
+use launcher_install::{ContentItem, InstanceId};
+use tauri::{http::StatusCode, AppHandle};
 
-use super::{answer, SchemeRequest};
+use super::{instance_of, url as url_of, Params, Picture};
 
 pub(crate) const SCHEME: &str = "logo";
-const BASE_URL: &str = if cfg!(windows) {
-    "http://logo.localhost/"
-} else {
-    "logo://localhost/"
-};
-const CACHE_CONTROL: &str = "private, max-age=3600";
+const PATH: &str = "path";
+const ENTRY: &str = "entry";
+const KEPT_FOR_AN_HOUR: &str = "private, max-age=3600";
+
+#[derive(Debug, PartialEq, Eq)]
+struct Asked {
+    instance: InstanceId,
+    path: String,
+    entry: String,
+}
+
+impl Asked {
+    fn read(mut params: Params) -> Result<Self, StatusCode> {
+        Ok(Self {
+            instance: params.instance()?,
+            path: params.take(PATH)?,
+            entry: params.take(ENTRY)?,
+        })
+    }
+}
 
 pub(crate) fn url(instance: &InstanceId, item: &ContentItem) -> Option<String> {
     let entry = item.logo.as_deref()?;
-    let params = [
-        ("instance", instance.to_string()),
-        ("path", item.entry.path.clone()),
-        ("entry", entry.to_owned()),
-    ];
-    Url::parse_with_params(BASE_URL, &params)
-        .ok()
-        .map(String::from)
+    let params = [(PATH, item.entry.path.as_str()), (ENTRY, entry)];
+    Some(url_of(SCHEME, instance, &params))
 }
 
-pub(crate) fn serve(app: AppHandle, request: SchemeRequest, responder: UriSchemeResponder) {
-    tauri::async_runtime::spawn(async move {
-        let response = match bytes(&app, request.uri()).await {
-            Ok((bytes, media_type)) => Response::builder()
-                .status(StatusCode::OK)
-                .header(header::CONTENT_TYPE, media_type)
-                .header(header::CACHE_CONTROL, CACHE_CONTROL)
-                .body(bytes),
-            Err(status) => Response::builder().status(status).body(Vec::new()),
-        };
-        answer(responder, response, "logo");
-    });
-}
-
-async fn bytes(app: &AppHandle, uri: &Uri) -> Result<(Vec<u8>, &'static str), StatusCode> {
-    let url = Url::parse(&uri.to_string()).map_err(|_| StatusCode::BAD_REQUEST)?;
-    let mut instance = None;
-    let mut path = None;
-    let mut entry = None;
-    for (key, value) in url.query_pairs() {
-        match &*key {
-            "instance" => instance = Some(value.into_owned()),
-            "path" => path = Some(value.into_owned()),
-            "entry" => entry = Some(value.into_owned()),
-            _ => {}
-        }
-    }
-    let (Some(instance), Some(path), Some(entry)) = (instance, path, entry) else {
-        return Err(StatusCode::BAD_REQUEST);
-    };
-    let id: InstanceId = instance.parse().map_err(|_| StatusCode::BAD_REQUEST)?;
-    let found = app
-        .state::<Instances>()
-        .find(&id)
-        .await
-        .map_err(|_| StatusCode::NOT_FOUND)?;
+pub(crate) async fn picture(app: AppHandle, params: Params) -> Result<Picture, StatusCode> {
+    let Asked {
+        instance,
+        path,
+        entry,
+    } = Asked::read(params)?;
+    let found = instance_of(&app, &instance).await?;
     found.usable().map_err(|_| StatusCode::NOT_FOUND)?;
     match launcher_install::logo(found.folder(), &path, &entry).await {
-        Ok(Some(logo)) => Ok(logo),
+        Ok(Some((bytes, media_type))) => {
+            Ok(Picture::new(bytes, media_type).cached(KEPT_FOR_AN_HOUR))
+        }
         Ok(None) => Err(StatusCode::NOT_FOUND),
         Err(error) => {
             log::debug!("no logo for {path}: {error}");
             Err(StatusCode::NOT_FOUND)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use launcher_api::PackFolder;
+    use launcher_install::{ContentEntry, ContentOrigin, EntryKind};
+
+    use super::*;
+    use crate::schemes::asked;
+
+    fn item(logo: Option<&str>) -> ContentItem {
+        ContentItem {
+            entry: ContentEntry {
+                folder: PackFolder::Mods,
+                kind: EntryKind::File,
+                name: "create & more.jar".to_owned(),
+                path: "mods/create & more.jar".to_owned(),
+                size: 1,
+                enabled: true,
+                origin: ContentOrigin::ByHand,
+            },
+            title: "Create".to_owned(),
+            version: None,
+            author: None,
+            summary: None,
+            icon_url: None,
+            logo: logo.map(str::to_owned),
+            page_url: None,
+        }
+    }
+
+    #[test]
+    fn the_url_of_a_logo_is_read_back_as_the_file_and_the_entry_inside_it() {
+        let instance: InstanceId = "rails".parse().unwrap();
+        let built = url(&instance, &item(Some("assets/create/logo #1.png"))).unwrap();
+        assert_eq!(
+            Asked::read(asked(&built)),
+            Ok(Asked {
+                instance: instance.clone(),
+                path: "mods/create & more.jar".to_owned(),
+                entry: "assets/create/logo #1.png".to_owned(),
+            })
+        );
+        assert_eq!(url(&instance, &item(None)), None);
     }
 }

@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
 use crate::{
+    girders,
+    ids::{BELT, MORE_GIRDER},
+    mimic,
     structure::{Entity, State, MATERIAL},
     struts,
 };
@@ -15,7 +18,6 @@ const SHAFT: &str = "create:shaft";
 const COGWHEEL: &str = "create:cogwheel";
 const LARGE_COGWHEEL: &str = "create:large_cogwheel";
 const FLUID_PIPE: &str = "create:fluid_pipe";
-const BELT: &str = "create:belt";
 const BELT_CONNECTOR: &str = "create:belt_connector";
 const WHITE_ENVELOPE: &str = "aeronautics:white_envelope";
 
@@ -158,6 +160,7 @@ fn asked_for(state: &State, has_item: &mut dyn FnMut(&str) -> bool) -> Vec<(Stri
     };
     asked.extend(
         state
+            .data
             .held
             .iter()
             .map(|(item, count)| (item.clone(), *count)),
@@ -184,19 +187,25 @@ fn mod_rule(state: &State) -> Option<Vec<(String, u32)>> {
     let with_what_it_copies = |mut asked: Vec<(String, u32)>, count: u32| {
         asked.extend(
             state
+                .data
                 .materials
                 .get(MATERIAL)
                 .map(|copied| (copied.name.clone(), count)),
         );
         asked
     };
+    if let Some(girder) = girders::plain_girder_of(&state.name) {
+        return Some(match namespace {
+            MORE_GIRDER => with_what_it_copies(items(&[SHAFT, &girder]), 1),
+            _ => items(&[&girder, SHAFT]),
+        });
+    }
     let asked: Vec<(String, u32)> = match (namespace, path) {
         ("create", "belt") => match property("part") {
             Some("middle") => Vec::new(),
             Some("start") => items(&[BELT_CONNECTOR, SHAFT]),
             _ => items(&[SHAFT]),
         },
-        ("create", "metal_girder_encased_shaft") => items(&["create:metal_girder", SHAFT]),
         ("create", "blaze_burner") => match property("blaze") {
             Some("none") => items(&["create:empty_blaze_burner"]),
             _ => itself(1),
@@ -238,16 +247,13 @@ fn mod_rule(state: &State) -> Option<Vec<(String, u32)>> {
             items(&["simulated:white_symmetric_sail"])
         }
         ("struts", "girder_strut_structure") => Vec::new(),
-        ("createmoregirder", _) if struts::is_strut(&state.name) => {
-            let count = state.strut.as_ref().map_or(1, struts::items);
+        (MORE_GIRDER, _) if struts::is_strut(&state.name) => {
+            let count = state.data.strut.as_ref().map_or(1, struts::items);
             with_what_it_copies(itself(count), count)
         }
-        ("createmoregirder", encased) if encased.ends_with("_encased_shaft") => {
-            let girder = encased.strip_suffix("_encased_shaft").unwrap_or(encased);
-            let girder = format!("{namespace}:{girder}");
-            with_what_it_copies(items(&[SHAFT, &girder]), 1)
+        _ if mimic::is_copycat(&state.name) && girders::kind_of(&state.name).is_some() => {
+            with_what_it_copies(itself(1), 1)
         }
-        ("createmoregirder", "copycat_truss" | "copycat_beam") => with_what_it_copies(itself(1), 1),
         ("aeronautics", "envelope_encased_shaft") => items(&[WHITE_ENVELOPE, SHAFT]),
         ("aeronautics", envelope) if envelope.ends_with("_envelope") => items(&[WHITE_ENVELOPE]),
         (_, shaft) if shaft.ends_with("_encased_shaft") => items(&[SHAFT]),
@@ -538,13 +544,13 @@ mod tests {
     #[test]
     fn a_copycat_asks_for_itself_by_its_parts_and_for_what_it_used_up() {
         let mut slab = state("copycats:copycat_slab", &[("type", "double")]);
-        slab.held.insert("minecraft:stone".to_owned(), 2);
+        slab.data.held.insert("minecraft:stone".to_owned(), 2);
         let mut layer = state("copycats:copycat_layer", &[("layers", "3")]);
-        layer.held.insert("minecraft:stone".to_owned(), 1);
+        layer.data.held.insert("minecraft:stone".to_owned(), 1);
         let mut step = state("create:copycat_step", &[]);
-        step.held.insert("minecraft:oak_planks".to_owned(), 1);
+        step.data.held.insert("minecraft:oak_planks".to_owned(), 1);
         let mut upper = state("copycats:copycat_door", &[("half", "upper")]);
-        upper.held.insert("minecraft:glass".to_owned(), 1);
+        upper.data.held.insert("minecraft:glass".to_owned(), 1);
         let found = checklist(&[
             (slab, 2),
             (layer, 1),
@@ -609,7 +615,7 @@ mod tests {
     #[test]
     fn the_blocks_create_builds_from_other_items_ask_for_those() {
         let mut gauge = state("create:factory_gauge", &[]);
-        gauge.held.insert("create:factory_gauge".to_owned(), 3);
+        gauge.data.held.insert("create:factory_gauge".to_owned(), 3);
         let found = checklist(&[
             (state("create:belt", &[("part", "start")]), 1),
             (state("create:belt", &[("part", "middle")]), 5),
@@ -681,7 +687,7 @@ mod tests {
         use crate::struts::{Beam, Strut};
         let strut = |beams: &[([i32; 3], u32)]| {
             let mut strut = state("createmoregirder:iron_truss_strut", &[("facing", "up")]);
-            strut.strut = Some(Strut {
+            strut.data.strut = Some(Strut {
                 sunk: false,
                 beams: beams
                     .iter()
@@ -696,7 +702,7 @@ mod tests {
             strut
         };
         let mut cable = state("bits_n_bobs:cable_girder_strut", &[]);
-        cable.strut = strut(&[([4, 0, 0], 9)]).strut;
+        cable.data.strut = strut(&[([4, 0, 0], 9)]).data.strut;
         let found = checklist(&[
             (strut(&[([6, 0, 0], 7)]), 1),
             (strut(&[([-6, 0, 0], 7)]), 1),
@@ -721,7 +727,7 @@ mod tests {
         };
         let copying = |name: &str, copied: &str| {
             let mut copycat = state(name, &[]);
-            copycat.materials.insert(
+            copycat.data.materials.insert(
                 MATERIAL.to_owned(),
                 Material {
                     name: copied.to_owned(),
@@ -731,7 +737,7 @@ mod tests {
             copycat
         };
         let mut strut = copying("createmoregirder:copycat_truss_strut", "minecraft:oak_log");
-        strut.strut = Some(Strut {
+        strut.data.strut = Some(Strut {
             sunk: false,
             beams: vec![Beam {
                 offset: [5, 0, 0],
@@ -742,6 +748,7 @@ mod tests {
         });
         let mut shaft = state("create:shaft", &[]);
         shaft
+            .data
             .held
             .insert("createmoregirder:brass_bracket".to_owned(), 1);
         let found = checklist(&[

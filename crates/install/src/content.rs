@@ -5,15 +5,18 @@ use std::{
 };
 
 use launcher_api::{ContentDependency, PackFileSource, PackFolder, ProjectSource};
+use launcher_core::files::size_of;
 use serde::{Deserialize, Serialize};
 
 use crate::{
     error::InstallError,
     hash::Sha1,
     inspect,
-    layout::safe_relative,
+    layout::{safe_relative, single_name},
+    manage::is_gone,
     marker::{self, Versioned},
     pack::{key, toggled, PackRecord, DISABLED_SUFFIX},
+    project_key::ProjectKey,
 };
 
 pub(crate) const ADDED_FILE: &str = "added.json";
@@ -25,10 +28,51 @@ pub(crate) const FOLDERS: [PackFolder; 3] = [
     PackFolder::Resourcepacks,
     PackFolder::Shaderpacks,
 ];
+const JAR: &str = ".jar";
+
+/// One entry of a content folder as a path of the instance names it: the folder, and one name in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ContentPath<'a> {
+    pub folder: PackFolder,
+    pub name: &'a str,
+}
+
+impl<'a> ContentPath<'a> {
+    /// The entry `path` names: a content folder, one forward slash, and a name `named` takes. `None` for any other path, like one that goes deeper.
+    pub(crate) fn parse(path: &'a str) -> Option<Self> {
+        let (folder, name) = path.split_once('/')?;
+        let folder = FOLDERS.into_iter().find(|known| known.name() == folder)?;
+        Self::named(folder, name)
+    }
+
+    /// The entry called `name` in `folder`, when `name` is one plain name. A colon is refused like a slash, on every system: Windows reads what follows it as a stream of the file named before it.
+    pub(crate) fn named(folder: PackFolder, name: &'a str) -> Option<Self> {
+        let name = single_name(name).filter(|name| !name.contains(':'))?;
+        Some(Self { folder, name })
+    }
+
+    /// Whether the entry is a jar of the mods folder, switched on or off.
+    pub(crate) fn is_mod_jar(self) -> bool {
+        self.folder == PackFolder::Mods && is_jar_name(self.name)
+    }
+}
+
+/// Whether a file called `name` is a jar, switched on or off.
+pub(crate) fn is_jar_name(name: &str) -> bool {
+    let name = name.to_lowercase();
+    let name = name.strip_suffix(DISABLED_SUFFIX).unwrap_or(&name);
+    name.ends_with(JAR)
+}
+
+/// The content folder a path of the instance lies in, however deep.
+pub(crate) fn folder_of(path: &str) -> Option<PackFolder> {
+    let first = path.split('/').next()?;
+    FOLDERS.into_iter().find(|folder| folder.name() == first)
+}
 
 /// Where content a player added through the launcher comes from, with the IDs to look it up again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(
     tag = "source",
     rename_all = "lowercase",
@@ -45,10 +89,37 @@ pub enum AddedSource {
     },
 }
 
+impl AddedSource {
+    /// The record of the file `site` knows by these IDs. `None` when the record cannot name it: a CurseForge ID that is no number, or a site the record does not know.
+    pub(crate) fn of(site: &ProjectSource, project_id: &str, file_id: &str) -> Option<Self> {
+        match site {
+            ProjectSource::Curseforge => Some(Self::Curseforge {
+                project_id: project_id.parse().ok()?,
+                file_id: file_id.parse().ok()?,
+            }),
+            ProjectSource::Modrinth => Some(Self::Modrinth {
+                project_id: project_id.to_owned(),
+                version_id: file_id.to_owned(),
+            }),
+            ProjectSource::Other(_) => None,
+        }
+    }
+
+    pub(crate) fn project_key(&self) -> ProjectKey {
+        match self {
+            Self::Curseforge { project_id, .. } => ProjectKey::curseforge(*project_id),
+            Self::Modrinth { project_id, .. } => ProjectKey {
+                source: ProjectSource::Modrinth,
+                id: project_id.clone(),
+            },
+        }
+    }
+}
+
 /// One mod, resource pack or shader the player added through the launcher, as the instance records it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AddedFile {
+pub(crate) struct AddedFile {
     #[serde(flatten)]
     pub source: AddedSource,
     /// Relative to the instance, with forward slashes, as the launcher put the file there.
@@ -63,15 +134,8 @@ pub struct AddedFile {
 }
 
 impl AddedFile {
-    pub(crate) fn project_key(&self) -> (ProjectSource, String) {
-        match &self.source {
-            AddedSource::Curseforge { project_id, .. } => {
-                (ProjectSource::Curseforge, project_id.to_string())
-            }
-            AddedSource::Modrinth { project_id, .. } => {
-                (ProjectSource::Modrinth, project_id.clone())
-            }
-        }
+    pub(crate) fn project_key(&self) -> ProjectKey {
+        self.source.project_key()
     }
 
     pub(crate) fn file_id(&self) -> String {
@@ -134,10 +198,10 @@ pub struct Choice {
 }
 
 impl Choice {
-    fn is_about(&self, project: Option<&(ProjectSource, String)>, file_id: u64) -> bool {
+    fn is_about(&self, project: Option<&ProjectKey>, file_id: u64) -> bool {
         match &self.of {
             ChoiceOf::Project { source, project_id } => {
-                project.is_some_and(|(of_source, of_id)| of_source == source && of_id == project_id)
+                project.is_some_and(|of| of.source == *source && of.id == *project_id)
             }
             ChoiceOf::File { file_id: of } => *of == file_id,
         }
@@ -162,18 +226,14 @@ impl Versioned for Added {
 
 impl Added {
     /// The choice about a pack file: by its project when one is known, else by the file itself.
-    pub(crate) fn choice_for(
-        &self,
-        project: Option<&(ProjectSource, String)>,
-        file_id: u64,
-    ) -> Option<&Choice> {
+    pub(crate) fn choice_for(&self, project: Option<&ProjectKey>, file_id: u64) -> Option<&Choice> {
         self.choices
             .iter()
             .find(|choice| choice.is_about(project, file_id))
     }
 
     /// Whether the player deleted this pack file: its whole project, or the file itself.
-    pub(crate) fn has_removed(&self, project: &(ProjectSource, String), file_id: u64) -> bool {
+    pub(crate) fn has_removed(&self, project: &ProjectKey, file_id: u64) -> bool {
         self.choices
             .iter()
             .any(|choice| choice.removed && choice.is_about(Some(project), file_id))
@@ -182,7 +242,7 @@ impl Added {
     /// Changes the choice about a pack file, making it when there is none. A choice that then says nothing is dropped.
     pub(crate) fn choose(
         &mut self,
-        project: Option<(ProjectSource, String)>,
+        project: Option<ProjectKey>,
         file_id: u64,
         change: impl FnOnce(&mut Choice),
     ) {
@@ -194,7 +254,10 @@ impl Added {
             Some(index) => index,
             None => {
                 let of = match project {
-                    Some((source, project_id)) => ChoiceOf::Project { source, project_id },
+                    Some(ProjectKey { source, id }) => ChoiceOf::Project {
+                        source,
+                        project_id: id,
+                    },
                     None => ChoiceOf::File { file_id },
                 };
                 self.choices.push(Choice {
@@ -262,6 +325,15 @@ pub struct Identified {
     pub file_id: String,
 }
 
+impl Identified {
+    pub(crate) fn project_key(&self) -> ProjectKey {
+        ProjectKey {
+            source: self.source.clone(),
+            id: self.project_id.clone(),
+        }
+    }
+}
+
 /// What an entry of a content folder is on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -274,7 +346,7 @@ pub enum EntryKind {
 
 /// One mod, resource pack or shader an instance holds, as its folder has it right now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentEntry {
     pub folder: PackFolder,
@@ -291,7 +363,7 @@ pub struct ContentEntry {
 
 /// One entry of the instance as the window shows it: the entry itself, and what the app, the cache and the file say about it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentItem {
     #[serde(flatten)]
@@ -310,30 +382,23 @@ pub struct ContentItem {
 
 impl ContentEntry {
     /// The project the entry belongs to, when a record names one.
-    pub fn project_key(&self) -> Option<(ProjectSource, String)> {
+    pub(crate) fn project_key(&self) -> Option<ProjectKey> {
         match &self.origin {
             ContentOrigin::Pack {
                 project_id: Some(id),
                 ..
-            } => Some((ProjectSource::Curseforge, id.to_string())),
+            } => Some(ProjectKey::curseforge(*id)),
             ContentOrigin::Pack {
                 matched: Some(found),
                 ..
-            } => Some((found.source.clone(), found.project_id.clone())),
+            } => Some(found.project_key()),
             ContentOrigin::Pack { .. } | ContentOrigin::ByHand => None,
-            ContentOrigin::Added { source, .. } => Some(match source {
-                AddedSource::Curseforge { project_id, .. } => {
-                    (ProjectSource::Curseforge, project_id.to_string())
-                }
-                AddedSource::Modrinth { project_id, .. } => {
-                    (ProjectSource::Modrinth, project_id.clone())
-                }
-            }),
+            ContentOrigin::Added { source, .. } => Some(source.project_key()),
         }
     }
 
     /// The CurseForge file ID of a pack file.
-    pub fn pack_file_id(&self) -> Option<u64> {
+    pub(crate) fn pack_file_id(&self) -> Option<u64> {
         match self.origin {
             ContentOrigin::Pack { file_id, .. } => file_id,
             _ => None,
@@ -347,17 +412,10 @@ pub async fn logo(
     path: &str,
     entry: &str,
 ) -> io::Result<Option<(Vec<u8>, &'static str)>> {
-    let (folder, name) = path
-        .split_once('/')
-        .ok_or_else(|| io::Error::other("no folder"))?;
-    let known_folder = FOLDERS.iter().any(|known| known.name() == folder);
-    let plain_name = !name.is_empty()
-        && !name.contains(['/', '\\'])
-        && safe_relative(name).is_some_and(|safe| safe.components().count() == 1);
-    if !known_folder || !plain_name || safe_relative(entry).is_none() {
-        return Err(io::Error::other("not a logo of this instance"));
-    }
-    let on_disk = instance.join(folder).join(name);
+    let found = ContentPath::parse(path)
+        .filter(|_| safe_relative(entry).is_some())
+        .ok_or_else(|| io::Error::other("not a logo of this instance"))?;
+    let on_disk = instance.join(found.folder.name()).join(found.name);
     let entry = entry.to_owned();
     tokio::task::spawn_blocking(move || {
         let kind = match std::fs::symlink_metadata(&on_disk) {
@@ -389,15 +447,11 @@ fn is_content(folder: PackFolder, kind: EntryKind, name: &str) -> bool {
     }
     let lower = name.to_lowercase();
     match (folder, kind) {
-        (PackFolder::Mods, EntryKind::File) => lower.ends_with(".jar"),
+        (PackFolder::Mods, EntryKind::File) => lower.ends_with(JAR),
         (PackFolder::Mods, EntryKind::Folder) => false,
         (_, EntryKind::File) => lower.ends_with(".zip"),
         (_, EntryKind::Folder) => true,
     }
-}
-
-fn is_gone(error: &io::Error) -> bool {
-    error.kind() == io::ErrorKind::NotFound
 }
 
 fn recorded_one(claims: &[Claim], known: &Known) -> usize {
@@ -452,6 +506,14 @@ pub(crate) async fn list(
     record: Option<&PackRecord>,
     added: &Added,
 ) -> io::Result<Vec<ContentEntry>> {
+    let known = known_files(record, added);
+    let instance = instance.to_owned();
+    tokio::task::spawn_blocking(move || scan(&instance, &known))
+        .await
+        .map_err(io::Error::other)?
+}
+
+fn known_files(record: Option<&PackRecord>, added: &Added) -> HashMap<String, Known> {
     let mut known = HashMap::new();
     for file in &added.files {
         let origin = ContentOrigin::Added {
@@ -469,9 +531,7 @@ pub(crate) async fn list(
         .map(|record| record.files.as_slice())
         .unwrap_or_default()
     {
-        let project = file
-            .project_id
-            .map(|id| (ProjectSource::Curseforge, id.to_string()));
+        let project = file.project_id.map(ProjectKey::curseforge);
         let replaced_by = file
             .file_id
             .and_then(|file_id| added.choice_for(project.as_ref(), file_id))
@@ -491,109 +551,124 @@ pub(crate) async fn list(
         };
         known.insert(key(&file.file.path), known_file);
     }
-    let instance = instance.to_owned();
-    let scan = move || {
-        let mut entries: Vec<ContentEntry> = Vec::new();
-        let mut claims: HashMap<String, Vec<Claim>> = HashMap::new();
-        for folder in FOLDERS {
-            let found = match std::fs::read_dir(instance.join(folder.name())) {
-                Ok(found) => found,
+    known
+}
+
+fn scan(instance: &Path, known: &HashMap<String, Known>) -> io::Result<Vec<ContentEntry>> {
+    let mut entries: Vec<ContentEntry> = Vec::new();
+    let mut claims: HashMap<String, Vec<Claim>> = HashMap::new();
+    for folder in FOLDERS {
+        let found = match std::fs::read_dir(instance.join(folder.name())) {
+            Ok(found) => found,
+            Err(error) if is_gone(&error) => continue,
+            Err(error) => return Err(error),
+        };
+        for entry in found {
+            let entry = entry?;
+            let on_disk = entry.path();
+            let file_name = entry.file_name().to_string_lossy().into_owned();
+            let (kind, size) = match looked_at(&on_disk) {
+                Ok(looked) => looked,
                 Err(error) if is_gone(&error) => continue,
                 Err(error) => return Err(error),
             };
-            for entry in found {
-                let entry = entry?;
-                let on_disk = entry.path();
-                let found = entry.file_name().to_string_lossy().into_owned();
-                let (kind, size) = match looked_at(&on_disk) {
-                    Ok(looked) => looked,
-                    Err(error) if is_gone(&error) => continue,
-                    Err(error) => return Err(error),
-                };
-                let path = format!("{}/{found}", folder.name());
-                let (name, enabled) = match found.strip_suffix(DISABLED_SUFFIX) {
-                    Some(name) => (name.to_owned(), false),
-                    None => (found.clone(), true),
-                };
-                let exact = key(&path);
-                let twin = key(&toggled(&path));
-                let recorded = [(&exact, true), (&twin, false)]
-                    .into_iter()
-                    .find(|(record_key, _)| known.contains_key(*record_key));
-                if recorded.is_none() && !is_content(folder, kind, &name) {
-                    continue;
-                }
-                let origin = match recorded {
-                    Some((record_key, exact)) => {
-                        let claim = Claim {
-                            entry: entries.len(),
-                            on_disk,
-                            exact,
-                        };
-                        claims.entry(record_key.clone()).or_default().push(claim);
-                        known[record_key].origin.clone()
-                    }
-                    None => ContentOrigin::ByHand,
-                };
-                entries.push(ContentEntry {
-                    folder,
-                    kind,
-                    name,
-                    path,
-                    size,
-                    enabled,
-                    origin,
-                });
+            let found = Found {
+                folder,
+                on_disk,
+                file_name,
+                kind,
+                size,
+            };
+            let Some((entry, claim)) = found.into_entry(known, entries.len()) else {
+                continue;
+            };
+            if let Some((record_key, claim)) = claim {
+                claims.entry(record_key).or_default().push(claim);
             }
+            entries.push(entry);
         }
-        for (record_key, claims) in claims.iter().filter(|(_, claims)| claims.len() > 1) {
-            let recorded = recorded_one(claims, &known[record_key]);
-            for claim in claims.iter().filter(|claim| claim.entry != recorded) {
-                entries[claim.entry].origin = ContentOrigin::ByHand;
+    }
+    for (record_key, claims) in claims.iter().filter(|(_, claims)| claims.len() > 1) {
+        let recorded = recorded_one(claims, &known[record_key]);
+        for claim in claims.iter().filter(|claim| claim.entry != recorded) {
+            entries[claim.entry].origin = ContentOrigin::ByHand;
+        }
+    }
+    entries.sort_by_cached_key(|entry| {
+        (
+            entry.folder.name(),
+            entry.name.to_lowercase(),
+            entry.path.clone(),
+        )
+    });
+    Ok(entries)
+}
+
+struct Found {
+    folder: PackFolder,
+    on_disk: PathBuf,
+    file_name: String,
+    kind: EntryKind,
+    size: u64,
+}
+
+impl Found {
+    fn into_entry(
+        self,
+        known: &HashMap<String, Known>,
+        index: usize,
+    ) -> Option<(ContentEntry, Option<(String, Claim)>)> {
+        let Self {
+            folder,
+            on_disk,
+            file_name: found,
+            kind,
+            size,
+        } = self;
+        let path = format!("{}/{found}", folder.name());
+        let (name, enabled) = match found.strip_suffix(DISABLED_SUFFIX) {
+            Some(name) => (name.to_owned(), false),
+            None => (found.clone(), true),
+        };
+        let exact = key(&path);
+        let twin = key(&toggled(&path));
+        let recorded = [(exact, true), (twin, false)]
+            .into_iter()
+            .find(|(record_key, _)| known.contains_key(record_key));
+        if recorded.is_none() && !is_content(folder, kind, &name) {
+            return None;
+        }
+        let (origin, claim) = match recorded {
+            Some((record_key, exact)) => {
+                let claim = Claim {
+                    entry: index,
+                    on_disk,
+                    exact,
+                };
+                let origin = known[&record_key].origin.clone();
+                (origin, Some((record_key, claim)))
             }
-        }
-        entries.sort_by_cached_key(|entry| {
-            (
-                entry.folder.name(),
-                entry.name.to_lowercase(),
-                entry.path.clone(),
-            )
-        });
-        Ok(entries)
-    };
-    tokio::task::spawn_blocking(scan)
-        .await
-        .map_err(io::Error::other)?
+            None => (ContentOrigin::ByHand, None),
+        };
+        let entry = ContentEntry {
+            folder,
+            kind,
+            name,
+            path,
+            size,
+            enabled,
+            origin,
+        };
+        Some((entry, claim))
+    }
 }
 
 fn looked_at(on_disk: &Path) -> io::Result<(EntryKind, u64)> {
     let found = std::fs::symlink_metadata(on_disk)?;
     match found.is_dir() {
-        true => Ok((EntryKind::Folder, size_of_folder(on_disk.to_owned())?)),
+        true => Ok((EntryKind::Folder, size_of(on_disk))),
         false => Ok((EntryKind::File, found.len())),
     }
-}
-
-fn size_of_folder(folder: PathBuf) -> io::Result<u64> {
-    let mut folders = vec![folder];
-    let mut size = 0;
-    while let Some(folder) = folders.pop() {
-        let entries = match std::fs::read_dir(folder) {
-            Ok(entries) => entries,
-            Err(error) if is_gone(&error) => continue,
-            Err(error) => return Err(error),
-        };
-        for entry in entries {
-            let entry = entry?;
-            match std::fs::symlink_metadata(entry.path()) {
-                Ok(found) if found.is_dir() => folders.push(entry.path()),
-                Ok(found) => size += found.len(),
-                Err(error) if is_gone(&error) => {}
-                Err(error) => return Err(error),
-            }
-        }
-    }
-    Ok(size)
 }
 
 #[cfg(test)]

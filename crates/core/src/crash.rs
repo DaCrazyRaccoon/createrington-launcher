@@ -7,6 +7,11 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
+use crate::{
+    files::missing_is_fine,
+    state::{self, Versioned},
+};
+
 const FILE_NAME: &str = "last-crash.json";
 
 /// The crashes since a start last read the note.
@@ -19,6 +24,10 @@ pub struct LastCrash {
     /// What the panic said, with where it happened.
     pub message: String,
     pub count: u32,
+}
+
+impl Versioned for LastCrash {
+    const FORMAT: u32 = 1;
 }
 
 /// The note in the launcher's data folder.
@@ -42,26 +51,21 @@ impl CrashNote {
             message: message.to_owned(),
             count: before.saturating_add(1),
         };
-        let text = serde_json::to_string(&crash).map_err(io::Error::other)?;
-        fs::write(&self.path, text)
+        state::write_compact(&self.path, &crash)
     }
 
     /// The crashes the note holds, and the note is gone. `None` when the launcher did not crash since the note was last taken.
     pub fn take(&self) -> io::Result<Option<LastCrash>> {
         let crash = self.read();
-        match fs::remove_file(&self.path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
-        }
+        missing_is_fine(fs::remove_file(&self.path))?;
         crash
     }
 
     fn read(&self) -> io::Result<Option<LastCrash>> {
-        match fs::read_to_string(&self.path) {
-            Ok(text) => Ok(serde_json::from_str(&text).ok()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
+        match state::read(&self.path) {
+            Ok(crash) => Ok(crash),
+            Err(state::Unread::Io(error)) => Err(error),
+            Err(_) => Ok(None),
         }
     }
 }

@@ -1,12 +1,13 @@
-import { isFailure, type Failure } from "./failure";
+import { hasKind, type Failure } from "./failure";
 import type { Instance } from "./generated/Instance";
 import type { InstanceProject } from "./generated/InstanceProject";
 import type { Origin } from "./generated/Origin";
 import { invoke } from "./invoke";
+import { listenerSet } from "./listeners";
 
 export type { Instance, Origin };
 
-const goneListeners = new Set<(instance: string) => void>();
+const goneListeners = listenerSet<string>();
 
 export function listInstances(): Promise<Instance[]> {
   return invoke<Instance[]>("instances_list");
@@ -73,10 +74,7 @@ export function refreshed(
 export function onInstanceGone(
   listener: (instance: string) => void,
 ): () => void {
-  goneListeners.add(listener);
-  return () => {
-    goneListeners.delete(listener);
-  };
+  return goneListeners.add(listener);
 }
 
 export function invokeFor<T>(
@@ -85,8 +83,8 @@ export function invokeFor<T>(
   args?: Record<string, unknown>,
 ): Promise<T> {
   return invoke<T>(command, { ...args, instance }).catch((error: unknown) => {
-    if (isFailure(error) && error.kind === "unknown-instance") {
-      goneListeners.forEach((listener) => listener(instance));
+    if (hasKind(error, "unknown-instance")) {
+      goneListeners.tell(instance);
     }
     throw error;
   });

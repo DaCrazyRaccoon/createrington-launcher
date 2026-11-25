@@ -1,9 +1,14 @@
 use std::io;
 
+use launcher_core::{
+    causes::log_causes,
+    files::{self, KeepError},
+};
 use launcher_install::{InstallError, InstallFailureKind};
+use launcher_nbt::NbtError;
 use serde::Serialize;
 
-use crate::structure::{NbtError, MAX_BLOCKS};
+use crate::structure::{StructureError, MAX_BLOCKS};
 
 /// Why the schematics could not be listed or shown, or a change to one of them was not made. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
@@ -15,7 +20,7 @@ pub enum SchematicsError {
     #[error("The schematic could not be read.")]
     Read(#[source] io::Error),
     #[error("The file is not a schematic the launcher can read.")]
-    Damaged(#[source] NbtError),
+    Damaged(#[source] StructureError),
     #[error("The schematic has more than {MAX_BLOCKS} blocks, too many to show.")]
     TooLarge,
     #[error("Install the modpack to see its blocks.")]
@@ -36,22 +41,39 @@ pub enum SchematicsError {
     NameTaken,
     #[error("The schematic could not be saved. Check that the disk is not full.")]
     Save(#[source] io::Error),
+    /// Work off the async runtime never answered: it panicked, or the launcher is closing.
+    #[error("Working on the schematics stopped unexpectedly. Try again.")]
+    Stopped(#[source] io::Error),
     #[error(transparent)]
     Install(#[from] InstallError),
 }
 
-impl From<NbtError> for SchematicsError {
-    fn from(error: NbtError) -> Self {
+impl From<StructureError> for SchematicsError {
+    fn from(error: StructureError) -> Self {
         match error {
-            NbtError::TooLarge => Self::TooLarge,
+            StructureError::TooLarge => Self::TooLarge,
             other => Self::Damaged(other),
         }
     }
 }
 
+impl From<KeepError> for SchematicsError {
+    fn from(error: KeepError) -> Self {
+        match error {
+            KeepError::Kind => Self::Picture,
+            KeepError::Write(error) => Self::Keep(error),
+        }
+    }
+}
+
+impl From<NbtError> for SchematicsError {
+    fn from(error: NbtError) -> Self {
+        Self::Damaged(error.into())
+    }
+}
+
 /// What a `SchematicsError` is to the window, which branches on it: its own reasons, or the kind of the install trouble underneath.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum SchematicsFailureKind {
     Folder,
@@ -67,6 +89,7 @@ pub enum SchematicsFailureKind {
     Name,
     NameTaken,
     Save,
+    Stopped,
     #[serde(untagged)]
     Install(InstallFailureKind),
 }
@@ -87,14 +110,20 @@ impl SchematicsError {
             Self::Name => SchematicsFailureKind::Name,
             Self::NameTaken => SchematicsFailureKind::NameTaken,
             Self::Save(_) => SchematicsFailureKind::Save,
+            Self::Stopped(_) => SchematicsFailureKind::Stopped,
             Self::Install(error) => SchematicsFailureKind::Install(error.kind()),
         }
     }
 }
 
+pub(crate) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, SchematicsError> + Send + 'static,
+) -> Result<T, SchematicsError> {
+    files::blocking(SchematicsError::Stopped, work).await
+}
+
 /// What the UI receives when a request about schematics fails. Carries no path.
 #[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct SchematicsFailure {
     pub kind: SchematicsFailureKind,
     pub message: String,
@@ -102,6 +131,7 @@ pub struct SchematicsFailure {
 
 impl From<SchematicsError> for SchematicsFailure {
     fn from(error: SchematicsError) -> Self {
+        log_causes(&error);
         Self {
             kind: error.kind(),
             message: error.to_string(),
@@ -117,11 +147,13 @@ impl From<InstallError> for SchematicsFailure {
 
 #[cfg(test)]
 mod tests {
+    use launcher_core::causes::with_causes;
+
     use super::*;
 
     #[test]
     fn failure_carries_the_kind_and_the_text_the_player_reads() {
-        let failure = SchematicsFailure::from(SchematicsError::from(NbtError::TooLarge));
+        let failure = SchematicsFailure::from(SchematicsError::from(StructureError::TooLarge));
         assert_eq!(failure.kind, SchematicsFailureKind::TooLarge);
         let value = serde_json::to_value(failure).unwrap();
         assert_eq!(value["kind"], "too-large");
@@ -134,5 +166,21 @@ mod tests {
         let gone =
             serde_json::to_value(SchematicsFailure::from(InstallError::UnknownInstance)).unwrap();
         assert_eq!(gone["kind"], "unknown-instance");
+    }
+
+    #[tokio::test]
+    async fn lost_work_is_stopped_and_keeps_why_for_the_log() {
+        let lost =
+            blocking(|| -> Result<(), SchematicsError> { panic!("the work fell over") }).await;
+        let error = lost.unwrap_err();
+        assert!(matches!(error, SchematicsError::Stopped(_)));
+        assert!(with_causes(&error).contains("panicked"));
+        let failure = SchematicsFailure::from(error);
+        assert_eq!(failure.kind, SchematicsFailureKind::Stopped);
+        assert_eq!(
+            failure.message,
+            "Working on the schematics stopped unexpectedly. Try again."
+        );
+        assert_eq!(serde_json::to_value(failure).unwrap()["kind"], "stopped");
     }
 }

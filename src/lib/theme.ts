@@ -1,4 +1,5 @@
 import type { Theme } from "./generated/Theme";
+import { listenerSet } from "./listeners";
 
 export type { Theme };
 
@@ -12,16 +13,12 @@ const THEMES: Theme[] = ["dark", "oled", "light", "system"];
 let chosen: Theme = "dark";
 let system: MediaQueryList | null = null;
 let look: Look = "dark";
-const listeners = new Set<() => void>();
+const listeners = listenerSet();
 
 export function lookOf(choice: Theme, systemDark: boolean): Look {
   if (choice === "oled") return "oled";
   if (choice === "dark" || (choice === "system" && systemDark)) return "dark";
   return "light";
-}
-
-export function isDark(choice: Theme, systemDark: boolean): boolean {
-  return lookOf(choice, systemDark) !== "light";
 }
 
 function apply() {
@@ -31,12 +28,11 @@ function apply() {
   classes.toggle(OLED_CLASS, next === "oled");
   if (next === look) return;
   look = next;
-  listeners.forEach((listener) => listener());
+  listeners.tell();
 }
 
 export function onThemeChange(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+  return listeners.add(listener);
 }
 
 export function isDarkNow(): boolean {

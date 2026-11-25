@@ -1,14 +1,8 @@
-use std::{
-    collections::{hash_map::Entry, HashMap},
-    io,
-    path::Path,
-};
+use std::{collections::HashMap, path::Path};
 
 use serde::Deserialize;
-use tokio::fs;
 
 use crate::{
-    archive,
     download::{Downloader, Hosts},
     error::InstallError,
     layout::safe_relative,
@@ -25,7 +19,6 @@ const FORMAT_VERSION: u64 = 1;
 const GAME: &str = "minecraft";
 const OVERRIDES: &str = "overrides/";
 const CLIENT_OVERRIDES: &str = "client-overrides/";
-const SERVER_OVERRIDES: &str = "server-overrides/";
 const UNSUPPORTED: &str = "unsupported";
 const MINECRAFT: &str = "minecraft";
 const LOADERS: [(&str, &str); 4] = [
@@ -81,6 +74,15 @@ pub(crate) struct PackIndex {
 }
 
 impl PackIndex {
+    /// The index a pack file holds as `json`, checked as `read_index` checks it.
+    pub(crate) fn parse(json: &[u8]) -> Result<Self, InstallError> {
+        let index: Index = serde_json::from_slice(json).map_err(|error| {
+            log::error!("the index of the pack file cannot be read: {error}");
+            InstallError::Pack
+        })?;
+        index_of(index)
+    }
+
     /// How many files the game on this computer needs from the pack.
     pub(crate) fn file_count(&self) -> usize {
         self.files.len()
@@ -94,39 +96,8 @@ struct IndexedFile {
 
 /// Reads the index of the pack file at `path`. A file that is not a Modrinth pack is `NotAPack`, one in a form this launcher does not read is `Pack`, a pack with a loader this launcher does not install is refused by the loader's name, and a listed file outside the game folder is `UnsafePath`. A file that cannot be read is `Disk`.
 pub(crate) async fn read_index(path: &Path) -> Result<PackIndex, InstallError> {
-    match fs::metadata(path).await {
-        Ok(found) if found.is_file() => {}
-        Ok(_) => return Err(InstallError::NotAPack),
-        Err(error) => return Err(InstallError::Disk(error)),
-    }
-    let entries = match archive::entries(path).await {
-        Ok(entries) => entries,
-        Err(InstallError::Archive(error)) => {
-            log::warn!("{} is not a zip file: {error}", path.display());
-            return Err(InstallError::NotAPack);
-        }
-        Err(error) => return Err(error),
-    };
-    if !entries.iter().any(|entry| entry == INDEX_ENTRY) {
-        log::warn!("{} has no {INDEX_ENTRY}", path.display());
-        return Err(InstallError::NotAPack);
-    }
-    let json = archive::read(path, &[INDEX_ENTRY]).await?.remove(0);
-    let index: Index = serde_json::from_slice(&json).map_err(|error| {
-        log::error!("the index of the pack file cannot be read: {error}");
-        InstallError::Pack
-    })?;
-    index_of(index)
-}
-
-/// Reads the index of the pack file an instance keeps. `PackFileGone` when the instance no longer has it.
-pub(crate) async fn read_kept_index(instance: &Path) -> Result<PackIndex, InstallError> {
-    match read_index(&instance.join(PACK_FILE)).await {
-        Err(InstallError::Disk(error)) if error.kind() == io::ErrorKind::NotFound => {
-            Err(InstallError::PackFileGone)
-        }
-        read => read,
-    }
+    let (_, json) = pack::open_pack(path, &[INDEX_ENTRY]).await?;
+    PackIndex::parse(&json)
 }
 
 fn index_of(index: Index) -> Result<PackIndex, InstallError> {
@@ -164,7 +135,7 @@ fn index_of(index: Index) -> Result<PackIndex, InstallError> {
             );
             continue;
         }
-        checked(&file.path)?;
+        safe_relative(&file.path).ok_or(InstallError::UnsafePath)?;
         if pack::is_launcher_file(&file.path) {
             log::warn!(
                 "skipping {} of the pack: the launcher keeps its own file there",
@@ -198,15 +169,7 @@ fn index_of(index: Index) -> Result<PackIndex, InstallError> {
     })
 }
 
-fn checked(path: &str) -> Result<(), InstallError> {
-    if path.contains('\\') {
-        return Err(InstallError::UnsafePath);
-    }
-    safe_relative(path).ok_or(InstallError::UnsafePath)?;
-    Ok(())
-}
-
-/// The release as the pack file at `path` holds it, for `pack::plan_listed`: every listed file with the first of its addresses that `downloader` takes, and the overrides read from the file, the client's over the common ones and the server's left out. A file without an address on a host the format allows is refused before anything is downloaded.
+/// The release as the pack file at `path` holds it, for `plan::plan_listed`: every listed file with the first of its addresses that `downloader` takes, and the overrides read from the file, the client's over the common ones and the server's left out. A file without an address on a host the format allows is refused before anything is downloaded.
 pub(crate) async fn listing(
     path: &Path,
     index: PackIndex,
@@ -238,41 +201,7 @@ pub(crate) async fn listing(
         return Err(InstallError::Refused(refused));
     }
 
-    let mut shipped: HashMap<String, (String, String, bool)> = HashMap::new();
-    for entry in archive::entries(path).await? {
-        let (relative, client) = if let Some(relative) = entry.strip_prefix(CLIENT_OVERRIDES) {
-            (relative, true)
-        } else if let Some(relative) = entry.strip_prefix(OVERRIDES) {
-            (relative, false)
-        } else {
-            if entry.starts_with(SERVER_OVERRIDES) {
-                log::debug!("skipping {entry}, which is for a server");
-            }
-            continue;
-        };
-        if relative.is_empty() {
-            continue;
-        }
-        checked(relative)?;
-        if pack::is_launcher_file(relative) {
-            log::warn!("skipping {relative} of the pack: the launcher keeps its own file there");
-            continue;
-        }
-        match shipped.entry(pack::key(relative)) {
-            Entry::Vacant(vacant) => {
-                vacant.insert((relative.to_owned(), entry, client));
-            }
-            Entry::Occupied(mut taken) if client && !taken.get().2 => {
-                taken.insert((relative.to_owned(), entry, client));
-            }
-            Entry::Occupied(_) => {}
-        }
-    }
-    let mut shipped: Vec<(String, String)> = shipped
-        .into_values()
-        .map(|(relative, entry, _)| (relative, entry))
-        .collect();
-    shipped.sort();
+    let shipped = plan::override_entries(path, &[OVERRIDES, CLIENT_OVERRIDES]).await?;
     let overrides =
         plan::measure_overrides(path, &index.name, shipped, pack::MAX_OVERRIDES_BYTES).await?;
     Ok(Listing {
@@ -290,6 +219,8 @@ pub(crate) fn download_name(index: &PackIndex) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::io;
+
     use serde_json::{json, Value};
 
     use launcher_testing::Scratch;
@@ -587,10 +518,6 @@ pub(crate) mod tests {
             read_index(&folder.join("gone.mrpack")).await,
             Err(InstallError::Disk(error)) if error.kind() == io::ErrorKind::NotFound
         ));
-        assert!(matches!(
-            read_kept_index(&folder).await,
-            Err(InstallError::PackFileGone)
-        ));
     }
 
     #[tokio::test]
@@ -600,7 +527,7 @@ pub(crate) mod tests {
         let site = Site::open().await;
         write_pack_file(&site, &folder, "1.0.0");
         let downloader = Downloader::for_tests();
-        let index = read_kept_index(&folder).await.unwrap();
+        let index = read_index(&folder.join(PACK_FILE)).await.unwrap();
 
         let listing = listing(&folder.join(PACK_FILE), index, &downloader)
             .await

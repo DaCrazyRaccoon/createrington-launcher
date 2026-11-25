@@ -140,7 +140,7 @@ async fn a_custom_instance_takes_content_for_its_minecraft_version_without_a_pac
         .unwrap();
     let versions = installer
         .manage()
-        .content_versions(&modrinth, "faithful", page)
+        .content_versions(&modrinth, "faithful", page, ReleaseLevel::Alpha)
         .await
         .unwrap();
     assert_eq!(versions.installed.as_deref(), Some("faithful-v1"));
@@ -181,7 +181,7 @@ async fn the_versions_of_a_project_fit_the_modpack_and_name_the_file_the_instanc
 
     let versions = installer
         .manage()
-        .content_versions(&curseforge, "1011", page)
+        .content_versions(&curseforge, "1011", page, ReleaseLevel::Alpha)
         .await
         .unwrap();
 
@@ -199,7 +199,7 @@ async fn the_versions_of_a_project_fit_the_modpack_and_name_the_file_the_instanc
 
     let textures = installer
         .manage()
-        .content_versions(&curseforge, "2020", page)
+        .content_versions(&curseforge, "2020", page, ReleaseLevel::Alpha)
         .await
         .unwrap();
     assert_eq!(textures.installed, None);
@@ -210,7 +210,7 @@ async fn the_versions_of_a_project_fit_the_modpack_and_name_the_file_the_instanc
 
     let missing = installer
         .manage()
-        .content_versions(&curseforge, "9", page)
+        .content_versions(&curseforge, "9", page, ReleaseLevel::Alpha)
         .await
         .unwrap_err();
     assert!(matches!(missing, InstallError::ContentNotFound(_)));
@@ -222,7 +222,7 @@ async fn the_versions_of_a_project_fit_the_modpack_and_name_the_file_the_instanc
         .unwrap();
     let versions = installer
         .manage()
-        .content_versions(&curseforge, "1011", page)
+        .content_versions(&curseforge, "1011", page, ReleaseLevel::Alpha)
         .await
         .unwrap();
     assert_eq!(
@@ -240,8 +240,7 @@ async fn the_versions_of_a_project_fit_the_modpack_and_name_the_file_the_instanc
     let cached = installer
         .shared
         .cache
-        .lookup(vec![(ProjectSource::Curseforge, "1011".into())])
-        .await
-        .unwrap();
+        .lookup(vec![ProjectKey::curseforge(1011)])
+        .await;
     assert_eq!(cached[0].project.name, "Project create");
 }

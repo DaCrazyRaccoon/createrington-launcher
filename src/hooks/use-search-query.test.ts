@@ -1,37 +1,26 @@
-import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { useSearchQuery, type SearchQuery } from "./use-search-query";
-
-(
-  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+import { renderHookWith } from "@/test/render";
+import { useSearchQuery } from "./use-search-query";
 
 interface Typist {
   type: (text: string) => void;
   wait: (ms: number) => void;
   submit: () => void;
   query: () => string;
-  leave: () => void;
 }
 
 function sitDown(): Typist {
-  let latest: SearchQuery | null = null;
-  function Probe({ text }: { text: string }) {
-    latest = useSearchQuery(text);
-    return null;
-  }
-  const root: Root = createRoot(document.createElement("div"));
-  const current = () => {
-    if (!latest) throw new Error("nothing rendered");
-    return latest;
-  };
+  const typed = { text: "" };
+  const { result, rerender } = renderHookWith(() => useSearchQuery(typed.text));
   return {
-    type: (text) => act(() => root.render(createElement(Probe, { text }))),
+    type: (text) => {
+      typed.text = text;
+      rerender();
+    },
     wait: (ms) => act(() => vi.advanceTimersByTime(ms)),
-    submit: () => act(() => current().submit()),
-    query: () => current().query,
-    leave: () => act(() => root.unmount()),
+    submit: () => act(() => result.current.submit()),
+    query: () => result.current.query,
   };
 }
 
@@ -44,7 +33,6 @@ describe("useSearchQuery", () => {
   });
 
   afterEach(() => {
-    typist.leave();
     vi.useRealTimers();
   });
 

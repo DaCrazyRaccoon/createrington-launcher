@@ -3,6 +3,7 @@ import {
   OwnValues,
   type OwnValue,
 } from "@/pages/settings/components/OwnValues";
+import { useSettings } from "@/pages/settings/hooks/use-settings";
 import type { Setting } from "@/lib/settingsSearch";
 import { SettingBlock, SettingText } from "@/components/ui/setting-rows";
 
@@ -13,7 +14,6 @@ interface OverriddenRowProps {
   owners: OwnValue[] | null;
   control?: ReactNode;
   children?: ReactNode;
-  onOpenOptions: (instance: string) => void;
 }
 
 export function OverriddenRow({
@@ -23,8 +23,9 @@ export function OverriddenRow({
   owners,
   control,
   children,
-  onOpenOptions,
 }: OverriddenRowProps) {
+  const { onOpenOptions } = useSettings();
+
   return (
     <SettingBlock setting={setting} className="flex flex-col">
       <div className="flex min-h-9 items-center justify-between gap-4">

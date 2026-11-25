@@ -4,14 +4,14 @@ use launcher_install::{Instance, LaunchProfile};
 use serde::Serialize;
 
 use crate::{
-    error::GameError,
-    game::{settings_of, Game},
-    java::{self, JavaInfo},
+    error::SettingsError,
+    java::{self, JavaInfo, JavaProblem},
     jvm,
-    settings::{self, InstanceSettings, LauncherSettings},
+    settings::Settings,
+    stored::{InstanceSettings, LauncherSettings},
+    texts::{text_in_effect, Text},
 };
 
-const JAVA_8_ONLY: u32 = 8;
 const LAUNCHERS_OWN_INSTEAD: &str =
     "The launcher's own Java starts the game instead of the one picked in Settings.";
 
@@ -71,8 +71,6 @@ pub struct JvmSettings {
     /// The instance's own environment variables, `NAME=value` pairs as typed.
     pub environment: String,
     pub environment_on: bool,
-    /// The major Java version the Minecraft version asks for, once it is installed.
-    pub needed_major: Option<u32>,
 }
 
 /// How Java runs the game of every instance without a setting of its own, as the Settings window shows it.
@@ -100,45 +98,11 @@ pub(crate) struct Jvm {
     pub note: String,
 }
 
-struct InEffect {
-    flags: String,
-    environment: String,
-}
-
-impl InEffect {
-    fn of(launcher: &LauncherSettings, own: &InstanceSettings) -> Self {
-        let pick = |own_on: bool, own_text: &str, launcher_on: bool, launcher_text: &str| match (
-            own_on,
-            launcher_on,
-        ) {
-            (true, _) => own_text.to_owned(),
-            (false, true) => launcher_text.to_owned(),
-            (false, false) => String::new(),
-        };
-        Self {
-            flags: pick(
-                own.uses_own_flags(),
-                &own.extra_jvm_flags,
-                launcher.extra_jvm_flags_on,
-                &launcher.extra_jvm_flags,
-            ),
-            environment: pick(
-                own.uses_own_environment(),
-                &own.environment,
-                launcher.environment_on,
-                &launcher.environment,
-            ),
-        }
-    }
-}
-
-impl Game {
+impl Settings {
     /// How Java runs the game of this instance and what else it could run with.
-    pub async fn jvm(&self, instance: &Instance, context: JvmContext<'_>) -> JvmSettings {
-        let (launcher, own) = {
-            let _saving = self.saving.lock().await;
-            self.settings(instance).await
-        };
+    #[cfg(test)]
+    pub(crate) async fn jvm(&self, instance: &Instance, context: JvmContext<'_>) -> JvmSettings {
+        let (launcher, own) = self.read(instance).await;
         self.jvm_settings(instance, &launcher, &own, context).await
     }
 
@@ -147,25 +111,22 @@ impl Game {
         &self,
         picked: &Path,
         profile: Option<&LaunchProfile>,
-    ) -> Result<PathBuf, GameError> {
-        let path = java::preferred(picked);
-        let java = self.java.probe(&path).await.map_err(|problem| {
-            GameError::Java(format!("This program cannot start the game. {problem}"))
-        })?;
-        match mismatch(&java, profile) {
-            Some(problem) => Err(GameError::Java(problem)),
-            None => Ok(path),
+    ) -> Result<PathBuf, SettingsError> {
+        let path = java::preferred(picked).await;
+        match self.fit(&path, profile).await {
+            Ok(_) => Ok(path),
+            Err(problem) => Err(SettingsError::JavaRefused(problem)),
         }
     }
 
-    async fn fit(&self, path: &Path, profile: Option<&LaunchProfile>) -> Result<JavaInfo, String> {
-        let java = self
-            .java
-            .probe(path)
-            .await
-            .map_err(|problem| problem.to_string())?;
-        match mismatch(&java, profile) {
-            Some(problem) => Err(problem),
+    async fn fit(
+        &self,
+        path: &Path,
+        profile: Option<&LaunchProfile>,
+    ) -> Result<JavaInfo, JavaProblem> {
+        let java = self.java.probe(path).await?;
+        match profile {
+            Some(profile) => java.fitting(profile.java_major),
             None => Ok(java),
         }
     }
@@ -175,20 +136,14 @@ impl Game {
         launcher: &LauncherSettings,
         own: &InstanceSettings,
         profile: &LaunchProfile,
-    ) -> Result<Jvm, GameError> {
+    ) -> Result<Jvm, SettingsError> {
         let (java, info) = match (&own.java_path, &launcher.java_path) {
             (Some(path), _) => {
-                let java = self.java.probe(path).await.map_err(|problem| {
-                    GameError::Java(format!(
-                        "The Java picked for this instance cannot start it. {problem} Pick another in Options."
-                    ))
-                })?;
-                if let Some(problem) = mismatch(&java, Some(profile)) {
-                    return Err(GameError::Java(format!(
-                        "{problem} Pick another in Options."
-                    )));
-                }
-                (path.clone(), Some(java))
+                let fit = self.fit(path, Some(profile)).await;
+                (
+                    path.clone(),
+                    Some(fit.map_err(SettingsError::JavaUnusable)?),
+                )
             }
             (None, Some(path)) => match self.fit(path, Some(profile)).await {
                 Ok(java) => (path.clone(), Some(java)),
@@ -201,13 +156,13 @@ impl Game {
             },
             (None, None) => (profile.java.clone(), None),
         };
-        let in_effect = InEffect::of(launcher, own);
-        let flags = jvm::split_flags(&in_effect.flags).unwrap_or_else(|refused| {
+        let in_effect = |which| text_in_effect(&launcher.texts, &own.texts, which);
+        let flags = jvm::split_flags(in_effect(Text::Flags)).unwrap_or_else(|refused| {
             log::warn!("the stored flags are not usable, the game runs without them: {refused}");
             Vec::new()
         });
         let environment =
-            jvm::split_environment(&in_effect.environment).unwrap_or_else(|refused| {
+            jvm::split_environment(in_effect(Text::Environment)).unwrap_or_else(|refused| {
                 log::warn!(
                     "the stored environment is not usable, the game runs without it: {refused}"
                 );
@@ -248,8 +203,7 @@ impl Game {
             .iter()
             .filter(|other| other.id != instance.id)
         {
-            let settings: InstanceSettings = settings::load(&settings_of(other)).await;
-            let Some(path) = settings.java_path else {
+            let Some(path) = self.read_own(other).await.java_path else {
                 continue;
             };
             let path = path.to_string_lossy().into_owned();
@@ -263,17 +217,18 @@ impl Game {
                 java,
             });
         }
-        let launcher_only = InEffect::of(launcher, &InstanceSettings::default());
+        let launchers = |which| launcher.texts.in_use(which).unwrap_or_default().to_owned();
+        let flags = own.texts.typed(Text::Flags);
+        let environment = own.texts.typed(Text::Environment);
         JvmSettings {
             java: self.java_setting(launcher, own, context).await,
             other_javas,
-            launcher_flags: launcher_only.flags,
-            launcher_environment: launcher_only.environment,
-            extra_flags: own.extra_jvm_flags.clone(),
-            extra_flags_on: own.uses_own_flags(),
-            environment: own.environment.clone(),
-            environment_on: own.uses_own_environment(),
-            needed_major: context.profile.map(|profile| profile.java_major),
+            launcher_flags: launchers(Text::Flags),
+            launcher_environment: launchers(Text::Environment),
+            extra_flags: flags.text.to_owned(),
+            extra_flags_on: flags.on,
+            environment: environment.text.to_owned(),
+            environment_on: environment.on,
         }
     }
 
@@ -286,12 +241,14 @@ impl Game {
                 problem: None,
             },
         };
+        let flags = launcher.texts.typed(Text::Flags);
+        let environment = launcher.texts.typed(Text::Environment);
         LauncherJvm {
             java,
-            extra_flags: launcher.extra_jvm_flags.clone(),
-            extra_flags_on: launcher.extra_jvm_flags_on,
-            environment: launcher.environment.clone(),
-            environment_on: launcher.environment_on,
+            extra_flags: flags.text.to_owned(),
+            extra_flags_on: flags.on,
+            environment: environment.text.to_owned(),
+            environment_on: environment.on,
         }
     }
 
@@ -323,17 +280,14 @@ impl Game {
     }
 
     async fn own_java(&self, path: &Path, profile: Option<&LaunchProfile>) -> JavaSetting {
-        match self.java.probe(path).await {
-            Ok(java) => JavaSetting::Own {
-                path: path.to_string_lossy().into_owned(),
-                problem: mismatch(&java, profile),
-                java: Some(java),
-            },
-            Err(problem) => JavaSetting::Own {
-                path: path.to_string_lossy().into_owned(),
-                java: None,
-                problem: Some(problem.to_string()),
-            },
+        let (java, problem) = match self.fit(path, profile).await {
+            Ok(java) => (Some(java), None),
+            Err(problem) => (problem.java().cloned(), Some(problem.to_string())),
+        };
+        JavaSetting::Own {
+            path: path.to_string_lossy().into_owned(),
+            java,
+            problem,
         }
     }
 
@@ -350,22 +304,6 @@ impl Game {
             }
         }
     }
-}
-
-fn mismatch(java: &JavaInfo, profile: Option<&LaunchProfile>) -> Option<String> {
-    let needed = profile?.java_major;
-    if java.major < needed {
-        return Some(format!(
-            "Java {} is too old for this version of Minecraft, which asks for Java {needed}.",
-            java.version
-        ));
-    }
-    (needed == JAVA_8_ONLY && java.major != needed).then(|| {
-        format!(
-            "Java {} cannot run this version of Minecraft, which runs on Java {needed} only.",
-            java.version
-        )
-    })
 }
 
 #[cfg(test)]
@@ -391,7 +329,6 @@ mod tests {
             extra_flags_on: true,
             environment: String::new(),
             environment_on: false,
-            needed_major: Some(21),
         };
         let value = serde_json::to_value(&settings).unwrap();
         assert_eq!(
@@ -407,7 +344,6 @@ mod tests {
         assert_eq!(value["launcherFlags"], "-XX:+UseZGC");
         assert_eq!(value["extraFlagsOn"], true);
         assert_eq!(value["environmentOn"], false);
-        assert_eq!(value["neededMajor"], 21);
         let launcher = serde_json::to_value(JavaSetting::Launcher {
             java: None,
             problem: None,
@@ -417,94 +353,5 @@ mod tests {
             launcher,
             serde_json::json!({ "kind": "launcher", "java": null, "problem": null })
         );
-    }
-
-    #[test]
-    fn the_instances_own_flags_and_environment_come_before_the_launchers() {
-        let launcher = LauncherSettings {
-            extra_jvm_flags: "-XX:+UseZGC".into(),
-            extra_jvm_flags_on: true,
-            environment: "A=1".into(),
-            environment_on: true,
-            ..LauncherSettings::default()
-        };
-        let untouched = InstanceSettings::default();
-        let in_effect = InEffect::of(&launcher, &untouched);
-        assert_eq!(in_effect.flags, "-XX:+UseZGC");
-        assert_eq!(in_effect.environment, "A=1");
-
-        let own = InstanceSettings {
-            extra_jvm_flags: "-Dfoo=bar".into(),
-            environment: "B=2".into(),
-            ..InstanceSettings::default()
-        };
-        let in_effect = InEffect::of(&launcher, &own);
-        assert_eq!(in_effect.flags, "-Dfoo=bar");
-        assert_eq!(in_effect.environment, "B=2");
-
-        let none = InstanceSettings {
-            extra_jvm_flags_on: Some(true),
-            environment_on: Some(true),
-            ..InstanceSettings::default()
-        };
-        let in_effect = InEffect::of(&launcher, &none);
-        assert_eq!(in_effect.flags, "");
-        assert_eq!(in_effect.environment, "");
-
-        let kept = InstanceSettings {
-            extra_jvm_flags: "-Dfoo=bar".into(),
-            extra_jvm_flags_on: Some(false),
-            ..InstanceSettings::default()
-        };
-        assert_eq!(InEffect::of(&launcher, &kept).flags, "-XX:+UseZGC");
-
-        let off = LauncherSettings {
-            extra_jvm_flags_on: false,
-            environment_on: false,
-            ..launcher
-        };
-        let in_effect = InEffect::of(&off, &untouched);
-        assert_eq!(in_effect.flags, "");
-        assert_eq!(in_effect.environment, "");
-        assert_eq!(InEffect::of(&off, &own).flags, "-Dfoo=bar");
-    }
-
-    #[test]
-    fn an_older_java_does_not_fit_and_a_newer_one_does_except_for_java_8_versions() {
-        let java = JavaInfo::for_tests("17.0.15", 17);
-        assert_eq!(mismatch(&java, None), None);
-        let mut profile = LaunchProfile {
-            java: PathBuf::from("java"),
-            java_major: 17,
-            main_class: "net.minecraft.client.main.Main".into(),
-            jvm_arguments: Vec::new(),
-            game_arguments: Vec::new(),
-            feature_arguments: Default::default(),
-            values: Default::default(),
-            natives_dir: PathBuf::from("natives"),
-        };
-        assert_eq!(mismatch(&java, Some(&profile)), None);
-        profile.java_major = 21;
-        assert_eq!(
-            mismatch(&java, Some(&profile)),
-            Some(
-                "Java 17.0.15 is too old for this version of Minecraft, which asks for Java 21."
-                    .to_owned()
-            )
-        );
-
-        let newer = JavaInfo::for_tests("21.0.8", 21);
-        profile.java_major = 17;
-        assert_eq!(mismatch(&newer, Some(&profile)), None);
-        profile.java_major = 8;
-        assert_eq!(
-            mismatch(&newer, Some(&profile)),
-            Some(
-                "Java 21.0.8 cannot run this version of Minecraft, which runs on Java 8 only."
-                    .to_owned()
-            )
-        );
-        let eight = JavaInfo::for_tests("1.8.0_461", 8);
-        assert_eq!(mismatch(&eight, Some(&profile)), None);
     }
 }

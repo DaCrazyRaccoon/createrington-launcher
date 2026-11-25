@@ -41,7 +41,7 @@ beforeEach(() => {
 describe("onEvent", () => {
   test("hands every payload to the listener until it is stopped", async () => {
     const heard: number[] = [];
-    const stop = onEvent<number>("count", (count) => heard.push(count));
+    const stop = onEvent<number>("game-running", (count) => heard.push(count));
     listening[0].registered();
     await settled();
 
@@ -50,13 +50,13 @@ describe("onEvent", () => {
     stop();
     listening[0].handler({ payload: 3 });
 
-    expect(listening[0].event).toBe("count");
+    expect(listening[0].event).toBe("game-running");
     expect(heard).toEqual([1, 2]);
     expect(listening[0].unlisten).toHaveBeenCalledTimes(1);
   });
 
   test("stops listening when it was stopped before it was registered", async () => {
-    const stop = onEvent<number>("count", () => undefined);
+    const stop = onEvent<number>("game-running", () => undefined);
     stop();
     listening[0].registered();
     await settled();
@@ -69,7 +69,7 @@ describe("follow", () => {
   test("asks once, after the listener is registered", async () => {
     const ask = vi.fn(() => Promise.resolve(5));
     const heard: number[] = [];
-    follow<number>("count", ask, (count) => heard.push(count));
+    follow<number>("game-running", ask, (count) => heard.push(count));
     await settled();
     expect(ask).not.toHaveBeenCalled();
 
@@ -89,7 +89,7 @@ describe("follow", () => {
         answer = resolve;
       });
     const heard: number[] = [];
-    follow<number>("count", ask, (count) => heard.push(count));
+    follow<number>("game-running", ask, (count) => heard.push(count));
     listening[0].registered();
     await settled();
 
@@ -108,7 +108,7 @@ describe("follow", () => {
       });
     const heard: number[] = [];
     follow<number>(
-      "count",
+      "game-running",
       ask,
       (count) => heard.push(count),
       (count) => count < 10,
@@ -126,7 +126,7 @@ describe("follow", () => {
   test("still asks when the events cannot be listened to", async () => {
     const heard: number[] = [];
     follow<number>(
-      "count",
+      "game-running",
       () => Promise.resolve(5),
       (count) => heard.push(count),
     );
@@ -139,7 +139,9 @@ describe("follow", () => {
   test("tells nothing once it is stopped", async () => {
     const ask = vi.fn(() => Promise.resolve(5));
     const heard: number[] = [];
-    const stop = follow<number>("count", ask, (count) => heard.push(count));
+    const stop = follow<number>("game-running", ask, (count) =>
+      heard.push(count),
+    );
     stop();
     listening[0].registered();
     await settled();

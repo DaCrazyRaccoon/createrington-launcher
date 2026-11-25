@@ -5,6 +5,7 @@ use std::{
     process::Stdio,
 };
 
+use launcher_core::files::{blocking_or_none, missing_is_fine};
 use launcher_install::Instance;
 use tokio::{
     fs::{self, File},
@@ -13,10 +14,8 @@ use tokio::{
 
 use super::Game;
 use crate::{
-    error::GameError,
     logs::{self, LogsUsage, OldLogs},
-    settings,
-    share::LogShare,
+    share::{LogShare, ShareError},
 };
 
 const LOG_PREFIX: &str = "game-";
@@ -31,20 +30,20 @@ impl Game {
         &self,
         instance: &Instance,
         share: &LogShare,
-    ) -> Result<String, GameError> {
-        Ok(share.share(&self.log_of(instance)).await?)
+    ) -> Result<String, ShareError> {
+        share.share(&self.log_of(instance)).await
     }
 
     /// Uploads the launcher's own log, as `share_log` does a game's, and answers with the address it can be read at.
-    pub async fn share_launcher_log(&self, share: &LogShare) -> Result<String, GameError> {
-        Ok(share.share(&self.logs.join(LAUNCHER_LOG)).await?)
+    pub async fn share_launcher_log(&self, share: &LogShare) -> Result<String, ShareError> {
+        share.share(&self.logs.join(LAUNCHER_LOG)).await
     }
 
     /// Deletes the output the game of this instance left behind. For an instance that is gone.
     pub async fn remove_logs(&self, instance: &Instance) {
         let log = self.log_of(instance);
         for file in [log.with_extension(PREVIOUS_LOG_SUFFIX), log] {
-            if let Err(error) = settings::remove(&file).await {
+            if let Err(error) = missing_is_fine(fs::remove_file(&file).await) {
                 log::warn!("could not remove {}: {error}", file.display());
             }
         }
@@ -53,7 +52,7 @@ impl Game {
     /// What the log folder holds, with what `remove_old_logs` would free.
     pub async fn logs_usage(&self, instances: &[Instance]) -> LogsUsage {
         let old = self.old_logs(instances);
-        tokio::task::spawn_blocking(move || logs::usage(&old))
+        blocking_or_none("measuring the logs", move || logs::usage(&old))
             .await
             .unwrap_or_default()
     }
@@ -61,7 +60,7 @@ impl Game {
     /// Deletes the earlier logs: the launcher's rotated ones, the output of the games before the last and of modpacks that are gone, and the game's own archived logs in each modpack whose game is not running. Answers the bytes freed.
     pub async fn remove_old_logs(&self, instances: &[Instance]) -> u64 {
         let old = self.old_logs(instances);
-        tokio::task::spawn_blocking(move || logs::remove(&old))
+        blocking_or_none("removing the earlier logs", move || logs::remove(&old))
             .await
             .unwrap_or_default()
     }

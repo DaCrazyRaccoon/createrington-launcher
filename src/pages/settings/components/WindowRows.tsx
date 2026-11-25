@@ -1,5 +1,4 @@
 import {
-  Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
@@ -7,48 +6,36 @@ import {
   Switch,
 } from "@createrington/ui";
 import { RotateCcw } from "lucide-react";
-import type {
-  SettingsForm,
-  SettingsValues,
-} from "@/pages/settings/hooks/use-settings-form";
+import { useSettings } from "@/pages/settings/hooks/use-settings";
+import type { SettingsValues } from "@/lib/settingsForm";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
+import { problemOf } from "@/lib/draft";
+import { sizePatchOf } from "@/lib/gameForm";
 import {
   GAMES_OWN_SIZE,
   isGamesOwnSize,
   parseSize,
-  SIZE_HINT,
-  SIZE_HINT_FULLSCREEN,
+  sizeHintOf,
   sizeText,
   WHILE_PLAYING,
-  type WhilePlaying,
 } from "@/lib/gameWindow";
-import type { Overrides } from "@/lib/settings";
+import { ownersOf, switchText } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
+import { Select } from "@/components/ui/select";
 import { WindowSizeFields } from "@/components/window-size-fields";
+import { Blocked } from "@/components/ui/blocked";
 import { Hint } from "@/components/ui/hint";
 import { IconButton } from "@/components/ui/icon-button";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
 const ROWS = SETTINGS.game;
-const ON = "On";
-const OFF = "Off";
 const ONLY_MINIMISED = "Only when the launcher is minimised while playing";
 
-interface WindowRowsProps {
-  form: SettingsForm;
-  overrides: Overrides | null;
-  playing: boolean;
-  onOpenOptions: (instance: string) => void;
-}
-
-function SizeRow({ form, overrides, playing, onOpenOptions }: WindowRowsProps) {
+function SizeRow() {
+  const { form, overrides, playing } = useSettings();
   const { draft } = form;
   const values = draft.values;
-  const refusal = draft.refusal;
-  const problem =
-    refusal?.field === "windowWidth" || refusal?.field === "windowHeight"
-      ? refusal.message
-      : null;
+  const problem = problemOf(draft.refusal, "windowWidth");
   if (!values) return null;
   const size = parseSize(values.windowWidth, values.windowHeight);
   const own = size === null || !isGamesOwnSize(size);
@@ -56,15 +43,9 @@ function SizeRow({ form, overrides, playing, onOpenOptions }: WindowRowsProps) {
   return (
     <OverriddenRow
       setting={ROWS.windowSize}
-      hint={problem ?? (values.fullscreen ? SIZE_HINT_FULLSCREEN : SIZE_HINT)}
+      hint={problem ?? sizeHintOf(values.fullscreen)}
       problem={problem !== null}
-      owners={
-        overrides?.windowSize.map(({ instance, size }) => ({
-          instance,
-          value: sizeText(size),
-        })) ?? null
-      }
-      onOpenOptions={onOpenOptions}
+      owners={ownersOf(overrides?.windowSize, sizeText)}
     >
       <div className="flex items-center gap-2">
         <WindowSizeFields
@@ -73,10 +54,7 @@ function SizeRow({ form, overrides, playing, onOpenOptions }: WindowRowsProps) {
           disabled={playing}
           problem={problem !== null}
           onChange={(side, value) =>
-            draft.change({
-              windowWidth: side === "width" ? value : values.windowWidth,
-              windowHeight: side === "height" ? value : values.windowHeight,
-            })
+            draft.change(sizePatchOf(values, side, value))
           }
         />
         <Hint text="Reset" side="top">
@@ -99,8 +77,8 @@ function SizeRow({ form, overrides, playing, onOpenOptions }: WindowRowsProps) {
   );
 }
 
-export function WindowRows(props: WindowRowsProps) {
-  const { form, overrides, playing, onOpenOptions } = props;
+export function WindowRows() {
+  const { form, overrides, playing } = useSettings();
   const { draft } = form;
   const values = draft.values;
   if (!values) return null;
@@ -110,16 +88,10 @@ export function WindowRows(props: WindowRowsProps) {
   return (
     <>
       <SettingsSection title="Window">
-        <SizeRow {...props} />
+        <SizeRow />
         <OverriddenRow
           setting={ROWS.fullscreen}
-          owners={
-            overrides?.fullscreen.map(({ instance, on }) => ({
-              instance,
-              value: on ? ON : OFF,
-            })) ?? null
-          }
-          onOpenOptions={onOpenOptions}
+          owners={ownersOf(overrides?.fullscreen, switchText)}
           control={
             <Switch
               checked={values.fullscreen}
@@ -136,9 +108,7 @@ export function WindowRows(props: WindowRowsProps) {
           <Select
             value={values.whilePlaying}
             disabled={playing}
-            onValueChange={(next) =>
-              change({ whilePlaying: next as WhilePlaying })
-            }
+            onValueChange={(next) => change({ whilePlaying: next })}
           >
             <SelectTrigger
               size="sm"
@@ -157,19 +127,13 @@ export function WindowRows(props: WindowRowsProps) {
           </Select>
         </SettingRow>
         <SettingRow setting={ROWS.afterGame}>
-          <Hint text={ONLY_MINIMISED} side="top" when={() => !minimised}>
-            <span className="inline-flex">
-              <Switch
-                checked={values.backAfterGame}
-                aria-disabled={!minimised || undefined}
-                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                aria-label={ROWS.afterGame.name}
-                onCheckedChange={(on) => {
-                  if (minimised) change({ backAfterGame: on });
-                }}
-              />
-            </span>
-          </Hint>
+          <Blocked reason={minimised ? null : ONLY_MINIMISED} wrapped>
+            <Switch
+              checked={values.backAfterGame}
+              aria-label={ROWS.afterGame.name}
+              onCheckedChange={(on) => change({ backAfterGame: on })}
+            />
+          </Blocked>
         </SettingRow>
       </SettingsSection>
     </>

@@ -1,6 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
+import { counted, plural } from "./format";
 import type { Schematic } from "./generated/Schematic";
-import { invoke } from "@tauri-apps/api/core";
 import type { ItemCount } from "./generated/ItemCount";
 import type { SchematicBlock } from "./generated/SchematicBlock";
 import type { SchematicRow } from "./generated/SchematicRow";
@@ -8,6 +8,7 @@ import type { SchematicView } from "./generated/SchematicView";
 import type { SchematicViewRow } from "./generated/SchematicViewRow";
 import type { SubLevel } from "./generated/SubLevel";
 import { invokeFor } from "./instances";
+import { invoke } from "./invoke";
 
 export type {
   Schematic,
@@ -45,7 +46,7 @@ export function listSchematics(instance: string): Promise<SchematicRow[]> {
   return invokeFor<SchematicRow[]>("schematics_list", instance);
 }
 
-export function schematicsShown(instance: string): Promise<boolean> {
+export function areSchematicsShown(instance: string): Promise<boolean> {
   return invokeFor<boolean>("schematics_shown", instance);
 }
 
@@ -60,11 +61,13 @@ export function viewSchematic(
   });
 }
 
-export function schematicBlocks(instance: string): Promise<SchematicBlock[]> {
+export function getSchematicBlocks(
+  instance: string,
+): Promise<SchematicBlock[]> {
   return invokeFor<SchematicBlock[]>("schematic_blocks", instance);
 }
 
-export function schematicBlockIcons(
+export function getSchematicBlockIcons(
   instance: string,
   blocks: string[],
 ): Promise<Record<string, string>> {
@@ -226,7 +229,7 @@ export function listNames(names: string[]): string {
 
 export function modifiedLabel(swaps: Swaps): string {
   const count = Object.keys(swaps).length;
-  return count === 1 ? "1 block modified" : `${count} blocks modified`;
+  return `${counted(count, "block")} modified`;
 }
 
 export function fileNameProblem(stem: string): string | null {
@@ -242,11 +245,11 @@ export function fileNameProblem(stem: string): string | null {
   return null;
 }
 
-export function atlasBytes(key: string): Promise<ArrayBuffer> {
+export function getAtlasBytes(key: string): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>("schematic_atlas", { key });
 }
 
-export function meshBytes(key: string): Promise<ArrayBuffer> {
+export function getMeshBytes(key: string): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>("schematic_mesh_data", { key });
 }
 
@@ -403,9 +406,6 @@ export function countLabel(count: number): string {
 
 export function sizeLine(schematic: Schematic): string | null {
   if (schematic.size === null || schematic.blocks === null) return null;
-  const blocks =
-    schematic.blocks === 1
-      ? "1 block"
-      : `${countLabel(schematic.blocks)} blocks`;
+  const blocks = `${countLabel(schematic.blocks)} ${plural(schematic.blocks, "block")}`;
   return `${schematic.size.join(" x ")} · ${blocks}`;
 }

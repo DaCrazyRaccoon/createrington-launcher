@@ -1,11 +1,11 @@
 use std::time::Duration;
 
-use launcher_testing::Scratch;
+use launcher_testing::{until, Scratch};
 use serde_json::{json, Value};
 
 use super::*;
 use crate::{
-    maven,
+    marker, maven,
     processors::tests::{tool_jar, TOOL, TOOL_CLASS, TOOL_PATH},
     testing::{archive_of, calls, fake_java, Site},
 };
@@ -409,7 +409,7 @@ async fn record_written_before_formats_were_numbered_is_still_read() {
     let path = dir.join("21.1.249.json");
     std::fs::write(&path, include_str!("../fixtures/format-1/neoforge.json")).unwrap();
 
-    let record = marker::read::<ForgeRecord>(&path).await.unwrap().unwrap();
+    let record = marker::read::<FilesRecord>(&path).await.unwrap().unwrap();
 
     assert_eq!(record.files.len(), 2);
     assert_eq!(record.files[1].size, 505708);
@@ -450,7 +450,7 @@ async fn neoforge_is_installed_with_libraries_processor_outputs_and_a_record() {
         "after the downloads the files of the step are the processors"
     );
 
-    let record: ForgeRecord = serde_json::from_slice(&read("neoforge/21.1.249.json")).unwrap();
+    let record: FilesRecord = serde_json::from_slice(&read("neoforge/21.1.249.json")).unwrap();
     let recorded: Vec<_> = record.files.iter().map(|file| file.path.as_str()).collect();
     assert_eq!(recorded.len(), 6, "{recorded:?}");
     for path in [PATCHED, MAPPINGS, "neoforge/21.1.249/version.json"] {
@@ -540,6 +540,26 @@ async fn processors_count_as_files_while_they_run() {
     assert_eq!(files(), (2, 2));
 }
 
+#[cfg(windows)]
+fn is_any_process_in(folder: &Path) -> bool {
+    let aside = folder.with_extension("aside");
+    if std::fs::rename(folder, &aside).is_err() {
+        return true;
+    }
+    std::fs::rename(&aside, folder).unwrap();
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn is_any_process_in(folder: &Path) -> bool {
+    let folder = folder.canonicalize().unwrap();
+    std::fs::read_dir("/proc")
+        .unwrap()
+        .flatten()
+        .any(|process| std::fs::read_link(process.path().join("cwd")).is_ok_and(|at| at == folder))
+}
+
+#[cfg(any(windows, target_os = "linux"))]
 #[tokio::test]
 async fn processor_is_ended_when_the_install_is_dropped() {
     let waits = json!([{"jar": TOOL, "classpath": [TOOL], "args": [
@@ -553,12 +573,20 @@ async fn processor_is_ended_when_the_install_is_dropped() {
         }
     });
 
+    let work = setup.shared.join("neoforge").join(VERSION).join(WORK_DIR);
+    let mut install = Box::pin(setup.install(&progress));
+
     tokio::select! {
-        result = setup.install(&progress) => panic!("the processor must wait: {result:?}"),
+        result = &mut install => panic!("the processor must wait: {result:?}"),
         started = started => started.expect("the processor must start"),
     }
+    assert!(
+        is_any_process_in(&work),
+        "a processor that waits is seen in its folder"
+    );
+    drop(install);
+    until("the processor ended", || !is_any_process_in(&work)).await;
     std::fs::write(setup.shared.join("go"), b"").unwrap();
-    tokio::time::sleep(Duration::from_millis(500)).await;
 
     assert!(!setup.shared.join(PATCHED).exists());
     assert!(!setup.marker().exists());
@@ -713,7 +741,7 @@ async fn installer_that_does_not_match_its_published_hash_is_refused() {
 
     setup.site.page(&format!("{page}.sha1"), b"<html>");
     let result = setup.plan(VERSION).await.map(|plan| plan.is_some());
-    assert!(matches!(result, Err(InstallError::Profile)));
+    assert!(matches!(result, Err(InstallError::Mismatch)));
     assert!(!setup
         .shared
         .join("neoforge/21.1.249/install/installer.jar")
@@ -819,12 +847,12 @@ async fn neoforge_for_minecraft_1_20_1_is_planned_from_its_forge_named_installer
 
     assert_eq!(plan.name, "NeoForge 47.1.106");
     assert_eq!(
-        plan.metadata_path,
+        plan.place.metadata(),
         setup
             .shared
             .join("neoforge")
             .join("1.20.1-47.1.106")
-            .join(METADATA_FILE)
+            .join("version.json")
     );
     assert_eq!(setup.site.asked_for(page), 1);
     let unpublished = Build {

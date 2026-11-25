@@ -2,23 +2,33 @@ import { describe, expect, test } from "vitest";
 import type { InstallStatus, PackState } from "./install";
 import type { Origin } from "./instances";
 import {
+  IDLE,
+  actionOf,
+  afterFailure,
   canAskSite,
+  canCancel,
   buttonLabel,
+  finishedOf,
+  installProgress,
+  installing,
+  isWorking,
   refusalOf,
   labelOnly,
   locksContent,
   percent,
+  playing,
   progressFigures,
+  replacedNames,
+  retryOf,
   runsAtOnce,
   settled,
   shownStatusOf,
   statusProgress,
   summary,
   type Activity,
+  type Outcome,
   type Purpose,
 } from "./mainAction";
-
-const IDLE: Activity = { status: "idle" };
 
 function pack(state: Partial<PackState>): PackState {
   return {
@@ -176,23 +186,13 @@ describe("runsAtOnce", () => {
   });
 });
 
-function installing(purpose: Purpose | null): Activity {
-  return {
-    status: "installing",
-    purpose,
-    current: null,
-    joined: purpose === null || purpose === "content",
-    watchedMs: 0,
-  };
-}
-
 describe("locksContent", () => {
   test("an idle modpack takes content changes", () => {
     expect(locksContent({ status: "idle" })).toBe(false);
   });
 
   test("a content download leaves the page open, changes wait their turn", () => {
-    expect(locksContent(installing("content"))).toBe(false);
+    expect(locksContent(installing("content", true))).toBe(false);
   });
 
   const PACK_RUNS: (Purpose | null)[] = [
@@ -205,7 +205,7 @@ describe("locksContent", () => {
   ];
 
   test.each(PACK_RUNS)("a run of the pack itself (%s) locks", (purpose) => {
-    expect(locksContent(installing(purpose))).toBe(true);
+    expect(locksContent(installing(purpose, purpose === null))).toBe(true);
   });
 
   test("a running game locks", () => {
@@ -327,5 +327,300 @@ describe("progressFigures", () => {
       }),
     ).toBe("0 of 512 MB");
     expect(progressFigures(labelOnly("Preparing..."))).toBeNull();
+  });
+});
+
+describe("installing and playing", () => {
+  test("a run this window started has a purpose, one it joined may not", () => {
+    expect(installing("repair", false)).toEqual({
+      status: "installing",
+      purpose: "repair",
+      current: null,
+      joined: false,
+      watchedMs: 0,
+    });
+    const current: InstallStatus = {
+      running: true,
+      step: "pack",
+      waiting: null,
+      cancellable: true,
+      progress: { done: 0, total: 0, filesDone: 0, filesTotal: 0 },
+    };
+    expect(installing(null, true, current)).toMatchObject({
+      purpose: null,
+      current,
+      joined: true,
+    });
+  });
+
+  test("a game starts without a backup running", () => {
+    expect(playing(false)).toEqual({
+      status: "playing",
+      joined: false,
+      backingUp: false,
+    });
+    expect(playing(true)).toMatchObject({ joined: true });
+  });
+});
+
+describe("finishedOf", () => {
+  const outcome = { replaced: [{ name: "Sodium", path: "mods/sodium.jar" }] };
+
+  test("names the release the instance settled on and what the pack replaced", () => {
+    expect(finishedOf("update", outcome, pack({ installed: "1.1.0" }))).toEqual(
+      { purpose: "update", version: "1.1.0", replaced: ["Sodium"] },
+    );
+  });
+
+  test("says nothing when the instance could not be read afterwards", () => {
+    expect(finishedOf("repair", outcome, null)).toBeNull();
+  });
+
+  test("a run that left nothing to read, a removal, is told without a version", () => {
+    expect(finishedOf("remove", null, null)).toEqual({
+      purpose: "remove",
+      version: null,
+      replaced: [],
+    });
+  });
+});
+
+describe("afterFailure", () => {
+  const NOW = 1_700_000_000_000;
+  const offline = { kind: "network", message: "Offline." };
+
+  test("a failure of something started ends it and offers that again", () => {
+    expect(afterFailure(offline, "release", NOW)).toEqual({
+      activity: IDLE,
+      refused: null,
+      outcome: {
+        kind: "failed",
+        message: "Offline.",
+        retry: "release",
+        manual: [],
+        retryAt: null,
+      },
+    });
+  });
+
+  test("a failed check leaves what runs alone", () => {
+    const after = afterFailure(offline, "check", NOW);
+    expect(after.activity).toBeNull();
+    expect(after.outcome).toMatchObject({
+      message: "Offline.",
+      retry: "check",
+    });
+  });
+
+  test("an error that is no failure gets the sentence of what was tried", () => {
+    const sentences = (
+      ["action", "release", "repair", "remove", "check"] as const
+    ).map((retry) => afterFailure(new Error("x"), retry, NOW).outcome);
+    expect(sentences).toMatchObject([
+      { message: "The game could not be started.", retry: "action" },
+      { message: "The release could not be installed.", retry: "release" },
+      { message: "The game files could not be checked.", retry: "repair" },
+      { message: "The instance could not be removed.", retry: "check" },
+      { message: "The instance could not be checked.", retry: "check" },
+    ]);
+  });
+
+  test("a removal is tried again only when it stopped half way", () => {
+    const half = { kind: "remove", message: "A file is in use." };
+    expect(afterFailure(half, "remove", NOW).outcome).toMatchObject({
+      retry: "remove",
+    });
+    expect(afterFailure(offline, "remove", NOW).outcome).toMatchObject({
+      retry: "check",
+    });
+  });
+
+  test("an instance that is gone and a cancelled run end without a word", () => {
+    const quiet = { activity: IDLE, outcome: null, refused: null };
+    const gone = { kind: "unknown-instance", message: "x" };
+    const cancelled = { kind: "cancelled", message: "x" };
+    expect(afterFailure(gone, "action", NOW)).toEqual(quiet);
+    expect(afterFailure(cancelled, "release", NOW)).toEqual(quiet);
+    expect(afterFailure(gone, "check", NOW)).toEqual({
+      ...quiet,
+      activity: null,
+    });
+  });
+
+  test("a run or a game that is already going is joined", () => {
+    const running = { kind: "in-progress", message: "x" };
+    const played = { kind: "already-running", message: "x" };
+    expect(afterFailure(running, "repair", NOW)).toEqual({
+      activity: installing(null, true),
+      outcome: null,
+      refused: null,
+    });
+    expect(afterFailure(played, "action", NOW)).toEqual({
+      activity: playing(true),
+      outcome: null,
+      refused: null,
+    });
+    expect(afterFailure(running, "check", NOW)).toMatchObject({
+      activity: null,
+      outcome: { kind: "failed", retry: "check" },
+    });
+  });
+
+  test("a session that ran out is handed to the sign-in, with no failure shown", () => {
+    const expired = { kind: "signed-out", message: "Sign in again." };
+    expect(afterFailure(expired, "action", NOW)).toEqual({
+      activity: IDLE,
+      outcome: null,
+      refused: { kind: "session-expired", message: "Sign in again." },
+    });
+  });
+
+  test("a failed hook is shown as the hook, a hook failure without one as a failure", () => {
+    const failure = { hook: "pre-launch", problem: "Exit 1", output: "" };
+    const hooked = { kind: "hook", message: "x", hook: failure };
+    expect(afterFailure(hooked, "action", NOW).outcome).toEqual({
+      kind: "hook",
+      failure,
+    });
+    const bare = { kind: "hook", message: "The hook failed." };
+    expect(afterFailure(bare, "action", NOW).outcome).toMatchObject({
+      kind: "failed",
+      message: "The hook failed.",
+    });
+  });
+
+  test("carries the files to fetch by hand and the moment to try again", () => {
+    const manual = [{ name: "a.jar" }];
+    const byHand = { kind: "manual-files", message: "x", manual };
+    expect(afterFailure(byHand, "action", NOW).outcome).toMatchObject({
+      manual,
+    });
+    const limited = { kind: "rate-limited", message: "x", retryAfter: 7 };
+    expect(afterFailure(limited, "release", NOW).outcome).toMatchObject({
+      retryAt: NOW + 7000,
+    });
+  });
+});
+
+describe("retryOf", () => {
+  test("a failure names what to try again, a failed hook the main action", () => {
+    const failed: Outcome = {
+      kind: "failed",
+      message: "x",
+      retry: "repair",
+      manual: [],
+      retryAt: null,
+    };
+    const failure = { hook: "pre-launch", problem: "x", output: "" } as const;
+    expect(retryOf(failed)).toBe("repair");
+    expect(retryOf({ kind: "hook", failure })).toBe("action");
+  });
+
+  test("a crash and no outcome leave nothing to try again", () => {
+    expect(retryOf({ kind: "crashed", code: 1, cause: null })).toBeNull();
+    expect(retryOf(null)).toBeNull();
+  });
+});
+
+describe("actionOf", () => {
+  test("is what the pack's state asks for, and Play while the state is not read", () => {
+    expect(actionOf(pack({ action: "update" }))).toBe("update");
+    expect(actionOf(pack({ action: "install" }))).toBe("install");
+    expect(actionOf(null)).toBe("play");
+  });
+});
+
+describe("replacedNames", () => {
+  test("names what the pack replaced, in the order it was replaced", () => {
+    expect(
+      replacedNames({
+        replaced: [
+          { name: "Sodium", path: "mods/sodium.jar" },
+          { name: "Iris", path: "mods/iris.jar" },
+        ],
+      }),
+    ).toEqual(["Sodium", "Iris"]);
+    expect(replacedNames({ replaced: [] })).toEqual([]);
+  });
+});
+
+describe("a run and its first second", () => {
+  function status(part: Partial<InstallStatus>): InstallStatus {
+    return {
+      running: true,
+      step: "pack",
+      waiting: null,
+      cancellable: true,
+      progress: { done: 5, total: 10, filesDone: 1, filesTotal: 3 },
+      ...part,
+    };
+  }
+
+  function run(
+    purpose: Purpose | null,
+    current: InstallStatus | null,
+    watchedMs = 0,
+  ): Activity {
+    return {
+      status: "installing",
+      purpose,
+      current,
+      joined: false,
+      watchedMs,
+    };
+  }
+
+  const CHECKING = status({ step: null });
+
+  test("installProgress shows the step of a run and nothing without one", () => {
+    expect(installProgress(run("install", status({})))).toEqual({
+      label: "Downloading...",
+      done: 5,
+      total: 10,
+      filesDone: 1,
+      filesTotal: 3,
+    });
+    expect(installProgress(run("install", null))).toEqual(
+      labelOnly("Preparing..."),
+    );
+    expect(installProgress(IDLE)).toBeNull();
+    expect(installProgress(playing(false))).toBeNull();
+  });
+
+  test("canCancel follows what the run says can be stopped", () => {
+    expect(canCancel(run("install", status({})))).toBe(true);
+    expect(canCancel(run("install", status({ cancellable: false })))).toBe(
+      false,
+    );
+    expect(canCancel(run("install", null))).toBe(false);
+    expect(canCancel(IDLE)).toBe(false);
+    expect(canCancel(playing(false))).toBe(false);
+  });
+
+  test("the check before Play offers no Cancel and does not count as work in its first second", () => {
+    expect(canCancel(run("play", CHECKING, 999))).toBe(false);
+    expect(isWorking(run("play", CHECKING, 999))).toBe(false);
+    expect(isWorking(run("play", null))).toBe(false);
+
+    expect(canCancel(run("play", CHECKING, 1000))).toBe(true);
+    expect(isWorking(run("play", CHECKING, 1000))).toBe(true);
+  });
+
+  test("a Play that has a step or waits for another install is work at once", () => {
+    const stepping = run("play", status({ step: "minecraft" }));
+    const waiting = run("play", status({ step: null, waiting: "modpack" }));
+
+    expect(isWorking(stepping)).toBe(true);
+    expect(canCancel(stepping)).toBe(true);
+    expect(isWorking(waiting)).toBe(true);
+    expect(canCancel(waiting)).toBe(true);
+  });
+
+  test("isWorking is true for any other run from the start and false at rest", () => {
+    expect(isWorking(run("install", null))).toBe(true);
+    expect(isWorking(run("content", CHECKING))).toBe(true);
+    expect(isWorking(run(null, null))).toBe(true);
+    expect(isWorking(IDLE)).toBe(false);
+    expect(isWorking(playing(false))).toBe(false);
   });
 });

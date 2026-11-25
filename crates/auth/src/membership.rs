@@ -1,15 +1,14 @@
 use std::{
     collections::BTreeMap,
-    fs, io,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Mutex, PoisonError},
 };
 
+use launcher_core::state::{self, Versioned};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
-use crate::error::StoreError;
-
-const FORMAT: u32 = 1;
+use crate::{error::StoreError, uuid::plain_uuid};
 
 /// Whether the signed-in player is a member of Createrington, as the app last said.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,7 +28,7 @@ impl Membership {
     }
 
     /// The app answered: the verdict is worth remembering.
-    pub fn is_definite(self) -> bool {
+    pub(crate) fn is_definite(self) -> bool {
         self != Self::Unknown
     }
 }
@@ -48,10 +47,20 @@ pub struct MembershipFile {
 
 #[derive(Default, Serialize, Deserialize)]
 struct Remembered {
-    #[serde(default = "launcher_core::format::first")]
+    #[serde(default = "launcher_core::format::first", skip_serializing)]
     format: u32,
     #[serde(default)]
     players: BTreeMap<String, Membership>,
+    #[serde(flatten)]
+    unknown: Map<String, Value>,
+}
+
+impl Versioned for Remembered {
+    const FORMAT: u32 = 1;
+
+    fn written_in(&self) -> u32 {
+        self.format
+    }
 }
 
 impl MembershipFile {
@@ -63,47 +72,12 @@ impl MembershipFile {
     }
 
     fn read(&self) -> Result<Remembered, StoreError> {
-        let json = match fs::read(&self.path) {
-            Ok(json) => json,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Ok(Remembered::default())
-            }
-            Err(error) => return Err(StoreError::File(Box::new(error))),
-        };
-        match serde_json::from_slice(&json) {
-            Ok(remembered) => Ok(remembered),
-            Err(error) => {
-                log::warn!(
-                    "{} is not valid, starting over: {error}",
-                    self.path.display()
-                );
-                Ok(Remembered::default())
-            }
-        }
+        state::read_to_change(&self.path).map_err(|error| StoreError::File(Box::new(error)))
     }
 
     fn write(&self, remembered: &Remembered) -> Result<(), StoreError> {
-        write_whole(&self.path, remembered).map_err(|error| StoreError::File(Box::new(error)))
+        state::write(&self.path, remembered).map_err(|error| StoreError::File(Box::new(error)))
     }
-}
-
-pub(crate) fn write_whole(path: &Path, value: &impl Serialize) -> io::Result<()> {
-    write_bytes_whole(path, &serde_json::to_vec_pretty(value)?)
-}
-
-pub(crate) fn write_bytes_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    let mut part = path.as_os_str().to_owned();
-    part.push(format!(".{}.part", std::process::id()));
-    let part = PathBuf::from(part);
-    fs::write(&part, bytes)?;
-    if let Err(error) = fs::rename(&part, path) {
-        let _ = fs::remove_file(&part);
-        return Err(error);
-    }
-    Ok(())
 }
 
 impl MembershipStore for MembershipFile {
@@ -115,7 +89,6 @@ impl MembershipStore for MembershipFile {
     fn remember(&self, uuid: &str, membership: Membership) -> Result<(), StoreError> {
         let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
         let mut remembered = self.read()?;
-        remembered.format = remembered.format.max(FORMAT);
         if remembered.players.insert(plain_uuid(uuid), membership) == Some(membership) {
             return Ok(());
         }
@@ -123,15 +96,10 @@ impl MembershipStore for MembershipFile {
     }
 }
 
-pub(crate) fn plain_uuid(uuid: &str) -> String {
-    uuid.chars()
-        .filter(|character| *character != '-')
-        .map(|character| character.to_ascii_lowercase())
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use launcher_testing::Scratch;
 
     use super::*;
@@ -172,6 +140,33 @@ mod tests {
         assert_eq!(file.remembered("abc").unwrap(), None);
         file.remember("abc", Membership::Banned).unwrap();
         assert_eq!(file.remembered("abc").unwrap(), Some(Membership::Banned));
+        let kept = scratch.join("data").join("membership.json.broken");
+        assert_eq!(fs::read(kept).unwrap(), b"{\"players\":");
+    }
+
+    #[test]
+    fn what_a_newer_launcher_wrote_is_written_back_with_a_new_verdict() {
+        let scratch = Scratch::new("newer");
+        let path = scratch.join("data").join("membership.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            br#"{"format":2,"players":{"abc":"member"},"askedAt":{"abc":1790000000}}"#,
+        )
+        .unwrap();
+        let file = MembershipFile::at(&path);
+
+        file.remember("def", Membership::Banned).unwrap();
+
+        let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({
+                "format": 2,
+                "players": {"abc": "member", "def": "banned"},
+                "askedAt": {"abc": 1790000000},
+            })
+        );
     }
 
     #[test]

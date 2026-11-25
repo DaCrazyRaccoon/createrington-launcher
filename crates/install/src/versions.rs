@@ -4,12 +4,13 @@ use launcher_api::{
     ApiError, AppContent, ContentFile, ContentPage, Pack, PackSource, Pagination, ProjectSource,
 };
 use launcher_content::ContentSource;
+use launcher_core::causes::with_causes;
 use serde::Serialize;
 
 use crate::{
     catalog::{fits_target, newest_fitting},
     download::Download,
-    error::{with_causes, InstallError},
+    error::InstallError,
     history::{DownloadAction, DownloadItem, DownloadKind},
     installer::{Installer, Step, Stop},
     instance::Origin,
@@ -58,7 +59,7 @@ pub struct PackVersions {
     pub pagination: Pagination,
     /// The version the first instance made from this pack holds, when one exists.
     pub held: Option<String>,
-    /// The newest version that runs on the game the instance has installed, when the list is an instance's and the site named one.
+    /// In an instance's list, the newest version that runs on the game the instance has installed, when the site named one. In a site's list, the version Install means, named on the first page: the newest this launcher installs, or the held one when nothing newer is.
     pub newest: Option<String>,
 }
 

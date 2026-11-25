@@ -1,48 +1,50 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { Button, Tabs } from "@createrington/ui";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { Button } from "@createrington/ui";
 import { FileUp, Plus } from "lucide-react";
 import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
-import type { ContentUpdatesByPath } from "@/pages/modpack/contents/hooks/use-content-updates";
+import type { ContentUpdates } from "@/pages/modpack/contents/hooks/use-content-updates";
 import type { Contents } from "@/pages/modpack/contents/hooks/use-contents";
 import type { MainAction } from "@/hooks/use-main-action";
 import {
   contentKey,
   detailProjectOf,
+  isManual,
   isReplaceable,
   KIND_OF_FOLDER,
+  kindsLabel,
   matches,
+  PACK_FOLDERS,
   type ContentRow,
   type PackFolder,
 } from "@/lib/contents";
-import type { CurseforgeAccess } from "@/lib/curseforge";
-import type { ContentPreferences } from "@/lib/settings";
+import { isCutOff } from "@/lib/cutOff";
+import { failureText } from "@/lib/failure";
 import {
   AddContentDialog,
   type DroppedFiles,
 } from "@/pages/modpack/contents/components/AddContentDialog";
-import { useFileDrop } from "@/pages/modpack/contents/hooks/use-file-drop";
+import { useFileDrop } from "@/hooks/use-file-drop";
 import { ContentDetailDialog } from "@/pages/modpack/contents/components/ContentDetailDialog";
 import { ContentTable } from "@/pages/modpack/contents/components/ContentTable";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { DeleteContentDialog } from "@/pages/modpack/contents/components/DeleteContentDialog";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
+import { Hint } from "@/components/ui/hint";
 import { PagePanel } from "@/components/ui/page-panel";
 import { SearchField } from "@/components/ui/search-field";
 import { Count } from "@/components/ui/count";
 import { ManualDownloadDialog } from "@/pages/modpack/contents/components/ManualDownloadDialog";
 import { Notice } from "@/components/ui/notice";
-import { TitledPage } from "@/components/page-frame";
-import { UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
+import { TabbedHeader, TitledPage } from "@/components/page-frame";
+import { Tabs, UnderlineTab } from "@/components/ui/tabs";
 
 interface ContentsPageProps {
   instance: string;
   contents: Contents;
-  updates: ContentUpdatesByPath;
+  updates: ContentUpdates;
   actions: ContentActions;
   action: Pick<MainAction, "contentLocked" | "joinContent">;
   managed: boolean;
-  curseforge: CurseforgeAccess | null;
-  content: ContentPreferences;
   notice: ReactNode;
   onOpenSettings: () => void;
 }
@@ -51,17 +53,46 @@ type Kind = "all" | PackFolder;
 
 const TABS: { id: Kind; label: string }[] = [
   { id: "all", label: "All" },
-  { id: "mods", label: "Mods" },
-  { id: "resourcepacks", label: "Resource packs" },
-  { id: "shaderpacks", label: "Shaders" },
+  ...PACK_FOLDERS.map((folder) => ({
+    id: folder,
+    label: kindsLabel(KIND_OF_FOLDER[folder]),
+  })),
 ];
 
 const ROW_WINDOW = { rowHeight: 57, headerHeight: 40, overscan: 8 };
+const STALE = "The list could not be refreshed and shows what it held before.";
+const UNCHECKED = "The updates could not be checked.";
 
-const TABS_SLOT =
-  "order-2 h-10 basis-full justify-start @min-[830px]:order-none @min-[830px]:ml-7 @min-[830px]:h-13 @min-[830px]:basis-auto";
-const TOOLS_SLOT =
-  "order-1 ml-7 flex h-13 flex-1 items-center gap-3 @min-[830px]:order-none @min-[830px]:ml-0 @min-[830px]:flex-none";
+function ListNotice({
+  onRetry,
+  children,
+}: {
+  onRetry: () => void;
+  children: string;
+}) {
+  const text = useRef<HTMLSpanElement>(null);
+
+  return (
+    <div
+      role="status"
+      className="border-border text-muted-foreground flex shrink-0 items-center justify-between gap-4 border-b px-6 py-2 text-[13px]"
+    >
+      <Hint text={children} side="bottom" when={() => isCutOff(text.current)}>
+        <span ref={text} className="min-w-0 truncate">
+          {children}
+        </span>
+      </Hint>
+      <Button
+        variant="outline"
+        size="sm"
+        className="shrink-0"
+        onClick={onRetry}
+      >
+        Try again
+      </Button>
+    </div>
+  );
+}
 
 export function ContentsPage({
   instance,
@@ -70,8 +101,6 @@ export function ContentsPage({
   actions,
   action,
   managed,
-  curseforge,
-  content,
   notice,
   onOpenSettings,
 }: ContentsPageProps) {
@@ -131,8 +160,8 @@ export function ContentsPage({
     }) ??
       detail);
 
-  function changeTab(next: string) {
-    setTab(next as Kind);
+  function changeTab(next: Kind) {
+    setTab(next);
     scroller?.scrollTo({ top: 0 });
   }
 
@@ -156,38 +185,34 @@ export function ContentsPage({
       <TitledPage
         wraps
         header={
-          <>
-            <h1 className="text-base font-semibold">Contents</h1>
-            <UnderlineTabsList className={TABS_SLOT}>
-              {TABS.map(({ id, label }, index) => (
-                <UnderlineTab key={id} value={id}>
-                  {label}
-                  {!contents.loading && <Count>{counts[index]}</Count>}
-                </UnderlineTab>
-              ))}
-            </UnderlineTabsList>
-            <div className="hidden flex-1 @min-[830px]:block" />
-            <div className={TOOLS_SLOT}>
-              <SearchField
-                value={search}
-                label="Search the contents"
-                className="flex-1"
-                inputClassName="@min-[830px]:w-55"
-                onChange={changeSearch}
-              />
-              {managed && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={contents.loading || contents.failed}
-                  onClick={() => setAdding(true)}
-                >
-                  <Plus />
-                  Add
-                </Button>
-              )}
-            </div>
-          </>
+          <TabbedHeader
+            title="Contents"
+            tabs={TABS.map(({ id, label }, index) => (
+              <UnderlineTab key={id} value={id}>
+                {label}
+                {!contents.loading && <Count>{counts[index]}</Count>}
+              </UnderlineTab>
+            ))}
+          >
+            <SearchField
+              value={search}
+              label="Search the contents"
+              className="flex-1"
+              inputClassName="@min-[830px]:w-55"
+              onChange={changeSearch}
+            />
+            {managed && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={contents.loading || contents.failed}
+                onClick={() => setAdding(true)}
+              >
+                <Plus />
+                Add
+              </Button>
+            )}
+          </TabbedHeader>
         }
         notice={shownNotice}
       >
@@ -205,19 +230,19 @@ export function ContentsPage({
             )
           }
         >
-          {contents.stale && (
-            <div className="border-border text-muted-foreground flex shrink-0 items-center justify-between gap-4 border-b px-6 py-2 text-[13px]">
-              <span>
-                The list could not be refreshed and shows what it held before.
-              </span>
-              <Button variant="outline" size="sm" onClick={contents.retry}>
-                Try again
-              </Button>
-            </div>
+          {contents.stale ? (
+            <ListNotice onRetry={contents.retry}>{STALE}</ListNotice>
+          ) : (
+            updates.failed &&
+            !contents.failed && (
+              <ListNotice onRetry={updates.retry}>
+                {`${UNCHECKED} ${failureText(updates.error, "")}`.trim()}
+              </ListNotice>
+            )
           )}
           <DataTableScroller ref={setScroller}>
             {contents.failed ? (
-              <ErrorState onRetry={contents.retry}>
+              <ErrorState error={contents.error} onRetry={contents.retry}>
                 The contents could not be read.
               </ErrorState>
             ) : !contents.loading && contents.items.length === 0 ? (
@@ -230,7 +255,7 @@ export function ContentsPage({
                 loading={contents.loading}
                 windowed={{ scroller, ...ROW_WINDOW }}
                 rowKeyOf={rowKeyOf}
-                updates={updates}
+                updates={updates.byPath}
                 actions={actions}
                 blocked={blocked}
                 managed={managed}
@@ -248,19 +273,10 @@ export function ContentsPage({
         onConfirm={actions.confirmDelete}
       />
       <AddContentDialog
-        instance={instance}
         kind={tab === "all" ? "mod" : KIND_OF_FOLDER[tab]}
         open={adding && managed}
         dropped={dropped}
         dragging={dragging}
-        blocked={blocked}
-        curseforge={curseforge}
-        content={content}
-        contents={contents.items}
-        track={actions.track}
-        onInstallStart={action.joinContent}
-        onLostFailure={actions.reportFailure}
-        onReload={contents.reload}
         onClose={() => {
           setAdding(false);
           setDropped(null);
@@ -281,13 +297,12 @@ export function ContentsPage({
         installing={shownDetail !== null && updating.has(rowKeyOf(shownDetail))}
         failure={actions.failure}
         refreshKey={contents.items}
-        releases={content.releases}
         onInstall={(item, file) =>
           update(item, {
             source: file.source,
             fileId: file.id,
             fileName: file.fileName,
-            manual: !file.download.url,
+            manual: isManual(file),
           })
         }
         onDismissFailure={actions.dismissFailure}

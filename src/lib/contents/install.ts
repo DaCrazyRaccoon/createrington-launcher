@@ -13,7 +13,12 @@ import type { Project } from "../generated/Project";
 import type { ProjectSource } from "../generated/ProjectSource";
 import type { RemovePlan } from "../generated/RemovePlan";
 import { invokeFor, invokeInTurn } from "../instances";
-import { displayName, KIND_OF_FOLDER } from "./rows";
+import { KIND_OF_FOLDER } from "./kinds";
+import { displayName } from "./rows";
+
+export function isManual(file: ContentFile): boolean {
+  return file.download.url === null;
+}
 
 export function planContent(
   instance: string,

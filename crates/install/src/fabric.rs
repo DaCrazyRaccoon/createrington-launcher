@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::fs;
 
@@ -10,36 +10,37 @@ use crate::{
     error::InstallError,
     files::Files,
     hash::Sha1,
-    layout::safe_relative,
+    layout::single_name,
     loader::{LoaderFamily, LoaderInstall, LoaderMetadata, LoaderPlan, LoaderVersion},
-    marker::{self, InstalledFile, Newer, Recorded, Shared, Versioned},
+    marker::Recorded,
     maven,
-    metadata::{fetch_bytes, fetch_bytes_within, fetch_json},
+    metadata::{fetch_bytes, fetch_bytes_within, fetch_json, published_sha1},
     minecraft::LIBRARIES_DIR,
     mojang::VersionMetadata,
+    part::{self, FilesRecord, Place},
     progress::Progress,
 };
 
 const FABRIC_META_URL: &str = "https://meta.fabricmc.net/v2";
 const QUILT_META_URL: &str = "https://meta.quiltmc.org/v3";
-const METADATA_FILE: &str = "version.json";
 const MOJANG_LIBRARIES_URL: &str = "https://libraries.minecraft.net/";
 const LIBRARY_MAX_BYTES: usize = 64 * 1024 * 1024;
-
-#[derive(Serialize, Deserialize)]
-struct FabricRecord {
-    files: Vec<InstalledFile>,
-}
-
-impl Versioned for FabricRecord {
-    const FORMAT: u32 = 1;
-}
 
 /// Fabric, or Quilt, which forked from it: both publish a profile per loader version and Minecraft version on a meta server of the same shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Family {
     Fabric,
     Quilt,
+}
+
+impl Family {
+    fn build<'a>(self, version: &'a str, minecraft_version: &'a str) -> Build<'a> {
+        Build {
+            family: self,
+            version,
+            minecraft_version,
+        }
+    }
 }
 
 #[async_trait]
@@ -71,7 +72,7 @@ impl LoaderFamily for Family {
         version: &str,
         minecraft_version: &str,
     ) -> Result<Option<LoaderMetadata>, InstallError> {
-        installed(shared, *self, version, minecraft_version).await
+        installed(shared, &self.build(version, minecraft_version)).await
     }
 
     async fn recorded(
@@ -80,7 +81,7 @@ impl LoaderFamily for Family {
         version: &str,
         minecraft_version: &str,
     ) -> Result<Option<Recorded>, InstallError> {
-        recorded(shared, *self, version, minecraft_version).await
+        recorded(shared, &self.build(version, minecraft_version)).await
     }
 
     fn marker(
@@ -89,12 +90,7 @@ impl LoaderFamily for Family {
         version: &str,
         minecraft_version: &str,
     ) -> Result<PathBuf, InstallError> {
-        Ok(place(shared, *self, version, minecraft_version)?.marker)
-    }
-
-    async fn listed(&self, marker: &Path) -> Result<Option<Shared<Vec<InstalledFile>>>, Newer> {
-        let found = marker::read_shared::<FabricRecord>(marker).await?;
-        Ok(found.map(|found| found.map(|record| record.files)))
+        Ok(place(shared, &self.build(version, minecraft_version))?.marker)
     }
 
     async fn versions(
@@ -116,15 +112,8 @@ impl LoaderFamily for Family {
         _minecraft: &VersionMetadata,
         _progress: &Progress,
     ) -> Result<Option<LoaderPlan>, InstallError> {
-        let plan = plan(
-            shared,
-            downloader,
-            source_url,
-            *self,
-            version,
-            minecraft_version,
-        )
-        .await?;
+        let build = self.build(version, minecraft_version);
+        let plan = plan(shared, downloader, source_url, &build).await?;
         Ok(plan.map(|plan| Box::new(plan) as LoaderPlan))
     }
 }
@@ -154,91 +143,52 @@ struct ProfileLibrary {
     size: Option<u64>,
 }
 
-struct Place {
-    name: String,
-    metadata: PathBuf,
-    marker: PathBuf,
-}
-
-fn one_name(part: &str) -> Result<(), InstallError> {
-    safe_relative(part)
-        .filter(|name| name.components().count() == 1)
-        .map(|_| ())
-        .ok_or(InstallError::UnsafePath)
-}
-
-fn place(
-    shared: &Path,
+#[derive(Debug, Clone, Copy)]
+struct Build<'a> {
     family: Family,
-    version: &str,
-    minecraft_version: &str,
-) -> Result<Place, InstallError> {
-    one_name(version)?;
-    one_name(minecraft_version)?;
-    let id = format!("{version}-{minecraft_version}");
-    let dir = shared.join(family.id());
-    Ok(Place {
-        name: format!("{}/{id}", family.id()),
-        metadata: dir.join(&id).join(METADATA_FILE),
-        marker: dir.join(format!("{id}.json")),
-    })
+    version: &'a str,
+    minecraft_version: &'a str,
 }
 
-fn name(family: Family, version: &str, minecraft_version: &str) -> String {
-    format!(
-        "{} {version} for Minecraft {minecraft_version}",
-        family.title()
+impl Build<'_> {
+    fn name(&self) -> String {
+        format!(
+            "{} {} for Minecraft {}",
+            self.family.title(),
+            self.version,
+            self.minecraft_version
+        )
+    }
+}
+
+fn place(shared: &Path, build: &Build) -> Result<Place, InstallError> {
+    let Build {
+        family,
+        version,
+        minecraft_version,
+    } = build;
+    single_name(version).ok_or(InstallError::UnsafePath)?;
+    single_name(minecraft_version).ok_or(InstallError::UnsafePath)?;
+    Place::of(
+        shared,
+        family.id(),
+        &format!("{version}-{minecraft_version}"),
     )
 }
 
 async fn installed(
     shared: &Path,
-    family: Family,
-    version: &str,
-    minecraft_version: &str,
+    build: &Build<'_>,
 ) -> Result<Option<LoaderMetadata>, InstallError> {
-    let place = place(shared, family, version, minecraft_version)?;
-    let Some(found) = marker::read_shared::<FabricRecord>(&place.marker).await? else {
-        return Ok(None);
-    };
-    if !marker::are_files_in_place(shared, found.record.files).await {
-        log::warn!(
-            "{} has lost files",
-            name(family, version, minecraft_version)
-        );
-        marker::discard(&place.marker, found.newer).await?;
-        return Ok(None);
-    }
-    let Ok(stored) = fs::read(&place.metadata).await else {
-        return marker::unusable(found.newer);
-    };
-    match serde_json::from_slice(&stored) {
-        Ok(metadata) => Ok(Some(metadata)),
-        Err(error) => {
-            log::warn!(
-                "the stored metadata of {} is unreadable: {error}",
-                name(family, version, minecraft_version)
-            );
-            marker::unusable(found.newer)
-        }
-    }
+    let place = place(shared, build)?;
+    part::installed_metadata(&build.name(), shared, &place, |stored| {
+        serde_json::from_slice(stored)
+    })
+    .await
 }
 
-async fn recorded(
-    shared: &Path,
-    family: Family,
-    version: &str,
-    minecraft_version: &str,
-) -> Result<Option<Recorded>, InstallError> {
-    let place = place(shared, family, version, minecraft_version)?;
-    let found = marker::read_shared::<FabricRecord>(&place.marker).await?;
-    Ok(found.map(|found| Recorded {
-        name: name(family, version, minecraft_version),
-        base: shared.to_owned(),
-        marker: place.marker,
-        files: found.record.files,
-        newer: found.newer,
-    }))
+async fn recorded(shared: &Path, build: &Build<'_>) -> Result<Option<Recorded>, InstallError> {
+    part::recorded::<FilesRecord>(build.name(), shared, place(shared, build)?.marker).await
 }
 
 async fn versions(
@@ -280,21 +230,23 @@ async fn has_mappings(
 struct FabricPlan {
     name: String,
     batch: Batch,
-    metadata_path: PathBuf,
+    place: Place,
     metadata: Vec<u8>,
-    marker: PathBuf,
-    record: FabricRecord,
+    record: FilesRecord,
 }
 
 async fn plan(
     shared: &Path,
     downloader: &Downloader,
     meta_url: &str,
-    family: Family,
-    version: &str,
-    minecraft_version: &str,
+    build: &Build<'_>,
 ) -> Result<Option<FabricPlan>, InstallError> {
-    let place = place(shared, family, version, minecraft_version)?;
+    let place = place(shared, build)?;
+    let Build {
+        family,
+        version,
+        minecraft_version,
+    } = *build;
     let url = format!("{meta_url}/versions/loader/{minecraft_version}/{version}/profile/json");
     let bytes = match fetch_bytes(downloader, &url, None).await {
         Ok(bytes) => bytes,
@@ -346,18 +298,13 @@ async fn plan(
     let stored = serde_json::to_vec(&json).map_err(InstallError::Response)?;
     serde_json::from_slice::<LoaderMetadata>(&stored).map_err(InstallError::Response)?;
 
-    files.installed.push(InstalledFile {
-        path: format!("{}/{METADATA_FILE}", place.name),
-        size: stored.len() as u64,
-        sha1: Sha1::of(&stored),
-    });
+    files.installed.push(place.metadata_file(&stored));
     Ok(Some(FabricPlan {
-        name: name(family, version, minecraft_version),
+        name: build.name(),
         batch: Batch::new(files.downloads),
-        metadata_path: place.metadata,
+        place,
         metadata: stored,
-        marker: place.marker,
-        record: FabricRecord {
+        record: FilesRecord {
             files: files.installed,
         },
     }))
@@ -372,7 +319,7 @@ async fn fetch_library(
 ) -> Result<(u64, Sha1), InstallError> {
     let sha1 = match published {
         Some(sha1) => sha1,
-        None => hash_next_to(downloader, url, name).await?,
+        None => published_sha1(downloader, url, name).await?,
     };
     if matches!(Sha1::of_file(target).await, Ok(found) if found == sha1) {
         let found = fs::metadata(target).await.map_err(InstallError::Disk)?;
@@ -385,21 +332,6 @@ async fn fetch_library(
     Ok((bytes.len() as u64, sha1))
 }
 
-async fn hash_next_to(
-    downloader: &Downloader,
-    url: &str,
-    name: &str,
-) -> Result<Sha1, InstallError> {
-    let published = fetch_bytes(downloader, &format!("{url}.sha1"), None).await?;
-    String::from_utf8_lossy(&published)
-        .trim()
-        .parse()
-        .map_err(|_| {
-            log::error!("the published hash of {name} is not a hash");
-            InstallError::Mismatch
-        })
-}
-
 impl FabricPlan {
     async fn install(
         self,
@@ -407,14 +339,7 @@ impl FabricPlan {
         progress: &Progress,
     ) -> Result<(), InstallError> {
         downloader.run(self.batch, progress).await?;
-        write_in_place(&self.metadata_path, &self.metadata)
-            .await
-            .map_err(InstallError::Disk)?;
-        marker::write(&self.marker, &self.record)
-            .await
-            .map_err(InstallError::Disk)?;
-        log::info!("installed {}", self.name);
-        Ok(())
+        part::finish(&self.name, &self.place, &self.metadata, &self.record).await
     }
 }
 

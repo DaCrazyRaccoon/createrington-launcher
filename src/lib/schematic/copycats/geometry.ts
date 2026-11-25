@@ -1,4 +1,5 @@
-export type Vec3 = [number, number, number];
+import type { Box as PlainBox, Vec3 } from "../vectors";
+
 export type Face = "up" | "down" | "north" | "south" | "east" | "west";
 export type Faces = Record<Face, boolean>;
 export type Properties = Record<string, string>;
@@ -11,7 +12,7 @@ export interface Vtx {
 export interface Piece {
   v: Vtx[];
   limit: [number, number, number, number];
-  color: [number, number, number];
+  color: Vec3;
   noCull: boolean;
 }
 
@@ -62,7 +63,7 @@ export const COUNTERCLOCKWISE: Record<string, Face> = {
 };
 export const HORIZONTAL: Face[] = ["north", "east", "south", "west"];
 
-export class Box {
+export class Box implements PlainBox {
   constructor(
     public min: Vec3,
     public max: Vec3,

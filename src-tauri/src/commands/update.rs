@@ -1,17 +1,17 @@
 use std::{
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
 
 use launcher_core::{config, update::Pace};
-use launcher_game::{Game, LauncherUpdates};
+use launcher_game::{Game, LauncherUpdates, Settings};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::{
     error::{ShellError, ShellFailure},
-    events,
+    events::{self, EventName},
 };
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -72,7 +72,7 @@ fn download_url(update: &Update, manual: bool) -> String {
 
 async fn installs_at_start(app: &AppHandle) -> bool {
     !app.state::<ShortcutStart>().0
-        && app.state::<Game>().launcher_updates().await == LauncherUpdates::Automatic
+        && app.state::<Arc<Settings>>().launcher_updates().await == LauncherUpdates::Automatic
 }
 
 fn installs_itself(installs_at_start: bool, required: bool, manual: bool, playing: bool) -> bool {
@@ -92,7 +92,7 @@ struct Claimed<'a>(&'a AppHandle);
 impl Drop for Claimed<'_> {
     fn drop(&mut self) {
         set_progress(self.0, None);
-        events::tell(self.0, events::UPDATE_PROGRESS, None::<UpdateDownload>);
+        events::tell(self.0, EventName::UpdateProgress, None::<UpdateDownload>);
     }
 }
 
@@ -179,7 +179,7 @@ pub(crate) async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
         set_progress(&app, progress);
         let complete = total.is_some_and(|total| *downloaded >= total);
         if complete || pace.is_due(Instant::now()) {
-            events::tell(&app, events::UPDATE_PROGRESS, progress);
+            events::tell(&app, EventName::UpdateProgress, progress);
         }
     };
     update

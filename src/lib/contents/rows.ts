@@ -1,3 +1,4 @@
+import { textMatches } from "../format";
 import type { ContentKind } from "../generated/ContentKind";
 import type { ContentPlan } from "../generated/ContentPlan";
 import type { ContentRow } from "../generated/ContentRow";
@@ -7,6 +8,7 @@ import type { PackFolder } from "../generated/PackFolder";
 import type { Project } from "../generated/Project";
 import type { ProjectSource } from "../generated/ProjectSource";
 import { invokeFor, invokeInTurn } from "../instances";
+import { KIND_OF_FOLDER } from "./kinds";
 import { siteNamed } from "./sites";
 
 export function getContents(
@@ -79,12 +81,6 @@ export interface DetailProject {
   url: string | null;
 }
 
-export const KIND_OF_FOLDER: Record<PackFolder, ContentKind> = {
-  mods: "mod",
-  resourcepacks: "resourcepack",
-  shaderpacks: "shader",
-};
-
 export function detailProjectOf(item: ContentRow): DetailProject | null {
   const source = siteOf(item);
   const id = projectIdOf(item);
@@ -138,9 +134,5 @@ export function displayName(item: ContentRow): string {
 }
 
 export function matches(item: ContentRow, search: string): boolean {
-  const needle = search.trim().toLowerCase();
-  if (!needle) return true;
-  return [item.title, item.name, item.author ?? ""].some((text) =>
-    text.toLowerCase().includes(needle),
-  );
+  return textMatches(search, item.title, item.name, item.author);
 }

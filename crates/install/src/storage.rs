@@ -3,10 +3,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use launcher_core::files::{blocking_or_none, size_of};
 use serde::Serialize;
 
 use crate::{
-    disk::size_of,
     error::InstallError,
     installers::Shared,
     instance::InstanceId,
@@ -59,9 +59,11 @@ pub(crate) async fn usage(shared: &Shared) -> Result<StorageUsage, InstallError>
         .collect();
     let unused = tidy::unused(shared).await.unwrap_or_default();
     let layout = shared.layout.clone();
-    let mut usage = tokio::task::spawn_blocking(move || measure(&layout, &instances))
-        .await
-        .unwrap_or_default();
+    let mut usage = blocking_or_none("measuring the storage", move || {
+        measure(&layout, &instances)
+    })
+    .await
+    .unwrap_or_default();
     usage.unused = unused;
     Ok(usage)
 }

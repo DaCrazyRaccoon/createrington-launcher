@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     client::tests::{sent, serve, serve_all},
     error::ErrorCode,
-    pack::{LatestFile, PackFileSource},
+    pack::{LatestFile, PackFileSource, ProjectSource},
 };
 
 pub(crate) const SEARCH: &str = r#"{"success":true,"data":{"projects":[
@@ -139,7 +139,7 @@ async fn search_is_sent_as_the_player_with_every_filter_and_read() {
     assert_eq!(found.pagination.total_pages, 20);
     let request = sent(&site).remove(0);
     assert!(
-        request.starts_with("GET /api/launcher/content/search?query=create+%26+co&kind=mod&minecraftVersion=1.21.1&loader=neoforge&page=1&limit=2 "),
+        request.starts_with("GET /api/launcher/content/search?query=create+%26+co&kind=mod&minecraftVersion=1.21.1&loader=neoforge&page=1&limit=2&sort=relevance "),
         "{request}"
     );
     assert!(request
@@ -162,9 +162,43 @@ async fn search_without_a_target_sends_no_filter_for_it() {
 
     let request = sent(&site).remove(0);
     assert!(
-        request.starts_with("GET /api/launcher/content/search?query=&kind=shader&page=0&limit=20 "),
-        "{request}"
+        request.starts_with(
+            "GET /api/launcher/content/search?query=&kind=shader&page=0&limit=20&sort=relevance "
+        ),
+        "the order is named although none was picked: {request}"
     );
+}
+
+#[test]
+fn a_search_without_a_picked_sort_comes_most_downloaded_on_modrinth_until_there_is_a_text() {
+    let asked = |text: &str, sort| ContentQuery {
+        text: text.into(),
+        filters: ContentFilters {
+            sort,
+            ..ContentFilters::default()
+        },
+        ..query()
+    };
+    let (modrinth, curseforge) = (ProjectSource::Modrinth, ProjectSource::Curseforge);
+
+    assert_eq!(asked("", None).sort_on(&modrinth), ContentSort::Downloads);
+    assert_eq!(asked("  ", None).sort_on(&modrinth), ContentSort::Downloads);
+    assert_eq!(
+        asked("sodium", None).sort_on(&modrinth),
+        ContentSort::Relevance
+    );
+    assert_eq!(asked("", None).sort_on(&curseforge), ContentSort::Relevance);
+    assert_eq!(
+        asked("create", None).sort_on(&curseforge),
+        ContentSort::Relevance
+    );
+    for site in [&modrinth, &curseforge] {
+        assert_eq!(
+            asked("", Some(ContentSort::Newest)).sort_on(site),
+            ContentSort::Newest,
+            "a picked sort is the sort"
+        );
+    }
 }
 
 #[tokio::test]
@@ -197,7 +231,6 @@ async fn projects_are_asked_for_in_groups_of_a_hundred() {
             },
         ]
     );
-    assert_eq!(found.unknown_project_ids, ["2", "101"]);
     let requests = sent(&site);
     assert_eq!(requests.len(), 2);
     assert!(requests[0].starts_with("POST /api/launcher/content/projects "));
@@ -217,7 +250,6 @@ async fn files_are_asked_for_by_their_ids_in_groups_of_a_thousand_and_read() {
     assert_eq!(found.files.len(), 1);
     assert_eq!(found.files[0].id, "6641610");
     assert_eq!(found.files[0].file_name, "create-1.21.1-6.0.6.jar");
-    assert_eq!(found.unknown_file_ids, ["2", "1001"]);
     let requests = sent(&site);
     assert_eq!(requests.len(), 2);
     assert!(requests[0].starts_with("POST /api/launcher/content/files "));
@@ -245,7 +277,6 @@ async fn fingerprints_are_asked_about_in_groups_of_a_thousand_and_matched_to_a_p
     assert_eq!(found.matches[0].fingerprint, 4_294_967_295);
     assert_eq!(found.matches[0].project.name, "Create");
     assert_eq!(found.matches[0].file.id, "6641610");
-    assert_eq!(found.unmatched_fingerprints, [7, 1001]);
     let requests = sent(&site);
     assert_eq!(requests.len(), 2);
     assert!(requests[0].starts_with("POST /api/launcher/content/fingerprints "));

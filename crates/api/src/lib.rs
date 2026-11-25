@@ -2,6 +2,7 @@ mod auth;
 mod client;
 mod content;
 mod error;
+mod names;
 mod pack;
 
 pub use auth::{AppSession, Challenge, Player, SessionData};
@@ -12,8 +13,7 @@ pub use content::{
     ContentFingerprints, ContentKind, ContentLinks, ContentLoader, ContentPage,
     ContentProjectDetails, ContentProjects, ContentQuery, ContentSearch, ContentSort,
     ContentTarget, FingerprintMatch, ProjectHit, ReleaseLevel, ReleaseType, CONTENT_CATEGORIES_MAX,
-    CONTENT_FILES_MAX, CONTENT_FINGERPRINTS_MAX, CONTENT_MAX_PAGE_SIZE, CONTENT_PAGE_SIZE,
-    CONTENT_PROJECTS_MAX,
+    CONTENT_FINGERPRINTS_MAX, CONTENT_MAX_PAGE_SIZE, CONTENT_PAGE_SIZE,
 };
 pub use error::{ApiError, ErrorCode};
 pub use pack::{

@@ -4,11 +4,10 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use super::{
-    account_entry, TokenStore, Vault, APP_ACCOUNT, MICROSOFT_ACCOUNT, MINECRAFT_ACCOUNT,
-    XBOX_ACCOUNT, XSTS_ACCOUNT,
-};
-use crate::{error::StoreError, membership::write_bytes_whole};
+use super::{account_entry, Token, TokenStore, Vault};
+use launcher_core::files::write_whole;
+
+use crate::error::StoreError;
 
 pub(crate) trait Protection: Send + Sync + 'static {
     fn protect(&self, plain: &[u8]) -> io::Result<Vec<u8>>;
@@ -18,21 +17,21 @@ pub(crate) trait Protection: Send + Sync + 'static {
 pub(crate) struct ProtectedFiles<P> {
     folder: PathBuf,
     protection: Arc<P>,
-    earlier: Box<dyn Vault>,
+    keyring: Box<dyn Vault>,
     writing: Arc<Mutex<()>>,
 }
 
 impl<P: Protection> ProtectedFiles<P> {
-    pub(crate) fn new(folder: PathBuf, protection: P, earlier: impl Vault) -> Self {
+    pub(crate) fn new(folder: PathBuf, protection: P, keyring: impl Vault) -> Self {
         Self {
             folder,
             protection: Arc::new(protection),
-            earlier: Box::new(earlier),
+            keyring: Box::new(keyring),
             writing: Arc::default(),
         }
     }
 
-    fn store(&self, entry: &str, earlier: Arc<dyn TokenStore>) -> Arc<dyn TokenStore> {
+    fn file(&self, entry: &str, earlier: Arc<dyn TokenStore>) -> Arc<dyn TokenStore> {
         Arc::new(ProtectedFile {
             path: self.folder.join(file_name(entry)),
             protection: Arc::clone(&self.protection),
@@ -43,38 +42,12 @@ impl<P: Protection> ProtectedFiles<P> {
 }
 
 impl<P: Protection> Vault for ProtectedFiles<P> {
-    fn microsoft(&self, uuid: &str) -> Arc<dyn TokenStore> {
-        self.store(
-            &account_entry(MICROSOFT_ACCOUNT, uuid),
-            self.earlier.microsoft(uuid),
-        )
+    fn store(&self, token: Token, uuid: &str) -> Arc<dyn TokenStore> {
+        self.file(&account_entry(token, uuid), self.keyring.store(token, uuid))
     }
 
-    fn app(&self, uuid: &str) -> Arc<dyn TokenStore> {
-        self.store(&account_entry(APP_ACCOUNT, uuid), self.earlier.app(uuid))
-    }
-
-    fn minecraft(&self, uuid: &str) -> Arc<dyn TokenStore> {
-        self.store(
-            &account_entry(MINECRAFT_ACCOUNT, uuid),
-            self.earlier.minecraft(uuid),
-        )
-    }
-
-    fn xbox(&self, uuid: &str) -> Arc<dyn TokenStore> {
-        self.store(&account_entry(XBOX_ACCOUNT, uuid), self.earlier.xbox(uuid))
-    }
-
-    fn xsts(&self, uuid: &str) -> Arc<dyn TokenStore> {
-        self.store(&account_entry(XSTS_ACCOUNT, uuid), self.earlier.xsts(uuid))
-    }
-
-    fn earlier_microsoft(&self) -> Arc<dyn TokenStore> {
-        self.store(MICROSOFT_ACCOUNT, self.earlier.earlier_microsoft())
-    }
-
-    fn earlier_app(&self) -> Arc<dyn TokenStore> {
-        self.store(APP_ACCOUNT, self.earlier.earlier_app())
+    fn earlier(&self, token: Token) -> Arc<dyn TokenStore> {
+        self.file(token.entry(), self.keyring.earlier(token))
     }
 }
 
@@ -102,7 +75,7 @@ struct ProtectedFile<P> {
 impl<P: Protection> ProtectedFile<P> {
     fn write(&self, token: &str) -> Result<(), StoreError> {
         let protected = self.protection.protect(token.as_bytes()).map_err(failed)?;
-        write_bytes_whole(&self.path, &protected).map_err(failed)
+        write_whole(&self.path, &protected).map_err(failed)
     }
 
     fn take_earlier(&self) -> Option<String> {
@@ -272,31 +245,11 @@ mod tests {
     struct EmptyKeyring;
 
     impl Vault for EmptyKeyring {
-        fn microsoft(&self, _uuid: &str) -> Arc<dyn TokenStore> {
+        fn store(&self, _token: Token, _uuid: &str) -> Arc<dyn TokenStore> {
             Arc::<Keyring>::default()
         }
 
-        fn app(&self, _uuid: &str) -> Arc<dyn TokenStore> {
-            Arc::<Keyring>::default()
-        }
-
-        fn minecraft(&self, _uuid: &str) -> Arc<dyn TokenStore> {
-            Arc::<Keyring>::default()
-        }
-
-        fn xbox(&self, _uuid: &str) -> Arc<dyn TokenStore> {
-            Arc::<Keyring>::default()
-        }
-
-        fn xsts(&self, _uuid: &str) -> Arc<dyn TokenStore> {
-            Arc::<Keyring>::default()
-        }
-
-        fn earlier_microsoft(&self) -> Arc<dyn TokenStore> {
-            Arc::<Keyring>::default()
-        }
-
-        fn earlier_app(&self) -> Arc<dyn TokenStore> {
+        fn earlier(&self, _token: Token) -> Arc<dyn TokenStore> {
             Arc::<Keyring>::default()
         }
     }
@@ -321,7 +274,7 @@ mod tests {
     fn a_token_longer_than_a_keyring_entry_can_be_is_kept() {
         let scratch = Scratch::new("long");
         let folder = scratch.join("data").join("tokens");
-        let store = files(folder.clone()).microsoft(UUID);
+        let store = files(folder.clone()).store(Token::Microsoft, UUID);
         let token = "M.C540_BAY.0.U.-".repeat(400);
         assert!(token.len() > 2560);
 
@@ -329,7 +282,7 @@ mod tests {
 
         assert_eq!(store.load().unwrap(), Some(token.clone()));
         assert_eq!(
-            files(folder).microsoft(UUID).load().unwrap(),
+            files(folder).store(Token::Microsoft, UUID).load().unwrap(),
             Some(token),
             "a launcher started later reads it too"
         );
@@ -341,7 +294,7 @@ mod tests {
         let folder = scratch.join("data").join("tokens");
         let keyring = Keyring::holding("earlier");
         let vault = files(folder.clone());
-        let store = vault.store("xsts-token:ffff", keyring.clone());
+        let store = vault.file("xsts-token:ffff", keyring.clone());
 
         assert_eq!(store.load().unwrap().as_deref(), Some("earlier"));
 
@@ -357,7 +310,7 @@ mod tests {
         let keyring = Keyring::holding("earlier");
         let vault = files(folder.clone());
         vault.protection.refusing.store(true, Ordering::SeqCst);
-        let store = vault.store("xsts-token:ffff", keyring.clone());
+        let store = vault.file("xsts-token:ffff", keyring.clone());
 
         assert_eq!(store.load().unwrap().as_deref(), Some("earlier"));
 
@@ -372,7 +325,7 @@ mod tests {
         let folder = scratch.join("data").join("tokens");
         fs::create_dir_all(folder.parent().unwrap()).unwrap();
         fs::write(&folder, b"a file where the folder should be").unwrap();
-        let store = files(folder).microsoft(UUID);
+        let store = files(folder).store(Token::Microsoft, UUID);
 
         let error = store.save("token").unwrap_err();
 
@@ -388,7 +341,7 @@ mod tests {
         let scratch = Scratch::new("replaces");
         let folder = scratch.join("data").join("tokens");
         let keyring = Keyring::holding("earlier");
-        let store = files(folder).store("xsts-token:ffff", keyring.clone());
+        let store = files(folder).file("xsts-token:ffff", keyring.clone());
 
         store.save("rotated").unwrap();
 
@@ -401,7 +354,7 @@ mod tests {
         let scratch = Scratch::new("cleared");
         let folder = scratch.join("data").join("tokens");
         let keyring = Keyring::holding("earlier");
-        let store = files(folder.clone()).store("xsts-token:ffff", keyring.clone());
+        let store = files(folder.clone()).file("xsts-token:ffff", keyring.clone());
         store.save("rotated").unwrap();
         keyring
             .save("written by an earlier launcher since")
@@ -420,7 +373,7 @@ mod tests {
         let scratch = Scratch::new("refuses");
         let folder = scratch.join("data").join("tokens");
         let keyring = Keyring::holding("earlier");
-        let store = files(folder).store("xsts-token:ffff", keyring.clone());
+        let store = files(folder).file("xsts-token:ffff", keyring.clone());
         keyring.silent.store(true, Ordering::SeqCst);
 
         assert!(matches!(store.clear(), Err(StoreError::Failed(_))));
@@ -431,7 +384,7 @@ mod tests {
         let scratch = Scratch::new("unreadable");
         let folder = scratch.join("data").join("tokens");
         let keyring = Keyring::holding("earlier");
-        let store = files(folder.clone()).store("xsts-token:ffff", keyring.clone());
+        let store = files(folder.clone()).file("xsts-token:ffff", keyring.clone());
         fs::create_dir_all(&folder).unwrap();
         fs::write(
             folder.join("xsts-token.ffff.bin"),
@@ -456,7 +409,7 @@ mod tests {
         let folder = scratch.join("data").join("tokens");
         let keyring = Keyring::holding("earlier");
         keyring.silent.store(true, Ordering::SeqCst);
-        let store = files(folder).store("xsts-token:ffff", keyring);
+        let store = files(folder).file("xsts-token:ffff", keyring);
 
         assert_eq!(store.load().unwrap(), None);
 
@@ -471,14 +424,14 @@ mod tests {
         let vault = files(folder.clone());
         let other = "ffffffffffffffffffffffffffffffff";
         let stores = [
-            vault.microsoft(UUID),
-            vault.microsoft(other),
-            vault.app(UUID),
-            vault.minecraft(UUID),
-            vault.xbox(UUID),
-            vault.xsts(UUID),
-            vault.earlier_microsoft(),
-            vault.earlier_app(),
+            vault.store(Token::Microsoft, UUID),
+            vault.store(Token::Microsoft, other),
+            vault.store(Token::App, UUID),
+            vault.store(Token::Minecraft, UUID),
+            vault.store(Token::Xbox, UUID),
+            vault.store(Token::Xsts, UUID),
+            vault.earlier(Token::Microsoft),
+            vault.earlier(Token::App),
         ];
         for (number, store) in stores.iter().enumerate() {
             store.save(&format!("token {number}")).unwrap();
@@ -508,12 +461,16 @@ mod tests {
         let folder = scratch.join("data").join("tokens");
         let vault = files(folder);
         vault
-            .microsoft("01234567-89AB-cdef-0123-456789abcdef")
+            .store(Token::Microsoft, "01234567-89AB-cdef-0123-456789abcdef")
             .save("token")
             .unwrap();
 
         assert_eq!(
-            vault.microsoft(UUID).load().unwrap().as_deref(),
+            vault
+                .store(Token::Microsoft, UUID)
+                .load()
+                .unwrap()
+                .as_deref(),
             Some("token")
         );
     }

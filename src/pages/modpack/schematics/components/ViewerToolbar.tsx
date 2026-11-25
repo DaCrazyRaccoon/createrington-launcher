@@ -1,4 +1,4 @@
-import { Tabs, TabsList } from "@createrington/ui";
+import { TabsList } from "@createrington/ui";
 import {
   Footprints,
   Hand,
@@ -7,8 +7,9 @@ import {
   Plane,
   type LucideIcon,
 } from "lucide-react";
+import { VIEWER_KEYS } from "@/lib/viewerKeys";
 import { Hint } from "@/components/ui/hint";
-import { SegmentTab } from "@/components/ui/tabs";
+import { SegmentTab, Tabs } from "@/components/ui/tabs";
 import { KeysPopover } from "@/pages/modpack/schematics/components/KeysPopover";
 import type { CameraMode } from "@/pages/modpack/schematics/hooks/use-schematic-camera";
 
@@ -16,20 +17,18 @@ export type Tool = "drag" | "pick";
 
 interface IconTab<Id> {
   id: Id;
-  label: string;
-  key: string;
   icon: LucideIcon;
 }
 
 const MODES: IconTab<CameraMode>[] = [
-  { id: "orbit", label: "Orbit", key: "1", icon: Orbit },
-  { id: "flight", label: "Fly", key: "2", icon: Plane },
-  { id: "walk", label: "Walk", key: "3", icon: Footprints },
+  { id: "orbit", icon: Orbit },
+  { id: "flight", icon: Plane },
+  { id: "walk", icon: Footprints },
 ];
 
 const TOOLS: IconTab<Tool>[] = [
-  { id: "drag", label: "Drag", key: "H", icon: Hand },
-  { id: "pick", label: "Pick", key: "V", icon: MousePointer2 },
+  { id: "drag", icon: Hand },
+  { id: "pick", icon: MousePointer2 },
 ];
 
 const ICON_TAB =
@@ -52,20 +51,21 @@ export function ViewerToolbar({
 }: ViewerToolbarProps) {
   return (
     <div className="absolute top-2 left-2 flex items-center gap-1.5">
-      <Tabs
-        value={mode}
-        className="contents"
-        onValueChange={(next) => onMode(next as CameraMode)}
-      >
+      <Tabs value={mode} className="contents" onValueChange={onMode}>
         <TabsList
           aria-label="How to move"
           className="bg-background/85 h-8 p-0.5 ring-1 ring-edge"
         >
-          {MODES.map(({ id, label, key, icon: Icon }) => (
-            <Hint key={id} text={label} keys={key} side="bottom">
+          {MODES.map(({ id, icon: Icon }) => (
+            <Hint
+              key={id}
+              text={VIEWER_KEYS[id].label}
+              keys={VIEWER_KEYS[id].shown}
+              side="bottom"
+            >
               <SegmentTab
                 value={id}
-                aria-label={label}
+                aria-label={VIEWER_KEYS[id].label}
                 className={ICON_TAB}
                 disabled={!ready}
               >
@@ -75,20 +75,21 @@ export function ViewerToolbar({
           ))}
         </TabsList>
       </Tabs>
-      <Tabs
-        value={tool}
-        className="contents"
-        onValueChange={(next) => onTool(next as Tool)}
-      >
+      <Tabs value={tool} className="contents" onValueChange={onTool}>
         <TabsList
           aria-label="What a click does"
           className="bg-background/85 h-8 p-0.5 ring-1 ring-edge"
         >
-          {TOOLS.map(({ id, label, key, icon: Icon }) => (
-            <Hint key={id} text={label} keys={key} side="bottom">
+          {TOOLS.map(({ id, icon: Icon }) => (
+            <Hint
+              key={id}
+              text={VIEWER_KEYS[id].label}
+              keys={VIEWER_KEYS[id].shown}
+              side="bottom"
+            >
               <SegmentTab
                 value={id}
-                aria-label={label}
+                aria-label={VIEWER_KEYS[id].label}
                 className={ICON_TAB}
                 disabled={!ready || mode !== "orbit"}
               >

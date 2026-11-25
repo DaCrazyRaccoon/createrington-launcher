@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { plural, textMatches } from "@/lib/format";
 import { Checkbox, Label, Skeleton } from "@createrington/ui";
 import {
   blockName,
@@ -85,9 +86,7 @@ export function SwapPicker({
     if (!blocks) return [];
     const wanted = query.trim().toLowerCase();
     const matches = (block: SchematicBlock) =>
-      !wanted ||
-      nameOf(block).toLowerCase().includes(wanted) ||
-      block.id.includes(wanted);
+      textMatches(query, nameOf(block), block.id);
     const kin = sameKind(blocks, from.id).filter(matches);
     const kinIds = new Set(kin.map((block) => block.id));
     const closeness = (block: SchematicBlock) => {
@@ -141,7 +140,7 @@ export function SwapPicker({
             Swap {from.name}
           </span>
           <span className="text-muted-foreground text-xs tabular-nums">
-            {from.count === 1 ? "1 block" : `${countLabel(from.count)} blocks`}
+            {countLabel(from.count)} {plural(from.count, "block")}
           </span>
         </div>
         <CloseButton label="Close" onClick={onClose} />

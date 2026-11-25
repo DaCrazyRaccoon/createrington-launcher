@@ -1,7 +1,7 @@
 import { Button, DropdownMenuItem } from "@createrington/ui";
 import { Download, ExternalLink, Play, Square } from "lucide-react";
 import type { LibraryEntry } from "@/pages/library/hooks/use-library";
-import { BANNED_HINT } from "@/lib/mainAction";
+import { BANNED_HINT, PLAYING_HINT } from "@/lib/mainAction";
 import { Hint } from "@/components/ui/hint";
 
 interface RunButtonProps {
@@ -12,7 +12,6 @@ interface RunButtonProps {
   onStop: () => void;
 }
 
-const PLAYING_HINT = "The game is running";
 const DISABLED = "aria-disabled:opacity-60 aria-disabled:grayscale-50";
 
 function actionIcon(entry: LibraryEntry) {

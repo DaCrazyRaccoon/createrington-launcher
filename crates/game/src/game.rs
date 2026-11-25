@@ -6,27 +6,19 @@ use std::{
 };
 
 use launcher_auth::SignedInPlayer;
-use launcher_install::{InstanceId, ParallelDownloads};
+use launcher_install::InstanceId;
 use serde::Serialize;
 use tokio::sync::{watch, Notify};
 
 use crate::{
-    backups::BackupsMade,
-    crash::CrashCause,
-    hooks::HookFailure,
-    java::JavaProbe,
-    preferences::{InterfaceScale, Theme},
-    window,
+    backups::BackupsMade, crash::CrashCause, hooks::HookFailure, settings::Settings, window,
 };
 
 mod command_line;
 mod diagnostics;
+mod launch;
 mod log_files;
 mod run;
-mod stored_settings;
-
-pub use command_line::QuickPlay;
-pub(crate) use stored_settings::{save_own, settings_of};
 
 const PLAYTIME_SAVE: Duration = Duration::from_secs(300);
 
@@ -58,31 +50,42 @@ impl From<SignedInPlayer> for Player {
     }
 }
 
+/// How the game itself ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum GameEnd {
+    /// The game ended without an error code: the player closed it.
+    Closed,
+    /// The player stopped the game through the launcher, or the launch before the game had started.
+    Stopped,
+    /// The game ended with the error code `code` or was killed, and not by the player's Stop. `cause` is why, when its output says so.
+    Crashed {
+        code: Option<i32>,
+        cause: Option<CrashCause>,
+    },
+}
+
 /// How a run of the game ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct GameExit {
-    /// The game ended with an error code or was killed, and not by the player's Stop.
-    pub crashed: bool,
-    /// The player stopped the game through the launcher.
-    pub stopped: bool,
-    pub code: Option<i32>,
-    /// Why it crashed, when its output says so.
-    pub cause: Option<CrashCause>,
-    /// The post-exit command failed. The run of the game itself is as the other fields say.
+    pub end: GameEnd,
+    /// The post-exit command failed. The run of the game itself is as `end` says.
     pub post_exit: Option<HookFailure>,
     /// The worlds played were backed up once the game had ended. `None` when none was, or when the backups are off.
     pub backups: Option<BackupsMade>,
 }
 
 impl GameExit {
+    pub fn has_crashed(&self) -> bool {
+        matches!(self.end, GameEnd::Crashed { .. })
+    }
+
     fn stopped_early() -> Self {
         Self {
-            crashed: false,
-            stopped: true,
-            code: None,
-            cause: None,
+            end: GameEnd::Stopped,
             post_exit: None,
             backups: None,
         }
@@ -95,43 +98,12 @@ pub struct Around<Before, After> {
     pub after: After,
 }
 
-/// How much an instance has been played.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
-pub struct Playtime {
-    /// When the game was last started, in seconds since 1970. `None` until it has been.
-    pub last_played_at: Option<u64>,
-    /// How long it has been played in all, in seconds, from the window of each run to its end.
-    pub played_seconds: u64,
-}
-
-/// What the window needs before it is built: its scale, its colours and whose frame it wears.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct WindowSettings {
-    pub interface_scale: InterfaceScale,
-    pub theme: Theme,
-    pub system_window_frame: bool,
-}
-
-/// What the launcher takes from its settings before its window is built, from one read of the file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StartSettings {
-    pub window: WindowSettings,
-    pub verbose_logging: bool,
-    pub parallel_downloads: ParallelDownloads,
-    /// Where the settings file was moved because it held no valid settings, so the player can be told once. The defaults apply.
-    pub set_aside: Option<PathBuf>,
-}
-
-/// Starts the game of an instance and follows it until it ends. One game runs at a time, whichever instance it belongs to.
+/// Starts the game of an instance, follows it until it ends and keeps the output its runs leave behind. One game runs at a time, whichever instance it belongs to.
 pub struct Game {
-    pub(crate) settings: PathBuf,
+    settings: Arc<Settings>,
     logs: PathBuf,
     playing: Mutex<Option<Running>>,
     running: watch::Sender<Option<InstanceId>>,
-    pub(crate) saving: tokio::sync::Mutex<()>,
-    pub(crate) java: JavaProbe,
     has_window: fn(&[u32]) -> bool,
     playtime_save: Duration,
 }
@@ -152,15 +124,13 @@ impl Drop for Playing<'_> {
 }
 
 impl Game {
-    /// `settings` is the file of the launcher's own settings, `logs` the folder the game's output goes to, one file per instance.
-    pub fn new(settings: impl Into<PathBuf>, logs: impl Into<PathBuf>) -> Self {
+    /// `settings` say how a game starts, `logs` is the folder the game's output goes to, one file per instance.
+    pub fn new(settings: Arc<Settings>, logs: impl Into<PathBuf>) -> Self {
         Self {
-            settings: settings.into(),
+            settings,
             logs: logs.into(),
             playing: Mutex::new(None),
             running: watch::Sender::new(None),
-            saving: tokio::sync::Mutex::new(()),
-            java: JavaProbe::default(),
             has_window: window::has_window,
             playtime_save: PLAYTIME_SAVE,
         }
@@ -198,7 +168,7 @@ impl Game {
         self.running.subscribe()
     }
 
-    /// Ends the running game when it is the one of this instance. Answers whether there was one to end; `play` then returns with `stopped`.
+    /// Ends the running game when it is the one of this instance. Answers whether there was one to end; `play` then returns with `GameEnd::Stopped`.
     pub fn stop(&self, id: &InstanceId) -> bool {
         let playing = self.playing();
         let Some(run) = playing.as_ref().filter(|run| run.id == *id) else {

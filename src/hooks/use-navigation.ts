@@ -9,10 +9,9 @@ import {
   wentBack,
   wentForward,
 } from "@/lib/history";
+import { isSection } from "@/lib/sections";
 
 export type Page = Exclude<ReportedPage, "settings">;
-
-export type ModpackSection = Exclude<Page, "downloads" | "servers" | "library">;
 
 interface View {
   page: Page;
@@ -27,20 +26,6 @@ export interface Navigation {
   go: (page: Page) => void;
   back: () => void;
   forward: () => void;
-}
-
-const SECTIONS: Page[] = [
-  "overview",
-  "versions",
-  "contents",
-  "saves",
-  "screenshots",
-  "schematics",
-  "options",
-];
-
-export function isSection(page: Page): page is ModpackSection {
-  return SECTIONS.includes(page);
 }
 
 function viewOf(page: Page, from: View): View {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { dayOf } from "@/lib/downloads";
+import { dayOf } from "@/lib/format";
 
 const CHECK_INTERVAL_MS = 60_000;
 

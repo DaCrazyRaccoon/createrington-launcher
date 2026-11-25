@@ -1,19 +1,22 @@
-use std::{io, path::Path};
+use std::path::Path;
 
 use launcher_api::{
     ContentFile, ContentFilters, ContentKind, ContentLoader, ContentPage, ContentQuery,
-    ContentTarget, Pagination, Project, ProjectHit, ProjectSource, CONTENT_MAX_PAGE_SIZE,
+    ContentSort, ContentTarget, Pagination, Project, ProjectHit, ProjectSource,
+    CONTENT_MAX_PAGE_SIZE,
 };
 use launcher_content::{ContentSource, HashedFile, Modrinth, PackFit, ProjectDetails};
+use launcher_core::causes::with_causes;
 use serde::Serialize;
 
 use crate::{
     download::{ContentDownloadError, Hosts},
-    error::{with_causes, InstallError},
+    error::{blocking, InstallError},
     hash::{self, Sha1},
     installers::Installers,
     instance::{Instance, InstanceId, InstanceProject, Origin},
     kept::KeptPack,
+    manage::newest_among,
     mojang::Releases,
     pack,
     versions::{PackVersion, PackVersions, ReleaseGame},
@@ -28,6 +31,8 @@ const UNNAMED_PACK: &str = "Modpack";
 pub struct PackHits {
     pub projects: Vec<PackHit>,
     pub pagination: Pagination,
+    /// The order the results come in: the picked one, or the one a search without a pick comes in.
+    pub sort: ContentSort,
 }
 
 /// A modpack a search found, and the instance made from it.
@@ -166,7 +171,7 @@ impl<'a> PackCatalog<'a> {
         Self { installers }
     }
 
-    /// One page of the modpacks on `site` this launcher can install that match `text`, narrowed by `filters`; without a sort, the most downloaded first when `text` is empty. Each is marked with the instance that already holds its pack.
+    /// One page of the modpacks on `site` this launcher can install that match `text`, narrowed by `filters`, in the order the answer names. Each is marked with the instance that already holds its pack.
     pub async fn search_packs(
         self,
         site: &impl ContentSource,
@@ -175,11 +180,11 @@ impl<'a> PackCatalog<'a> {
         page: ContentPage,
     ) -> Result<PackHits, InstallError> {
         let fit = self.installers.pack_fit().await?;
-        let found = site
-            .search_packs(&pack_query(text, filters, page), &fit)
-            .await?;
-        let instances = self.installers.shared.instances.list().await?;
+        let query = pack_query(text, filters, page);
         let of = site.site();
+        let sort = query.sort_on(&of);
+        let found = site.search_packs(&query, &fit).await?;
+        let instances = self.installers.shared.instances.list().await?;
         let projects = found
             .projects
             .into_iter()
@@ -192,6 +197,7 @@ impl<'a> PackCatalog<'a> {
         Ok(PackHits {
             projects,
             pagination: found.pagination,
+            sort,
         })
     }
 
@@ -220,7 +226,7 @@ impl<'a> PackCatalog<'a> {
         Ok(details)
     }
 
-    /// One page of the versions of the modpack with this ID on `site`, newest first, each marked whether this launcher installs it, naming the version an instance of the pack holds.
+    /// One page of the versions of the modpack with this ID on `site`, newest first, each marked whether this launcher installs it, naming the version an instance of the pack holds. The first page names the version Install means as well, as `newest_among` picks it among the versions this launcher installs.
     pub async fn pack_versions(
         self,
         site: &impl ContentSource,
@@ -234,6 +240,13 @@ impl<'a> PackCatalog<'a> {
         let instances = self.installers.shared.instances.list().await?;
         let held = instance_of_pack(&instances, &site.site(), project_id)
             .and_then(|instance| instance.origin.pack_version_id().map(str::to_owned));
+        let newest = (page.page == 0)
+            .then(|| {
+                let installs = |file: &ContentFile| fit.fits(file);
+                newest_among(&listed.files, held.as_deref(), installs, |_| true)
+            })
+            .flatten()
+            .map(|file| file.id.clone());
         let files = listed
             .files
             .into_iter()
@@ -246,7 +259,7 @@ impl<'a> PackCatalog<'a> {
             files,
             pagination: listed.pagination,
             held,
-            newest: None,
+            newest,
         })
     }
 
@@ -384,10 +397,7 @@ impl<'a> PackCatalog<'a> {
             KeptPack::Curseforge(_) => {
                 let hashed = path.to_owned();
                 let (sha1, fingerprint) =
-                    tokio::task::spawn_blocking(move || hash::hashes_of(&hashed))
-                        .await
-                        .map_err(|error| InstallError::Disk(io::Error::other(error)))?
-                        .map_err(InstallError::Disk)?;
+                    blocking(move || hash::hashes_of(&hashed).map_err(InstallError::Disk)).await?;
                 let hashed = HashedFile {
                     sha1: sha1.to_string(),
                     fingerprint,
@@ -462,3 +472,6 @@ impl<'a> PackCatalog<'a> {
         Ok(instance)
     }
 }
+
+#[cfg(test)]
+mod tests;

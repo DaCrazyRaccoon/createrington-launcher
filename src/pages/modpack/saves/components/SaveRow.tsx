@@ -6,11 +6,14 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
   Skeleton,
+  Spinner,
 } from "@createrington/ui";
-import { Earth, Ellipsis, LoaderCircle } from "lucide-react";
+import { Earth, Ellipsis } from "lucide-react";
 import type { SaveWork } from "@/pages/modpack/saves/hooks/use-saves";
 import { isCutOff } from "@/lib/cutOff";
 import { trackWidths } from "@/lib/trackWidths";
+import { IconButton } from "@/components/ui/icon-button";
+import { Blocked } from "@/components/ui/blocked";
 import { Hint } from "@/components/ui/hint";
 import { ListRow } from "@/components/ui/list-row";
 import { StillImage } from "@/components/ui/still-image";
@@ -139,7 +142,7 @@ export function TwoLines({
 export function Working({ work }: { work: SaveWork }) {
   return (
     <>
-      <LoaderCircle className="size-3 shrink-0 animate-spin" />
+      <Spinner className="size-3 shrink-0" />
       <span className="truncate">{WORK_LINES[work]}</span>
     </>
   );
@@ -156,20 +159,18 @@ export function RowButton({
   reason: string | null;
   onClick: () => void;
 }) {
-  const usable = reason === null;
   return (
-    <Hint text={reason ?? ""} side="top" when={() => reason !== null}>
+    <Blocked reason={reason}>
       <Button
         variant="outline"
         size="sm"
         aria-label={`${label} ${name}`}
-        aria-disabled={!usable || undefined}
-        className={cn("min-w-24", !usable && "opacity-50")}
-        onClick={usable ? onClick : undefined}
+        className="min-w-24"
+        onClick={onClick}
       >
         {label}
       </Button>
-    </Hint>
+    </Blocked>
   );
 }
 
@@ -183,13 +184,9 @@ export function RowMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Actions for ${name}`}
-        >
+        <IconButton label={`Actions for ${name}`} className="size-8">
           <Ellipsis />
-        </Button>
+        </IconButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-48">
         {children}

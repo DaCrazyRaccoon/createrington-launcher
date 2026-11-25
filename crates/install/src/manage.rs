@@ -1,22 +1,25 @@
 use std::{collections::HashMap, io, path::PathBuf};
 
 use launcher_api::{
-    ContentFile, ContentFilters, ContentKind, ContentLoader, ContentPage, ContentQuery,
-    ContentTarget, PackFolder, Pagination, Project, ProjectHit, ProjectSource, ReleaseLevel,
+    ContentFile, ContentFiles, ContentFilters, ContentKind, ContentLoader, ContentPage,
+    ContentQuery, ContentSort, ContentTarget, PackFolder, Pagination, Project, ProjectHit,
+    ProjectSource, ReleaseLevel, CONTENT_MAX_PAGE_SIZE,
 };
 use launcher_content::{ContentSource, InstalledContent, NewestFile, ProjectDetails};
+use launcher_core::{causes::with_causes, files::blocking_or_none};
 use serde::Serialize;
 use tokio::fs;
 
 use crate::{
-    content::{self, Added, AddedFile, ContentEntry, ContentOrigin, EntryKind, FOLDERS},
+    content::{self, Added, AddedFile, ContentEntry, ContentOrigin, ContentPath, EntryKind},
     download::move_into_place,
-    error::{with_causes, InstallError},
+    error::InstallError,
     hash::Sha1,
     identify, inspect,
     installer::{seconds_now, Installer, PROJECTS_FRESH_FOR_SECS},
     loader::{GameVersion, Loader, LoaderKind},
     pack::{self, key, toggled, PackRecord},
+    project_key::ProjectKey,
 };
 
 /// One page of a site's search, each result marked with the instance's file of the same project.
@@ -28,6 +31,8 @@ pub struct ContentHits {
     pub pagination: Pagination,
     /// The Minecraft version and loader every result fits.
     pub target: ContentTarget,
+    /// The order the results come in: the picked one, or the one a search without a pick comes in.
+    pub sort: ContentSort,
 }
 
 /// A search result and what the instance holds of its project.
@@ -64,7 +69,7 @@ pub struct RemovePlan {
 
 /// A newer file of an installed entry's project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ContentUpdate {
     pub path: String,
@@ -81,6 +86,26 @@ pub struct ContentUpdates {
     pub stale: bool,
 }
 
+/// A newer file of an installed entry's project, and the site it is on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct ContentUpdateRow {
+    pub source: ProjectSource,
+    #[serde(flatten)]
+    pub update: ContentUpdate,
+}
+
+/// What `content_updates_of_both` answers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct ContentUpdateRows {
+    pub updates: Vec<ContentUpdateRow>,
+    /// The answers of one site or of both are older than a day, or it did not answer.
+    pub stale: bool,
+}
+
 /// One page of a project's files that fit the instance's modpack, newest first, for the Versions tab of its detail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -92,6 +117,8 @@ pub struct ContentVersions {
     pub target: ContentTarget,
     /// The ID of the instance's file of the project on this site, when it holds one.
     pub installed: Option<String>,
+    /// The file Install or Update means, whichever page this is: the installed one when no newer file is finished enough for the player's release level. `None` when the site lists no fitting file, and when nothing finished enough is newer than an installed file the site no longer lists among its newest.
+    pub newest: Option<ContentFile>,
 }
 
 fn kind_of(folder: PackFolder) -> ContentKind {
@@ -153,18 +180,6 @@ pub(crate) fn target_key(target: &ContentTarget) -> String {
     )
 }
 
-fn is_content_path(path: &str) -> bool {
-    let mut parts = path.split('/');
-    let folder = parts.next().unwrap_or_default();
-    let name = parts.next().unwrap_or_default();
-    parts.next().is_none()
-        && FOLDERS.iter().any(|known| known.name() == folder)
-        && !name.is_empty()
-        && !name.contains(['\\', ':'])
-        && name != "."
-        && name != ".."
-}
-
 pub(crate) fn is_gone(error: &io::Error) -> bool {
     error.kind() == io::ErrorKind::NotFound
 }
@@ -187,6 +202,50 @@ fn installed_file_id(entry: &ContentEntry, added: &Added) -> Option<String> {
     }
 }
 
+/// The file Install means among `files`, a project's files newest first: the first one newer than the `installed` one that `fits` and is `finished` enough; without one the installed file itself, so nothing newer is offered, or no file when the installed one is not among `files`. For a project the instance does not hold it is the first that fits, finished or not, since what counts as finished narrows updates, not whether a project can be installed.
+pub(crate) fn newest_among<'a>(
+    files: &'a [ContentFile],
+    installed: Option<&str>,
+    fits: impl Fn(&ContentFile) -> bool,
+    finished: impl Fn(&ContentFile) -> bool,
+) -> Option<&'a ContentFile> {
+    let installed_at = installed.and_then(|id| files.iter().position(|file| file.id == id));
+    let ahead = &files[..installed_at.unwrap_or(files.len())];
+    ahead
+        .iter()
+        .find(|file| fits(file) && finished(file))
+        .or_else(|| installed_at.map(|at| &files[at]))
+        .or_else(|| match installed {
+            Some(_) => None,
+            None => files.iter().find(|file| fits(file)),
+        })
+}
+
+fn settles_newest(listed: &ContentFiles, installed: Option<&str>, level: ReleaseLevel) -> bool {
+    let installed_at = installed.and_then(|id| listed.files.iter().position(|file| file.id == id));
+    let ahead = &listed.files[..installed_at.unwrap_or(listed.files.len())];
+    installed_at.is_some()
+        || listed.pagination.total_pages <= 1
+        || ahead.iter().any(|file| level.admits(&file.release_type))
+}
+
+/// The file Install or Update means for the project with this ID on `source`, as `newest_among` picks it among the first files that fit `target`, as many as a site hands out at once: one rule for a search row and for the project's detail.
+pub(crate) async fn newest_file(
+    source: &impl ContentSource,
+    project_id: &str,
+    target: &ContentTarget,
+    installed: Option<&str>,
+    level: ReleaseLevel,
+) -> Result<Option<ContentFile>, InstallError> {
+    let page = ContentPage {
+        page: 0,
+        limit: CONTENT_MAX_PAGE_SIZE,
+    };
+    let files = source.files(project_id, target, page).await?.files;
+    let finished = |file: &ContentFile| level.admits(&file.release_type);
+    Ok(newest_among(&files, installed, |_| true, finished).cloned())
+}
+
 /// The entry at `path` among `entries`, by the path's key.
 pub(crate) fn entry_at<'a>(entries: &'a [ContentEntry], path: &str) -> Option<&'a ContentEntry> {
     let wanted = key(path);
@@ -195,14 +254,14 @@ pub(crate) fn entry_at<'a>(entries: &'a [ContentEntry], path: &str) -> Option<&'
 
 /// The entries that hold a project, by project key, and the slug of each known project, for telling what is present.
 pub(crate) struct Present {
-    by_project: HashMap<(ProjectSource, String), String>,
+    by_project: HashMap<ProjectKey, String>,
     by_slug: HashMap<String, String>,
 }
 
 impl Present {
     pub(crate) fn path_of(&self, project: &Project) -> Option<&String> {
         self.by_project
-            .get(&(project.source.clone(), project.id.clone()))
+            .get(&ProjectKey::of(project))
             .or_else(|| self.by_slug.get(&project.slug))
     }
 }
@@ -246,20 +305,15 @@ impl<'a> ContentManager<'a> {
             }
         }
         let keys: Vec<_> = by_project.keys().cloned().collect();
-        let by_slug = match self.installer.shared.cache.lookup(keys).await {
-            Ok(cached) => cached
-                .into_iter()
-                .filter_map(|cached| {
-                    let project = &cached.project;
-                    let path = by_project.get(&(project.source.clone(), project.id.clone()))?;
-                    Some((project.slug.clone(), path.clone()))
-                })
-                .collect(),
-            Err(error) => {
-                log::warn!("the project cache did not answer: {error}");
-                HashMap::new()
-            }
-        };
+        let cached = self.installer.shared.cache.lookup(keys).await;
+        let by_slug = cached
+            .into_iter()
+            .filter_map(|cached| {
+                let project = &cached.project;
+                let path = by_project.get(&ProjectKey::of(project))?;
+                Some((project.slug.clone(), path.clone()))
+            })
+            .collect();
         Present {
             by_project,
             by_slug,
@@ -269,7 +323,7 @@ impl<'a> ContentManager<'a> {
     /// Switches the file at `path` off or on by renaming it. A `path` from before an earlier switch of the same file still names it. A jar is not switched on while another switched on jar carries its mod. For a file the pack ships, the choice goes into the instance's record so the check before the game and a pack update keep to it. Refused while the instance is busy.
     pub async fn content_switch(self, path: &str, enabled: bool) -> Result<(), InstallError> {
         let _running = self.installer.claim()?;
-        if !is_content_path(path) {
+        if ContentPath::parse(path).is_none() {
             return Err(InstallError::ContentMissing);
         }
         let (record, mut added) = self.record_and_added().await?;
@@ -312,7 +366,7 @@ impl<'a> ContentManager<'a> {
             ..
         } = &entry.origin
         {
-            let project = project_id.map(|id| (ProjectSource::Curseforge, id.to_string()));
+            let project = project_id.map(ProjectKey::curseforge);
             added.choose(project, *file_id, |choice| choice.enabled = Some(enabled));
             content::write_added(instance, &added)
                 .await
@@ -321,7 +375,7 @@ impl<'a> ContentManager<'a> {
         Ok(())
     }
 
-    /// One page of what `source` lists of a kind for this modpack's Minecraft version and loader (no loader for a resource pack or a shader), narrowed by `filters`; without a sort, the most downloaded first when `text` is empty. Each result is marked with the instance's file of the same project.
+    /// One page of what `source` lists of a kind for this modpack's Minecraft version and loader (no loader for a resource pack or a shader), narrowed by `filters`, in the order the answer names. Each result is marked with the instance's file of the same project.
     pub async fn content_search(
         self,
         source: &impl ContentSource,
@@ -343,6 +397,7 @@ impl<'a> ContentManager<'a> {
             filters,
             page,
         };
+        let sort = query.sort_on(&source.site());
         let found = source.search(&query).await?;
         let entries = self.entries(record.as_ref(), &added).await?;
         let present = self.present(&entries).await;
@@ -364,6 +419,7 @@ impl<'a> ContentManager<'a> {
             projects,
             pagination: found.pagination,
             target,
+            sort,
         })
     }
 
@@ -413,7 +469,7 @@ impl<'a> ContentManager<'a> {
             })
             .map(|entry| entry.path.clone())
             .collect();
-        tokio::task::spawn_blocking(move || {
+        blocking_or_none("the read of the mod IDs", move || {
             jars.into_iter()
                 .filter_map(|path| {
                     let mod_id =
@@ -438,9 +494,11 @@ impl<'a> ContentManager<'a> {
             .iter()
             .filter(|file| !file.is_at(&entry.path))
             .collect();
-        let needs = |file: &AddedFile, (source, id): &(ProjectSource, String)| {
+        let needs = |file: &AddedFile, key: &ProjectKey| {
             file.dependencies.iter().any(|dependency| {
-                dependency.required && dependency.source == *source && dependency.project_id == *id
+                dependency.required
+                    && dependency.source == key.source
+                    && dependency.project_id == key.id
             })
         };
         let mut needed_by = Vec::new();
@@ -547,7 +605,7 @@ impl<'a> ContentManager<'a> {
                     project_id,
                     ..
                 } => {
-                    let project = project_id.map(|id| (ProjectSource::Curseforge, id.to_string()));
+                    let project = project_id.map(ProjectKey::curseforge);
                     let files_of_project = record.as_ref().map_or(0, |record| {
                         let files = record.files.iter();
                         files.filter(|file| file.project_id == *project_id).count()
@@ -592,36 +650,29 @@ impl<'a> ContentManager<'a> {
         project_id: &str,
     ) -> Result<ProjectDetails, InstallError> {
         let details = source.project_details(project_id).await?;
-        let remembered = self
-            .installer
-            .shared
-            .cache
-            .remember(vec![details.project.clone()])
-            .await;
-        if let Err(error) = remembered {
-            log::warn!("the project cache did not keep the project: {error}");
-        }
+        let cache = &self.installer.shared.cache;
+        cache.remember(vec![details.project.clone()]).await;
         Ok(details)
     }
 
-    /// One page of the files of the project with this ID that fit this modpack, newest first, naming the one the instance holds.
+    /// One page of the files of the project with this ID that fit this modpack, newest first, naming the one the instance holds and the one Install or Update means at `level`, as `newest_file` picks it. The first page mostly says that by itself; a later page, and a first page of files that are all less finished than `level`, cost one more request.
     pub async fn content_versions(
         self,
         source: &impl ContentSource,
         project_id: &str,
         page: ContentPage,
+        level: ReleaseLevel,
     ) -> Result<ContentVersions, InstallError> {
         let site = source.site();
         let cached = self
             .installer
             .shared
             .cache
-            .lookup(vec![(site.clone(), project_id.to_owned())])
+            .lookup(vec![ProjectKey {
+                source: site.clone(),
+                id: project_id.to_owned(),
+            }])
             .await
-            .unwrap_or_else(|error| {
-                log::warn!("the project cache did not answer: {error}");
-                Vec::new()
-            })
             .into_iter()
             .next()
             .map(|cached| cached.project);
@@ -642,21 +693,32 @@ impl<'a> ContentManager<'a> {
         let target = target_for(&game, &project.kind)?;
         let listed = source.files(project_id, &target, page).await?;
         let entries = self.entries(record.as_ref(), &added).await?;
-        let wanted = (site, project.id.clone());
+        let wanted = ProjectKey {
+            source: site,
+            id: project.id.clone(),
+        };
         let installed = entries
             .iter()
             .filter(|entry| entry.project_key().as_ref() == Some(&wanted))
             .find_map(|entry| installed_file_id(entry, &added));
+        let held = installed.as_deref();
+        let newest = if page.page == 0 && settles_newest(&listed, held, level) {
+            let finished = |file: &ContentFile| level.admits(&file.release_type);
+            newest_among(&listed.files, held, |_| true, finished).cloned()
+        } else {
+            newest_file(source, project_id, &target, held, level).await?
+        };
         Ok(ContentVersions {
             files: listed.files,
             pagination: listed.pagination,
             target,
             installed,
+            newest,
         })
     }
 
     /// For every entry whose project lives on `source`'s site, the newer file finished enough for `level` when there is one: from the cache first, asked of the site for entries the cache has never answered for at this level or, with `refresh`, answered more than a day ago. A site that does not answer leaves the cached answers and marks them stale.
-    pub async fn content_updates(
+    pub(crate) async fn content_updates(
         self,
         source: &impl ContentSource,
         refresh: bool,
@@ -671,55 +733,7 @@ impl<'a> ContentManager<'a> {
         let target_key = format!("{}/{}", target_key(&target), level.name());
         let site = source.site();
         let entries = self.entries(record.as_ref(), &added).await?;
-        let hashes: HashMap<String, Sha1> = record
-            .iter()
-            .flat_map(|record| record.files.iter())
-            .map(|file| (key(&file.file.path), file.file.sha1))
-            .collect();
-        let mut installed: Vec<(String, InstalledContent)> = Vec::new();
-        for entry in &entries {
-            let Some((entry_site, project_id)) = entry.project_key() else {
-                continue;
-            };
-            if entry_site != site {
-                continue;
-            }
-            let (file_id, sha1) = match &entry.origin {
-                ContentOrigin::Pack {
-                    file_id,
-                    replaced_by,
-                    ..
-                } => {
-                    let sha1 = hashes
-                        .get(&key(&entry.path))
-                        .or_else(|| hashes.get(&key(&toggled(&entry.path))))
-                        .map(|sha1| sha1.to_string());
-                    let Some(id) = replaced_by
-                        .clone()
-                        .or_else(|| file_id.map(|id| id.to_string()))
-                    else {
-                        continue;
-                    };
-                    (id, sha1.unwrap_or_default())
-                }
-                ContentOrigin::Added { .. } => {
-                    let Some(file) = added.files.iter().find(|file| file.is_at(&entry.path)) else {
-                        continue;
-                    };
-                    (file.file_id(), file.sha1.to_string())
-                }
-                ContentOrigin::ByHand => continue,
-            };
-            installed.push((
-                entry.path.clone(),
-                InstalledContent {
-                    project_id,
-                    file_id,
-                    sha1,
-                    kind: kind_of(entry.folder),
-                },
-            ));
-        }
+        let installed = installed_on(&site, &entries, record.as_ref(), &added);
         if installed.is_empty() {
             return Ok(ContentUpdates::default());
         }
@@ -730,11 +744,7 @@ impl<'a> ContentManager<'a> {
                 &target_key,
                 installed.iter().map(|(_, file)| file.clone()).collect(),
             )
-            .await
-            .unwrap_or_else(|error| {
-                log::warn!("the project cache did not answer: {error}");
-                Vec::new()
-            });
+            .await;
         let mut answers: HashMap<(String, String), Option<NewestFile>> = HashMap::new();
         let now = seconds_now();
         let mut stale = false;
@@ -762,22 +772,7 @@ impl<'a> ContentManager<'a> {
         if !wanted.is_empty() {
             match source.newest(&wanted, &target, level).await {
                 Ok(newest) => {
-                    let mut by_installed: HashMap<(String, String), NewestFile> = newest
-                        .into_iter()
-                        .map(|newest| {
-                            let key = (newest.project_id.clone(), newest.installed_id.clone());
-                            (key, newest)
-                        })
-                        .collect();
-                    let mut learned = Vec::new();
-                    for file in wanted {
-                        let key = (file.project_id.clone(), file.file_id.clone());
-                        let newest = by_installed
-                            .remove(&key)
-                            .filter(|newest| newest.file_id != file.file_id);
-                        answers.insert(key, newest.clone());
-                        learned.push((file, newest));
-                    }
+                    let learned = learn(wanted, newest, &mut answers);
                     cache.remember_updates(site, &target_key, learned).await;
                     if refresh {
                         stale = false;
@@ -804,6 +799,116 @@ impl<'a> ContentManager<'a> {
             .collect();
         Ok(ContentUpdates { updates, stale })
     }
+
+    /// `content_updates` of two sites, asked at the same time: the updates of `first` and then of `second`, each with its site.
+    pub async fn content_updates_of_both(
+        self,
+        first: &impl ContentSource,
+        second: &impl ContentSource,
+        refresh: bool,
+        level: ReleaseLevel,
+    ) -> Result<ContentUpdateRows, InstallError> {
+        let (from_first, from_second) = tokio::join!(
+            self.content_updates(first, refresh, level),
+            self.content_updates(second, refresh, level),
+        );
+        let mut rows = ContentUpdateRows::default();
+        for (source, answer) in [(first.site(), from_first?), (second.site(), from_second?)] {
+            rows.stale |= answer.stale;
+            let updates = answer.updates.into_iter();
+            rows.updates.extend(updates.map(|update| ContentUpdateRow {
+                source: source.clone(),
+                update,
+            }));
+        }
+        Ok(rows)
+    }
+}
+
+fn installed_on(
+    site: &ProjectSource,
+    entries: &[ContentEntry],
+    record: Option<&PackRecord>,
+    added: &Added,
+) -> Vec<(String, InstalledContent)> {
+    let hashes: HashMap<String, Sha1> = record
+        .into_iter()
+        .flat_map(|record| record.files.iter())
+        .map(|file| (key(&file.file.path), file.file.sha1))
+        .collect();
+    let mut installed: Vec<(String, InstalledContent)> = Vec::new();
+    for entry in entries {
+        let Some(ProjectKey {
+            source: entry_site,
+            id: project_id,
+        }) = entry.project_key()
+        else {
+            continue;
+        };
+        if entry_site != *site {
+            continue;
+        }
+        let (file_id, sha1) = match &entry.origin {
+            ContentOrigin::Pack {
+                file_id,
+                replaced_by,
+                ..
+            } => {
+                let sha1 = hashes
+                    .get(&key(&entry.path))
+                    .or_else(|| hashes.get(&key(&toggled(&entry.path))))
+                    .map(|sha1| sha1.to_string());
+                let Some(id) = replaced_by
+                    .clone()
+                    .or_else(|| file_id.map(|id| id.to_string()))
+                else {
+                    continue;
+                };
+                (id, sha1.unwrap_or_default())
+            }
+            ContentOrigin::Added { .. } => {
+                let Some(file) = added.files.iter().find(|file| file.is_at(&entry.path)) else {
+                    continue;
+                };
+                (file.file_id(), file.sha1.to_string())
+            }
+            ContentOrigin::ByHand => continue,
+        };
+        installed.push((
+            entry.path.clone(),
+            InstalledContent {
+                project_id,
+                file_id,
+                sha1,
+                kind: kind_of(entry.folder),
+            },
+        ));
+    }
+    installed
+}
+
+fn learn(
+    wanted: Vec<InstalledContent>,
+    newest: Vec<NewestFile>,
+    answers: &mut HashMap<(String, String), Option<NewestFile>>,
+) -> Vec<(InstalledContent, Option<NewestFile>)> {
+    let mut by_installed: HashMap<(String, String), NewestFile> = newest
+        .into_iter()
+        .map(|newest| {
+            let key = (newest.project_id.clone(), newest.installed_id.clone());
+            (key, newest)
+        })
+        .collect();
+    let mut learned = Vec::new();
+    for file in wanted {
+        let key = (file.project_id.clone(), file.file_id.clone());
+        let newest = by_installed
+            .remove(&key)
+            .filter(|newest| newest.file_id != file.file_id);
+        answers.insert(key, newest.clone());
+        learned.push((file, newest));
+    }
+    learned
 }
 
 #[cfg(test)]

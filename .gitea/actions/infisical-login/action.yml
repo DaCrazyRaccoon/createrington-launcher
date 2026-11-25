@@ -1,0 +1,27 @@
+name: Login to Infisical
+description: Log in to Infisical as the machine identity and keep the token for the steps after this one. Needs the Setup action first, which installs the Infisical CLI, and INFISICAL_API_URL in the job's environment.
+
+inputs:
+  client-id:
+    description: The client ID of the machine identity.
+    required: true
+  client-secret:
+    description: The client secret of the machine identity.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Login
+      shell: bash
+      env:
+        INFISICAL_CLIENT_ID: ${{ inputs.client-id }}
+        INFISICAL_CLIENT_SECRET: ${{ inputs.client-secret }}
+      run: |
+        TOKEN=$(pnpm exec infisical login \
+          --method=universal-auth \
+          --client-id="$INFISICAL_CLIENT_ID" \
+          --client-secret="$INFISICAL_CLIENT_SECRET" \
+          --plain --silent)
+        echo "::add-mask::$TOKEN"
+        echo "INFISICAL_TOKEN=$TOKEN" >> "$GITHUB_ENV"

@@ -5,7 +5,7 @@ import {
   getLoaderVersions,
   type LoaderVersion,
 } from "@/lib/custom";
-import { isFailure } from "@/lib/failure";
+import { failureText } from "@/lib/failure";
 import type { LoaderKind } from "@/lib/install";
 import type { Instance } from "@/lib/instances";
 import { getMinecraftVersions } from "@/lib/modpacks";
@@ -144,7 +144,7 @@ export function useCustomInstance(
       .then((instance) => onCreated(instance))
       .catch((error: unknown) => {
         if (mounted.current) {
-          setFailure(isFailure(error) ? error.message : CREATE_FAILURE);
+          setFailure(failureText(error, CREATE_FAILURE));
         }
       })
       .finally(() => {

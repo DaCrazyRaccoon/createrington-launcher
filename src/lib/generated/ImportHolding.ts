@@ -15,6 +15,10 @@ export type ImportHolding = {
    */
   count: number | null;
   /**
+   * The memory setting the kind brings over, in megabytes. `None` for every other kind, and when the instance has no setting of its own.
+   */
+  memoryMb: number | null;
+  /**
    * Shader packs, next to the resource packs of `count`.
    */
   second: number;

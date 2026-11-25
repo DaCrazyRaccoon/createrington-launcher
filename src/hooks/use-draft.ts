@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { isFailure } from "@/lib/failure";
-
-export type DraftValues = Record<string, string | number | boolean | null>;
-
-export interface Refusal<T extends DraftValues> {
-  field: keyof T | null;
-  message: string;
-}
+import {
+  isRefusal,
+  refusal,
+  type DraftValues,
+  type Refusal,
+} from "@/lib/draft";
 
 export type Store<T extends DraftValues> = (
   changes: Partial<T>,
@@ -23,24 +21,6 @@ export interface Draft<T extends DraftValues> {
   revert: () => void;
   save: () => void;
   holds: () => boolean;
-}
-
-const NOT_SAVED = "The settings could not be saved.";
-
-export function refusal<T extends DraftValues>(
-  field: keyof T | null,
-  error: unknown,
-): Refusal<T> {
-  return { field, message: isFailure(error) ? error.message : NOT_SAVED };
-}
-
-function isRefusal<T extends DraftValues>(error: unknown): error is Refusal<T> {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "field" in error &&
-    "message" in error
-  );
 }
 
 function changesOf<T extends DraftValues>(

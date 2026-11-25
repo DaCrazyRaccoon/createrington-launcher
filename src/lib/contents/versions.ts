@@ -2,8 +2,8 @@ import type { ContentFile } from "../generated/ContentFile";
 import type { ContentRow } from "../generated/ContentRow";
 import type { ContentTarget } from "../generated/ContentTarget";
 import type { ContentUpdateRow } from "../generated/ContentUpdateRow";
-import type { ReleaseLevel } from "../generated/ReleaseLevel";
 import type { ReleaseType } from "../generated/ReleaseType";
+import { LOADER_KINDS, loaderName } from "../loaders";
 import { siteOf } from "./rows";
 
 export const RELEASE_TYPE_LABELS: Record<string, string> = {
@@ -30,46 +30,13 @@ export function releaseTypeLabel(type: ReleaseType): string {
   );
 }
 
-const ADMITTED: Record<ReleaseLevel, ReleaseType[]> = {
-  release: ["release"],
-  beta: ["release", "beta"],
-  alpha: ["release", "beta", "alpha"],
-};
-
-export function admits(level: ReleaseLevel, type: ReleaseType): boolean {
-  return level === "alpha" || ADMITTED[level].includes(type);
-}
-
-export function newestOf(
-  files: ContentFile[],
-  installed: string | null,
-  fits: (file: ContentFile) => boolean,
-  releases: ReleaseLevel,
-): ContentFile | null {
-  const installedAt = files.findIndex((file) => file.id === installed);
-  const ahead = installedAt >= 0 ? files.slice(0, installedAt) : files;
-  const newer = ahead.find(
-    (file) => fits(file) && admits(releases, file.releaseType),
-  );
-  if (newer) return newer;
-  if (installedAt >= 0) return files[installedAt];
-  return files.find(fits) ?? null;
-}
-
-export const LOADER_LABELS: Record<string, string> = {
-  neoforge: "NeoForge",
-  forge: "Forge",
-  fabric: "Fabric",
-  quilt: "Quilt",
-};
-
 export function targetLabel(target: ContentTarget): string {
   const parts: string[] = [];
   if (target.minecraftVersion) {
     parts.push(`Minecraft ${target.minecraftVersion}`);
   }
   if (target.loader) {
-    parts.push(LOADER_LABELS[target.loader] ?? target.loader);
+    parts.push(loaderName(target.loader));
   }
   return parts.join(" and ");
 }
@@ -156,7 +123,7 @@ function versionFromWords(
   for (const word of words) rest = withoutWord(rest, word);
   const plain = rest.trim().replace(EDGE_SEPARATORS, "");
   if (VERSION_SHAPE.test(plain)) return plain;
-  const noise = Object.keys(LOADER_LABELS);
+  const noise: string[] = [...LOADER_KINDS];
   if (target?.minecraftVersion) {
     noise.push(`mc${target.minecraftVersion}`, target.minecraftVersion);
   }

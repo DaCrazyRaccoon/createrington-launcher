@@ -2,10 +2,9 @@ import type { mat4 } from "gl-matrix";
 import { Identifier } from "deepslate/core";
 import type { Resources } from "deepslate/render";
 import type { SchematicView } from "../schematics";
-import { vec3Transform } from "./camera";
 import { copycatBoxes, isCopycat } from "./copycats";
 import { variantTransform } from "./parts";
-import type { Box } from "./walking";
+import { transformed, WHOLE_BLOCK, type Box, type Vec3 } from "./vectors";
 
 interface ModelElements {
   elements?: { from: number[]; to: number[] }[];
@@ -13,7 +12,6 @@ interface ModelElements {
 
 const NO_COLLISION =
   /(^|_)(grass|fern|torch|rail|sign|banner|button|lever|pressure_plate|wire|tripwire|hook|vine|vines|kelp|seagrass|water|lava|bush|lily_pad|roots|sprouts|fungus|mushroom|wart|leaf_litter|cobweb|ladder|scaffolding|tulip|orchid|dandelion|poppy|bluet|allium|lilac|peony|cornflower|daisy|lily_of_the_valley|torchflower|pitcher_plant|sunflower|bamboo|sugar_cane|wheat|carrots|potatoes|beetroots|cocoa|stem|flower|pickle|fire|portal|light|structure_void|barrier|air)$/;
-export const WHOLE_BLOCK: Box = { min: [0, 0, 0], max: [1, 1, 1] };
 
 function insideBlock({ min, max }: Box): Box | null {
   const low = min.map((value) => Math.max(0, value)) as Box["min"];
@@ -23,17 +21,13 @@ function insideBlock({ min, max }: Box): Box | null {
 }
 
 function elementBox(from: number[], to: number[], transform: mat4): Box | null {
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  const min: Vec3 = [Infinity, Infinity, Infinity];
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (const corner of [from, to]) {
     for (const other of [from, to]) {
       for (const third of [from, to]) {
-        const point = [corner[0] / 16, other[1] / 16, third[2] / 16] as [
-          number,
-          number,
-          number,
-        ];
-        const turned = vec3Transform(point, transform);
+        const point = [corner[0] / 16, other[1] / 16, third[2] / 16] as Vec3;
+        const turned = transformed(point, transform);
         for (let axis = 0; axis < 3; axis++) {
           min[axis] = Math.min(min[axis], turned[axis]);
           max[axis] = Math.max(max[axis], turned[axis]);

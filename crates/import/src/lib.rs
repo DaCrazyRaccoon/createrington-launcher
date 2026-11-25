@@ -10,7 +10,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use launcher_api::{PackOffer, Project, ProjectSource};
+use launcher_api::{PackOffer, ProjectSource};
+use launcher_core::files::blocking;
+use launcher_install::{Instance, InstanceId, Instances, Origin};
 use serde::{Deserialize, Serialize};
 
 pub use error::{ImportError, ImportFailure, ImportFailureKind};
@@ -33,7 +35,7 @@ pub enum Launcher {
 
 impl Launcher {
     /// What the player calls it.
-    pub fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Curseforge => "CurseForge app",
             Self::Modrinth => "Modrinth App",
@@ -91,6 +93,21 @@ pub struct LinkedPack {
     pub version: Option<String>,
 }
 
+/// An instance of the launcher that holds the modpack an instance of another launcher is linked to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(
+    feature = "bindings",
+    derive(ts_rs::TS),
+    ts(export, rename = "ExistingInstance")
+)]
+#[serde(rename_all = "camelCase")]
+pub struct Existing {
+    pub id: InstanceId,
+    pub name: String,
+    /// The name of its game folder, which tells it from another instance of the same name.
+    pub folder: String,
+}
+
 /// One instance of another launcher.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(
@@ -108,8 +125,10 @@ pub struct Found {
     /// The loader as a pack manifest names it, like `neoforge-21.1.249`. `None` for plain Minecraft.
     pub loader: Option<String>,
     pub pack: Option<LinkedPack>,
-    /// The slug of the pack the app offers when `pack` is that pack: the instance's files go into the launcher's instance of it.
-    pub createrington: Option<String>,
+    /// The launcher's own instances of the modpack `pack` names, the oldest first, whatever version of it they hold: the import asks whether it is a second copy or takes the place of one of them. An instance of the pack the app offers counts when the app's list names that project for it. Empty without a link.
+    pub existing: Vec<Existing>,
+    /// Whether importing the instance installs a modpack before it copies, as `start` goes about it: always for an instance linked to a modpack, whose new instance installs it, and never for one without.
+    pub installs: bool,
     /// In seconds since 1970. `None` when it was never played.
     pub last_played: Option<u64>,
     pub worlds: u32,
@@ -117,16 +136,6 @@ pub struct Found {
     pub memory_mb: Option<u64>,
     /// The modpack's picture on its site.
     pub icon_url: Option<String>,
-    /// The name in the manifest of the modpack zip the instance was made from. The CurseForge app keeps it also for a zip the player imported, which has no link to its project.
-    #[serde(skip)]
-    pub manifest_name: Option<String>,
-}
-
-impl Found {
-    /// Whether the import installs a modpack for the instance: the pack the app offers, or a pack its site knows.
-    pub fn has_pack(&self) -> bool {
-        self.createrington.is_some() || self.pack.is_some()
-    }
 }
 
 /// What one launcher has on this computer.
@@ -145,25 +154,37 @@ pub struct Scan {
     pub found: Vec<Found>,
 }
 
-/// Every instance of `launcher` under `roots`, each marked with the pack among `offers` it is. An instance whose game folder is gone is left out. Blocking work runs off the runtime.
+/// What a scan looks the launcher's own instances of a modpack up in: the instances, and the app's offers, which say which project the app's own packs are.
+#[derive(Clone, Copy)]
+pub struct Own<'a> {
+    pub offers: &'a [PackOffer],
+    pub instances: &'a Instances,
+}
+
+/// Every instance of `launcher` under `roots`, each marked with whether importing it installs a modpack and, when `own` is given, with the launcher's instances that hold the same modpack. Without `own` nothing is asked of the app or of the launcher's instances and `existing` stays empty: for a caller that only reads what an instance holds. An instance whose game folder is gone is left out. Instances that cannot be listed count as none, which is logged. Blocking work runs off the runtime.
 pub async fn scan(
     roots: &Roots,
     launcher: Launcher,
-    offers: &[PackOffer],
+    own: Option<Own<'_>>,
 ) -> Result<Scan, ImportError> {
     let roots = roots.clone();
-    let scanned = tokio::task::spawn_blocking(move || match launcher {
+    let scanned = reading(launcher, move || match launcher {
         Launcher::Curseforge => curseforge::scan(&roots.home, &roots.data),
         Launcher::Modrinth => modrinth::scan(&roots.data),
         Launcher::Prism => prism::scan(&roots.data),
-    })
-    .await
-    .map_err(io::Error::other)
-    .and_then(|scanned| scanned)
-    .map_err(|source| ImportError::Unreadable { launcher, source })?;
-    let (installed, mut found) = scanned;
+    });
+    let (installed, mut found) = scanned.await?;
     for instance in &mut found {
-        instance.createrington = ours(instance, offers);
+        instance.installs = instance.pack.is_some();
+    }
+    if let Some(own) = own.filter(|_| found.iter().any(|found| found.pack.is_some())) {
+        let listed = own.instances.list().await.unwrap_or_else(|error| {
+            log::warn!("the instances are not known, an import asks about none of them: {error}");
+            Vec::new()
+        });
+        for instance in &mut found {
+            instance.existing = existing_of(instance.pack.as_ref(), &listed, own.offers);
+        }
     }
     found.sort_by(|a, b| {
         b.last_played
@@ -177,14 +198,14 @@ pub async fn scan(
     })
 }
 
-/// The instance of `launcher` whose game folder is `folder`, as a scan finds it now. `Gone` when there is none.
+/// The instance of `launcher` whose game folder is `folder`, as a scan with `own` finds it now. `Gone` when there is none.
 pub async fn find(
     roots: &Roots,
     launcher: Launcher,
     folder: &str,
-    offers: &[PackOffer],
+    own: Option<Own<'_>>,
 ) -> Result<Found, ImportError> {
-    scan(roots, launcher, offers)
+    scan(roots, launcher, own)
         .await?
         .found
         .into_iter()
@@ -192,28 +213,44 @@ pub async fn find(
         .ok_or(ImportError::Gone)
 }
 
-fn ours(found: &Found, offers: &[PackOffer]) -> Option<String> {
-    let is_ours = |project: &Project| match (&found.pack, &found.manifest_name) {
-        (Some(pack), _) => project.source == pack.site && project.id == pack.project_id,
-        (None, Some(name)) => {
-            let name = name.trim();
-            project.source == ProjectSource::Curseforge
-                && !name.is_empty()
-                && (project.slug.eq_ignore_ascii_case(name)
-                    || project.name.trim().eq_ignore_ascii_case(name))
-        }
-        (None, None) => false,
+/// Runs work that reads the files of `launcher` off the async runtime. Work that fails, or never answers, is `Unreadable`.
+pub(crate) async fn reading<T: Send + 'static>(
+    launcher: Launcher,
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> Result<T, ImportError> {
+    let unreadable = move |source| ImportError::Unreadable { launcher, source };
+    blocking(unreadable, move || work().map_err(unreadable)).await
+}
+
+fn existing_of(pack: Option<&LinkedPack>, own: &[Instance], offers: &[PackOffer]) -> Vec<Existing> {
+    let Some(pack) = pack else {
+        return Vec::new();
     };
-    offers
-        .iter()
-        .find(|offer| {
-            offer
-                .latest
-                .as_ref()
-                .and_then(|latest| latest.project.as_ref())
-                .is_some_and(is_ours)
+    let is_this = |site: ProjectSource, project_id: Option<&str>| {
+        site == pack.site && project_id == Some(pack.project_id.as_str())
+    };
+    let holds = |instance: &Instance| match &instance.origin {
+        Origin::Curseforge { project_id, .. } => {
+            is_this(ProjectSource::Curseforge, project_id.as_deref())
+        }
+        Origin::Modrinth { project_id, .. } => {
+            is_this(ProjectSource::Modrinth, project_id.as_deref())
+        }
+        Origin::Createrington { slug } => offers
+            .iter()
+            .filter(|offer| offer.slug == *slug)
+            .filter_map(|offer| offer.latest.as_ref()?.project.as_ref())
+            .any(|project| is_this(project.source.clone(), Some(project.id.as_str()))),
+        Origin::Custom { .. } => false,
+    };
+    own.iter()
+        .filter(|instance| holds(instance))
+        .map(|instance| Existing {
+            id: instance.id.clone(),
+            name: instance.name.clone(),
+            folder: instance.folder_name(),
         })
-        .map(|offer| offer.slug.clone())
+        .collect()
 }
 
 /// The worlds of a game folder: the folders in `saves` that hold a `level.dat`, by name.
@@ -250,7 +287,67 @@ pub(crate) fn seconds_of(time: &str) -> Option<u64> {
 
 #[cfg(test)]
 pub(crate) mod testing {
-    use std::path::Path;
+    use std::{
+        future::Future,
+        path::{Path, PathBuf},
+        pin::Pin,
+        sync::Arc,
+    };
+
+    use launcher_api::{AppSession, Build, PackOffer};
+    use launcher_content::Modrinth;
+    use launcher_core::config::Channel;
+    use launcher_install::{AppHost, Installers, Instances, PackSites};
+
+    struct NoSession;
+
+    impl AppSession for NoSession {
+        fn bearer(&self) -> Pin<Box<dyn Future<Output = Option<String>> + Send + '_>> {
+            Box::pin(async { None })
+        }
+
+        fn refused<'a>(&'a self, _: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+            Box::pin(async {})
+        }
+    }
+
+    /// The installers and instances of a launcher whose data folder is `root`, with the app and Modrinth out of reach.
+    pub(crate) fn launcher_in(root: &Path) -> (Installers, Instances) {
+        let nowhere = launcher_testing::unreachable_url();
+        let instances = Instances::new(root, Channel::Dev);
+        let app = AppHost {
+            base_url: nowhere.clone(),
+            build: Build {
+                version: "0.5.4".into(),
+                platform: "windows-x86_64".into(),
+            },
+            session: Arc::new(NoSession),
+        };
+        let sites = PackSites {
+            modrinth: Arc::new(Modrinth::at(&nowhere).unwrap()),
+            curseforge_key: None,
+        };
+        let installers = Installers::new(root, instances.clone(), app, sites).unwrap();
+        (installers, instances)
+    }
+
+    /// The pack `slug` as the app offers it, with CurseForge's project 1660984.
+    pub(crate) fn offer_of(slug: &str) -> PackOffer {
+        let offer: PackOffer = serde_json::from_str(&format!(
+            r#"{{"slug":"{slug}","source":"curseforge","name":"Createrington","latest":{{
+                "version":"1.6.0","minecraftVersion":"1.21.1","modLoader":{{"id":"neoforge-21.1.249"}},
+                "project":{{"source":"curseforge","id":"1660984","slug":"createrington-rails-n-sails","kind":"modpack","name":"Createrington Rails 'n Sails","url":"https://www.curseforge.com/minecraft/modpacks/createrington-rails-n-sails"}},
+                "javaMajorVersion":21,
+                "zip":{{"fileId":9343667,"fileName":"cr-rails-n-sails-1.6.0.zip","url":"https://edge.forgecdn.net/files/9343/667/cr-rails-n-sails-1.6.0.zip","size":1,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d","servedBy":"curseforge"}}
+            }}}}"#
+        ))
+        .unwrap();
+        assert!(offer
+            .latest
+            .as_ref()
+            .is_some_and(|latest| latest.project.is_some()));
+        offer
+    }
 
     pub(crate) fn write(path: &Path, contents: &str) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -259,6 +356,25 @@ pub(crate) mod testing {
 
     pub(crate) fn world(game: &Path, name: &str) {
         write(&game.join("saves").join(name).join("level.dat"), "level");
+    }
+
+    /// Every file under `folder` with what it holds, by its path from there, in order.
+    pub(crate) fn files_under(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut files = Vec::new();
+        let mut folders = vec![folder.to_owned()];
+        while let Some(next) = folders.pop() {
+            for entry in std::fs::read_dir(next).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else {
+                    let name = path.strip_prefix(folder).unwrap().to_owned();
+                    files.push((name, std::fs::read(&path).unwrap()));
+                }
+            }
+        }
+        files.sort();
+        files
     }
 }
 
@@ -290,23 +406,6 @@ mod tests {
         assert_eq!(seconds_of(""), None);
     }
 
-    fn offer() -> PackOffer {
-        let offer: PackOffer = serde_json::from_str(
-            r#"{"slug":"createrington","source":"curseforge","name":"Createrington","latest":{
-                "version":"1.6.0","minecraftVersion":"1.21.1","modLoader":{"id":"neoforge-21.1.249"},
-                "project":{"source":"curseforge","id":"1660984","slug":"createrington-rails-n-sails","kind":"modpack","name":"Createrington Rails 'n Sails","url":"https://www.curseforge.com/minecraft/modpacks/createrington-rails-n-sails"},
-                "javaMajorVersion":21,
-                "zip":{"fileId":9343667,"fileName":"cr-rails-n-sails-1.6.0.zip","url":"https://edge.forgecdn.net/files/9343/667/cr-rails-n-sails-1.6.0.zip","size":1,"sha1":"a9993e364706816aba3e25717850c26c9cd0d89d","servedBy":"curseforge"}
-            }}"#,
-        )
-        .unwrap();
-        assert!(offer
-            .latest
-            .as_ref()
-            .is_some_and(|latest| latest.project.is_some()));
-        offer
-    }
-
     fn instance(manifest_name: &str, link: &str) -> String {
         format!(
             r#"{{"name": "{manifest_name}", "gameVersion": "1.21.1",
@@ -315,16 +414,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn our_pack_is_known_by_its_project_or_else_by_the_name_its_zip_gives_it() {
-        let home = Scratch::new("ours");
+    async fn only_an_instance_linked_to_a_modpack_installs_one_whatever_the_pack_is_called() {
+        let home = Scratch::new("installs");
         let instances = home.join("curseforge").join("minecraft").join("Instances");
         let file = curseforge::INSTANCE_FILE;
-        let linked = r#", "projectID": 1660984, "fileID": 9343667"#;
+        let ours = r#", "projectID": 1660984, "fileID": 9343667"#;
         let other = r#", "projectID": 7, "fileID": 70"#;
         for (folder, contents) in [
-            ("Linked", instance("Createrington Rails 'n Sails", linked)),
+            ("Linked", instance("Createrington Rails 'n Sails", ours)),
             ("Imported", instance("createrington-rails-n-sails", "")),
-            ("Renamed", instance(" Createrington Rails 'n Sails ", "")),
             ("Other", instance("createrington-rails-n-sails", other)),
             ("Custom", instance("my-pack", "")),
         ] {
@@ -335,28 +433,109 @@ mod tests {
             data: home.to_path_buf(),
         };
 
-        let scanned = scan(&roots, Launcher::Curseforge, &[offer()])
-            .await
-            .unwrap();
-        let ours = |folder: &str| {
-            let found = scanned
-                .found
-                .iter()
-                .find(|found| found.folder.ends_with(folder))
-                .unwrap();
-            found.createrington.as_deref()
+        let launcher = Launcher::Curseforge;
+
+        let scanned = scan(&roots, launcher, None).await.unwrap();
+        let found = |folder: &str| {
+            let found = scanned.found.iter();
+            let mut found = found.filter(|found| found.folder.ends_with(folder));
+            found.next().unwrap()
         };
 
-        assert_eq!(ours("Linked"), Some("createrington"));
-        assert_eq!(ours("Imported"), Some("createrington"));
-        assert_eq!(ours("Renamed"), Some("createrington"));
-        assert_eq!(ours("Other"), None);
-        assert_eq!(ours("Custom"), None);
-        let unoffered = scan(&roots, Launcher::Curseforge, &[]).await.unwrap();
-        assert!(unoffered
-            .found
-            .iter()
-            .all(|found| found.createrington.is_none()));
+        assert!(found("Linked").installs && found("Other").installs);
+        assert!(
+            !found("Imported").installs,
+            "a zip of our pack without a link is an instance without a pack, like any other"
+        );
+        assert!(!found("Custom").installs, "no pack, so only the game");
+        let linked = find(&roots, launcher, &found("Linked").folder, None).await;
+        assert_eq!(linked.unwrap(), *found("Linked"));
+    }
+
+    fn own_instance(launcher: &Path, folder: &str, id: &str, origin: &str) {
+        let file = launcher
+            .join("instances")
+            .join(folder)
+            .join("instance.json");
+        let stored = format!(
+            r#"{{"format":1,"id":"{id}","name":"Rails","channel":"dev","origin":{origin},"createdAt":{}}}"#,
+            4_000_000_000 + id.len() as u64
+        );
+        testing::write(&file, &stored);
+    }
+
+    #[tokio::test]
+    async fn the_launchers_instances_of_the_same_modpack_are_named_and_no_other() {
+        let home = Scratch::new("existing");
+        let instances = home.join("curseforge").join("minecraft").join("Instances");
+        let file = curseforge::INSTANCE_FILE;
+        let ours = r#", "projectID": 1660984, "fileID": 9343667"#;
+        let other = r#", "projectID": 7, "fileID": 70"#;
+        for (folder, contents) in [
+            ("Linked", instance("Createrington Rails 'n Sails", ours)),
+            ("Imported", instance("createrington-rails-n-sails", "")),
+            ("Other", instance("createrington-rails-n-sails", other)),
+        ] {
+            testing::write(&instances.join(folder).join(file), &contents);
+        }
+        let roots = Roots {
+            home: home.to_path_buf(),
+            data: home.to_path_buf(),
+        };
+        let launcher = home.join("launcher");
+        let (_, own) = testing::launcher_in(&launcher);
+        let app_pack = own.list().await.unwrap().remove(0);
+        assert_eq!(app_pack.pack_slug(), Some("createrington"));
+        let copy = r#"{"source":"curseforge","projectId":"1660984","fileId":"9000001"}"#;
+        own_instance(&launcher, "Rails (2)", "copy-on-an-older-version", copy);
+        let elsewhere = r#"{"source":"modrinth","projectId":"1660984","versionId":"v"}"#;
+        own_instance(&launcher, "Rails (3)", "same-id-on-another-site", elsewhere);
+        let unknown = r#"{"source":"curseforge"}"#;
+        own_instance(
+            &launcher,
+            "Rails (4)",
+            "a-zip-curseforge-does-not-know",
+            unknown,
+        );
+        let offers = [testing::offer_of("createrington")];
+        let of = Launcher::Curseforge;
+
+        let with = |offers| {
+            Some(Own {
+                offers,
+                instances: &own,
+            })
+        };
+
+        let scanned = scan(&roots, of, with(&offers)).await.unwrap();
+        let existing = |scanned: &Scan, folder: &str| -> Vec<String> {
+            let found = scanned.found.iter();
+            let mut found = found.filter(|found| found.folder.ends_with(folder));
+            let existing = found.next().unwrap().existing.iter();
+            existing.map(|existing| existing.folder.clone()).collect()
+        };
+
+        assert_eq!(
+            existing(&scanned, "Linked"),
+            [app_pack.folder_name(), "Rails (2)".to_owned()],
+            "the app's pack of that project and the copy, whatever its version"
+        );
+        let named = &scanned.found.iter().find(|found| found.pack.is_some());
+        let first = &named.unwrap().existing[0];
+        assert_eq!((&first.id, &first.name), (&app_pack.id, &app_pack.name));
+        assert!(existing(&scanned, "Other").is_empty());
+        assert!(existing(&scanned, "Imported").is_empty(), "no link, no ask");
+        let unoffered = scan(&roots, of, with(&[])).await.unwrap();
+        assert_eq!(
+            existing(&unoffered, "Linked"),
+            ["Rails (2)"],
+            "without the app's list its pack is not known to be this project"
+        );
+        let unasked = scan(&roots, of, None).await.unwrap();
+        assert!(
+            existing(&unasked, "Linked").is_empty(),
+            "a scan that was not given the instances names none and lists none"
+        );
     }
 
     #[test]

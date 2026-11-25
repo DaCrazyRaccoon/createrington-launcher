@@ -1,15 +1,11 @@
-use std::{
-    path::PathBuf,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{path::PathBuf, sync::Arc};
 
-use launcher_core::diagnostics;
-use launcher_game::{Game, GameFailure, LauncherValues, LogShare};
+use launcher_core::{diagnostics, time::seconds_now};
+use launcher_game::{Game, GameFailure, LauncherValues, LogShare, Mask, Settings};
 use launcher_install::{CacheUsage, InstallFailure, Installers, Instances};
 use launcher_presence::Presence;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_opener::OpenerExt;
 use tokio::sync::oneshot;
 
 use super::{
@@ -18,16 +14,13 @@ use super::{
 };
 use crate::{
     error::{ShellError, ShellFailure},
-    window,
+    open, window,
 };
 
 #[tauri::command]
 pub(crate) fn data_open(app: AppHandle) -> Result<(), ShellFailure> {
     let folder = app.path().app_local_data_dir().map_err(ShellError::from)?;
-    app.opener()
-        .open_path(folder.to_string_lossy(), None::<&str>)
-        .map_err(|error| ShellError::folder(folder.clone(), error))?;
-    Ok(())
+    Ok(open::folder(&app, folder)?)
 }
 
 #[tauri::command]
@@ -59,15 +52,13 @@ pub(crate) async fn diagnostics(
     game: State<'_, Game>,
     installers: State<'_, Installers>,
     instances: State<'_, Instances>,
-    share: State<'_, LogShare>,
+    mask: State<'_, Mask>,
 ) -> Result<String, ShellFailure> {
-    Ok(game.diagnostics(&installers, &instances, &share).await)
+    Ok(game.diagnostics(&installers, &instances, &mask).await)
 }
 
 async fn pick_report_file(app: &AppHandle) -> Option<PathBuf> {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs());
+    let now = seconds_now();
     let mut dialog = app
         .dialog()
         .file()
@@ -93,12 +84,12 @@ pub(crate) async fn diagnostics_save(
     game: State<'_, Game>,
     installers: State<'_, Installers>,
     instances: State<'_, Instances>,
-    share: State<'_, LogShare>,
+    mask: State<'_, Mask>,
 ) -> Result<Option<String>, ShellFailure> {
     let Some(path) = pick_report_file(&app).await else {
         return Ok(None);
     };
-    game.save_diagnostics(&installers, &instances, &share, &path)
+    game.save_diagnostics(&installers, &instances, &mask, &path)
         .await
         .map_err(ShellError::DiagnosticsSave)?;
     log::info!("diagnostic info saved at {}", path.display());
@@ -119,11 +110,11 @@ pub(crate) async fn launcher_log_share(
 #[tauri::command]
 pub(crate) async fn launcher_settings_reset(
     window: WebviewWindow,
-    game: State<'_, Game>,
+    settings: State<'_, Arc<Settings>>,
     presence: State<'_, Presence>,
     installers: State<'_, Installers>,
 ) -> Result<LauncherValues, GameFailure> {
-    let resetting = game.reset_launcher_settings();
+    let resetting = settings.reset_launcher_settings();
     let reset = presence.switch_after(resetting, presence_setting).await?;
     apply(&reset, Applied::ALL, &window, &installers);
     Ok(reset)

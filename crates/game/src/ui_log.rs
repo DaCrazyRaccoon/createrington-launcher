@@ -1,6 +1,6 @@
 use serde::Deserialize;
 
-use crate::share::LogShare;
+use crate::mask::Mask;
 
 const TARGET: &str = "ui";
 const MAX_MESSAGE_BYTES: usize = 8_000;
@@ -58,16 +58,16 @@ pub struct UiReport {
 
 impl UiReport {
     /// Writes the report into the launcher log under the `ui` target, masked as a shared log is.
-    pub fn write(&self, share: &LogShare) {
+    pub fn write(&self, mask: &Mask) {
         let level = match self.level {
             UiLevel::Error => log::Level::Error,
             UiLevel::Warn => log::Level::Warn,
         };
-        log::log!(target: TARGET, level, "{}", self.line(share));
+        log::log!(target: TARGET, level, "{}", self.line(mask));
     }
 
-    fn line(&self, share: &LogShare) -> String {
-        let message = share.masked(self.message.trim_end());
+    fn line(&self, mask: &Mask) -> String {
+        let message = mask.masked(self.message.trim_end());
         format!("{}: {}", self.source.name(), cut(message))
     }
 }
@@ -99,8 +99,8 @@ mod tests {
         }
     }
 
-    fn share() -> LogShare {
-        LogShare::at("http://127.0.0.1:9", vec!["matej".to_owned()]).expect("client")
+    fn mask() -> Mask {
+        Mask::of(vec!["matej".to_owned()])
     }
 
     #[test]
@@ -110,7 +110,7 @@ mod tests {
         let report: UiReport = serde_json::from_str(sent).expect("report");
         assert_eq!(report.level, UiLevel::Warn);
         assert_eq!(
-            report.line(&share()),
+            report.line(&mask()),
             "command: auth_restore failed: network"
         );
     }
@@ -121,7 +121,7 @@ mod tests {
         let report: UiReport = serde_json::from_str(sent).expect("report");
         assert_eq!(report.source, UiSource::Schematic);
         assert_eq!(
-            report.line(&share()),
+            report.line(&mask()),
             "schematic: Error: no shader\nSchematic: house"
         );
     }
@@ -131,7 +131,7 @@ mod tests {
         let message = format!(
             "TypeError: x is undefined\n    at C:\\Users\\Matej\\AppData\\x.js\nBearer {TOKEN} for matej\n"
         );
-        let line = report(UiSource::Render, &message).line(&share());
+        let line = report(UiSource::Render, &message).line(&mask());
         assert!(!line.contains(TOKEN));
         assert!(!line.to_ascii_lowercase().contains("matej"));
         assert!(line.starts_with("render: TypeError: x is undefined\n"));
@@ -141,7 +141,7 @@ mod tests {
     #[test]
     fn long_message_is_cut_short_on_a_character() {
         let message = "é".repeat(MAX_MESSAGE_BYTES);
-        let line = report(UiSource::Script, &message).line(&share());
+        let line = report(UiSource::Script, &message).line(&mask());
         assert!(line.ends_with(CUT_SHORT));
         assert!(line.len() <= "script: ".len() + MAX_MESSAGE_BYTES + CUT_SHORT.len());
     }

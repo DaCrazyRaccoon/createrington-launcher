@@ -1,14 +1,15 @@
-use std::{error::Error, io, time::Duration};
+use std::{io, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
 use launcher_api::{ApiError, ContentFile, ErrorCode, PackFolder, ProjectSource};
 use launcher_content::ContentError;
+use launcher_core::{causes::log_causes, files};
 
 use crate::{
     download::{file_names, ContentDownloadError, DownloadError},
-    history::HistoryError,
     marker::Newer,
+    sqlite::DbError,
 };
 
 /// Why an install did not finish. The text is what the player reads.
@@ -75,8 +76,9 @@ pub enum InstallError {
     /// `needed` is what the install still has to write with its margin, `free` what the drive has left, both in bytes.
     #[error("There is not enough free disk space: the install needs {} and only {} is free. Free up some space and try again.", at_least(.needed), at_most(.free))]
     DiskFull { needed: u64, free: u64 },
+    /// Work off the async runtime never answered: it panicked, or the launcher is closing.
     #[error("The install stopped unexpectedly. Try again.")]
-    Stopped,
+    Stopped(#[source] io::Error),
     #[error("Your sign-in has expired. Sign in again to play.")]
     SignedOut,
     #[error("This Minecraft account is not a Createrington member. Apply on the website to join.")]
@@ -136,6 +138,11 @@ pub enum InstallError {
     ContentMissing,
     #[error("A file with this name is already in the folder.")]
     ContentConflict,
+    /// The player has not turned content management on for the instance, so its content stays as it is.
+    #[error(
+        "Content management is off for this instance. Turn it on in the instance's options first."
+    )]
+    ContentUnmanaged,
     /// The switched on jar at `path` carries `mod_id` already.
     #[error("{} already carries this mod ({mod_id}). Switch it off first.", file_name(.path))]
     ContentDuplicateMod { mod_id: String, path: String },
@@ -160,7 +167,7 @@ pub enum InstallError {
     #[error("{} cannot be reached right now. Try again in a moment.", site_name(.0.site()))]
     ContentSite(#[source] ContentError),
     #[error("The download history is not available right now.")]
-    History(#[from] HistoryError),
+    History(#[source] DbError),
     /// The game of the launcher named, as the player calls it, has a world open that the import brings.
     #[error("The game of the {0} has a world open. Close it, then import again.")]
     WorldOpen(String),
@@ -168,6 +175,9 @@ pub enum InstallError {
     ImportSourceGone,
     #[error("An earlier import into this instance waits for its install. Install it, then import again.")]
     ImportWaiting,
+    /// An import that was to replace an instance is in, and the instance it replaces could not be removed, for the reason it holds.
+    #[error("The import is done, but the instance it replaces is still in your library: {0}")]
+    ReplacedStays(Box<InstallError>),
 }
 
 /// What an `InstallError` is to the window, which branches on it: several errors share a kind when the player acts on them alike. Travels in kebab-case, `InProgress` as `in-progress`.
@@ -218,6 +228,7 @@ pub enum InstallFailureKind {
     UpdateRequired,
     ContentMissing,
     ContentConflict,
+    ContentUnmanaged,
     ContentDuplicateMod,
     ContentInPack,
     ContentAddedFrom,
@@ -232,6 +243,7 @@ pub enum InstallFailureKind {
     WorldOpen,
     ImportSourceGone,
     ImportWaiting,
+    ReplacedStays,
 }
 
 /// A file of a pack that the player downloads by hand: its author does not let a launcher do it.
@@ -320,7 +332,7 @@ impl InstallError {
             Self::NotInstalled => Kind::NotInstalled,
             Self::Disk(_) | Self::Unlisted(_) => Kind::Disk,
             Self::DiskFull { .. } => Kind::DiskFull,
-            Self::Stopped => Kind::Stopped,
+            Self::Stopped(_) => Kind::Stopped,
             Self::SignedOut => Kind::SignedOut,
             Self::NotAMember => Kind::NotAMember,
             Self::Banned => Kind::Banned,
@@ -344,6 +356,7 @@ impl InstallError {
             Self::UpdateRequired => Kind::UpdateRequired,
             Self::ContentMissing => Kind::ContentMissing,
             Self::ContentConflict => Kind::ContentConflict,
+            Self::ContentUnmanaged => Kind::ContentUnmanaged,
             Self::ContentDuplicateMod { .. } => Kind::ContentDuplicateMod,
             Self::ContentInPack(_) => Kind::ContentInPack,
             Self::ContentAddedFrom { .. } => Kind::ContentAddedFrom,
@@ -358,6 +371,7 @@ impl InstallError {
             Self::WorldOpen(_) => Kind::WorldOpen,
             Self::ImportSourceGone => Kind::ImportSourceGone,
             Self::ImportWaiting => Kind::ImportWaiting,
+            Self::ReplacedStays(_) => Kind::ReplacedStays,
         }
     }
 }
@@ -444,7 +458,7 @@ impl From<DownloadError> for InstallError {
                 }
             }
             DownloadError::Io { source, .. } => Self::Disk(source),
-            DownloadError::Stopped(_) => Self::Stopped,
+            DownloadError::Stopped(lost) => Self::Stopped(io::Error::other(lost)),
             DownloadError::Cancelled => Self::Cancelled,
         }
     }
@@ -466,6 +480,7 @@ pub struct InstallFailure {
 
 impl From<InstallError> for InstallFailure {
     fn from(error: InstallError) -> Self {
+        log_causes(&error);
         let kind = error.kind();
         let message = error.to_string();
         let retry_after = match error {
@@ -485,15 +500,10 @@ impl From<InstallError> for InstallFailure {
     }
 }
 
-pub(crate) fn with_causes(error: &dyn Error) -> String {
-    let mut text = error.to_string();
-    let mut cause = error.source();
-    while let Some(error) = cause {
-        text.push_str(": ");
-        text.push_str(&error.to_string());
-        cause = error.source();
-    }
-    text
+pub(crate) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, InstallError> + Send + 'static,
+) -> Result<T, InstallError> {
+    files::blocking(InstallError::Stopped, work).await
 }
 
 #[cfg(test)]
@@ -718,9 +728,15 @@ mod tests {
         );
     }
 
-    #[test]
-    fn causes_are_listed_after_the_message() {
-        let error = InstallError::Disk(io::Error::other("disk full"));
-        assert!(with_causes(&error).ends_with(": disk full"));
+    #[tokio::test]
+    async fn lost_work_is_a_stopped_install_and_never_a_full_disk() {
+        let lost = blocking(|| -> Result<(), InstallError> { panic!("the work fell over") }).await;
+        let error = lost.unwrap_err();
+        assert_eq!(error.kind(), InstallFailureKind::Stopped);
+        assert_eq!(
+            error.to_string(),
+            "The install stopped unexpectedly. Try again."
+        );
+        assert!(launcher_core::causes::with_causes(&error).contains("panicked"));
     }
 }

@@ -15,7 +15,7 @@ use std::{
 use tokio::{sync::watch, time::Instant};
 
 pub use activity::{Activity, Detail, Modpack, Page};
-pub use error::PresenceError;
+use error::PresenceError;
 
 use activity::Payload;
 use ipc::Connection;
@@ -80,7 +80,7 @@ struct Pace {
 }
 
 impl Presence {
-    /// The presence, off until `switch_with` turns it on, and the task that shows it on Discord, to be spawned once. `client_id` is the launcher's application on the Discord developer portal: without one the task ends at once and nothing is ever shown.
+    /// The presence, off until `switch_after` turns it on, and the task that shows it on Discord, to be spawned once. `client_id` is the launcher's application on the Discord developer portal: without one the task ends at once and nothing is ever shown.
     pub fn new(client_id: Option<&str>) -> (Self, impl Future<Output = ()> + Send + 'static) {
         let pace = Pace {
             spacing: SPACING,
@@ -135,15 +135,15 @@ impl Presence {
         }
     }
 
-    /// Switches the presence on or off, and what it shows, as `deciding` answers, which reads or stores the player's setting. Callers take turns from before the setting is touched until the switch is thrown, so the presence never ends up the other way round than the setting. While off, Discord shows nothing and what should be shown is kept. A decision that fails changes nothing.
-    pub async fn switch_with<E>(
+    #[cfg(test)]
+    pub(crate) async fn switch_with<E>(
         &self,
         deciding: impl Future<Output = Result<Setting, E>>,
     ) -> Result<Setting, E> {
         self.switch_after(deciding, |setting| *setting).await
     }
 
-    /// Switches as `switch_with` does, for a decision that answers with more than the setting: `setting` reads it from the answer.
+    /// Switches the presence on or off, and what it shows, as `deciding` answers, which reads or stores the player's setting; `setting` reads the setting from the answer. Callers take turns from before the setting is touched until the switch is thrown, so the presence never ends up the other way round than the setting. While off, Discord shows nothing and what should be shown is kept. A decision that fails changes nothing.
     pub async fn switch_after<T, E>(
         &self,
         deciding: impl Future<Output = Result<T, E>>,

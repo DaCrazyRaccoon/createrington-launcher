@@ -1,11 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { invoke } from "./invoke";
 import {
   AIR,
+  blockKind,
   blockName,
+  countLabel,
   familyMembers,
   familyOf,
   familyWord,
   fileNameProblem,
+  keepSchematicThumbnail,
+  listNames,
   materialsOf,
   modifiedLabel,
   movingMaterialsOf,
@@ -19,6 +24,8 @@ import {
   type SchematicBlock,
   type SchematicView,
 } from "./schematics";
+
+vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 
 const CATALOG: SchematicBlock[] = [
   "chipped:boxed_spruce_planks",
@@ -394,5 +401,60 @@ describe("sizeLine", () => {
       "29 x 16 x 33 · 1 block",
     );
     expect(sizeLine({ ...SCHEMATIC, size: null, blocks: null })).toBeNull();
+  });
+});
+
+describe("blockKind", () => {
+  it("is the last word of a block's id, whatever mod it is from", () => {
+    expect(blockKind("minecraft:dark_oak_planks")).toBe("planks");
+    expect(blockKind("chipped:boxed_spruce_planks")).toBe("planks");
+    expect(blockKind("minecraft:stone")).toBe("stone");
+    expect(blockKind("oak_log")).toBe("log");
+  });
+});
+
+describe("listNames", () => {
+  it("joins names with commas and an and before the last", () => {
+    expect(listNames(["Oak", "Spruce", "Birch"])).toBe("Oak, Spruce and Birch");
+    expect(listNames(["Oak", "Spruce"])).toBe("Oak and Spruce");
+  });
+
+  it("leaves one name alone and says nothing for none", () => {
+    expect(listNames(["Oak"])).toBe("Oak");
+    expect(listNames([])).toBe("");
+  });
+});
+
+describe("countLabel", () => {
+  it("groups thousands with a comma", () => {
+    expect(countLabel(999)).toBe("999");
+    expect(countLabel(1000)).toBe("1,000");
+    expect(countLabel(1234567)).toBe("1,234,567");
+  });
+});
+
+describe("keepSchematicThumbnail", () => {
+  it("hands the picture over without its data URL prefix, with what tells the file's version", async () => {
+    vi.mocked(invoke).mockResolvedValue(undefined);
+    const row = {
+      thumbnailUrl: null,
+      file: "station.nbt",
+      name: "station",
+      bytes: 2048,
+      modifiedAt: 1_700_000_000,
+      size: null,
+      blocks: null,
+      damaged: false,
+    };
+
+    await keepSchematicThumbnail("first", row, "data:image/png;base64,AAAA");
+
+    expect(invoke).toHaveBeenCalledWith("schematic_thumbnail_keep", {
+      instance: "first",
+      file: "station.nbt",
+      bytes: 2048,
+      modifiedAt: 1_700_000_000,
+      image: "AAAA",
+    });
   });
 });

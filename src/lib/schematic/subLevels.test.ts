@@ -2,13 +2,8 @@ import { describe, expect, it } from "vitest";
 import { mat4 } from "gl-matrix";
 import type { SubLevel } from "../schematics";
 import { castRay } from "./camera";
-import {
-  cellAround,
-  cornersOf,
-  placed,
-  placementOf,
-  rayInto,
-} from "./subLevels";
+import { cellAround, cornersOf, placementOf, rayInto } from "./subLevels";
+import { transformed } from "./vectors";
 
 const TURRET: SubLevel = {
   size: [2, 1, 1],
@@ -26,15 +21,15 @@ function close(a: number[], b: number[]) {
 describe("placementOf", () => {
   it("turns the box about its low corner, then moves that corner to its place", () => {
     const placement = placementOf(TURRET);
-    close(placed([0, 0, 0], placement), [3, 2, 1]);
-    close(placed([2, 0, 0], placement), [3, 2, -1]);
-    close(placed([0, 1, 0], placement), [3, 3, 1]);
-    close(placed([0, 0, 1], placement), [4, 2, 1]);
+    close(transformed([0, 0, 0], placement), [3, 2, 1]);
+    close(transformed([2, 0, 0], placement), [3, 2, -1]);
+    close(transformed([0, 1, 0], placement), [3, 3, 1]);
+    close(transformed([0, 0, 1], placement), [4, 2, 1]);
   });
 
   it("leaves an upright box where its corner is", () => {
     const upright = placementOf({ ...TURRET, orientation: [0, 0, 0, 1] });
-    close(placed([2, 1, 1], upright), [5, 3, 2]);
+    close(transformed([2, 1, 1], upright), [5, 3, 2]);
   });
 });
 

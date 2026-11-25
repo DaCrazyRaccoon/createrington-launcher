@@ -195,14 +195,14 @@ fn found_of(instance: Instance, folder: &Path) -> Found {
         minecraft_version: instance.game_version,
         loader: loader.filter(|loader| !loader.is_empty()),
         pack,
-        createrington: None,
+        existing: Vec::new(),
+        installs: false,
         last_played: instance.last_played.as_deref().and_then(seconds_of),
         worlds: worlds_in(folder).len() as u32,
         memory_mb,
         icon_url: modpack
             .and_then(|addon| addon.thumbnail_url.clone())
             .filter(|url| !url.is_empty()),
-        manifest_name: manifest.and_then(|manifest| manifest.name.clone()),
     }
 }
 

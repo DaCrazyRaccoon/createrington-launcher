@@ -1,23 +1,21 @@
 import { Button } from "@createrington/ui";
 import { ExternalLink } from "lucide-react";
 import type { Membership } from "@/lib/auth";
+import { textMatches } from "@/lib/format";
 import { openApplyPage } from "@/lib/launcher";
-import { gameLine } from "@/lib/library";
+import { gameLine } from "@/lib/loaders";
 import type { FeaturedPack } from "@/lib/packs";
+import { showFailure } from "@/components/toasts/show";
 import { EmptyState } from "@/components/ui/empty-state";
-import {
-  InLibrary,
-  Installing,
-  LoadingRows,
-  PackRow,
-} from "@/pages/library/components/PackRow";
-import type { FeaturedEntry } from "@/pages/library/hooks/use-library";
+import { Installed, Installing } from "@/components/install-status";
+import { LoadingRows, ProjectRow } from "@/components/site-search/project-row";
 
 export interface FeaturedFailure {
   slug: string;
   message: string;
 }
 
+const LOADING_ROWS = 7;
 const UNAVAILABLE = "The Createrington modpacks cannot be loaded right now";
 const MEMBERS_ONLY = "The Createrington modpacks are for members.";
 const BANNED = "This player is banned from Createrington.";
@@ -31,7 +29,7 @@ function MembersOnly({ membership }: { membership: Membership }) {
             variant="outline"
             size="sm"
             className="mb-1"
-            onClick={() => openApplyPage().catch(() => undefined)}
+            onClick={() => openApplyPage().catch(showFailure)}
           >
             Apply to join
             <ExternalLink />
@@ -53,7 +51,7 @@ export function FeaturedRows({
   failure,
   onInstall,
 }: {
-  featured: FeaturedEntry[] | null;
+  featured: FeaturedPack[] | null;
   failed: boolean;
   membership: Membership;
   search: string;
@@ -67,33 +65,26 @@ export function FeaturedRows({
   if (failed) {
     return <EmptyState>{UNAVAILABLE}</EmptyState>;
   }
-  if (featured === null) return <LoadingRows />;
-  const wanted = search.trim().toLocaleLowerCase();
-  const shown = featured.filter(
-    (pack) => wanted === "" || pack.name.toLocaleLowerCase().includes(wanted),
-  );
+  if (featured === null) return <LoadingRows rows={LOADING_ROWS} wide />;
+  const shown = featured.filter((pack) => textMatches(search, pack.name));
   if (shown.length === 0) {
     return <EmptyState>Nothing matches.</EmptyState>;
   }
   return (
     <>
       {shown.map((pack) => (
-        <PackRow
+        <ProjectRow
           key={pack.slug}
           iconUrl={pack.iconUrl}
           name={pack.name}
           author={null}
-          summary={
-            failure?.slug === pack.slug ? (
-              <span className="text-destructive">{failure.message}</span>
-            ) : (
-              pack.summary
-            )
-          }
+          summary={pack.summary}
+          failure={failure?.slug === pack.slug ? failure.message : null}
           middle={gameLine(pack.game)}
+          wide
           action={
             pack.instance ? (
-              <InLibrary />
+              <Installed>In library</Installed>
             ) : creating === pack.slug ? (
               <Installing />
             ) : (

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   Button,
   Dialog,
@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@createrington/ui";
 import { ExternalLink, FolderOpen } from "lucide-react";
+import { useLastShown } from "@/hooks/use-last-shown";
 import {
   openContentFolder,
   replacedFileOf,
@@ -15,9 +16,9 @@ import {
   type ContentFile,
   type ContentPlan,
 } from "@/lib/contents";
-import { openPage } from "@/lib/links";
+import { openPage } from "@/components/open-page";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 import { PlannedFile, SiteNote } from "@/components/content-tiles";
 import { DialogContent } from "@/components/ui/dialog";
 
@@ -61,9 +62,7 @@ export function ManualDownloadDialog({
   onInstallElsewhere,
   onClose,
 }: ManualDownloadDialogProps) {
-  const [last, setLast] = useState(plan);
-  if (plan && plan !== last) setLast(plan);
-  const shown = plan ?? last;
+  const shown = useLastShown(plan);
   if (!shown) return null;
 
   const { file, project, folder } = shown;

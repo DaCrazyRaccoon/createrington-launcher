@@ -3,7 +3,7 @@ import { InstanceIcon } from "@/components/instance-icon";
 import type { PackItem } from "@/pages/library/components/PackTile";
 
 const ROW_HEIGHT = 48;
-const EDGE_PADDING = 24;
+const LOADING_ROWS = 6;
 
 const COLUMNS: DataTableColumn<PackItem>[] = [
   {
@@ -64,15 +64,16 @@ function rowClassOf(item: PackItem) {
   return item.onOpen ? undefined : "cursor-default";
 }
 
-export function PackTable({ items }: { items: PackItem[] }) {
+export function PackTable({ items }: { items: PackItem[] | null }) {
   return (
     <DataTable
       columns={COLUMNS}
-      rows={items}
+      rows={items ?? []}
+      loading={items === null}
+      loadingRows={LOADING_ROWS}
       rowKey={(item) => item.key}
       rowClassName={rowClassOf}
       rowHeight={ROW_HEIGHT}
-      edgePadding={EDGE_PADDING}
       onRowClick={(item) => item.onOpen?.()}
       onRowContextMenu={(item, event) => item.onMenu?.(event)}
     />

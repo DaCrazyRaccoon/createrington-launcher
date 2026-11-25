@@ -6,7 +6,7 @@ import {
   planImport,
   type ImportFile,
 } from "@/lib/contentImport";
-import { isFailure } from "@/lib/failure";
+import { failureText } from "@/lib/failure";
 
 export interface ContentImport {
   files: ImportFile[] | null;
@@ -23,16 +23,19 @@ export interface ContentImport {
 const READ_FAILURE = "The files could not be read.";
 const ADD_FAILURE = "The files could not be added.";
 
-function messageOf(error: unknown, fallback: string): string {
-  return isFailure(error) ? error.message : fallback;
+export interface ContentImportInput {
+  instance: string;
+  track: <T>(operation: Promise<T>) => Promise<T>;
+  onReload: () => void;
+  onAdded: () => void;
 }
 
-export function useContentImport(
-  instance: string,
-  track: <T>(operation: Promise<T>) => Promise<T>,
-  onReload: () => void,
-  onAdded: () => void,
-): ContentImport {
+export function useContentImport({
+  instance,
+  track,
+  onReload,
+  onAdded,
+}: ContentImportInput): ContentImport {
   const [paths, setPaths] = useState<string[]>([]);
   const [files, setFiles] = useState<ImportFile[] | null>(null);
   const [reading, setReading] = useState(false);
@@ -59,7 +62,7 @@ export function useContentImport(
         })
         .catch((error: unknown) => {
           if (plans.current === turn) {
-            setFailure(messageOf(error, READ_FAILURE));
+            setFailure(failureText(error, READ_FAILURE));
           }
         })
         .finally(() => {
@@ -97,7 +100,7 @@ export function useContentImport(
       .catch((error: unknown) => {
         onReload();
         if (!mounted.current) return;
-        setFailure(messageOf(error, ADD_FAILURE));
+        setFailure(failureText(error, ADD_FAILURE));
         plan(paths);
       })
       .finally(() => {

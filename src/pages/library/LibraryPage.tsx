@@ -10,18 +10,13 @@ import { openInstanceFolder, type Instance } from "@/lib/instances";
 import { openApplyPage } from "@/lib/launcher";
 import type { FeaturedPack } from "@/lib/packs";
 import { createShortcut } from "@/lib/shortcuts";
-import { showFailure, showShortcutMade } from "@/lib/toasts";
-import {
-  byRecentPlay,
-  nameMatches,
-  sorted,
-  type LibrarySort,
-} from "@/lib/library";
+import { showFailure, showShortcutMade } from "@/components/toasts/show";
+import { byRecentPlay, sorted, type LibrarySort } from "@/lib/library";
 import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
-import { whenLabel } from "@/lib/when";
+import { textMatches, whenLabel } from "@/lib/format";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { DataTableScroller } from "@/components/ui/data-table";
-import { EmptyState } from "@/components/ui/empty-state";
+import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
 import { TitledPage } from "@/components/page-frame";
 import { SearchField } from "@/components/ui/search-field";
@@ -65,6 +60,7 @@ const EMPTY: Record<LibraryFilter, string> = {
 };
 
 const NO_MATCH = "Nothing in the library matches the search";
+const UNREAD = "The library could not be read.";
 const NOT_PLAYED = "Not played yet";
 const MS_PER_SECOND = 1000;
 
@@ -107,7 +103,7 @@ export function LibraryPage({
   }
 
   function run(entry: LibraryEntry) {
-    if (entry.refusal === "apply") openApplyPage().catch(() => undefined);
+    if (entry.refusal === "apply") openApplyPage().catch(showFailure);
     else onRun(entry.id);
   }
 
@@ -136,8 +132,10 @@ export function LibraryPage({
         />
       ),
       onOpen: () => onOpen(entry.id),
-      onMenu: (event) =>
-        setMenu({ id: entry.id, at: menuPointOf(event), open: true }),
+      onMenu: (event) => {
+        event.preventDefault();
+        setMenu({ id: entry.id, at: menuPointOf(event), open: true });
+      },
     };
   }
 
@@ -146,7 +144,7 @@ export function LibraryPage({
     : undefined;
 
   function matching<T extends { name: string }>(items: T[]): T[] {
-    return items.filter((item) => nameMatches(item.name, search));
+    return items.filter((item) => textMatches(search, item.name));
   }
 
   const items: Record<ShelfId, PackItem[]> = {
@@ -217,17 +215,30 @@ export function LibraryPage({
             onSort={setSort}
             onView={setView}
           />
-          {shelves.map((id) => (
-            <Shelf
-              key={id}
-              title={SHELF_TITLES[id]}
-              items={items[id]}
-              view={view}
-              failure={null}
-            />
-          ))}
-          {loaded && shelves.length === 0 && (
+          {library.failed ? (
+            <ErrorState error={library.error} onRetry={library.retry}>
+              {UNREAD}
+            </ErrorState>
+          ) : !loaded ? (
+            SHELVES[filter].map((id) => (
+              <Shelf
+                key={id}
+                title={SHELF_TITLES[id]}
+                items={null}
+                view={view}
+              />
+            ))
+          ) : shelves.length === 0 ? (
             <EmptyState>{searching ? NO_MATCH : EMPTY[filter]}</EmptyState>
+          ) : (
+            shelves.map((id) => (
+              <Shelf
+                key={id}
+                title={SHELF_TITLES[id]}
+                items={items[id]}
+                view={view}
+              />
+            ))
           )}
         </DataTableScroller>
       </PagePanel>

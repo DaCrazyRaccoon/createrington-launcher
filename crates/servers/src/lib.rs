@@ -14,26 +14,25 @@ use std::{
     time::Duration,
 };
 
+use launcher_core::time::seconds_now;
 use launcher_install::{Instance, InstanceId, Layout};
 use serde::Serialize;
 
 use crate::{
     cache::{CachedStatus, Kept},
+    ping::SampledPlayer,
     resolve::Resolver,
     store::Store,
 };
 
-pub use address::{InvalidAddress, ServerAddress, DEFAULT_PORT};
+pub use address::{InvalidAddress, ServerAddress};
 pub use error::{ServersError, ServersFailure, ServersFailureKind};
-pub use list::{read_server_list, ListedServer, SERVERS_FILE};
 pub use motd::StyledText;
-pub use ping::{PingError, SampledPlayer, Status};
 
 const STORE_FILE: &str = "servers.sqlite";
 const CACHE_FILE: &str = "servers.sqlite";
 const PING_TIMEOUT: Duration = Duration::from_secs(5);
 const SKIN_TIMEOUT: Duration = Duration::from_secs(5);
-const USER_AGENT: &str = concat!("createrington-launcher/", env!("CARGO_PKG_VERSION"));
 const PNG_DATA_URL: &str = "data:image/png;base64,";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -114,8 +113,7 @@ pub struct Servers {
 
 impl Servers {
     pub fn new(layout: &Layout) -> Result<Self, ServersError> {
-        let client = reqwest::Client::builder()
-            .user_agent(USER_AGENT)
+        let client = launcher_core::http::client_builder()
             .timeout(SKIN_TIMEOUT)
             .build()
             .map_err(ServersError::Client)?;
@@ -173,7 +171,7 @@ impl Servers {
         let address = ServerAddress::parse(key)?;
         let key = address.key();
         let (host, port) = self.resolver.target(&address).await;
-        let checked_at = store::now().try_into().unwrap_or_default();
+        let checked_at = seconds_now();
         let answer = ping::ping(
             (&address.host, address.port_or_default()),
             (&host, port),
@@ -317,7 +315,7 @@ mod tests {
     use launcher_testing::Scratch;
 
     use super::*;
-    use crate::list::tests::file;
+    use crate::list::{tests::file, SERVERS_FILE};
 
     fn servers_in(dir: &Path) -> Servers {
         Servers::new(&Layout::new(dir)).unwrap()

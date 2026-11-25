@@ -1,5 +1,77 @@
 [
   {
+    "version": "0.5.5",
+    "date": "2026-11-25",
+    "summary": "Imports can now replace an instance you already have, with clearer messages when something could not be read and a round of fixes.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "New copy or replace on import",
+        "description": "When you import an instance of a modpack the launcher already has, it asks whether to make a new copy or replace the one you have. The old instance is only removed once the import has finished."
+      },
+      {
+        "type": "added",
+        "title": "Confirm before deleting a screenshot",
+        "description": "Deleting a screenshot from the viewer now asks first."
+      },
+      {
+        "type": "fixed",
+        "title": "Imports never overwrite your instance",
+        "description": "Importing the Createrington pack from another launcher now makes a new instance instead of writing its settings, configs and server list over the one you already have."
+      },
+      {
+        "type": "fixed",
+        "title": "No duplicate mods after an import",
+        "description": "Mods whose file names contain a colon are now recognised on import, so the instance no longer ends up with two copies of the same mod."
+      },
+      {
+        "type": "fixed",
+        "title": "Updates follow your release setting",
+        "description": "A mod whose installed version is no longer among the newest is no longer offered a beta or alpha update when you only want full releases."
+      },
+      {
+        "type": "improved",
+        "title": "Clear messages when something cannot be read",
+        "description": "Settings, Options, the Library and the Contents, Saves, Schematics, Screenshots, Servers and Versions pages now say when they could not be read or checked, instead of looking empty."
+      },
+      {
+        "type": "improved",
+        "title": "Failed actions are reported",
+        "description": "You are now told when Stop, Cancel, the application page or a link could not be opened."
+      },
+      {
+        "type": "improved",
+        "title": "Clearer error messages",
+        "description": "An interrupted task no longer claims your disk is full, a broken download hash gives the same advice for every mod loader, and the launcher log now holds the full reason a task failed."
+      },
+      {
+        "type": "improved",
+        "title": "Shorter waits after a rate limit",
+        "description": "When Modrinth asks the launcher to slow down, it now waits at most five minutes before searching again instead of up to an hour."
+      },
+      {
+        "type": "fixed",
+        "title": "Server names with emoji",
+        "description": "Server names that contain an emoji now show as you typed them instead of as broken characters."
+      },
+      {
+        "type": "fixed",
+        "title": "Shortcuts on Windows",
+        "description": "An instance named like a reserved Windows name, such as CON or NUL, now gets a shortcut name that can actually be saved."
+      },
+      {
+        "type": "fixed",
+        "title": "Dialogs and buttons",
+        "description": "Removing unused game files and clearing the cache now confirm with a red button, the schematic save dialog keeps its text while closing, and the world rename dialog no longer brings back a name you cancelled."
+      },
+      {
+        "type": "fixed",
+        "title": "Steadier screens",
+        "description": "The Library keeps its place while it loads, a long notice above the contents is cut off with the full text in a tooltip, and a server join requested while another request was finishing is no longer lost."
+      }
+    ]
+  },
+  {
     "version": "0.5.4",
     "date": "2026-11-18",
     "summary": "Behind-the-scenes improvements to keep the launcher secure and reliable.",

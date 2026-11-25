@@ -1,16 +1,14 @@
-use std::{
-    collections::HashMap,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{collections::HashMap, time::SystemTime};
 
 use launcher_api::{
-    ContentAge, ContentEnvironment, ContentKind, ContentQuery, ContentSearch, Project, ProjectHit,
-    CONTENT_CATEGORIES_MAX,
+    ContentAge, ContentEnvironment, ContentQuery, ContentSearch, Project, ProjectHit,
+    ProjectSource, CONTENT_CATEGORIES_MAX,
 };
+use launcher_core::time::seconds_at;
 use serde::Deserialize;
 
-use super::{json_list, pagination, project_of, Modrinth};
-use crate::error::ContentError;
+use super::{json_list, project_of, Modrinth, ProjectParts};
+use crate::{error::ContentError, offered::FiltersOffered, shared::pagination};
 
 #[derive(Deserialize)]
 struct SearchAnswer {
@@ -32,15 +30,15 @@ struct Hit {
 }
 
 fn hit_project(hit: Hit) -> Option<ProjectHit> {
-    let project = project_of(
-        &hit.project_type,
-        hit.project_id,
-        hit.slug,
-        hit.title,
-        hit.description,
-        hit.author,
-        hit.icon_url,
-    )?;
+    let project = project_of(ProjectParts {
+        project_type: hit.project_type,
+        id: hit.project_id,
+        slug: hit.slug,
+        title: hit.title,
+        description: hit.description,
+        author: hit.author,
+        icon_url: hit.icon_url,
+    })?;
     Some(ProjectHit {
         project,
         downloads: hit.downloads,
@@ -59,10 +57,7 @@ fn environment_facets(environment: ContentEnvironment) -> [Vec<String>; 2] {
 }
 
 pub(super) fn updated_facet(age: ContentAge, now: SystemTime) -> String {
-    let now = now
-        .duration_since(UNIX_EPOCH)
-        .map(|since| since.as_secs())
-        .unwrap_or_default();
+    let now = seconds_at(now);
     format!("modified_timestamp>={}", now.saturating_sub(age.seconds()))
 }
 
@@ -79,7 +74,7 @@ impl Modrinth {
         for category in query.filters.categories.iter().take(CONTENT_CATEGORIES_MAX) {
             facets.push(vec![format!("categories:{category}")]);
         }
-        if query.kind == ContentKind::Mod {
+        if FiltersOffered::of(&ProjectSource::Modrinth, &query.kind).environment {
             if let Some(environment) = query.filters.environment {
                 facets.extend(environment_facets(environment));
             }
@@ -93,11 +88,7 @@ impl Modrinth {
         if let Some(age) = query.filters.updated_within {
             facets.push(vec![updated_facet(age, SystemTime::now())]);
         }
-        let index = match query.filters.sort {
-            Some(sort) => sort.name(),
-            None if query.text.trim().is_empty() => "downloads",
-            None => "relevance",
-        };
+        let index = query.sort_on(&ProjectSource::Modrinth).name();
         let parameters = [
             ("query", query.text.clone()),
             ("facets", serde_json::to_string(&facets).unwrap_or_default()),
@@ -105,7 +96,7 @@ impl Modrinth {
             ("offset", page.offset().to_string()),
             ("limit", page.limit.to_string()),
         ];
-        let answer: SearchAnswer = self.get("/search", &parameters).await?;
+        let answer: SearchAnswer = self.requests.get("/search", &parameters).await?;
         Ok(ContentSearch {
             projects: answer
                 .hits
@@ -127,7 +118,7 @@ impl Modrinth {
             ("facets", format!("[{}]", json_list(&facet))),
             ("limit", ids.len().to_string()),
         ];
-        let answer: SearchAnswer = self.get("/search", &query).await?;
+        let answer: SearchAnswer = self.requests.get("/search", &query).await?;
         Ok(answer
             .hits
             .into_iter()

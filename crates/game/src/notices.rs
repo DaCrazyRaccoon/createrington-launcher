@@ -10,12 +10,6 @@ pub enum LauncherUpdates {
     Automatic,
 }
 
-impl LauncherUpdates {
-    pub(crate) fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
 /// Something the launcher tells the player about, in a toast inside the window or in a desktop notification outside it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -43,7 +37,7 @@ pub struct Notifications {
 
 impl Notifications {
     /// Whether `notice` is wanted at all.
-    pub fn wants(&self, notice: Notice) -> bool {
+    pub(crate) fn wants(&self, notice: Notice) -> bool {
         match notice {
             Notice::Finished => self.finished,
             Notice::Update => self.updates,

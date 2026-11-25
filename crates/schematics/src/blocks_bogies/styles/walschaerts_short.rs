@@ -1,8 +1,8 @@
 use super::{
-    EXTRA_LARGE_10S, EXTRA_LARGE_4S, EXTRA_LARGE_6S, EXTRA_LARGE_8S, LARGE_10S, LARGE_12S,
+    shafts, EXTRA_LARGE_10S, EXTRA_LARGE_4S, EXTRA_LARGE_6S, EXTRA_LARGE_8S, LARGE_10S, LARGE_12S,
     LARGE_4S, LARGE_6S, LARGE_8S,
 };
-use crate::blocks_bogies::{piece, shaft_x, shaft_z, Gear, Renderer, Rod, Size};
+use crate::blocks_bogies::{piece, Gear, Renderer, Size};
 
 pub(super) const RENDERERS: &[Renderer] = &[
     Renderer {
@@ -21,23 +21,15 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("extra_large/shared/wheels"), 0, 20, 18)
                 .turns()
                 .mirrored(),
-            shaft_z(0, 12, 9).mirrored(),
-            shaft_z(0, 12, 28).mirrored(),
-            shaft_x(0, 12, 34).mirrored(),
         ],
+        shafts: shafts::DOUBLE_AXLE_LARGE,
         gear: Some(Gear {
             params: EXTRA_LARGE_4S,
-            rods: &[
-                rod!(Connecting, "extra_large/xl4sw", "c_rod"),
-                rod!(Main, "extra_large/xl4sw", "m_rod"),
-                rod!(Piston, "extra_large/shared", "p_rod_w"),
-                rod!(Radius, "extra_large/xl4sw", "r_rod"),
-                rod!(ExpansionLink, "extra_large/shared", "e_link"),
-                rod!(Eccentric, "extra_large/xl4sw", "e_rod"),
-                rod!(CombinationLever, "extra_large/shared", "c_lever"),
-                rod!(UnionLink, "extra_large/shared", "u_link"),
-                rod!(ValveStem, "extra_large/shared", "v_stem"),
-            ],
+            rods: walschaerts_rods!(
+                "extra_large/xl4sw",
+                "extra_large/xl4sw",
+                "extra_large/shared"
+            ),
         }),
     },
     Renderer {
@@ -52,22 +44,11 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("large/shared/wheels"), 0, 16, 14)
                 .turns()
                 .mirrored(),
-            shaft_z(0, 12, 24).mirrored(),
-            shaft_x(0, 12, 30).mirrored(),
         ],
+        shafts: shafts::DOUBLE_AXLE_SMALL,
         gear: Some(Gear {
             params: LARGE_4S,
-            rods: &[
-                rod!(Connecting, "large/l4sw", "c_rod"),
-                rod!(Main, "large/l4sw", "m_rod"),
-                rod!(Piston, "large/shared", "p_rod_w"),
-                rod!(Radius, "large/l4sw", "r_rod"),
-                rod!(ExpansionLink, "large/shared", "e_link"),
-                rod!(Eccentric, "large/l4sw", "e_rod"),
-                rod!(CombinationLever, "large/shared", "c_lever"),
-                rod!(UnionLink, "large/shared", "u_link"),
-                rod!(ValveStem, "large/shared", "v_stem"),
-            ],
+            rods: walschaerts_rods!("large/l4sw", "large/l4sw", "large/shared"),
         }),
     },
     Renderer {
@@ -85,29 +66,18 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("extra_large/shared/wheels"), 0, 20, 55)
                 .turns()
                 .back(0, 20, 36),
-            shaft_x(0, 12, 71).back(0, 12, 52),
             piece(bb!("extra_large/shared/wheels"), 0, 20, -36)
                 .turns()
                 .back(0, 20, -55),
-            shaft_x(0, 12, -52).back(0, 12, -71),
-            shaft_z(0, 12, -45).mirrored(),
-            shaft_z(0, 12, -27).mirrored(),
-            shaft_z(0, 12, -9).mirrored(),
-            shaft_z(0, 12, 65).back(0, 12, -65),
         ],
+        shafts: shafts::TRIPLE_AXLE_EXTENDED_LARGE,
         gear: Some(Gear {
             params: EXTRA_LARGE_6S,
-            rods: &[
-                rod!(Connecting, "extra_large/xl6sew", "c_rod"),
-                rod!(Main, "extra_large/xl6sw", "m_rod"),
-                rod!(Piston, "extra_large/shared", "p_rod_w"),
-                rod!(Radius, "extra_large/xl6sw", "r_rod"),
-                rod!(ExpansionLink, "extra_large/shared", "e_link"),
-                rod!(Eccentric, "extra_large/xl6sw", "e_rod"),
-                rod!(CombinationLever, "extra_large/shared", "c_lever"),
-                rod!(UnionLink, "extra_large/shared", "u_link"),
-                rod!(ValveStem, "extra_large/shared", "v_stem"),
-            ],
+            rods: walschaerts_rods!(
+                "extra_large/xl6sew",
+                "extra_large/xl6sw",
+                "extra_large/shared"
+            ),
         }),
     },
     Renderer {
@@ -121,29 +91,14 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("large/shared/wheels"), 0, 16, 38)
                 .turns()
                 .back(0, 16, 27),
-            shaft_z(0, 12, 48).back(0, 12, 37),
-            shaft_z(0, 12, 14).mirrored(),
-            shaft_x(0, 12, 54).back(0, 12, 43),
             piece(bb!("large/shared/wheels"), 0, 16, -27)
                 .turns()
                 .back(0, 16, -38),
-            shaft_z(0, 12, -37).back(0, 12, -48),
-            shaft_x(0, 12, -43).back(0, 12, -54),
-            shaft_z(0, 12, 28).back(0, 12, -28),
         ],
+        shafts: shafts::TRIPLE_AXLE_EXTENDED_SMALL,
         gear: Some(Gear {
             params: LARGE_6S,
-            rods: &[
-                rod!(Connecting, "large/l6sew", "c_rod"),
-                rod!(Main, "large/l6sw", "m_rod"),
-                rod!(Piston, "large/shared", "p_rod_w"),
-                rod!(Radius, "large/l6sw", "r_rod"),
-                rod!(ExpansionLink, "large/shared", "e_link"),
-                rod!(Eccentric, "large/l6sw", "e_rod"),
-                rod!(CombinationLever, "large/shared", "c_lever"),
-                rod!(UnionLink, "large/shared", "u_link"),
-                rod!(ValveStem, "large/shared", "v_stem"),
-            ],
+            rods: walschaerts_rods!("large/l6sew", "large/l6sw", "large/shared"),
         }),
     },
     Renderer {
@@ -161,24 +116,15 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("extra_large/shared/wheels"), 0, 20, 36)
                 .turns()
                 .mirrored(),
-            shaft_x(0, 12, 52).mirrored(),
-            shaft_z(0, 12, -45).mirrored(),
-            shaft_z(0, 12, -27).mirrored(),
-            shaft_z(0, 12, -9).mirrored(),
         ],
+        shafts: shafts::TRIPLE_AXLE_LARGE,
         gear: Some(Gear {
             params: EXTRA_LARGE_6S,
-            rods: &[
-                rod!(Connecting, "extra_large/xl6sw", "c_rod"),
-                rod!(Main, "extra_large/xl6sw", "m_rod"),
-                rod!(Piston, "extra_large/shared", "p_rod_w"),
-                rod!(Radius, "extra_large/xl6sw", "r_rod"),
-                rod!(ExpansionLink, "extra_large/shared", "e_link"),
-                rod!(Eccentric, "extra_large/xl6sw", "e_rod"),
-                rod!(CombinationLever, "extra_large/shared", "c_lever"),
-                rod!(UnionLink, "extra_large/shared", "u_link"),
-                rod!(ValveStem, "extra_large/shared", "v_stem"),
-            ],
+            rods: walschaerts_rods!(
+                "extra_large/xl6sw",
+                "extra_large/xl6sw",
+                "extra_large/shared"
+            ),
         }),
     },
     Renderer {
@@ -192,23 +138,11 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("large/shared/wheels"), 0, 16, 27)
                 .turns()
                 .mirrored(),
-            shaft_z(0, 12, 37).mirrored(),
-            shaft_z(0, 12, 14).mirrored(),
-            shaft_x(0, 12, 43).mirrored(),
         ],
+        shafts: shafts::TRIPLE_AXLE_SMALL,
         gear: Some(Gear {
             params: LARGE_6S,
-            rods: &[
-                rod!(Connecting, "large/l6sw", "c_rod"),
-                rod!(Main, "large/l6sw", "m_rod"),
-                rod!(Piston, "large/shared", "p_rod_w"),
-                rod!(Radius, "large/l6sw", "r_rod"),
-                rod!(ExpansionLink, "large/shared", "e_link"),
-                rod!(Eccentric, "large/l6sw", "e_rod"),
-                rod!(CombinationLever, "large/shared", "c_lever"),
-                rod!(UnionLink, "large/shared", "u_link"),
-                rod!(ValveStem, "large/shared", "v_stem"),
-            ],
+            rods: walschaerts_rods!("large/l6sw", "large/l6sw", "large/shared"),
         }),
     },
     Renderer {
@@ -230,25 +164,15 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("extra_large/shared/wheels_s_b"), 0, 20, 18)
                 .turns()
                 .mirrored(),
-            shaft_x(0, 12, 70).mirrored(),
-            shaft_z(0, 12, -63).mirrored(),
-            shaft_z(0, 12, -45).mirrored(),
-            shaft_z(0, 12, -27).mirrored(),
-            shaft_z(0, 12, -9).mirrored(),
         ],
+        shafts: shafts::QUADRUPLE_AXLE_LARGE,
         gear: Some(Gear {
             params: EXTRA_LARGE_8S,
-            rods: &[
-                rod!(Connecting, "extra_large/xl8sw", "c_rod"),
-                rod!(Main, "extra_large/xl8sw", "m_rod"),
-                rod!(Piston, "extra_large/shared", "p_rod_w"),
-                rod!(Radius, "extra_large/xl8sw", "r_rod"),
-                rod!(ExpansionLink, "extra_large/shared", "e_link"),
-                rod!(Eccentric, "extra_large/xl8sw", "e_rod"),
-                rod!(CombinationLever, "extra_large/shared", "c_lever"),
-                rod!(UnionLink, "extra_large/shared", "u_link"),
-                rod!(ValveStem, "extra_large/shared", "v_stem"),
-            ],
+            rods: walschaerts_rods!(
+                "extra_large/xl8sw",
+                "extra_large/xl8sw",
+                "extra_large/shared"
+            ),
         }),
     },
     Renderer {
@@ -266,23 +190,11 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("large/shared/wheels_s_b"), 0, 16, 14)
                 .turns()
                 .mirrored(),
-            shaft_z(0, 12, 28).mirrored(),
-            shaft_z(0, 12, 52).mirrored(),
-            shaft_x(0, 12, 58).mirrored(),
         ],
+        shafts: shafts::QUADRUPLE_AXLE_SMALL,
         gear: Some(Gear {
             params: LARGE_8S,
-            rods: &[
-                rod!(Connecting, "large/l8sw", "c_rod"),
-                rod!(Main, "large/l8sw", "m_rod"),
-                rod!(Piston, "large/shared", "p_rod_w"),
-                rod!(Radius, "large/l8sw", "r_rod"),
-                rod!(ExpansionLink, "large/shared", "e_link"),
-                rod!(Eccentric, "large/l8sw", "e_rod"),
-                rod!(CombinationLever, "large/shared", "c_lever"),
-                rod!(UnionLink, "large/shared", "u_link"),
-                rod!(ValveStem, "large/shared", "v_stem"),
-            ],
+            rods: walschaerts_rods!("large/l8sw", "large/l8sw", "large/shared"),
         }),
     },
     Renderer {
@@ -303,26 +215,15 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("extra_large/shared/wheels_s_b"), 0, 20, 36)
                 .turns()
                 .mirrored(),
-            shaft_x(0, 12, 88).mirrored(),
-            shaft_z(0, 12, -81).mirrored(),
-            shaft_z(0, 12, -63).mirrored(),
-            shaft_z(0, 12, -45).mirrored(),
-            shaft_z(0, 12, -27).mirrored(),
-            shaft_z(0, 12, -9).mirrored(),
         ],
+        shafts: shafts::QUINTUPLE_AXLE_LARGE,
         gear: Some(Gear {
             params: EXTRA_LARGE_10S,
-            rods: &[
-                rod!(Connecting, "extra_large/xl10sw", "c_rod"),
-                rod!(Main, "extra_large/xl10sw", "m_rod"),
-                rod!(Piston, "extra_large/shared", "p_rod_w"),
-                rod!(Radius, "extra_large/xl10sw", "r_rod"),
-                rod!(ExpansionLink, "extra_large/shared", "e_link"),
-                rod!(Eccentric, "extra_large/xl10sw", "e_rod"),
-                rod!(CombinationLever, "extra_large/shared", "c_lever"),
-                rod!(UnionLink, "extra_large/shared", "u_link"),
-                rod!(ValveStem, "extra_large/shared", "v_stem"),
-            ],
+            rods: walschaerts_rods!(
+                "extra_large/xl10sw",
+                "extra_large/xl10sw",
+                "extra_large/shared"
+            ),
         }),
     },
     Renderer {
@@ -339,26 +240,11 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("large/shared/wheels_s_b"), 0, 16, 27)
                 .turns()
                 .mirrored(),
-            shaft_z(0, 12, 64).mirrored(),
-            shaft_x(0, 12, 70).mirrored(),
-            shaft_z(0, 12, -41),
-            shaft_z(0, 12, -14),
-            shaft_z(0, 12, 13),
-            shaft_z(0, 12, 40),
         ],
+        shafts: shafts::QUINTUPLE_AXLE_SMALL,
         gear: Some(Gear {
             params: LARGE_10S,
-            rods: &[
-                rod!(Connecting, "large/l10sw", "c_rod"),
-                rod!(Main, "large/l10sw", "m_rod"),
-                rod!(Piston, "large/shared", "p_rod_w"),
-                rod!(Radius, "large/l10sw", "r_rod"),
-                rod!(ExpansionLink, "large/shared", "e_link"),
-                rod!(Eccentric, "large/l10sw", "e_rod"),
-                rod!(CombinationLever, "large/shared", "c_lever"),
-                rod!(UnionLink, "large/shared", "u_link"),
-                rod!(ValveStem, "large/shared", "v_stem"),
-            ],
+            rods: walschaerts_rods!("large/l10sw", "large/l10sw", "large/shared"),
         }),
     },
     Renderer {
@@ -379,24 +265,11 @@ pub(super) const RENDERERS: &[Renderer] = &[
             piece(bb!("large/shared/wheels_b"), 0, 16, 14)
                 .turns()
                 .mirrored(),
-            shaft_z(0, 12, 80).mirrored(),
-            shaft_x(0, 12, 86).mirrored(),
-            shaft_z(0, 12, 56).mirrored(),
-            shaft_z(0, 12, 28).mirrored(),
         ],
+        shafts: shafts::SEXTUPLE_AXLE_SMALL,
         gear: Some(Gear {
             params: LARGE_12S,
-            rods: &[
-                rod!(Connecting, "large/l12sw", "c_rod"),
-                rod!(Main, "large/l12sw", "m_rod"),
-                rod!(Piston, "large/shared", "p_rod_w"),
-                rod!(Radius, "large/l12sw", "r_rod"),
-                rod!(ExpansionLink, "large/shared", "e_link"),
-                rod!(Eccentric, "large/l12sw", "e_rod"),
-                rod!(CombinationLever, "large/shared", "c_lever"),
-                rod!(UnionLink, "large/shared", "u_link"),
-                rod!(ValveStem, "large/shared", "v_stem"),
-            ],
+            rods: walschaerts_rods!("large/l12sw", "large/l12sw", "large/shared"),
         }),
     },
 ];

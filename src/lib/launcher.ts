@@ -24,7 +24,7 @@ export function takeLastCrash(): Promise<LastCrash | null> {
   return invoke<LastCrash | null>("crash_last_take");
 }
 
-export function crashText(count: number): string {
+export function launcherCrashText(count: number): string {
   return count > 1
     ? `The launcher closed unexpectedly ${count} times.`
     : "The launcher closed unexpectedly last time.";

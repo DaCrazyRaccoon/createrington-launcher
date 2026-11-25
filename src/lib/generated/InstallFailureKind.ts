@@ -47,6 +47,7 @@ export type InstallFailureKind =
   | "update-required"
   | "content-missing"
   | "content-conflict"
+  | "content-unmanaged"
   | "content-duplicate-mod"
   | "content-in-pack"
   | "content-added-from"
@@ -60,4 +61,5 @@ export type InstallFailureKind =
   | "history"
   | "world-open"
   | "import-source-gone"
-  | "import-waiting";
+  | "import-waiting"
+  | "replaced-stays";

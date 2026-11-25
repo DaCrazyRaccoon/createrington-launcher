@@ -1,14 +1,13 @@
-use std::{collections::HashMap, io, path::Path};
+use std::{collections::HashMap, path::Path};
 
 use launcher_api::{ContentFile, PackFile, PackFileSource, PackFiles, Project};
 use launcher_content::{ContentSource, HashedFile, Modrinth};
-use tokio::fs;
+use launcher_core::causes::with_causes;
 
 use crate::{
-    archive,
-    error::{with_causes, InstallError},
+    error::InstallError,
     loader::GameVersion,
-    pack::{Manifest, MANIFEST_ENTRY, ZIP_FILE},
+    pack::{open_pack, Manifest, MANIFEST_ENTRY, ZIP_FILE},
 };
 
 /// The pack zip an instance of a CurseForge modpack keeps, as it was given to the launcher: the same name the zip of a release the app announces has, which such an instance never downloads.
@@ -23,6 +22,20 @@ pub(crate) struct PackManifest {
 }
 
 impl PackManifest {
+    /// The manifest a pack zip ships as `shipped`, checked as `read_manifest` checks it.
+    pub(crate) fn parse(shipped: Vec<u8>) -> Result<Self, InstallError> {
+        let manifest: Manifest = serde_json::from_slice(&shipped).map_err(|error| {
+            log::error!("the manifest of the pack zip cannot be read: {error}");
+            InstallError::Pack
+        })?;
+        let game = GameVersion::parse(&manifest.minecraft.version, manifest.loader())?;
+        Ok(Self {
+            shipped,
+            manifest,
+            game,
+        })
+    }
+
     pub(crate) fn name(&self) -> &str {
         self.manifest.name.trim()
     }
@@ -39,46 +52,8 @@ impl PackManifest {
 
 /// Reads the manifest of the pack zip at `path`. A file that is not a zip, or a zip without a manifest, is `NotAPack`, a manifest in a form this launcher does not read is `Pack`, and a pack with a loader this launcher does not install is refused by the loader's name. A file that cannot be read is `Disk`.
 pub(crate) async fn read_manifest(path: &Path) -> Result<PackManifest, InstallError> {
-    match fs::metadata(path).await {
-        Ok(found) if found.is_file() => {}
-        Ok(_) => return Err(InstallError::NotAPack),
-        Err(error) => return Err(InstallError::Disk(error)),
-    }
-    let entries = match archive::entries(path).await {
-        Ok(entries) => entries,
-        Err(InstallError::Archive(error)) => {
-            log::warn!("{} is not a zip file: {error}", path.display());
-            return Err(InstallError::NotAPack);
-        }
-        Err(error) => return Err(error),
-    };
-    if !entries.iter().any(|entry| entry == MANIFEST_ENTRY) {
-        log::warn!("{} has no {MANIFEST_ENTRY}", path.display());
-        return Err(InstallError::NotAPack);
-    }
-    let (shipped, manifest) = Manifest::read(path).await.map_err(|error| match error {
-        InstallError::Response(error) => {
-            log::error!("the manifest of the pack zip cannot be read: {error}");
-            InstallError::Pack
-        }
-        other => other,
-    })?;
-    let game = GameVersion::parse(&manifest.minecraft.version, manifest.loader())?;
-    Ok(PackManifest {
-        shipped,
-        manifest,
-        game,
-    })
-}
-
-/// Reads the manifest of the pack zip an instance keeps. `PackFileGone` when the instance no longer has it.
-pub(crate) async fn read_kept_manifest(instance: &Path) -> Result<PackManifest, InstallError> {
-    match read_manifest(&instance.join(PACK_ZIP)).await {
-        Err(InstallError::Disk(error)) if error.kind() == io::ErrorKind::NotFound => {
-            Err(InstallError::PackFileGone)
-        }
-        read => read,
-    }
+    let (_, shipped) = open_pack(path, &[MANIFEST_ENTRY]).await?;
+    PackManifest::parse(shipped)
 }
 
 /// What the Downloads page calls the pack zip of a release.
@@ -256,10 +231,6 @@ mod tests {
             matches!(read_manifest(&folder).await, Err(InstallError::NotAPack)),
             "a folder is no pack"
         );
-        assert!(matches!(
-            read_kept_manifest(&folder.join("nowhere")).await,
-            Err(InstallError::PackFileGone)
-        ));
     }
 
     #[tokio::test]

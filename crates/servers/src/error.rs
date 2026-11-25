@@ -1,4 +1,5 @@
-use launcher_install::{InstallError, InstallFailureKind};
+use launcher_core::causes::log_causes;
+use launcher_install::{sqlite::DbError, InstallError, InstallFailureKind};
 use serde::Serialize;
 
 use crate::{address::InvalidAddress, list::ListError};
@@ -7,7 +8,7 @@ use crate::{address::InvalidAddress, list::ListError};
 #[derive(Debug, thiserror::Error)]
 pub enum ServersError {
     #[error("The launcher could not read what it keeps about servers.")]
-    Store(#[from] rusqlite::Error),
+    Store(#[from] DbError),
     #[error("The launcher could not prepare to ask about players.")]
     Client(#[source] reqwest::Error),
     #[error("The server list of the instance could not be read.")]
@@ -20,7 +21,6 @@ pub enum ServersError {
 
 /// What a `ServersError` is to the window, which branches on it: its own reasons, or the kind of the install trouble underneath.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "kebab-case")]
 pub enum ServersFailureKind {
     Store,
@@ -32,7 +32,7 @@ pub enum ServersFailureKind {
 }
 
 impl ServersError {
-    pub fn kind(&self) -> ServersFailureKind {
+    pub(crate) fn kind(&self) -> ServersFailureKind {
         match self {
             Self::Store(_) => ServersFailureKind::Store,
             Self::Client(_) => ServersFailureKind::Client,
@@ -45,7 +45,6 @@ impl ServersError {
 
 /// What the UI receives when a request about servers fails. Carries no path.
 #[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub struct ServersFailure {
     pub kind: ServersFailureKind,
     pub message: String,
@@ -53,6 +52,7 @@ pub struct ServersFailure {
 
 impl From<ServersError> for ServersFailure {
     fn from(error: ServersError) -> Self {
+        log_causes(&error);
         Self {
             kind: error.kind(),
             message: error.to_string(),

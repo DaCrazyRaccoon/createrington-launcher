@@ -50,7 +50,7 @@ function renderSidebar({
     session: { accounts: [] },
     profile: { name: "Steve", uuid: "0", skinUrl: null },
     downloads: { active: [] },
-    updates,
+    updates: { byPath: updates },
     hidden: [],
   } as unknown as InstanceState;
   const { user } = renderWith(

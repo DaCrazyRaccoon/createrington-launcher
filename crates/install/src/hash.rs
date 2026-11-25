@@ -19,11 +19,11 @@ pub struct Sha1([u8; 20]);
 pub struct InvalidSha1;
 
 impl Sha1 {
-    pub fn of(bytes: &[u8]) -> Self {
+    pub(crate) fn of(bytes: &[u8]) -> Self {
         Self(sha1::Sha1::digest(bytes).into())
     }
 
-    pub async fn of_file(path: &Path) -> io::Result<Self> {
+    pub(crate) async fn of_file(path: &Path) -> io::Result<Self> {
         let path = path.to_owned();
         tokio::task::spawn_blocking(move || Self::read(&path))
             .await
@@ -39,7 +39,7 @@ impl Sha1 {
     }
 }
 
-/// The SHA-1 and the CurseForge fingerprint of a file, streamed through a small buffer: a first pass hashes for SHA-1 and counts the bytes the fingerprint hashes, a second pass computes it. For code that already runs off the async runtime.
+/// The SHA-1 and the CurseForge fingerprint of a file, streamed through a small buffer: a first pass hashes for SHA-1 and counts the bytes the fingerprint hashes, a second pass computes it. The fingerprint is MurmurHash2 (32 bit, seed 1) of the bytes with every whitespace byte (tab, newline, carriage return, space) left out. For code that already runs off the async runtime.
 pub(crate) fn hashes_of(path: &Path) -> io::Result<(Sha1, u32)> {
     let mut file = File::open(path)?;
     let mut buffer = vec![0u8; STREAM_BUFFER];
@@ -73,17 +73,6 @@ const FINGERPRINT_SEED: u32 = 1;
 
 fn is_fingerprint_whitespace(byte: u8) -> bool {
     matches!(byte, 9 | 10 | 13 | 32)
-}
-
-/// CurseForge's fingerprint of a file: MurmurHash2 (32 bit, seed 1) of its bytes with every whitespace byte (tab, newline, carriage return, space) left out.
-pub fn curseforge_fingerprint(bytes: &[u8]) -> u32 {
-    let counted = bytes
-        .iter()
-        .filter(|byte| !is_fingerprint_whitespace(**byte))
-        .count() as u64;
-    let mut hasher = Murmur2::new(FINGERPRINT_SEED, counted);
-    hasher.update(bytes);
-    hasher.finish()
 }
 
 struct Murmur2 {
@@ -235,6 +224,16 @@ mod tests {
 
         assert_eq!(Sha1::of_file(&path).await.unwrap(), Sha1::of(b"abc"));
         assert!(Sha1::of_file(&dir.join("missing")).await.is_err());
+    }
+
+    fn curseforge_fingerprint(bytes: &[u8]) -> u32 {
+        let counted = bytes
+            .iter()
+            .filter(|byte| !is_fingerprint_whitespace(**byte))
+            .count() as u64;
+        let mut hasher = Murmur2::new(FINGERPRINT_SEED, counted);
+        hasher.update(bytes);
+        hasher.finish()
     }
 
     #[test]

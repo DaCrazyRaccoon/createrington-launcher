@@ -11,7 +11,7 @@ use crate::{
     download::Downloader,
     error::InstallError,
     fabric, forge,
-    marker::{InstalledFile, Newer, Recorded, Shared},
+    marker::Recorded,
     mojang::{Arguments, Library, VersionMetadata},
     progress::Progress,
 };
@@ -57,9 +57,6 @@ pub(crate) trait LoaderFamily: Sync {
         minecraft_version: &str,
     ) -> Result<PathBuf, InstallError>;
 
-    /// The files the marker at `marker`, one of this family's, lists relative to the shared folder.
-    async fn listed(&self, marker: &Path) -> Result<Option<Shared<Vec<InstalledFile>>>, Newer>;
-
     /// The versions `source_url` publishes for `minecraft_version`, the stable ones first and each group the newest first.
     async fn versions(
         &self,
@@ -68,7 +65,7 @@ pub(crate) trait LoaderFamily: Sync {
         minecraft_version: &str,
     ) -> Result<Vec<LoaderVersion>, InstallError>;
 
-    /// Everything the loader version still needs for `minecraft_version`, worked out before the first file is downloaded. An installer this needs is downloaded here, counted into `progress`. `None` when the version is made for another Minecraft version.
+    /// Everything the loader version still needs for `minecraft_version`, worked out before the install downloads anything. What the plan cannot be made without is downloaded here: an installer, counted into `progress`, and a library whose size or hash the publisher leaves out, which is not counted. `None` when the version is made for another Minecraft version.
     #[expect(
         clippy::too_many_arguments,
         reason = "every loader plans from the same inputs the installer already holds"
@@ -143,7 +140,7 @@ pub struct Loader {
 
 impl Loader {
     /// Reads the name a CurseForge pack manifest gives its loader, like `neoforge-21.1.249`, `forge-47.4.10`, `fabric-0.16.5` or `quilt-0.29.2`. A loader this launcher does not install is an error, so it is never taken for a pack without a loader. A Forge name that carries the Minecraft version too, like Forge's Maven name `forge-1.20.1-47.4.10`, is refused rather than read as a version.
-    pub fn parse(id: &str) -> Result<Self, InstallError> {
+    pub(crate) fn parse(id: &str) -> Result<Self, InstallError> {
         LoaderKind::ALL
             .iter()
             .copied()
@@ -161,7 +158,7 @@ impl Loader {
     }
 
     /// The name a CurseForge pack manifest gives the loader, which `parse` reads back.
-    pub fn id(&self) -> String {
+    pub(crate) fn id(&self) -> String {
         format!("{}-{}", self.kind.family().id(), self.version)
     }
 }

@@ -1,14 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  Switch,
-} from "@createrington/ui";
+import { useState } from "react";
+import { Switch } from "@createrington/ui";
 import {
   Check,
   Copy,
@@ -18,9 +9,10 @@ import {
   RotateCcw,
   Share2,
 } from "lucide-react";
+import { useCopied } from "@/hooks/use-copied";
 import { openLogFolder } from "@/lib/logs";
 import { SETTINGS } from "@/lib/settingsSearch";
-import { showFailure, showSaved } from "@/lib/toasts";
+import { showFailure, showSaved } from "@/components/toasts/show";
 import {
   getDiagnostics,
   openDataFolder,
@@ -29,10 +21,10 @@ import {
   shareLauncherLog,
 } from "@/lib/troubleshooting";
 import { BusyButton } from "@/pages/settings/components/BusyButton";
-import type { SettingsForm } from "@/pages/settings/hooks/use-settings-form";
+import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { useShare } from "@/hooks/use-share";
 import { LogShareResult } from "@/components/log-share-result";
-import { AlertDialogContent } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   SettingAction,
   SettingRow,
@@ -41,34 +33,24 @@ import {
 
 const ROWS = SETTINGS.troubleshooting;
 
-const COPIED_FOR_MS = 2000;
-
 interface TroubleshootingRowsProps {
-  form: SettingsForm;
   busy: boolean;
 }
 
 function CopyDiagnosticsButton() {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const { copied, flash } = useCopied();
 
   function copy() {
     getDiagnostics()
       .then((text) => navigator.clipboard.writeText(text))
-      .then(() => {
-        setCopied(true);
-        clearTimeout(timer.current);
-        timer.current = setTimeout(() => setCopied(false), COPIED_FOR_MS);
-      })
+      .then(() => flash())
       .catch(showFailure);
   }
 
   return (
     <SettingAction onClick={copy}>
-      {copied ? <Check /> : <Copy />}
-      {copied ? "Copied" : "Copy"}
+      {copied === null ? <Copy /> : <Check />}
+      {copied === null ? "Copy" : "Copied"}
     </SettingAction>
   );
 }
@@ -94,7 +76,8 @@ function SaveDiagnosticsButton() {
   );
 }
 
-export function TroubleshootingRows({ form, busy }: TroubleshootingRowsProps) {
+export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
+  const { form } = useSettings();
   const share = useShare(shareLauncherLog);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [removingJava, setRemovingJava] = useState(false);
@@ -150,14 +133,18 @@ export function TroubleshootingRows({ form, busy }: TroubleshootingRowsProps) {
             <SaveDiagnosticsButton />
           </div>
         </SettingRow>
-        <SettingRow setting={ROWS.verboseLogging}>
-          <Switch
-            checked={form.draft.values?.verboseLogging ?? false}
-            disabled={!form.draft.values}
-            aria-label={ROWS.verboseLogging.name}
-            onCheckedChange={(on) => form.draft.change({ verboseLogging: on })}
-          />
-        </SettingRow>
+        {!form.failed && (
+          <SettingRow setting={ROWS.verboseLogging}>
+            <Switch
+              checked={form.draft.values?.verboseLogging ?? false}
+              disabled={!form.draft.values}
+              aria-label={ROWS.verboseLogging.name}
+              onCheckedChange={(on) =>
+                form.draft.change({ verboseLogging: on })
+              }
+            />
+          </SettingRow>
+        )}
         <SettingRow setting={ROWS.launcherLog}>
           <SettingAction
             disabled={share.state.status === "sharing"}
@@ -180,34 +167,28 @@ export function TroubleshootingRows({ form, busy }: TroubleshootingRowsProps) {
             Reinstall
           </BusyButton>
         </SettingRow>
-        <SettingRow setting={ROWS.reset}>
-          <SettingAction
-            tone="destructive"
-            disabled={resetting || !form.stored}
-            onClick={() => setConfirmingReset(true)}
-          >
-            <RotateCcw />
-            Reset
-          </SettingAction>
-        </SettingRow>
-      </SettingsSection>
-      <AlertDialog open={confirmingReset} onOpenChange={setConfirmingReset}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Reset all settings?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Every setting goes back to its default. Each instance's own
-              options, your accounts and your CurseForge key stay.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction tone="destructive" onClick={resetSettings}>
+        {!form.failed && (
+          <SettingRow setting={ROWS.reset}>
+            <SettingAction
+              tone="destructive"
+              disabled={resetting || !form.stored}
+              onClick={() => setConfirmingReset(true)}
+            >
+              <RotateCcw />
               Reset
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+            </SettingAction>
+          </SettingRow>
+        )}
+      </SettingsSection>
+      <ConfirmDialog
+        open={confirmingReset}
+        title="Reset all settings?"
+        description="Every setting goes back to its default. Each instance's own options, your accounts and your CurseForge key stay."
+        confirmLabel="Reset"
+        tone="destructive"
+        onClose={() => setConfirmingReset(false)}
+        onConfirm={resetSettings}
+      />
     </>
   );
 }

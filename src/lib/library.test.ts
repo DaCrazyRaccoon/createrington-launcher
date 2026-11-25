@@ -1,15 +1,19 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { Instance } from "./instances";
+import { invoke } from "./invoke";
 import {
   byName,
-  gameLine,
-  nameMatches,
+  byRecentPlay,
+  getOpening,
   newestPlays,
   shownAfter,
   sorted,
   withPlayStart,
   startView,
+  statusTone,
 } from "./library";
+
+vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 
 function instance(id: string, name: string): Instance {
   return {
@@ -146,57 +150,56 @@ describe("withPlayStart", () => {
   });
 });
 
-describe("gameLine", () => {
-  test("names the loader and the Minecraft version", () => {
-    expect(
-      gameLine({
-        minecraftVersion: "1.21.1",
-        loader: "neoforge",
-        loaderVersion: "21.1.249",
-      }),
-    ).toBe("NeoForge 1.21.1");
-    expect(
-      gameLine({
-        minecraftVersion: "1.19.4",
-        loader: "fabric",
-        loaderVersion: "0.16.5",
-      }),
-    ).toBe("Fabric 1.19.4");
-    expect(
-      gameLine({
-        minecraftVersion: "1.20.1",
-        loader: "forge",
-        loaderVersion: "47.4.0",
-      }),
-    ).toBe("Forge 1.20.1");
-    expect(
-      gameLine({
-        minecraftVersion: "1.20.1",
-        loader: "quilt",
-        loaderVersion: "0.29.2",
-      }),
-    ).toBe("Quilt 1.20.1");
-  });
+describe("byRecentPlay", () => {
+  test("lists instances played at the same moment by name and leaves the given list as it was", () => {
+    const played = [
+      { name: "Createrington", lastPlayed: 300 },
+      { name: "All the Mods 10", lastPlayed: 300 },
+      { name: "Better MC", lastPlayed: 500 },
+    ];
+    const given = [...played];
 
-  test("names Minecraft for a loader the launcher does not know", () => {
-    expect(
-      gameLine({
-        minecraftVersion: "1.21.1",
-        loader: null,
-        loaderVersion: null,
-      }),
-    ).toBe("Minecraft 1.21.1");
-  });
-
-  test("is empty while nothing is known", () => {
-    expect(gameLine(null)).toBeNull();
+    expect(byRecentPlay(played).map((item) => item.name)).toEqual([
+      "Better MC",
+      "All the Mods 10",
+      "Createrington",
+    ]);
+    expect(played).toEqual(given);
   });
 });
 
-describe("nameMatches", () => {
-  test("finds a part of the name in any case", () => {
-    expect(nameMatches("Createrington Test", "  test ")).toBe(true);
-    expect(nameMatches("Createrington", "mods")).toBe(false);
-    expect(nameMatches("Createrington", "")).toBe(true);
+describe("statusTone", () => {
+  test("an instance that can be played is ready", () => {
+    expect(statusTone("play", false)).toBe("ready");
+  });
+
+  test("an instance that is not installed is missing", () => {
+    expect(statusTone("install", false)).toBe("missing");
+  });
+
+  test("a run, an update and a newer version on the site all read as busy", () => {
+    expect(statusTone("play", true)).toBe("busy");
+    expect(statusTone("install", true)).toBe("busy");
+    expect(statusTone("update", false)).toBe("busy");
+    expect(statusTone("play", false, true)).toBe("busy");
+  });
+});
+
+describe("getOpening", () => {
+  test("is what the launcher remembers of the last view", async () => {
+    const remembered = { last: LAST_B, library: false };
+    vi.mocked(invoke).mockResolvedValue(remembered);
+
+    await expect(getOpening()).resolves.toEqual(remembered);
+    expect(invoke).toHaveBeenCalledWith("view_opening_get");
+  });
+
+  test("opens the Library when the last view cannot be read", async () => {
+    vi.mocked(invoke).mockRejectedValue({ kind: "io", message: "Unreadable." });
+
+    await expect(getOpening()).resolves.toEqual({
+      last: LIBRARY,
+      library: true,
+    });
   });
 });

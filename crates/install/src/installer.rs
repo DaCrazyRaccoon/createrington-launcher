@@ -11,17 +11,19 @@ use std::{
 
 use launcher_api::{AppContent, Pack};
 use launcher_content::Curseforge;
-use launcher_core::busy::{Busy, Claimed};
+use launcher_core::causes::with_causes;
 use serde::Serialize;
 use tokio::sync::watch;
 
 use crate::{
     adding::ContentAdding,
+    busy::{Busy, Claimed},
     carry::Carrying,
     content_import::ContentImport,
     disk,
-    error::{with_causes, InstallError},
+    error::InstallError,
     history::{DownloadItem, Ending},
+    identify::Sites,
     installers::Shared,
     instance::{Instance, InstanceId, Named, Origin},
     listing::ContentsListing,
@@ -151,11 +153,7 @@ const CONTENTS_REFRESH_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// How long the cache's word on a project is taken without asking the app again. A logo's address changes when its author uploads a new one.
 pub(crate) const PROJECTS_FRESH_FOR_SECS: u64 = 24 * 60 * 60;
 
-pub(crate) fn seconds_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
-}
+pub(crate) use launcher_core::time::seconds_now;
 
 struct Naming {
     folder_waits: AtomicBool,
@@ -178,7 +176,7 @@ fn may_ask(failed_at: Option<Instant>) -> bool {
     failed_at.is_none_or(|at| at.elapsed() >= PROJECTS_RETRY_AFTER)
 }
 
-/// The installer of one instance: what every operation on the instance shares, the instance, its run, what the run says of itself, and the stop. The operations are `modpack`, `versions`, `manage`, `adding` and `listing`.
+/// The installer of one instance: what every operation on the instance shares, the instance, its run, what the run says of itself, and the stop. The operations are `modpack`, `versions`, `manage`, `adding`, `content_import`, `listing` and `carrying`.
 pub struct Installer {
     pub(crate) shared: Arc<Shared>,
     pub(crate) instance: Instance,
@@ -303,6 +301,17 @@ impl Installer {
         self.backoffs().fingerprints_failed_at = Some(Instant::now());
     }
 
+    /// The cache and the two sites as hashes are asked of them, each site only while it is not left alone after a failure.
+    pub(crate) fn sites<'a, M, C>(&'a self, modrinth: &'a M, curseforge: &'a C) -> Sites<'a, M, C> {
+        Sites {
+            cache: &self.shared.cache,
+            modrinth,
+            curseforge,
+            ask_modrinth: self.may_ask_modrinth(),
+            ask_app: self.may_ask_fingerprints(),
+        }
+    }
+
     pub(crate) fn has_asked_about(&self, version: &str) -> bool {
         self.backoffs().details_asked.as_deref() == Some(version)
     }
@@ -317,7 +326,7 @@ impl Installer {
         state.repair && self.running.is_claimed()
     }
 
-    pub fn status(&self) -> InstallStatus {
+    pub(crate) fn status(&self) -> InstallStatus {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let running = self.running.is_claimed();
         InstallStatus {
@@ -330,7 +339,7 @@ impl Installer {
     }
 
     /// What the run that is on downloads. `None` while nothing runs, and while a run has not said yet what it brings: it is still asking, or it found everything in place.
-    pub fn download(&self) -> Option<RunningDownload> {
+    pub(crate) fn download(&self) -> Option<RunningDownload> {
         let status = self.status();
         if !status.running {
             return None;
@@ -347,7 +356,7 @@ impl Installer {
     }
 
     /// Stops the running install or repair, which then ends with `InstallError::Cancelled`. What it has downloaded stays, and the next run continues from there. `false` when nothing is running or when the run is already replacing the installed release, which it finishes.
-    pub fn cancel(&self) -> bool {
+    pub(crate) fn cancel(&self) -> bool {
         if !self.running.is_claimed() {
             return false;
         }
@@ -507,9 +516,9 @@ impl Installer {
         Ok((running, progress))
     }
 
-    /// Marks the run that is on as a repair, which `Installers::repairing` counts, or takes the mark away.
-    pub(crate) fn mark_repair(&self, repair: bool) {
-        self.update(|state| state.repair = repair);
+    /// Marks the run that is on as a repair, which `Installers::repairing` counts. `end` takes the mark away.
+    pub(crate) fn mark_repair(&self) {
+        self.update(|state| state.repair = true);
     }
 
     /// Says what this run downloads. From here on the run is listed as in progress, and when it ends its downloads enter the history. A run that finds everything in place says nothing and leaves no trace.
@@ -605,6 +614,16 @@ impl Installer {
             Err(error) => log::error!("install failed: {}", with_causes(error)),
         }
         result
+    }
+
+    /// Runs what `run` makes of the progress as a run of the instance: claimed as `begin` claims it, stopped by `cancel` until it passes the last stop, and ended as `finish` ends it. Refused while a run is on.
+    pub(crate) async fn run<T, R>(&self, run: impl FnOnce(Progress) -> R) -> Result<T, InstallError>
+    where
+        R: Future<Output = Result<T, InstallError>>,
+    {
+        let (running, progress) = self.begin(Stop::Possible)?;
+        let result = self.unless_cancelled(run(progress)).await;
+        self.finish(running, result).await
     }
 
     /// Runs `run` until it ends or `cancel` asks the run to stop, which ends it with `Cancelled`.

@@ -1,24 +1,16 @@
-import { Input } from "@createrington/ui";
-import type {
-  OptionsForm,
-  OverrideRow as OverrideRowId,
-} from "@/pages/modpack/options/hooks/use-options-form";
+import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
+import { problemOf } from "@/lib/draft";
+import { switchOf, type TypedField } from "@/lib/gameForm";
 import { useRevealFocus } from "@/hooks/use-reveal-focus";
+import { TypedInput } from "@/components/typed-input";
 
 interface TypedRowProps {
   name: string;
   hint: string;
   example: string;
   launcherValue: string;
-  row: Exclude<OverrideRowId, "memory" | "java" | "window" | "fullscreen">;
-  text: "extraFlags" | "environment" | "preLaunch" | "wrapper" | "postExit";
-  own:
-    | "flagsOwn"
-    | "environmentOwn"
-    | "preLaunchOwn"
-    | "wrapperOwn"
-    | "postExitOwn";
+  field: TypedField;
   form: OptionsForm;
   disabled: boolean;
 }
@@ -28,15 +20,13 @@ export function TypedRow({
   hint,
   example,
   launcherValue,
-  row,
-  text,
-  own,
+  field,
   form,
   disabled,
 }: TypedRowProps) {
   const { draft } = form;
-  const problem = draft.refusal?.field === text ? draft.refusal.message : null;
-  const custom = draft.values?.[own] === true;
+  const problem = problemOf(draft.refusal, field);
+  const custom = draft.values?.[switchOf(field)] === true;
   const [input, reveal] = useRevealFocus(custom);
 
   return (
@@ -48,19 +38,18 @@ export function TypedRow({
       disabled={disabled}
       onChoose={(next) => {
         reveal(next);
-        form.choose(row, next);
+        form.choose(field, next);
       }}
     >
-      <Input
+      <TypedInput
         ref={input}
-        aria-label={name}
-        aria-invalid={problem !== null || undefined}
-        className="h-8 font-mono text-xs md:text-xs"
-        placeholder={custom ? example : undefined}
-        spellCheck={false}
-        value={custom ? (draft.values?.[text] ?? "") : launcherValue}
-        disabled={disabled || !custom}
-        onChange={(event) => draft.change({ [text]: event.target.value })}
+        name={name}
+        example={example}
+        value={custom ? (draft.values?.[field] ?? "") : launcherValue}
+        on={custom}
+        disabled={disabled}
+        problem={problem !== null}
+        onChange={(text) => draft.change({ [field]: text })}
       />
     </OverrideRow>
   );

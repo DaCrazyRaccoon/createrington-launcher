@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     blocks_bogies::{self, Drawn},
+    ids::{SHAFT_MODEL, SMALL_WHEELS_MODEL},
     pose::Pose,
     structure::Bogey,
 };
@@ -10,10 +11,8 @@ const DROP: f32 = -1.5 - 1.0 / 128.0;
 const FRAME_SCALE: f32 = 1.0 - 1.0 / 512.0;
 const STANDARD: &str = "create:standard";
 
-const SHAFT: &str = "create:block/shaft";
 const SHAFT_HALF: &str = "create:block/shaft_half";
 const FRAME: &str = "create:block/track/bogey/bogey_frame";
-const SMALL_WHEELS: &str = "create:block/track/bogey/bogey_wheel";
 const DRIVE: &str = "create:block/track/bogey/bogey_drive";
 const DRIVE_BELT: &str = "create:block/track/bogey/bogey_drive_belt";
 const PISTON: &str = "create:block/track/bogey/bogey_drive_piston";
@@ -177,7 +176,7 @@ impl Parts {
             .center()
             .rotate_x(90.0)
             .uncenter();
-        self.pose(SHAFT, pose)
+        self.pose(SHAFT_MODEL, pose)
     }
 
     fn shaft_x(&mut self, x: f32, y: f32, z: f32) -> &mut Self {
@@ -186,7 +185,7 @@ impl Parts {
             .center()
             .rotate_z(-90.0)
             .uncenter();
-        self.pose(SHAFT, pose)
+        self.pose(SHAFT_MODEL, pose)
     }
 
     fn middle_shafts(&mut self, y: f32) -> &mut Self {
@@ -259,8 +258,8 @@ fn draw(style: &str, size: Size, upside_down: bool, parts: &mut Parts) -> bool {
             parts
                 .middle_shafts(0.25)
                 .pose(FRAME, Pose::IDENTITY.scale(FRAME_SCALE))
-                .at(SMALL_WHEELS, 0.0, 0.75, 1.0)
-                .at(SMALL_WHEELS, 0.0, 0.75, -1.0);
+                .at(SMALL_WHEELS_MODEL, 0.0, 0.75, 1.0)
+                .at(SMALL_WHEELS_MODEL, 0.0, 0.75, -1.0);
         }
         ("standard", Size::Large) => {
             parts
@@ -276,10 +275,10 @@ fn draw(style: &str, size: Size, upside_down: bool, parts: &mut Parts) -> bool {
         ("singleaxle" | "leafspring" | "coilspring", Size::Small) => {
             parts
                 .at(rails_frame(style), 0.0, 0.0, 0.0)
-                .at(SMALL_WHEELS, 0.0, 0.75, 0.0);
+                .at(SMALL_WHEELS_MODEL, 0.0, 0.75, 0.0);
         }
         ("archbar" | "blomberg", Size::Small) => {
-            double_axle(parts, rails_frame(style), SMALL_WHEELS, 0.75).middle_shafts(0.25);
+            double_axle(parts, rails_frame(style), SMALL_WHEELS_MODEL, 0.75).middle_shafts(0.25);
         }
         ("freight" | "y25", Size::Small) => {
             double_axle(parts, rails_frame(style), LONG_SHAFTED_WHEELS, 0.0).middle_shafts(0.25);
@@ -290,7 +289,7 @@ fn draw(style: &str, size: Size, upside_down: bool, parts: &mut Parts) -> bool {
         ("heavyweight", Size::Small) => {
             triple_axle(parts, rails_frame(style), LONG_SHAFTED_WHEELS, 0.0);
         }
-        ("radial", Size::Small) => triple_axle(parts, rails_frame(style), SMALL_WHEELS, 0.75),
+        ("radial", Size::Small) => triple_axle(parts, rails_frame(style), SMALL_WHEELS_MODEL, 0.75),
         ("medium_standard", Size::Small) => {
             parts
                 .middle_shafts(0.25)
@@ -723,7 +722,7 @@ fn monobogey(parts: &mut Parts, upside_down: bool) {
                 .translate(if left { -0.8125 } else { 0.8125 }, lift, front)
                 .translate(0.8125, 0.0, 1.0);
             parts
-                .pose(SHAFT, shaft)
+                .pose(SHAFT_MODEL, shaft)
                 .pose("railways:block/bogey/monorail/wheel", wheel);
         }
     }
@@ -755,11 +754,11 @@ mod tests {
     fn a_small_bogey_hangs_its_wheels_below_its_block_and_turns_with_its_axis() {
         let along_z = parts("create:small_bogey", &properties("z"), None);
         assert_eq!(along_z.len(), 5);
-        let wheels = origin_of(&along_z, SMALL_WHEELS);
+        let wheels = origin_of(&along_z, SMALL_WHEELS_MODEL);
         near(wheels[0], [0.5, 0.5 + DROP + 0.75, 1.5]);
         near(wheels[1], [0.5, 0.5 + DROP + 0.75, -0.5]);
         let along_x = parts("create:small_bogey", &properties("x"), None);
-        let wheels = origin_of(&along_x, SMALL_WHEELS);
+        let wheels = origin_of(&along_x, SMALL_WHEELS_MODEL);
         near(wheels[0], [1.5, 0.5 + DROP + 0.75, 0.5]);
     }
 
@@ -778,8 +777,8 @@ mod tests {
             origin_of(&drawn, "railways:block/bogey/blomberg/frame").len(),
             1
         );
-        assert_eq!(origin_of(&drawn, SMALL_WHEELS).len(), 2);
-        assert_eq!(origin_of(&drawn, SHAFT).len(), 2);
+        assert_eq!(origin_of(&drawn, SMALL_WHEELS_MODEL).len(), 2);
+        assert_eq!(origin_of(&drawn, SHAFT_MODEL).len(), 2);
         let unknown = Bogey {
             style: Some("othermod:fancy".to_owned()),
             ..Bogey::default()
@@ -816,7 +815,7 @@ mod tests {
         };
         let small = parts("othermod:fancy_bogey", &properties("z"), Some(&theirs));
         assert_eq!(origin_of(&small, FRAME).len(), 1);
-        assert_eq!(origin_of(&small, SMALL_WHEELS).len(), 2);
+        assert_eq!(origin_of(&small, SMALL_WHEELS_MODEL).len(), 2);
         let large = parts(
             "othermod:fancy_large_bogey",
             &properties("z"),
@@ -884,7 +883,7 @@ mod tests {
         let drawn = parts("railways:mono_bogey", &properties("z"), Some(&up));
         let frame = origin_of(&drawn, "railways:block/bogey/monorail/frame");
         near(frame[0], [0.5, 0.5 + DROP + 3.0, 0.5]);
-        assert_eq!(origin_of(&drawn, SHAFT).len(), 4);
+        assert_eq!(origin_of(&drawn, SHAFT_MODEL).len(), 4);
     }
 
     #[test]

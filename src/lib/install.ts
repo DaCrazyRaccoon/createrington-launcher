@@ -16,8 +16,6 @@ export type { Step } from "./generated/Step";
 export type { Waiting } from "./generated/Waiting";
 export type { InstallOutcome, InstallStatus, PackState };
 
-const INSTALL_STATUS_EVENT = "install-status";
-
 export function startInstall(
   instance: string,
   notify = true,
@@ -54,7 +52,7 @@ export function onInstallStatus(
   listener: (status: InstallStatus) => void,
 ): () => void {
   return follow<InstanceStatus>(
-    INSTALL_STATUS_EVENT,
+    "install-status",
     () => getInstallStatus(instance).then((status) => ({ instance, status })),
     (now) => listener(now.status),
     (now) => now.instance === instance,

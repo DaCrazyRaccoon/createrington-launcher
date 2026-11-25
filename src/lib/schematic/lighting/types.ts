@@ -2,13 +2,9 @@ import type { mat4 } from "gl-matrix";
 import type { BlockPos, BlockState } from "deepslate/core";
 import type { NbtCompound } from "deepslate/nbt";
 import type { Mesh } from "deepslate/render";
+import type { Vec3 } from "../vectors";
 
 export type OpaqueAt = (x: number, y: number, z: number) => boolean;
-
-export interface Extent {
-  low: [number, number, number];
-  high: [number, number, number];
-}
 
 export interface MeshedBlock {
   pos: BlockPos;
@@ -52,6 +48,6 @@ export interface SunFrame {
 }
 
 export interface Daylight {
-  sun: [number, number, number];
-  sky: [number, number, number];
+  sun: Vec3;
+  sky: Vec3;
 }

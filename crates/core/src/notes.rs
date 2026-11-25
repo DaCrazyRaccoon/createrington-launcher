@@ -1,12 +1,13 @@
 use std::{
-    fs, io,
+    io,
     path::{Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-const STATE_FORMAT: u32 = 1;
+use crate::state::{self, Versioned};
+
 const STATE_FILE: &str = "launcher.json";
 
 /// What one release of the launcher changed.
@@ -55,16 +56,22 @@ pub struct ReleaseNotes {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Seen {
-    #[serde(default = "crate::format::first")]
+    #[serde(default = "crate::format::first", skip_serializing)]
     format: u32,
     seen_version: String,
     #[serde(flatten)]
     unknown: Map<String, Value>,
 }
 
-/// Release notes bundled into this build, as a JSON array with the newest entry first.
-/// Staging builds carry the tester notes, production builds the player notes, development builds none.
-pub fn bundled() -> &'static str {
+impl Versioned for Seen {
+    const FORMAT: u32 = 1;
+
+    fn written_in(&self) -> u32 {
+        self.format
+    }
+}
+
+fn bundled() -> &'static str {
     include_str!(concat!(env!("OUT_DIR"), "/release-notes.json"))
 }
 
@@ -92,20 +99,18 @@ fn with_state(notes: Vec<ReleaseNote>, dir: &Path, version: &str) -> ReleaseNote
 
 /// Notes that the release notes of `version` were shown, so the next start does not show them again.
 pub fn mark_seen(dir: &Path, version: &str) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
     let seen = match state(dir) {
         Some(state) => Seen {
             seen_version: version.to_owned(),
             ..state
         },
         None => Seen {
-            format: STATE_FORMAT,
+            format: Seen::FORMAT,
             seen_version: version.to_owned(),
             unknown: Map::new(),
         },
     };
-    let text = serde_json::to_string(&seen).map_err(io::Error::other)?;
-    fs::write(state_file(dir), text)
+    state::write_compact(&state_file(dir), &seen)
 }
 
 fn parse(json: &str) -> Result<Vec<ReleaseNote>, serde_json::Error> {
@@ -117,12 +122,7 @@ fn state_file(dir: &Path) -> PathBuf {
 }
 
 fn state(dir: &Path) -> Option<Seen> {
-    let text = fs::read_to_string(state_file(dir)).ok()?;
-    let state: Seen = serde_json::from_str(&text).ok()?;
-    Some(Seen {
-        format: state.format.max(STATE_FORMAT),
-        ..state
-    })
+    state::read(&state_file(dir)).ok().flatten()
 }
 
 fn seen(dir: &Path) -> Option<String> {
@@ -137,6 +137,8 @@ fn note_seen(dir: &Path, version: &str) {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use launcher_testing::Scratch;
 
     use super::*;

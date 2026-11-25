@@ -3,26 +3,23 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use launcher_core::{
+    files::{blocking, missing_is_fine},
+    state::{self, Unread},
+};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::fs;
 
 use crate::{
-    abandon, download::write_in_place, error::InstallError, hash::Sha1, progress::Progress,
+    abandon,
+    download::write_in_place,
+    error::{self, InstallError},
+    hash::Sha1,
+    progress::Progress,
 };
 
-const FORMAT_KEY: &str = "format";
-
-/// A record the launcher writes for itself. Its format number is written into the file, and a file without one counts as format 1.
-pub trait Versioned: Serialize + DeserializeOwned {
-    /// The format this launcher writes, and the newest one it reads.
-    const FORMAT: u32;
-
-    /// Reads a record that was written in an older format. The file itself changes the next time the record is written.
-    fn from_older(_format: u32, json: Value) -> serde_json::Result<Self> {
-        serde_json::from_value(json)
-    }
-}
+pub(crate) use launcher_core::state::Versioned;
 
 /// A record in a format that only a newer launcher knows. This launcher does not read it, rewrite it or remove it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,7 +29,7 @@ pub struct Newer {
 
 /// A record of a part that launchers of different versions share.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Shared<T> {
+pub(crate) struct Shared<T> {
     pub record: T,
     /// A newer launcher wrote it. This launcher uses the part as it is and never installs it again.
     pub newer: bool,
@@ -40,19 +37,12 @@ pub struct Shared<T> {
 
 impl<T> Shared<T> {
     /// The same record seen through `part`, still marked as the newer launcher's when it was.
-    pub fn map<U>(self, part: impl FnOnce(T) -> U) -> Shared<U> {
+    pub(crate) fn map<U>(self, part: impl FnOnce(T) -> U) -> Shared<U> {
         Shared {
             record: part(self.record),
             newer: self.newer,
         }
     }
-}
-
-#[derive(Serialize)]
-struct Stamped<'a, T> {
-    format: u32,
-    #[serde(flatten)]
-    record: &'a T,
 }
 
 /// One file an install step put on disk, as its record keeps it for later checks.
@@ -65,16 +55,12 @@ pub struct InstalledFile {
 }
 
 /// Records that a part is completely installed, in the format of this launcher. Written last, after every file of the part passed its check.
-pub async fn write<T: Versioned>(path: &Path, record: &T) -> io::Result<()> {
-    let stamped = Stamped {
-        format: T::FORMAT,
-        record,
-    };
-    write_in_place(path, &serde_json::to_vec(&stamped)?).await
+pub(crate) async fn write<T: Versioned>(path: &Path, record: &T) -> io::Result<()> {
+    write_in_place(path, &state::to_compact(record)?).await
 }
 
 /// The record of a completed install. `None` when the marker is missing or unreadable: the part is not installed. A record in a newer format is not read at all.
-pub async fn read<T: Versioned>(path: &Path) -> Result<Option<T>, Newer> {
+pub(crate) async fn read<T: Versioned>(path: &Path) -> Result<Option<T>, Newer> {
     let Some((format, json)) = stored(path).await else {
         return Ok(None);
     };
@@ -85,7 +71,7 @@ pub async fn read<T: Versioned>(path: &Path) -> Result<Option<T>, Newer> {
 }
 
 /// Like `read`, for a part in the shared folder. A record in a newer format is still used when this launcher finds in it what it reads from its own.
-pub async fn read_shared<T: Versioned>(path: &Path) -> Result<Option<Shared<T>>, Newer> {
+pub(crate) async fn read_shared<T: Versioned>(path: &Path) -> Result<Option<Shared<T>>, Newer> {
     let Some((format, json)) = stored(path).await else {
         return Ok(None);
     };
@@ -103,7 +89,7 @@ pub async fn read_shared<T: Versioned>(path: &Path) -> Result<Option<Shared<T>>,
 }
 
 /// Reads a record of a shared part again, for a change to it: a file that is gone, cannot be read or is no longer a record is an error that says why, since the record was there, instead of `None`. The caller changes nothing for a record it did not get.
-pub async fn reread_shared<T: Versioned>(path: &Path) -> Result<Shared<T>, InstallError> {
+pub(crate) async fn reread_shared<T: Versioned>(path: &Path) -> Result<Shared<T>, InstallError> {
     let (format, json) = read_stored(path)
         .await
         .map_err(|unread| InstallError::Disk(unread.into_io(path)))?;
@@ -114,7 +100,7 @@ pub async fn reread_shared<T: Versioned>(path: &Path) -> Result<Shared<T>, Insta
             newer: true,
         });
     }
-    let record = parse(format, json)
+    let record = state::parse(format, json)
         .map_err(|error| InstallError::Disk(Unread::NotARecord(error).into_io(path)))?;
     Ok(Shared {
         record,
@@ -123,7 +109,7 @@ pub async fn reread_shared<T: Versioned>(path: &Path) -> Result<Shared<T>, Insta
 }
 
 /// Refuses a record in a newer format without reading it. A file that is missing or unreadable passes.
-pub async fn refuse_newer<T: Versioned>(path: &Path) -> Result<(), Newer> {
+pub(crate) async fn refuse_newer<T: Versioned>(path: &Path) -> Result<(), Newer> {
     match stored(path).await {
         Some((format, _)) if format > T::FORMAT => Err(newer::<T>(path, format)),
         _ => Ok(()),
@@ -139,66 +125,28 @@ fn newer<T: Versioned>(path: &Path, format: u32) -> Newer {
     Newer { format }
 }
 
-enum Unread {
-    Io(io::Error),
-    NotARecord(serde_json::Error),
-    NoFormat,
-}
-
-impl Unread {
-    fn warn(&self, path: &Path) {
-        match self {
-            Self::Io(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Self::Io(error) => log::warn!("could not read {}: {error}", path.display()),
-            Self::NotARecord(error) => {
-                log::warn!("{} is not a valid record: {error}", path.display())
-            }
-            Self::NoFormat => log::warn!("{} has no readable format number", path.display()),
-        }
-    }
-
-    fn into_io(self, path: &Path) -> io::Error {
-        let invalid = |what: String| io::Error::new(io::ErrorKind::InvalidData, what);
-        match self {
-            Self::Io(error) => error,
-            Self::NotARecord(error) => {
-                invalid(format!("{} is not a valid record: {error}", path.display()))
-            }
-            Self::NoFormat => invalid(format!("{} has no readable format number", path.display())),
-        }
-    }
-}
-
 async fn stored(path: &Path) -> Option<(u32, Value)> {
     read_stored(path)
         .await
-        .inspect_err(|unread| unread.warn(path))
+        .inspect_err(|unread| warn(path, unread))
         .ok()
 }
 
 async fn read_stored(path: &Path) -> Result<(u32, Value), Unread> {
-    let bytes = fs::read(path).await.map_err(Unread::Io)?;
-    let json: Value = serde_json::from_slice(&bytes).map_err(Unread::NotARecord)?;
-    let format = match json.get(FORMAT_KEY) {
-        None => Some(launcher_core::format::FIRST),
-        Some(format) => format
-            .as_u64()
-            .and_then(|format| u32::try_from(format).ok()),
-    };
-    Ok((format.ok_or(Unread::NoFormat)?, json))
+    let file = path.to_owned();
+    blocking(Unread::Io, move || state::read_stored(&file)).await
 }
 
 fn known<T: Versioned>(path: &Path, format: u32, json: Value) -> Option<T> {
-    parse(format, json)
+    state::parse(format, json)
         .map_err(Unread::NotARecord)
-        .inspect_err(|unread| unread.warn(path))
+        .inspect_err(|unread| warn(path, unread))
         .ok()
 }
 
-fn parse<T: Versioned>(format: u32, json: Value) -> serde_json::Result<T> {
-    match format < T::FORMAT {
-        true => T::from_older(format, json),
-        false => serde_json::from_value(json),
+fn warn(path: &Path, unread: &Unread) {
+    if !unread.is_missing() {
+        log::warn!("{} gave no record: {unread}", path.display());
     }
 }
 
@@ -218,16 +166,21 @@ pub(crate) fn unusable<T>(newer: bool) -> Result<Option<T>, InstallError> {
     }
 }
 
-/// Whether every recorded file is still below `base` with its recorded size. Nothing is hashed, so it is quick enough for every launch.
-pub(crate) async fn are_files_in_place(base: &Path, files: Vec<InstalledFile>) -> bool {
+/// Whether every recorded file is still below `base` with its recorded size. Nothing is hashed, so it is quick enough for every launch. A look that never answered is `Stopped`, never a part with lost files.
+pub(crate) async fn are_files_in_place(
+    base: &Path,
+    files: Vec<InstalledFile>,
+) -> Result<bool, InstallError> {
     let base = base.to_owned();
-    let check = move || {
-        files.iter().all(|file| {
-            std::fs::metadata(base.join(&file.path))
-                .is_ok_and(|found| found.is_file() && found.len() == file.size)
-        })
-    };
-    tokio::task::spawn_blocking(check).await.unwrap_or(false)
+    error::blocking(move || Ok(are_in_place(&base, &files))).await
+}
+
+/// Like `are_files_in_place`, on the thread that asks: for work that is already off the async runtime.
+pub(crate) fn are_in_place(base: &Path, files: &[InstalledFile]) -> bool {
+    files.iter().all(|file| {
+        std::fs::metadata(base.join(&file.path))
+            .is_ok_and(|found| found.is_file() && found.len() == file.size)
+    })
 }
 
 /// The files a completely installed part recorded, for the full check of a repair.
@@ -266,11 +219,9 @@ impl Recorded {
                     damaged.push(file.path);
                 }
             }
-            damaged
+            Ok(damaged)
         };
-        let damaged = tokio::task::spawn_blocking(hash)
-            .await
-            .map_err(|error| InstallError::Disk(io::Error::other(error)))?;
+        let damaged = error::blocking(hash).await?;
         if let Some(first) = damaged.first() {
             log::warn!(
                 "{} has {} damaged files, the first is {first}",
@@ -284,11 +235,8 @@ impl Recorded {
 }
 
 /// Takes the marker away before an installed part is changed. A missing marker is fine.
-pub async fn remove(path: &Path) -> io::Result<()> {
-    match fs::remove_file(path).await {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
+pub(crate) async fn remove(path: &Path) -> io::Result<()> {
+    missing_is_fine(fs::remove_file(path).await)
 }
 
 #[cfg(test)]
@@ -298,7 +246,6 @@ mod tests {
     use launcher_testing::Scratch;
 
     use super::*;
-    use crate::download::part_path;
 
     const CHECKED_FILES: usize = 256;
     const CHECKED_FILE_BYTES: usize = 256 * 1024;
@@ -361,7 +308,7 @@ mod tests {
         assert_eq!(read::<Record>(&path).await, Ok(None));
         write(&path, &record()).await.unwrap();
         assert_eq!(read::<Record>(&path).await, Ok(Some(record())));
-        assert!(!part_path(&path).exists());
+        assert!(!launcher_core::files::part_of(&path).exists());
     }
 
     #[tokio::test]

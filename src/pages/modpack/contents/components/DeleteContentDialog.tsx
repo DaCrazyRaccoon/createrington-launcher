@@ -1,15 +1,6 @@
-import { useState } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  Checkbox,
-} from "@createrington/ui";
-import { AlertDialogContent } from "@/components/ui/dialog";
+import { Checkbox } from "@createrington/ui";
+import { useLastShown } from "@/hooks/use-last-shown";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Note } from "@/components/ui/note";
 import { RowLabel } from "@/components/ui/row";
 import { TriangleAlert } from "lucide-react";
@@ -42,9 +33,7 @@ export function DeleteContentDialog({
   onCancel,
   onConfirm,
 }: DeleteContentDialogProps) {
-  const [last, setLast] = useState(deletion);
-  if (deletion && deletion !== last) setLast(deletion);
-  const shown = deletion ?? last;
+  const shown = useLastShown(deletion);
   if (!shown) return null;
 
   const { item, plan, chosen } = shown;
@@ -64,54 +53,45 @@ export function DeleteContentDialog({
   const several = plan.onlyNeeded.length > 1;
 
   return (
-    <AlertDialog
+    <ConfirmDialog
       open={deletion !== null}
-      onOpenChange={(open) => !open && onCancel()}
+      title={`Delete ${name}?`}
+      description={`Are you sure you want to delete ${item.name}?`}
+      confirmLabel="Delete"
+      tone="destructive"
+      onClose={onCancel}
+      onConfirm={onConfirm}
     >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete {name}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Are you sure you want to delete {item.name}?
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {neededBy.length > 0 && (
-          <Note tone="primary" className="items-start">
-            <TriangleAlert className="text-primary mt-px size-[18px] shrink-0" />
-            <p>
-              <span className="font-semibold">{listed(neededBy)}</span>{" "}
-              {neededBy.length > 1 ? "require" : "requires"} it and may stop
-              working without it.
-            </p>
-          </Note>
-        )}
-        {plan.onlyNeeded.length > 0 && (
-          <div className="flex flex-col gap-0.5">
-            <p className="text-muted-foreground mb-1.5 text-[13px]">
-              Only {name} needed {several ? "these" : "this"}. Delete{" "}
-              {several ? "them" : "it"} too?
-            </p>
-            {plan.onlyNeeded.map((path) => (
-              <RowLabel key={path} className="h-9 gap-2.5 px-2">
-                <Checkbox
-                  checked={chosen.has(path)}
-                  onCheckedChange={() => onToggle(path)}
-                />
-                <span className="shrink-0">{titleOf(path)}</span>
-                <span className="text-muted-foreground min-w-0 truncate text-xs">
-                  {itemAt(path)?.name ?? fileNameOf(path)}
-                </span>
-              </RowLabel>
-            ))}
-          </div>
-        )}
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction tone="destructive" onClick={onConfirm}>
-            Delete
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      {neededBy.length > 0 && (
+        <Note tone="primary" className="items-start">
+          <TriangleAlert className="text-primary mt-px size-[18px] shrink-0" />
+          <p>
+            <span className="font-semibold">{listed(neededBy)}</span>{" "}
+            {neededBy.length > 1 ? "require" : "requires"} it and may stop
+            working without it.
+          </p>
+        </Note>
+      )}
+      {plan.onlyNeeded.length > 0 && (
+        <div className="flex flex-col gap-0.5">
+          <p className="text-muted-foreground mb-1.5 text-[13px]">
+            Only {name} needed {several ? "these" : "this"}. Delete{" "}
+            {several ? "them" : "it"} too?
+          </p>
+          {plan.onlyNeeded.map((path) => (
+            <RowLabel key={path} className="h-9 gap-2.5 px-2">
+              <Checkbox
+                checked={chosen.has(path)}
+                onCheckedChange={() => onToggle(path)}
+              />
+              <span className="shrink-0">{titleOf(path)}</span>
+              <span className="text-muted-foreground min-w-0 truncate text-xs">
+                {itemAt(path)?.name ?? fileNameOf(path)}
+              </span>
+            </RowLabel>
+          ))}
+        </div>
+      )}
+    </ConfirmDialog>
   );
 }

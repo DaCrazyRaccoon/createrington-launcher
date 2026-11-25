@@ -19,6 +19,6 @@ describe("partLabel", () => {
 describe("freeable", () => {
   it("says Nothing for no bytes and a size otherwise", () => {
     expect(freeable(0)).toBe("Nothing");
-    expect(freeable(2_500_000)).toBe("3 MB");
+    expect(freeable(2_500_000)).toBe("2.5 MB");
   });
 });

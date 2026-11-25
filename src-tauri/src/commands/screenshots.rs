@@ -8,12 +8,8 @@ use tauri::{
     ipc::{InvokeBody, Request},
     AppHandle, Manager, State,
 };
-use tauri_plugin_opener::OpenerExt;
 
-use crate::{
-    error::{OpenFailure, ShellError},
-    schemes::shot,
-};
+use crate::{error::OpenFailure, open, schemes::shot};
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -112,10 +108,7 @@ pub(crate) async fn video_save(
 pub(crate) async fn video_reveal(name: String, app: AppHandle) -> Result<(), OpenFailure> {
     let folder = videos_folder(&app)?;
     let path = launcher_screenshots::video_file(&folder, &name).await?;
-    app.opener()
-        .reveal_item_in_dir(&path)
-        .map_err(|error| ShellError::folder(path, error))?;
-    Ok(())
+    Ok(open::reveal(&app, path)?)
 }
 
 #[tauri::command]
@@ -128,10 +121,7 @@ pub(crate) async fn screenshot_reveal(
 ) -> Result<(), OpenFailure> {
     let found = instances.find(&instance).await?;
     let path = screenshots.file(&found, &name).await?;
-    app.opener()
-        .reveal_item_in_dir(&path)
-        .map_err(|error| ShellError::folder(path, error))?;
-    Ok(())
+    Ok(open::reveal(&app, path)?)
 }
 
 #[tauri::command]
@@ -142,8 +132,5 @@ pub(crate) async fn screenshots_folder_open(
 ) -> Result<(), OpenFailure> {
     let found = instances.find(&instance).await?;
     let folder = Screenshots::folder_made(&found).await?;
-    app.opener()
-        .open_path(folder.to_string_lossy(), None::<&str>)
-        .map_err(|error| ShellError::folder(folder, error))?;
-    Ok(())
+    Ok(open::folder(&app, folder)?)
 }

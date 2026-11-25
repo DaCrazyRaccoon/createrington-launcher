@@ -5,6 +5,7 @@ use std::{
 };
 
 use launcher_api::{Pack, PackFile, PackFileSource, PackFolder, PackSource};
+use launcher_core::{causes::with_causes, files::blocking_or_none};
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
@@ -12,12 +13,12 @@ use crate::{
     archive,
     cache::ProjectCache,
     carry::CARRY_FILE,
-    content::{EntryKind, ADDED_FILE, CONTENT_STAGING_DIR, FOLDERS},
+    content::{folder_of, ContentPath, EntryKind, ADDED_FILE, CONTENT_STAGING_DIR},
     download::write_in_place,
-    error::{with_causes, InstallError},
+    error::InstallError,
     hash::Sha1,
     inspect,
-    instance::INSTANCE_FILE,
+    instance::{InstanceId, INSTANCE_FILE},
     layout::safe_relative,
     loader::{GameVersion, Loader},
     marker::{self, InstalledFile, Versioned},
@@ -66,6 +67,35 @@ pub(crate) fn incoming_pack_file(kept: &Path) -> PathBuf {
     kept.with_file_name(name)
 }
 
+/// Opens the pack file at `path` and reads the first of `entries` it has: which one that is, and what it holds. `NotAPack` for what is no file, no zip, or a zip with none of them; `Disk` for a file that cannot be read.
+pub(crate) async fn open_pack<'a>(
+    path: &Path,
+    entries: &[&'a str],
+) -> Result<(&'a str, Vec<u8>), InstallError> {
+    match fs::metadata(path).await {
+        Ok(found) if found.is_file() => {}
+        Ok(_) => return Err(InstallError::NotAPack),
+        Err(error) => return Err(InstallError::Disk(error)),
+    }
+    let held = match archive::entries(path).await {
+        Ok(held) => held,
+        Err(InstallError::Archive(error)) => {
+            log::warn!("{} is not a zip file: {error}", path.display());
+            return Err(InstallError::NotAPack);
+        }
+        Err(error) => return Err(error),
+    };
+    let Some(entry) = entries
+        .iter()
+        .find(|entry| held.iter().any(|name| name == *entry))
+    else {
+        log::warn!("{} has no {}", path.display(), entries.join(" and no "));
+        return Err(InstallError::NotAPack);
+    };
+    let contents = archive::read(path, &[entry]).await?.remove(0);
+    Ok((entry, contents))
+}
+
 /// Content of the player's that a pack install replaced with the pack's own copy, for the player to be told.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
@@ -83,6 +113,14 @@ pub struct Replaced {
 #[serde(rename_all = "camelCase")]
 pub struct InstallOutcome {
     pub replaced: Vec<Replaced>,
+    /// The instance this one takes the place of, when the files of an import that was to replace it were just copied in: the caller removes it. Not told to the window.
+    #[serde(skip)]
+    #[cfg_attr(feature = "bindings", ts(skip))]
+    pub replaces_instance: Option<InstanceId>,
+    /// Why the instance this one was to replace is still there, in words for the player: the install itself went through, and the caller that could not remove that instance says so here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub instance_stays: Option<String>,
 }
 
 /// The manifest of a pack zip in CurseForge's export format, as far as the install reads it.
@@ -238,7 +276,7 @@ impl PackRecord {
     }
 
     /// Whether every mod, resource pack and shader of the release is still there with its size. Overrides are not checked: the game and the player rewrite them.
-    pub(crate) async fn is_intact(&self, instance: &Path) -> bool {
+    pub(crate) async fn is_intact(&self, instance: &Path) -> Result<bool, InstallError> {
         let files = self.files.iter().map(|file| file.file.clone()).collect();
         marker::are_files_in_place(instance, files).await
     }
@@ -481,10 +519,7 @@ pub(crate) fn key(path: &str) -> String {
 
 /// Whether a path of the instance is a listed file of a pack: in one of the content folders.
 pub(crate) fn is_pack_file(path: &str) -> bool {
-    safe_relative(path).is_some()
-        && FOLDERS
-            .iter()
-            .any(|folder| path.split('/').next() == Some(folder.name()))
+    safe_relative(path).is_some() && folder_of(path).is_some()
 }
 
 /// Whether a path of the instance is one the launcher keeps for itself, which no pack writes.
@@ -514,11 +549,9 @@ pub(crate) fn content_path(
     file_name: &str,
     enabled: bool,
 ) -> Result<String, InstallError> {
-    safe_relative(file_name)
-        .filter(|name| name.components().count() == 1)
-        .ok_or(InstallError::UnsafePath)?;
+    let entry = ContentPath::named(folder, file_name).ok_or(InstallError::UnsafePath)?;
     let suffix = if enabled { "" } else { DISABLED_SUFFIX };
-    Ok(format!("{}/{file_name}{suffix}", folder.name()))
+    Ok(format!("{}/{}{suffix}", entry.folder.name(), entry.name))
 }
 
 /// The last part of a path with forward slashes.
@@ -528,11 +561,10 @@ pub(crate) fn file_name(path: &str) -> String {
 
 /// The mod ID inside the jar at `path`, read off the runtime. `None` for anything that is not a jar with one.
 pub(crate) async fn mod_id_of(path: PathBuf) -> Option<String> {
-    tokio::task::spawn_blocking(move || {
+    blocking_or_none("the read of a mod ID", move || {
         inspect::inspect(&path, PackFolder::Mods, EntryKind::File)?.mod_id
     })
     .await
-    .ok()
     .flatten()
 }
 

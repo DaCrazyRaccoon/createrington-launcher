@@ -1,7 +1,7 @@
 use std::{
     fs::{self, File},
     io::{self, BufReader, BufWriter, Read, Write},
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
 };
 
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
@@ -13,33 +13,6 @@ use crate::level;
 pub(crate) const LEVEL_DAT: &str = "level.dat";
 const LEVEL_DAT_OLD: &str = "level.dat_old";
 const MAX_LEVEL_IN_ZIP: u64 = 64 * 1024 * 1024;
-
-/// Whether a name from the window is one plain folder or file name, never a path that leaves its folder.
-pub(crate) fn is_plain_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 255
-        && !name.starts_with('.')
-        && !name.chars().any(|c| matches!(c, '/' | '\\' | ':' | '\0'))
-        && matches!(
-            Path::new(name).components().collect::<Vec<_>>().as_slice(),
-            [Component::Normal(_)]
-        )
-}
-
-/// Every byte under the folder, links not followed.
-pub(crate) fn size_of(folder: &Path) -> u64 {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .map(|entry| match entry.file_type() {
-            Ok(kind) if kind.is_dir() => size_of(&entry.path()),
-            Ok(kind) if kind.is_file() => entry.metadata().map_or(0, |metadata| metadata.len()),
-            _ => 0,
-        })
-        .sum()
-}
 
 /// A name in `parent` that nothing has yet: `name`, else `name (1)`, `name (2)` and on, as the game names a second world.
 pub(crate) fn free_name(parent: &Path, name: &str, extension: &str) -> String {
@@ -136,7 +109,7 @@ pub(crate) fn backup_layout(zip: &Path) -> io::Result<Option<Layout>> {
             return Ok(None);
         };
         if !tops.all(|top| top == first)
-            || !is_plain_name(first)
+            || !launcher_core::files::is_plain_name(first)
             || !names
                 .iter()
                 .any(|name| *name == format!("{first}/{LEVEL_DAT}"))
@@ -222,21 +195,4 @@ pub(crate) fn hidden_next_to(target: &Path, purpose: &str) -> PathBuf {
 
 fn bad(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, error)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_plain_name_is_taken_from_the_window() {
-        for good in ["New World", "New World (1)", "Café", "a.b"] {
-            assert!(is_plain_name(good), "{good}");
-        }
-        for bad in [
-            "", ".", "..", "../x", "a/b", "a\\b", "C:x", "C:\\x", ".hidden", "/abs",
-        ] {
-            assert!(!is_plain_name(bad), "{bad}");
-        }
-    }
 }

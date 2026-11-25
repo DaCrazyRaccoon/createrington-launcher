@@ -1,9 +1,10 @@
 import { useDarkTheme } from "@/hooks/use-dark-theme";
 import { useInstance } from "@/hooks/use-instance";
-import { isSection, type Navigation } from "@/hooks/use-navigation";
+import type { Navigation } from "@/hooks/use-navigation";
 import type { ImportStarted } from "@/lib/importing";
 import type { OpenIntent } from "@/lib/mainAction";
 import { pictureOf } from "@/lib/modpack";
+import { isSection } from "@/lib/sections";
 import type { FeaturedPack } from "@/lib/packs";
 import type { SettingsSection } from "@/lib/settingsSearch";
 import { PageFrame } from "@/components/page-frame";

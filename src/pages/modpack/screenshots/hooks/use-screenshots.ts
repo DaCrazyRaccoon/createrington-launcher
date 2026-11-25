@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useLoaded } from "@/hooks/use-loaded";
+import { useStops } from "@/hooks/use-stops";
 import {
   copyScreenshot,
   deleteScreenshot,
@@ -7,11 +8,12 @@ import {
   revealScreenshot,
   type ScreenshotRow,
 } from "@/lib/screenshots";
-import { showFailure } from "@/lib/toasts";
+import { showFailure } from "@/components/toasts/show";
 
 export interface Screenshots {
   rows: ScreenshotRow[] | null;
   failed: boolean;
+  error: unknown;
   retry: () => void;
   remove: (name: string) => Promise<boolean>;
   copy: (name: string) => Promise<boolean>;
@@ -24,47 +26,18 @@ export function useScreenshots(
   active: boolean,
   playing: boolean,
 ): Screenshots {
-  const [rows, setRows] = useState<ScreenshotRow[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [round, setRound] = useState(0);
-  const generation = useRef(0);
-
-  const [wasPlaying, setWasPlaying] = useState(playing);
-  if (playing !== wasPlaying) {
-    setWasPlaying(playing);
-    if (!playing) setRound(round + 1);
-  }
-  const [seenInstance, setSeenInstance] = useState(instance);
-  if (instance !== seenInstance) {
-    setSeenInstance(instance);
-    setRows(null);
-    setFailed(false);
-  }
-
-  useEffect(() => {
-    const of = ++generation.current;
-    if (!active) return;
-    listScreenshots(instance)
-      .then((listed) => {
-        if (of !== generation.current) return;
-        setRows(listed);
-        setFailed(false);
-      })
-      .catch(() => {
-        if (of !== generation.current) return;
-        setFailed(true);
-      });
-  }, [instance, active, round]);
-
-  const retry = useCallback(() => {
-    setFailed(false);
-    setRound((now) => now + 1);
-  }, []);
+  const stops = useStops(playing);
+  const list = useLoaded(() => listScreenshots(instance), {
+    key: instance,
+    active,
+    reloadOn: [stops],
+  });
 
   return {
-    rows,
-    failed,
-    retry,
+    rows: list.value,
+    failed: list.failed,
+    error: list.error,
+    retry: list.retry,
     async remove(name) {
       try {
         await deleteScreenshot(instance, name);
@@ -72,7 +45,7 @@ export function useScreenshots(
         showFailure(error);
         return false;
       }
-      setRows((now) => now?.filter((row) => row.name !== name) ?? now);
+      list.change((rows) => rows.filter((row) => row.name !== name));
       return true;
     },
     async copy(name) {

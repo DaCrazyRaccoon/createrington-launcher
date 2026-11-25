@@ -1,6 +1,6 @@
 use super::*;
 
-/// Stands in for a content site: answers the projects and files it was given, newest file first per project, matches a hashed file by the SHA-1 of a file it was given, and notes what it was asked.
+/// Stands in for a content site: answers the projects and files it was given, newest file first per project and page by page, matches a hashed file by the SHA-1 of a file it was given, and notes what it was asked.
 pub(crate) struct FakeContent {
     site: ProjectSource,
     pub(crate) projects: Vec<Project>,
@@ -28,16 +28,10 @@ impl FakeContent {
 
     pub(crate) fn project(mut self, id: &str, slug: &str, kind: ContentKind) -> Self {
         self.projects.push(Project {
-            source: self.site.clone(),
-            id: id.into(),
-            slug: slug.into(),
-            kind,
             name: format!("Project {slug}"),
-            summary: None,
             author: Some("author".into()),
-            icon_url: None,
             url: format!("https://site.example/{slug}"),
-            latest_files: Vec::new(),
+            ..project(self.site.clone(), id, slug, kind)
         });
         self
     }
@@ -91,10 +85,6 @@ impl FakeContent {
         }
         let bytes = contents.unwrap_or(b"unserved");
         self.files.push(ContentFile {
-            source: self.site.clone(),
-            project_id: project_id.into(),
-            id: id.into(),
-            file_name: name.into(),
             size: bytes.len() as u64,
             sha1: Sha1::of(bytes).to_string(),
             page_url: format!("https://site.example/files/{id}"),
@@ -105,22 +95,10 @@ impl FakeContent {
                 },
                 url: contents.map(|_| site.url(&page)),
             },
-            display_name: name.into(),
-            version: None,
-            release_type: ReleaseType::Release,
-            published_at: None,
             game_versions: vec!["1.21.1".into()],
             loaders: vec![ContentLoader::Neoforge],
-            dependencies: dependencies
-                .iter()
-                .map(|(project_id, required)| ContentDependency {
-                    source: self.site.clone(),
-                    project_id: (*project_id).into(),
-                    required: *required,
-                })
-                .collect(),
-            downloads: None,
-            changelog: None,
+            dependencies: dependencies_on(&self.site, dependencies),
+            ..content_file(self.site.clone(), project_id, id, name)
         });
         self
     }
@@ -222,21 +200,24 @@ impl ContentSource for FakeContent {
         if !self.projects.iter().any(|project| project.id == project_id) {
             return Err(not_found(&self.site));
         }
-        let files: Vec<ContentFile> = self
-            .files
-            .iter()
-            .filter(|file| file.project_id == project_id)
+        let of_project = || {
+            self.files
+                .iter()
+                .filter(|file| file.project_id == project_id)
+        };
+        let total = of_project().count() as u32;
+        let files: Vec<ContentFile> = of_project()
+            .skip(page.offset() as usize)
             .take(page.limit as usize)
             .cloned()
             .collect();
-        let total = files.len() as u32;
         Ok(ContentFiles {
             files,
             pagination: Pagination {
-                page: 0,
+                page: page.page,
                 limit: page.limit,
                 total,
-                total_pages: 1,
+                total_pages: total.div_ceil(page.limit).max(1),
             },
         })
     }
@@ -377,4 +358,181 @@ pub(crate) async fn paths_and_origins(installer: &Installer) -> Vec<(String, boo
             (entry.path.clone(), entry.enabled, origin)
         })
         .collect()
+}
+
+pub(crate) struct Search {
+    pub(crate) installer: Installer,
+    pub(crate) modrinth: FakeContent,
+    pub(crate) _site: Site,
+    pub(crate) _root: launcher_testing::Scratch,
+}
+
+pub(crate) async fn mods_to_search(test: &str) -> Search {
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer(test).await;
+    let source = pack(&site);
+    installer.modpack().install(&source).await.unwrap();
+    let modrinth = FakeContent::new(ProjectSource::Modrinth)
+        .project("sodium", "sodium", ContentKind::Mod)
+        .project("create-m", "create", ContentKind::Mod)
+        .project("lithium", "lithium", ContentKind::Mod)
+        .project("nofile", "nofile", ContentKind::Mod)
+        .project("textures", "textures", ContentKind::Resourcepack)
+        .project("prickle", "prickle", ContentKind::Mod)
+        .project("iris", "iris", ContentKind::Mod)
+        .file(
+            &site,
+            "sodium",
+            "sodium-v2",
+            "sodium-2.jar",
+            Some(&jar("sodium")),
+            &[("lithium", true), ("prickle", true), ("iris", false)],
+        )
+        .file(
+            &site,
+            "prickle",
+            "prickle-v1",
+            "prickle.jar",
+            Some(&jar("prickle")),
+            &[],
+        )
+        .file(
+            &site,
+            "iris",
+            "iris-v1",
+            "iris.jar",
+            Some(&jar("iris")),
+            &[],
+        )
+        .file(
+            &site,
+            "sodium",
+            "sodium-v1",
+            "sodium-1.jar",
+            Some(&jar("sodium")),
+            &[],
+        )
+        .file(
+            &site,
+            "lithium",
+            "lithium-v1",
+            "lithium.jar",
+            Some(&jar("lithium")),
+            &[],
+        )
+        .beta("prickle-v1");
+    installer
+        .adding()
+        .content_install(&modrinth, "lithium-v1", &[])
+        .await
+        .unwrap();
+    Search {
+        installer,
+        modrinth,
+        _site: site,
+        _root: root,
+    }
+}
+
+pub(crate) struct Adding {
+    pub(crate) installer: Installer,
+    pub(crate) modrinth: FakeContent,
+    pub(crate) instance: PathBuf,
+    pub(crate) _site: Site,
+    pub(crate) _root: launcher_testing::Scratch,
+}
+
+pub(crate) async fn mods_to_add(test: &str) -> Adding {
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer(test).await;
+    let source = pack(&site);
+    installer.modpack().install(&source).await.unwrap();
+    let instance = root.join("instances/dev");
+    let modrinth = FakeContent::new(ProjectSource::Modrinth)
+        .project("sodium", "sodium", ContentKind::Mod)
+        .project("lithium", "lithium", ContentKind::Mod)
+        .project("iris", "iris", ContentKind::Mod)
+        .project("create-m", "create", ContentKind::Mod)
+        .project("blocked", "blocked", ContentKind::Mod)
+        .project("unfit", "unfit", ContentKind::Mod)
+        .project("twin", "twin", ContentKind::Mod)
+        .project(
+            "pack-kind",
+            "a-modpack",
+            ContentKind::Other("modpack".into()),
+        )
+        .file(
+            &site,
+            "sodium",
+            "sodium-v1",
+            "sodium.jar",
+            Some(&jar("sodium")),
+            &[
+                ("lithium", true),
+                ("iris", false),
+                ("create-m", true),
+                ("blocked", true),
+                ("unfit", true),
+                ("nowhere", true),
+            ],
+        )
+        .file(
+            &site,
+            "lithium",
+            "lithium-v1",
+            "lithium.jar",
+            Some(&jar("lithium")),
+            &[("iris", true)],
+        )
+        .file(
+            &site,
+            "iris",
+            "iris-v1",
+            "iris.jar",
+            Some(&jar("iris")),
+            &[],
+        )
+        .file(&site, "blocked", "blocked-v1", "blocked.jar", None, &[])
+        .file(
+            &site,
+            "twin",
+            "twin-v1",
+            "twin.jar",
+            Some(&jar("lithium")),
+            &[],
+        )
+        .file(
+            &site,
+            "pack-kind",
+            "pack-v1",
+            "pack.mrpack",
+            Some(b"zip"),
+            &[],
+        );
+    Adding {
+        installer,
+        modrinth,
+        instance,
+        _site: site,
+        _root: root,
+    }
+}
+
+pub(crate) async fn sodium_with_lithium(
+    installer: &Installer,
+    modrinth: &FakeContent,
+) -> crate::ContentInstalled {
+    installer
+        .adding()
+        .content_install(modrinth, "sodium-v1", &["lithium".to_owned()])
+        .await
+        .unwrap()
 }

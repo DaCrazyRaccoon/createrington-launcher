@@ -3,15 +3,13 @@ import type { Instance } from "./instances";
 import { invoke } from "./invoke";
 import {
   featuredOf,
-  forgetPacks,
   gameOf,
-  listPacks,
+  getPackInstance,
+  type FeaturedPack,
   type PackOffer,
 } from "./packs";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
-
-const MINUTE_MS = 60 * 1000;
 
 function instance(id: string, slug: string): Instance {
   return {
@@ -50,63 +48,6 @@ function offer(slug: string, loader: string | null): PackOffer {
       : null,
   };
 }
-
-describe("listPacks", () => {
-  beforeEach(() => {
-    forgetPacks();
-    vi.mocked(invoke).mockReset();
-  });
-
-  test("asks the app once and answers from what it said for ten minutes", async () => {
-    vi.mocked(invoke).mockResolvedValue([offer("test-server", null)]);
-
-    await listPacks(0);
-    const again = await listPacks(9 * MINUTE_MS);
-
-    expect(again.map((pack) => pack.slug)).toEqual(["test-server"]);
-    expect(invoke).toHaveBeenCalledTimes(1);
-    expect(invoke).toHaveBeenCalledWith("packs_list");
-
-    await listPacks(10 * MINUTE_MS);
-    expect(invoke).toHaveBeenCalledTimes(2);
-  });
-
-  test("asks once for calls that come while it is asking", async () => {
-    vi.mocked(invoke).mockResolvedValue([]);
-
-    await Promise.all([listPacks(0), listPacks(0)]);
-
-    expect(invoke).toHaveBeenCalledTimes(1);
-  });
-
-  test("keeps nothing of an answer that arrives after the player signed out", async () => {
-    let answer: (offers: PackOffer[]) => void = () => undefined;
-    vi.mocked(invoke).mockReturnValueOnce(
-      new Promise((resolve) => {
-        answer = resolve;
-      }),
-    );
-    vi.mocked(invoke).mockResolvedValueOnce([offer("createrington", null)]);
-
-    const before = listPacks(0);
-    forgetPacks();
-    answer([offer("test-server", null)]);
-    await before;
-    const after = await listPacks(1);
-
-    expect(after.map((pack) => pack.slug)).toEqual(["createrington"]);
-    expect(invoke).toHaveBeenCalledTimes(2);
-  });
-
-  test("asks again after a failure", async () => {
-    vi.mocked(invoke).mockRejectedValueOnce({ kind: "network", message: "" });
-    vi.mocked(invoke).mockResolvedValueOnce([]);
-
-    await expect(listPacks(0)).rejects.toMatchObject({ kind: "network" });
-    await expect(listPacks(1)).resolves.toEqual([]);
-    expect(invoke).toHaveBeenCalledTimes(2);
-  });
-});
 
 describe("gameOf", () => {
   test("names the loader this launcher installs and the Minecraft version", () => {
@@ -170,5 +111,50 @@ describe("featuredOf", () => {
     const featured = featuredOf([offer("test-server", null)], []);
 
     expect(featured[0].instance).toBeNull();
+  });
+});
+
+describe("getPackInstance", () => {
+  const FEATURED: FeaturedPack = {
+    slug: "createrington",
+    name: "Createrington",
+    summary: "Rails and sails",
+    iconUrl: null,
+    project: {
+      name: "Createrington Rails 'n Sails",
+      summary: "Rails and sails",
+      iconUrl: "https://media.forgecdn.net/avatars/pack.png",
+      url: "https://www.curseforge.com/minecraft/modpacks/createrington",
+    },
+    game: null,
+    instance: null,
+  };
+
+  beforeEach(() => {
+    vi.mocked(invoke)
+      .mockReset()
+      .mockResolvedValue(instance("a", "createrington"));
+  });
+
+  test("asks for the instance of a pack by its slug, with the name and the project it was shown with", async () => {
+    await expect(getPackInstance(FEATURED)).resolves.toEqual(
+      instance("a", "createrington"),
+    );
+
+    expect(invoke).toHaveBeenCalledWith("instance_of_pack", {
+      slug: "createrington",
+      name: "Createrington",
+      project: FEATURED.project,
+    });
+  });
+
+  test("sends no project for a pack whose release names none", async () => {
+    await getPackInstance({ ...FEATURED, project: null });
+
+    expect(invoke).toHaveBeenCalledWith("instance_of_pack", {
+      slug: "createrington",
+      name: "Createrington",
+      project: null,
+    });
   });
 });

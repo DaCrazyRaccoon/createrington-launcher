@@ -4,7 +4,10 @@ use launcher_install::LaunchProfile;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::settings::{InstanceSettings, LauncherSettings};
+use crate::{
+    overridable::in_effect,
+    stored::{InstanceSettings, LauncherSettings},
+};
 
 const RESOLUTION_FEATURE: &str = "has_custom_resolution";
 const RESOLUTION_ARGUMENTS: [&str; 4] = [
@@ -34,12 +37,12 @@ pub struct WindowSizeRefused;
 
 impl WindowSize {
     /// The smallest width and height a player can choose.
-    pub const LEAST: u32 = 320;
+    pub(crate) const LEAST: u32 = 320;
     /// The largest width and height a player can choose.
-    pub const MOST: u32 = 16384;
+    pub(crate) const MOST: u32 = 16384;
 
     /// The size, once both sides are within the range a player can choose.
-    pub fn checked(width: u32, height: u32) -> Result<Self, WindowSizeRefused> {
+    pub(crate) fn checked(width: u32, height: u32) -> Result<Self, WindowSizeRefused> {
         let size = Self { width, height };
         match size.is_within_range() {
             true => Ok(size),
@@ -83,12 +86,6 @@ pub enum WhilePlaying {
     Closed,
 }
 
-impl WhilePlaying {
-    pub(crate) fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
 /// What the launcher does with its window around a run of the game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DuringGame {
@@ -100,8 +97,46 @@ pub struct DuringGame {
 impl DuringGame {
     pub(crate) fn of(launcher: &LauncherSettings) -> Self {
         Self {
-            while_playing: launcher.while_playing,
-            back_after_game: launcher.back_after_game,
+            while_playing: launcher.preferences.while_playing,
+            back_after_game: launcher.preferences.back_after_game,
+        }
+    }
+}
+
+/// How a run of the game left the launcher's window, for `AfterGame::of` to decide on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunOver {
+    /// What the window did when the game showed its own. `Open` when the game never showed one.
+    pub put_away: WhilePlaying,
+    /// The game started and did not crash.
+    pub ended_well: bool,
+    /// The start asked the launcher to keep out of the way afterwards, as a shortcut's does.
+    pub quiet: bool,
+    /// `DuringGame::back_after_game` as it is stored now.
+    pub back_after_game: bool,
+    /// Nothing brought a hidden window back while the game ran.
+    pub still_hidden: bool,
+}
+
+/// What the launcher's window does once the game has ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AfterGame {
+    /// Stays as it is.
+    Stay,
+    /// Comes back to the front. A game that crashed or did not start always brings it back.
+    Show,
+    /// The launcher ends with the game.
+    Quit,
+}
+
+impl AfterGame {
+    pub fn of(run: RunOver) -> Self {
+        let stays_minimised = run.ended_well && (run.quiet || !run.back_after_game);
+        match run.put_away {
+            WhilePlaying::Open => Self::Stay,
+            WhilePlaying::Closed if run.ended_well && run.still_hidden => Self::Quit,
+            WhilePlaying::Minimised if stays_minimised => Self::Stay,
+            WhilePlaying::Closed | WhilePlaying::Minimised => Self::Show,
         }
     }
 }
@@ -124,8 +159,8 @@ impl GameWindow {
 
     pub(crate) fn of(launcher: &LauncherSettings, own: &InstanceSettings) -> Self {
         Self {
-            size: own.window_size.or(launcher_size(launcher)),
-            fullscreen: own.fullscreen.unwrap_or(launcher.fullscreen),
+            size: in_effect(own.window_size.map(Some), launcher_size(launcher)),
+            fullscreen: in_effect(own.fullscreen, launcher.preferences.fullscreen),
         }
     }
 
@@ -180,27 +215,9 @@ impl GameWindowSettings {
     pub(crate) fn of(launcher: &LauncherSettings, own: &InstanceSettings) -> Self {
         Self {
             launcher_size: launcher_size(launcher),
-            launcher_fullscreen: launcher.fullscreen,
+            launcher_fullscreen: launcher.preferences.fullscreen,
             size: own.window_size,
             fullscreen: own.fullscreen,
-        }
-    }
-}
-
-/// Where the game window of an instance takes its size from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum WindowSizeChoice {
-    Launcher,
-    Custom { width: u32, height: u32 },
-}
-
-impl WindowSizeChoice {
-    pub(crate) fn checked(self) -> Result<Option<WindowSize>, WindowSizeRefused> {
-        match self {
-            Self::Launcher => Ok(None),
-            Self::Custom { width, height } => WindowSize::checked(width, height).map(Some),
         }
     }
 }
@@ -210,12 +227,83 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+    use crate::preferences::Preferences;
+
+    const RUN: RunOver = RunOver {
+        put_away: WhilePlaying::Minimised,
+        ended_well: true,
+        quiet: false,
+        back_after_game: true,
+        still_hidden: false,
+    };
+
+    #[test]
+    fn a_window_that_was_not_put_away_stays_as_it_is() {
+        let open = RunOver {
+            put_away: WhilePlaying::Open,
+            ..RUN
+        };
+        assert_eq!(AfterGame::of(open), AfterGame::Stay);
+        let crashed = RunOver {
+            ended_well: false,
+            ..open
+        };
+        assert_eq!(AfterGame::of(crashed), AfterGame::Stay);
+    }
+
+    #[test]
+    fn a_minimised_window_comes_back_unless_the_player_or_the_start_said_not_to() {
+        assert_eq!(AfterGame::of(RUN), AfterGame::Show);
+        let not_wanted_back = RunOver {
+            back_after_game: false,
+            ..RUN
+        };
+        assert_eq!(AfterGame::of(not_wanted_back), AfterGame::Stay);
+        let quiet = RunOver { quiet: true, ..RUN };
+        assert_eq!(AfterGame::of(quiet), AfterGame::Stay);
+        for crashed in [not_wanted_back, quiet] {
+            let crashed = RunOver {
+                ended_well: false,
+                ..crashed
+            };
+            assert_eq!(AfterGame::of(crashed), AfterGame::Show);
+        }
+    }
+
+    #[test]
+    fn a_hidden_launcher_ends_with_the_game_unless_it_crashed_or_was_brought_back() {
+        let hidden = RunOver {
+            put_away: WhilePlaying::Closed,
+            still_hidden: true,
+            ..RUN
+        };
+        assert_eq!(AfterGame::of(hidden), AfterGame::Quit);
+        let quiet = RunOver {
+            quiet: true,
+            back_after_game: false,
+            ..hidden
+        };
+        assert_eq!(AfterGame::of(quiet), AfterGame::Quit);
+        let crashed = RunOver {
+            ended_well: false,
+            ..hidden
+        };
+        assert_eq!(AfterGame::of(crashed), AfterGame::Show);
+        let brought_back = RunOver {
+            still_hidden: false,
+            ..hidden
+        };
+        assert_eq!(AfterGame::of(brought_back), AfterGame::Show);
+    }
 
     fn launcher(size: Option<(u32, u32)>, on: bool, fullscreen: bool) -> LauncherSettings {
         LauncherSettings {
             window_size: size.map(|(width, height)| WindowSize { width, height }),
             window_size_on: on,
-            fullscreen,
+            preferences: Preferences {
+                fullscreen,
+                ..Preferences::default()
+            },
             ..LauncherSettings::default()
         }
     }
@@ -327,18 +415,5 @@ mod tests {
             })
         );
         assert_eq!(shown.fullscreen, None);
-    }
-
-    #[test]
-    fn a_choice_is_checked_before_it_is_stored() {
-        assert_eq!(WindowSizeChoice::Launcher.checked(), Ok(None));
-        assert_eq!(
-            WindowSizeChoice::Custom {
-                width: 100,
-                height: 100
-            }
-            .checked(),
-            Err(WindowSizeRefused)
-        );
     }
 }

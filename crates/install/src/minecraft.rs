@@ -4,17 +4,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde::{Deserialize, Serialize};
 use tokio::fs;
 
 use crate::{
-    download::{write_in_place, Batch, Downloader},
+    download::{Batch, Downloader},
     error::InstallError,
     files::Files,
-    hash::Sha1,
-    layout::safe_relative,
-    marker::{self, InstalledFile, Newer, Recorded, Shared, Versioned},
+    layout::single_name,
+    marker::Recorded,
     mojang::{AssetIndex, Mojang, VersionMetadata},
+    part::{self, FilesRecord, Place},
     progress::Progress,
     rules,
 };
@@ -23,33 +22,13 @@ pub(crate) const MINECRAFT_DIR: &str = "minecraft";
 pub(crate) const LIBRARIES_DIR: &str = "libraries";
 pub(crate) const ASSETS_DIR: &str = "assets";
 pub(crate) const CLIENT_FILE: &str = "client.jar";
-const METADATA_FILE: &str = "version.json";
-
-#[derive(Serialize, Deserialize)]
-struct ClientRecord {
-    files: Vec<InstalledFile>,
-}
-
-impl Versioned for ClientRecord {
-    const FORMAT: u32 = 1;
-}
-
-struct Place {
-    name: String,
-    metadata: PathBuf,
-    marker: PathBuf,
-}
 
 fn place(shared: &Path, id: &str) -> Result<Place, InstallError> {
-    safe_relative(id)
-        .filter(|name| name.components().count() == 1)
-        .ok_or(InstallError::UnsafePath)?;
-    let minecraft = shared.join(MINECRAFT_DIR);
-    Ok(Place {
-        name: format!("{MINECRAFT_DIR}/{id}"),
-        metadata: minecraft.join(id).join(METADATA_FILE),
-        marker: minecraft.join(format!("{id}.json")),
-    })
+    Place::of(shared, MINECRAFT_DIR, id)
+}
+
+fn name(id: &str) -> String {
+    format!("the client of Minecraft {id}")
 }
 
 pub(crate) fn client_jar(shared: &Path, id: &str) -> PathBuf {
@@ -58,7 +37,7 @@ pub(crate) fn client_jar(shared: &Path, id: &str) -> PathBuf {
 
 /// Where the client jar of a Minecraft version lies under `shared`, installed or not. `None` for an ID that is not one plain name.
 pub fn client_jar_path(shared: &Path, id: &str) -> Option<PathBuf> {
-    safe_relative(id).filter(|name| name.components().count() == 1)?;
+    single_name(id)?;
     Some(client_jar(shared, id))
 }
 
@@ -68,36 +47,14 @@ pub(crate) async fn installed(
     id: &str,
 ) -> Result<Option<VersionMetadata>, InstallError> {
     let place = place(shared, id)?;
-    let Some(found) = marker::read_shared::<ClientRecord>(&place.marker).await? else {
-        return Ok(None);
-    };
-    if !marker::are_files_in_place(shared, found.record.files).await {
-        log::warn!("the client of Minecraft {id} has lost files");
-        marker::discard(&place.marker, found.newer).await?;
-        return Ok(None);
-    }
-    let Ok(metadata) = fs::read(&place.metadata).await else {
-        return marker::unusable(found.newer);
-    };
-    match serde_json::from_slice(&metadata) {
-        Ok(metadata) => Ok(Some(metadata)),
-        Err(error) => {
-            log::warn!("the stored metadata of Minecraft {id} is unreadable: {error}");
-            marker::unusable(found.newer)
-        }
-    }
+    part::installed_metadata(&name(id), shared, &place, |stored| {
+        serde_json::from_slice(stored)
+    })
+    .await
 }
 
 pub(crate) async fn recorded(shared: &Path, id: &str) -> Result<Option<Recorded>, InstallError> {
-    let place = place(shared, id)?;
-    let found = marker::read_shared::<ClientRecord>(&place.marker).await?;
-    Ok(found.map(|found| Recorded {
-        name: format!("the client of Minecraft {id}"),
-        base: shared.to_owned(),
-        marker: place.marker,
-        files: found.record.files,
-        newer: found.newer,
-    }))
+    part::recorded::<FilesRecord>(name(id), shared, place(shared, id)?.marker).await
 }
 
 /// Where the marker of the client of version `id` is.
@@ -105,16 +62,10 @@ pub(crate) fn marker_of(shared: &Path, id: &str) -> Result<PathBuf, InstallError
     Ok(place(shared, id)?.marker)
 }
 
-/// The files the marker at `marker` lists, relative to the shared folder.
-pub(crate) async fn listed(marker: &Path) -> Result<Option<Shared<Vec<InstalledFile>>>, Newer> {
-    let found = marker::read_shared::<ClientRecord>(marker).await?;
-    Ok(found.map(|found| found.map(|record| record.files)))
-}
-
 /// The Java runtime the stored metadata of version `id` asks for. `None` when no metadata of it is stored; an error when it is and cannot be read.
 pub(crate) async fn java_of(shared: &Path, id: &str) -> Result<Option<String>, InstallError> {
     let place = place(shared, id)?;
-    let stored = match fs::read(&place.metadata).await {
+    let stored = match fs::read(place.metadata()).await {
         Ok(stored) => stored,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(InstallError::Disk(error)),
@@ -126,12 +77,11 @@ pub(crate) async fn java_of(shared: &Path, id: &str) -> Result<Option<String>, I
 
 /// Everything a Minecraft client still needs, worked out before the first file is downloaded.
 pub(crate) struct ClientPlan {
-    id: String,
+    name: String,
     batch: Batch,
-    metadata_path: PathBuf,
+    place: Place,
     metadata: Vec<u8>,
-    marker: PathBuf,
-    record: ClientRecord,
+    record: FilesRecord,
 }
 
 pub(crate) async fn plan(
@@ -217,18 +167,13 @@ pub(crate) async fn plan(
         )?;
     }
 
-    files.installed.push(InstalledFile {
-        path: format!("{}/{METADATA_FILE}", place.name),
-        size: metadata.len() as u64,
-        sha1: Sha1::of(&metadata),
-    });
+    files.installed.push(place.metadata_file(&metadata));
     Ok(ClientPlan {
-        id: id.to_owned(),
+        name: name(id),
         batch: Batch::new(files.downloads),
-        metadata_path: place.metadata,
+        place,
         metadata,
-        marker: place.marker,
-        record: ClientRecord {
+        record: FilesRecord {
             files: files.installed,
         },
     })
@@ -245,15 +190,7 @@ impl ClientPlan {
         progress: &Progress,
     ) -> Result<(), InstallError> {
         downloader.run(self.batch, progress).await?;
-
-        write_in_place(&self.metadata_path, &self.metadata)
-            .await
-            .map_err(InstallError::Disk)?;
-        marker::write(&self.marker, &self.record)
-            .await
-            .map_err(InstallError::Disk)?;
-        log::info!("installed the client of Minecraft {}", self.id);
-        Ok(())
+        part::finish(&self.name, &self.place, &self.metadata, &self.record).await
     }
 }
 
@@ -265,7 +202,9 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::{
+        hash::Sha1,
         java::tests::{publish_runtime, COMPONENT},
+        marker,
         rules::{os_name, tests::other_os},
         testing::Site,
     };
@@ -378,7 +317,7 @@ pub(crate) mod tests {
         let path = dir.join("1.21.1.json");
         std::fs::write(&path, include_str!("fixtures/format-1/client.json")).unwrap();
 
-        let record = marker::read::<ClientRecord>(&path).await.unwrap().unwrap();
+        let record = marker::read::<FilesRecord>(&path).await.unwrap().unwrap();
 
         assert_eq!(record.files.len(), 2);
         assert_eq!(record.files[0].path, "minecraft/1.21.1/client.jar");
@@ -436,7 +375,7 @@ pub(crate) mod tests {
 
         let stored = installed(&shared, "1.21.1").await.unwrap().unwrap();
         assert_eq!(stored.java_version.component, COMPONENT);
-        let record: ClientRecord = serde_json::from_slice(&read("minecraft/1.21.1.json")).unwrap();
+        let record: FilesRecord = serde_json::from_slice(&read("minecraft/1.21.1.json")).unwrap();
         let recorded: Vec<_> = record.files.iter().map(|file| file.path.as_str()).collect();
         assert_eq!(recorded.len(), 8);
         assert!(recorded.contains(&"minecraft/1.21.1/client.jar"));
@@ -555,7 +494,7 @@ pub(crate) mod tests {
         .unwrap();
 
         let record = std::fs::read(shared.join("minecraft/1.21.1.json")).unwrap();
-        let record: ClientRecord = serde_json::from_slice(&record).unwrap();
+        let record: FilesRecord = serde_json::from_slice(&record).unwrap();
         let entries: Vec<_> = record
             .files
             .iter()

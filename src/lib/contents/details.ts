@@ -28,20 +28,29 @@ export function getContentVersions(
   });
 }
 
+export interface ListedVersions extends ContentVersions {
+  unfit: readonly string[];
+}
+
 export interface DetailSource {
   details: (site: ProjectSource, projectId: string) => Promise<ProjectDetails>;
   versions: (
     site: ProjectSource,
     projectId: string,
     page: number,
-  ) => Promise<ContentVersions>;
+  ) => Promise<ListedVersions>;
 }
+
+const NONE_UNFIT: readonly string[] = [];
 
 export function detailsOfInstance(instance: string): DetailSource {
   return {
     details: (site, projectId) => getContentDetails(instance, site, projectId),
     versions: (site, projectId, page) =>
-      getContentVersions(instance, site, projectId, page),
+      getContentVersions(instance, site, projectId, page).then((versions) => ({
+        ...versions,
+        unfit: NONE_UNFIT,
+      })),
   };
 }
 

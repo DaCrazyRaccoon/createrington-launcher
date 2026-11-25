@@ -1,14 +1,14 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Dialog } from "@createrington/ui";
+import { useLastShown } from "@/hooks/use-last-shown";
 import {
   detailProjectOf,
   detailsOfInstance,
   type ContentFile,
   type ContentRow,
 } from "@/lib/contents";
-import type { ReleaseLevel } from "@/lib/settings";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
-import { ContentDetail } from "@/pages/modpack/contents/components/ContentDetail";
+import { ContentDetail } from "@/components/content-detail/content-detail";
 import { DialogContent } from "@/components/ui/dialog";
 
 interface ContentDetailDialogProps {
@@ -19,7 +19,6 @@ interface ContentDetailDialogProps {
   installing: boolean;
   failure: string | null;
   refreshKey: unknown;
-  releases: ReleaseLevel;
   onInstall: (item: ContentRow, file: ContentFile) => void;
   onDismissFailure: () => void;
   onClose: () => void;
@@ -33,14 +32,11 @@ export function ContentDetailDialog({
   installing,
   failure,
   refreshKey,
-  releases,
   onInstall,
   onDismissFailure,
   onClose,
 }: ContentDetailDialogProps) {
-  const [last, setLast] = useState(item);
-  if (item && item !== last) setLast(item);
-  const shown = item ?? last;
+  const shown = useLastShown(item);
   const project = shown ? detailProjectOf(shown) : null;
   const asked = useMemo(() => detailsOfInstance(instance), [instance]);
 
@@ -66,7 +62,6 @@ export function ContentDetailDialog({
             installing={installing}
             failure={failure}
             refreshKey={refreshKey}
-            releases={releases}
             onInstall={(file) => onInstall(shown, file)}
             onDismissFailure={onDismissFailure}
           />

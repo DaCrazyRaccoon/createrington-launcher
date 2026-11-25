@@ -1,5 +1,4 @@
 use std::{
-    cmp::Reverse,
     fs::File,
     io::{self, Read, Seek, SeekFrom},
     path::Path,
@@ -9,7 +8,7 @@ use std::{
 use launcher_core::link::is_web_link;
 use serde::{Deserialize, Serialize};
 
-use crate::error::GameFailureKind;
+use crate::{error::GameFailureKind, mask::Mask};
 
 const UPLOAD_URL: &str = "https://api.mclo.gs/1/log";
 const LOG_URL_START: &str = "https://mclo.gs/";
@@ -20,11 +19,6 @@ const MAX_BYTES: usize = 10_000_000;
 const HEAD_LINES: usize = 2_000;
 const HEAD_BYTES: usize = MAX_BYTES / 4;
 const WHOLE_READ_BYTES: u64 = 2 * MAX_BYTES as u64;
-const NAME_MIN_CHARS: usize = 3;
-const MASK: &str = "********";
-const USER_FOLDERS: [&str; 2] = ["users", "home"];
-const TOKEN_START: &str = "eyJ";
-const TOKEN_MIN_LENGTH: usize = 40;
 
 /// Why a game log could not be shared. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
@@ -40,7 +34,7 @@ pub enum ShareError {
 }
 
 impl ShareError {
-    pub fn kind(&self) -> GameFailureKind {
+    pub(crate) fn kind(&self) -> GameFailureKind {
         match self {
             Self::NoLog => GameFailureKind::NoLog,
             Self::Read(_) => GameFailureKind::LogRead,
@@ -68,29 +62,29 @@ struct Answer {
 pub struct LogShare {
     client: reqwest::Client,
     upload_url: String,
-    user_names: Vec<String>,
+    mask: Mask,
 }
 
 impl LogShare {
-    pub fn new() -> Result<Self, reqwest::Error> {
-        Self::at(UPLOAD_URL, user_names())
+    /// `mask` is what the log goes through before it leaves the machine.
+    pub fn new(mask: Mask) -> Result<Self, reqwest::Error> {
+        Self::at(UPLOAD_URL, mask)
     }
 
-    pub(crate) fn at(upload_url: &str, user_names: Vec<String>) -> Result<Self, reqwest::Error> {
-        let client = reqwest::Client::builder()
-            .user_agent(concat!("CreateringtonLauncher/", env!("CARGO_PKG_VERSION")))
+    pub(crate) fn at(upload_url: &str, mask: Mask) -> Result<Self, reqwest::Error> {
+        let client = launcher_core::http::client_builder()
             .timeout(UPLOAD_TIMEOUT)
             .build()?;
         Ok(Self {
             client,
             upload_url: upload_url.to_owned(),
-            user_names,
+            mask,
         })
     }
 
     /// Uploads the log and answers with the address it can be read at. Access tokens, the name of the system's user and the name in folder paths are masked before anything leaves the machine, and a log over the service's limits keeps its start and its end.
-    pub async fn share(&self, log: &Path) -> Result<String, ShareError> {
-        let content = prepared(log, self.user_names.clone()).await?;
+    pub(crate) async fn share(&self, log: &Path) -> Result<String, ShareError> {
+        let content = prepared(log, self.mask.clone()).await?;
         let upload = Upload {
             content: &content,
             source: SOURCE,
@@ -124,35 +118,6 @@ impl LogShare {
             }
         }
     }
-
-    /// The text with access tokens, the name of the system's user and the name in folder paths masked, as a shared log has them.
-    pub fn masked(&self, text: &str) -> String {
-        scrubbed(text, &self.user_names)
-    }
-}
-
-fn user_names() -> Vec<String> {
-    let named = |variable: &str| std::env::var(variable).ok();
-    let folder = |variable: &str| {
-        let home = std::env::var_os(variable)?;
-        let name = Path::new(&home).file_name()?;
-        Some(name.to_string_lossy().into_owned())
-    };
-    let names = [
-        named("USERNAME"),
-        named("USER"),
-        folder("USERPROFILE"),
-        folder("HOME"),
-    ];
-    let mut names: Vec<String> = names
-        .into_iter()
-        .flatten()
-        .map(|name| name.to_ascii_lowercase())
-        .filter(|name| name.chars().count() >= NAME_MIN_CHARS)
-        .collect();
-    names.sort_by_key(|name| (Reverse(name.len()), name.clone()));
-    names.dedup();
-    names
 }
 
 struct Excerpt {
@@ -182,7 +147,7 @@ fn excerpt(log: &Path) -> io::Result<Excerpt> {
     })
 }
 
-async fn prepared(log: &Path, user_names: Vec<String>) -> Result<String, ShareError> {
+async fn prepared(log: &Path, mask: Mask) -> Result<String, ShareError> {
     let log = log.to_owned();
     let prepare = move || {
         let excerpt = match excerpt(&log) {
@@ -193,7 +158,7 @@ async fn prepared(log: &Path, user_names: Vec<String>) -> Result<String, ShareEr
         if excerpt.start.is_empty() && excerpt.end.is_none() {
             return Err(ShareError::NoLog);
         }
-        let scrub = |bytes: &[u8]| scrubbed(&String::from_utf8_lossy(bytes), &user_names);
+        let scrub = |bytes: &[u8]| mask.masked(&String::from_utf8_lossy(bytes));
         let start = scrub(&excerpt.start);
         let end = excerpt.end.as_deref().map(scrub);
         let mut lines: Vec<&str> = start.split_inclusive('\n').collect();
@@ -206,136 +171,6 @@ async fn prepared(log: &Path, user_names: Vec<String>) -> Result<String, ShareEr
     tokio::task::spawn_blocking(prepare)
         .await
         .map_err(|error| ShareError::Read(io::Error::other(error)))?
-}
-
-fn scrubbed(text: &str, user_names: &[String]) -> String {
-    text.split_inclusive('\n')
-        .map(|line| {
-            let line = without_names(line, user_names);
-            let line = without_user_folders(&line);
-            let line = masked_after(&line, "--accesstoken", " ,=:", " ,]\r\n");
-            let line = masked_after(&line, "session id is token:", "", " )\r\n");
-            let line = masked_after(&line, "username=", "", " \t\r\n");
-            without_tokens(&line)
-        })
-        .collect()
-}
-
-fn without_names(line: &str, names: &[String]) -> String {
-    let mut line = line.to_owned();
-    for name in names {
-        let lower = line.to_ascii_lowercase();
-        if !lower.contains(name.as_str()) {
-            continue;
-        }
-        let mut masked = String::with_capacity(line.len());
-        let mut copied = 0;
-        let mut from = 0;
-        while let Some(found) = lower[from..].find(name.as_str()) {
-            let start = from + found;
-            let end = start + name.len();
-            let stands_alone = !line[..start].ends_with(char::is_alphanumeric)
-                && !line[end..].starts_with(char::is_alphanumeric);
-            if stands_alone {
-                masked.push_str(&line[copied..start]);
-                masked.push_str(MASK);
-                copied = end;
-            }
-            from = end;
-        }
-        masked.push_str(&line[copied..]);
-        line = masked;
-    }
-    line
-}
-
-fn is_separator(c: char) -> bool {
-    matches!(c, '\\' | '/')
-}
-
-fn without_user_folders(line: &str) -> String {
-    let lower = line.to_ascii_lowercase();
-    let mut scrubbed = String::with_capacity(line.len());
-    let mut copied = 0;
-    let mut at = 0;
-    while at < line.len() {
-        let found = USER_FOLDERS
-            .iter()
-            .find(|folder| lower[at..].starts_with(**folder))
-            .filter(|_| line[..at].ends_with(is_separator));
-        let Some(folder) = found else {
-            at += lower[at..].chars().next().map_or(1, char::len_utf8);
-            continue;
-        };
-        let after = at + folder.len();
-        let separators = line[after..]
-            .find(|c| !is_separator(c))
-            .unwrap_or(line.len() - after);
-        let name_start = after + separators;
-        let name_length = line[name_start..]
-            .find(|c| is_separator(c) || "\"',;)]\r\n".contains(c))
-            .unwrap_or(line.len() - name_start);
-        if separators == 0 || name_length == 0 {
-            at = after;
-            continue;
-        }
-        scrubbed.push_str(&line[copied..name_start]);
-        scrubbed.push_str(MASK);
-        copied = name_start + name_length;
-        at = copied;
-    }
-    scrubbed.push_str(&line[copied..]);
-    scrubbed
-}
-
-fn masked_after(line: &str, marker: &str, skipped: &str, ends: &str) -> String {
-    let lower = line.to_ascii_lowercase();
-    let mut masked = String::with_capacity(line.len());
-    let mut copied = 0;
-    let mut from = 0;
-    while let Some(found) = lower[from..].find(marker) {
-        let after = from + found + marker.len();
-        let start = line[after..]
-            .find(|c| !skipped.contains(c))
-            .map_or(line.len(), |skip| after + skip);
-        let length = line[start..]
-            .find(|c| ends.contains(c))
-            .unwrap_or(line.len() - start);
-        if length > 0 {
-            masked.push_str(&line[copied..start]);
-            masked.push_str(MASK);
-            copied = start + length;
-        }
-        from = start + length;
-    }
-    masked.push_str(&line[copied..]);
-    masked
-}
-
-fn is_token_character(c: char) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')
-}
-
-fn without_tokens(line: &str) -> String {
-    let mut scrubbed = String::with_capacity(line.len());
-    let mut copied = 0;
-    let mut from = 0;
-    while let Some(found) = line[from..].find(TOKEN_START) {
-        let start = from + found;
-        let length = line[start..]
-            .find(|c| !is_token_character(c))
-            .unwrap_or(line.len() - start);
-        let token = &line[start..start + length];
-        let stands_alone = !line[..start].ends_with(is_token_character);
-        if stands_alone && length >= TOKEN_MIN_LENGTH && token.matches('.').count() >= 2 {
-            scrubbed.push_str(&line[copied..start]);
-            scrubbed.push_str(MASK);
-            copied = start + length;
-        }
-        from = start + length.max(TOKEN_START.len());
-    }
-    scrubbed.push_str(&line[copied..]);
-    scrubbed
 }
 
 fn trimmed(lines: &[&str], seam: Option<usize>) -> String {
@@ -396,112 +231,6 @@ mod tests {
     }
 
     #[test]
-    fn user_name_is_masked_in_every_form_of_a_folder_path() {
-        let scrub = |line: &str| scrubbed(line, &[]);
-        assert_eq!(
-            scrub(
-                r"--gameDir, C:\Users\matej\AppData\Local\com.createrington.launcher\instances\dev,"
-            ),
-            r"--gameDir, C:\Users\********\AppData\Local\com.createrington.launcher\instances\dev,"
-        );
-        assert_eq!(
-            scrub(r#"{"path":"C:\\Users\\John Doe\\AppData\\x.jar"}"#),
-            r#"{"path":"C:\\Users\\********\\AppData\\x.jar"}"#
-        );
-        assert_eq!(
-            scrub("file:///C:/Users/matej/AppData/x.jar and c:/users/MATEJ~1/y"),
-            "file:///C:/Users/********/AppData/x.jar and c:/users/********/y"
-        );
-        assert_eq!(
-            scrub("user.home=C:\\Users\\matej\nnext line"),
-            "user.home=C:\\Users\\********\nnext line"
-        );
-        assert_eq!(
-            scrub("/home/matej/.local and /Users/matej/Library"),
-            "/home/********/.local and /Users/********/Library"
-        );
-        assert_eq!(
-            scrub("USERNAME=matej USERDOMAIN=PC"),
-            "USERNAME=******** USERDOMAIN=PC"
-        );
-    }
-
-    #[test]
-    fn text_that_only_looks_like_a_user_folder_stays() {
-        for line in [
-            "12 users online, homes are set",
-            "Loading net.minecraft.users.Cache",
-            r"C:\Users\",
-            "homework/users",
-            "[Render thread/INFO]: Stopping!",
-            "žluťoučký kůň \\Usersž",
-        ] {
-            assert_eq!(scrubbed(line, &[]), line, "{line}");
-        }
-    }
-
-    #[test]
-    fn name_of_the_systems_user_is_masked_wherever_it_stands_alone() {
-        let names = ["d'angelo".to_owned(), "smith, john".to_owned()];
-        let scrub = |line: &str| scrubbed(line, &names);
-        assert_eq!(
-            scrub(r"C:\Users\D'Angelo\AppData and C:\Users\Smith, John\AppData"),
-            r"C:\Users\********\AppData and C:\Users\********\AppData"
-        );
-        assert_eq!(
-            scrub("user.name=D'Angelo, LOGNAME=d'angelo (D'ANGELO)"),
-            "user.name=********, LOGNAME=******** (********)"
-        );
-        assert_eq!(
-            scrub("D'Angelos and McD'Angelo stay"),
-            "D'Angelos and McD'Angelo stay"
-        );
-
-        let names = user_names();
-        assert!(names
-            .iter()
-            .all(|name| name.chars().count() >= NAME_MIN_CHARS));
-        assert!(names.iter().all(|name| *name == name.to_ascii_lowercase()));
-    }
-
-    #[test]
-    fn access_token_is_masked_wherever_the_game_prints_it() {
-        let scrub = |line: &str| scrubbed(line, &[]);
-        assert_eq!(
-            scrub(&format!(
-                "args [--username, matej, --accessToken, {TOKEN}, --clientId, x]"
-            )),
-            "args [--username, matej, --accessToken, ********, --clientId, x]"
-        );
-        assert_eq!(
-            scrub("java --accessToken secret-token --userType msa"),
-            "java --accessToken ******** --userType msa"
-        );
-        assert_eq!(
-            scrub("(Session ID is token:secret-token:069a79f444e94726a5befca90e38aaf5)"),
-            "(Session ID is token:********)"
-        );
-        assert_eq!(
-            scrub(&format!(
-                "Authorization: Bearer {TOKEN}\n\"token\":\"{TOKEN}\""
-            )),
-            "Authorization: Bearer ********\n\"token\":\"********\""
-        );
-        assert_eq!(
-            scrub("--accessToken, ❄❄❄❄❄❄❄❄, --clientId"),
-            "--accessToken, ********, --clientId"
-        );
-        for line in [
-            "eyJ is how a token starts",
-            "keyJoint.model.json loaded",
-            "eyJhbGciOiJIUzI1NiJ9.short",
-            "--accessToken",
-        ] {
-            assert_eq!(scrub(line), line, "{line}");
-        }
-    }
-
-    #[test]
     fn log_within_the_limits_is_shared_whole() {
         let log = "first\nsecond\nlast without a line end";
         assert_eq!(trim(log), log);
@@ -559,7 +288,7 @@ mod tests {
         assert!(lines.len() as u64 > WHOLE_READ_BYTES);
         std::fs::write(&log, &lines).unwrap();
 
-        let kept = prepared(&log, Vec::new()).await.unwrap();
+        let kept = prepared(&log, Mask::of(Vec::new())).await.unwrap();
 
         let lines: Vec<&str> = kept.lines().collect();
         assert_eq!(lines.len(), MAX_LINES);
@@ -579,7 +308,8 @@ mod tests {
 
     async fn serve(status: u16, body: &str) -> (LogShare, Site) {
         let site = Site::in_turn([(status, "", body)]).await;
-        let share = LogShare::at(&site.url("/1/log"), vec!["matej".into()]).unwrap();
+        let mask = Mask::of(vec!["steve".into()]);
+        let share = LogShare::at(&site.url("/1/log"), mask).unwrap();
         (share, site)
     }
 
@@ -588,7 +318,7 @@ mod tests {
         let dir = Scratch::new("share-ok");
         let log = dir.join("game.log");
         let lines = format!(
-            "Starting Minecraft for matej\nargs [--gameDir, C:\\Users\\matej\\AppData, --accessToken, {TOKEN}]\nStopping!\n"
+            "Starting Minecraft for steve\nargs [--gameDir, C:\\Users\\steve\\AppData, --accessToken, {TOKEN}]\nStopping!\n"
         );
         std::fs::write(&log, lines).unwrap();
         let (share, site) = serve(
@@ -610,7 +340,7 @@ mod tests {
         );
         let sent = format!("{}{}", request.head, request.body_text());
         assert!(!sent.contains(TOKEN));
-        assert!(!sent.contains("matej"));
+        assert!(!sent.contains("steve"));
     }
 
     #[tokio::test]
@@ -650,7 +380,7 @@ mod tests {
     #[tokio::test]
     async fn log_that_is_not_there_is_not_uploaded() {
         let dir = Scratch::new("share-none");
-        let share = LogShare::at("http://127.0.0.1:9/1/log", Vec::new()).unwrap();
+        let share = LogShare::at("http://127.0.0.1:9/1/log", Mask::of(Vec::new())).unwrap();
 
         let missing = share.share(&dir.join("game.log")).await;
         assert!(matches!(missing, Err(ShareError::NoLog)));

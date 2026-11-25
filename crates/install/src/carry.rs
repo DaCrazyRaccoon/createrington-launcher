@@ -4,15 +4,19 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+use launcher_api::PackFolder;
+use launcher_core::files::{self, blocking_or_none};
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
 use crate::{
+    content::{folder_of, is_jar_name, ContentPath},
     download::{move_into_place, part_path},
-    error::InstallError,
+    error::{blocking, InstallError},
     history::{DownloadAction, DownloadItem, DownloadKind},
-    installer::{Installer, Step, Stop},
-    layout::safe_relative,
+    installer::{Installer, Step},
+    instance::InstanceId,
+    layout::single_name,
     manage::is_gone,
     marker::{self, Versioned},
     pack::{self, DISABLED_SUFFIX},
@@ -24,9 +28,6 @@ use crate::{
 /// Notes, in the instance, the files of another launcher's instance that wait to be copied in.
 pub(crate) const CARRY_FILE: &str = "import.json";
 const SAVES: &str = "saves";
-const MODS: &str = "mods";
-const CONTENT_FOLDERS: [&str; 3] = [MODS, "resourcepacks", "shaderpacks"];
-const JAR: &str = ".jar";
 const STAGING_PREFIX: &str = ".";
 const STAGING_SUFFIX: &str = ".importing";
 
@@ -40,6 +41,9 @@ pub struct Carry {
     pub source: String,
     /// The entries of that game folder to copy, by name, like `saves` or `options.txt`.
     pub entries: Vec<String>,
+    /// The instance of the launcher this one takes the place of, when the import was to replace one. It is not touched here: `Carrying::run` and an install answer it once the files are in, and the caller removes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<InstanceId>,
 }
 
 impl Versioned for Carry {
@@ -99,23 +103,22 @@ impl<'a> Carrying<'a> {
         Ok(!is_ready(&shared, &game).await?)
     }
 
-    /// Copies what `prepare` noted, as a run of its own that shows its progress and can be cancelled. For an instance whose modpack is installed already: any other gets the files at the end of its install. Nothing noted ends at once.
-    pub async fn run(self) -> Result<(), InstallError> {
-        let (running, progress) = self.installer.begin(Stop::Possible)?;
-        let result = self
-            .installer
-            .unless_cancelled(self.carry_pending(&progress))
-            .await;
-        self.installer.finish(running, result).await
+    /// Copies what `prepare` noted, as a run of its own that shows its progress and can be cancelled. For an instance whose modpack is installed already: any other gets the files at the end of its install. Nothing noted ends at once. Answers the instance the note names to replace, as `carry_pending` does.
+    pub async fn run(self) -> Result<Option<InstanceId>, InstallError> {
+        let carry = |progress| async move { self.carry_pending(&progress).await };
+        self.installer.run(carry).await
     }
 
-    /// Copies what `prepare` noted into the instance, as part of a run that has the instance claimed. The note is taken away as the copy starts: an import is tried once, and one that fails, is cancelled or is cut off is not tried again by a later run, which would copy stale files over what the player changed since; the player imports again instead. Files of the instance's own are replaced, except in `mods`, `resourcepacks` and `shaderpacks`, where what the modpack installed stays, and a jar whose mod a switched on jar of the instance carries is left out. Each file is copied next to its place and moved in when complete, and each world is copied under a staging name and takes its own name, or the next free one like `world (1)`, once all of it is in, so a copy that stops leaves no half file and no half world. A world the other launcher's game has open is refused before anything is copied.
-    pub(crate) async fn carry_pending(self, progress: &Progress) -> Result<(), InstallError> {
+    /// Copies what `prepare` noted into the instance, as part of a run that has the instance claimed. The note is taken away as the copy starts: an import is tried once, and one that fails, is cancelled or is cut off is not tried again by a later run, which would copy stale files over what the player changed since; the player imports again instead. Files of the instance's own are replaced, except in `mods`, `resourcepacks` and `shaderpacks`, where what the modpack installed stays, and a jar whose mod a switched on jar of the instance carries is left out. Each file is copied next to its place and moved in when complete, and each world is copied under a staging name and takes its own name, or the next free one like `world (1)`, once all of it is in, so a copy that stops leaves no half file and no half world. A world the other launcher's game has open is refused before anything is copied. Answers the instance the note names to replace, only once everything is copied: a copy that fails or is cancelled names none, so the instance the player had stays.
+    pub(crate) async fn carry_pending(
+        self,
+        progress: &Progress,
+    ) -> Result<Option<InstanceId>, InstallError> {
         let installer = self.installer;
         let instance = installer.instance.folder();
         let noted = instance.join(CARRY_FILE);
         let Some(carry) = marker::read::<Carry>(&noted).await? else {
-            return Ok(());
+            return Ok(None);
         };
         match fs::remove_file(&noted).await {
             Ok(()) => {}
@@ -147,10 +150,7 @@ impl<'a> Carrying<'a> {
         let planned = {
             let carry = carry.clone();
             let instance = instance.to_owned();
-            tokio::task::spawn_blocking(move || planned_of(&carry, &instance))
-                .await
-                .map_err(|error| InstallError::Disk(io::Error::other(error)))?
-                .map_err(InstallError::Disk)?
+            blocking(move || planned_of(&carry, &instance).map_err(InstallError::Disk)).await?
         };
         let copies = self.without_carried_mods(planned.copies).await?;
         let total: u64 = copies.iter().map(|copy| copy.size).sum();
@@ -190,7 +190,7 @@ impl<'a> Carrying<'a> {
             copies.len(),
             carry.from.display()
         );
-        Ok(())
+        Ok(carry.replaces)
     }
 
     async fn without_carried_mods(self, copies: Vec<Copy>) -> Result<Vec<Copy>, InstallError> {
@@ -225,13 +225,9 @@ impl<'a> Carrying<'a> {
 }
 
 fn is_entry(entry: &str) -> bool {
-    let Some(path) = safe_relative(entry) else {
-        return false;
-    };
-    match path.components().count() {
-        1 => !pack::is_launcher_file(entry),
-        2 => is_mod_jar(&path),
-        _ => false,
+    match single_name(entry) {
+        Some(name) => !pack::is_launcher_file(name),
+        None => ContentPath::parse(entry).is_some_and(ContentPath::is_mod_jar),
     }
 }
 
@@ -244,7 +240,7 @@ fn is_staging_name(name: &str) -> bool {
 }
 
 async fn remove_staged_worlds(saves: &Path) {
-    let Ok(names) = folder_names(saves) else {
+    let Ok(names) = folders_in(saves).await else {
         return;
     };
     for name in names.iter().filter(|name| is_staging_name(name)) {
@@ -255,7 +251,8 @@ async fn remove_staged_worlds(saves: &Path) {
 }
 
 async fn free_world_name(saves: &Path, world: &str) -> io::Result<String> {
-    let taken: HashSet<String> = folder_names(saves)?
+    let taken: HashSet<String> = folders_in(saves)
+        .await?
         .into_iter()
         .map(|name| name.to_lowercase())
         .collect();
@@ -266,6 +263,11 @@ async fn free_world_name(saves: &Path, world: &str) -> io::Result<String> {
         .map(|number| format!("{world} ({number})"))
         .find(|candidate| !taken.contains(&candidate.to_lowercase()))
         .unwrap_or_else(|| world.to_owned()))
+}
+
+async fn folders_in(folder: &Path) -> io::Result<Vec<String>> {
+    let folder = folder.to_owned();
+    files::blocking(std::convert::identity, move || folder_names(&folder)).await
 }
 
 fn folder_names(folder: &Path) -> io::Result<Vec<String>> {
@@ -286,7 +288,7 @@ fn folder_names(folder: &Path) -> io::Result<Vec<String>> {
 
 async fn is_any_world_open(from: &Path) -> bool {
     let saves = from.join(SAVES);
-    tokio::task::spawn_blocking(move || {
+    blocking_or_none("the look for an open world to import", move || {
         folder_names(&saves)
             .unwrap_or_default()
             .iter()
@@ -309,12 +311,11 @@ fn planned_of(carry: &Carry, instance: &Path) -> io::Result<Planned> {
         if metadata.is_file() {
             let relative = Path::new(entry);
             let to = instance.join(entry);
-            let content = is_in_content_folder(relative);
-            if content && is_held_already(&to) {
+            if content_folder_of(relative).is_some() && is_held_already(&to) {
                 continue;
             }
             planned.copies.push(Copy {
-                jar: content && is_mod_jar(relative),
+                jar: is_mod_jar(relative),
                 to,
                 from,
                 size: metadata.len(),
@@ -332,15 +333,14 @@ fn planned_of(carry: &Carry, instance: &Path) -> io::Result<Planned> {
                     } else if kind.is_file() && name != SESSION_LOCK {
                         let (placed, world) = placed(&relative);
                         let to = instance.join(placed);
-                        let content = is_in_content_folder(&relative);
-                        if content && is_held_already(&to) {
+                        if content_folder_of(&relative).is_some() && is_held_already(&to) {
                             continue;
                         }
                         if let Some(world) = world.filter(|world| worlds.insert(world.clone())) {
                             planned.worlds.push(world);
                         }
                         planned.copies.push(Copy {
-                            jar: content && is_mod_jar(&relative),
+                            jar: is_mod_jar(&relative),
                             from: child.path(),
                             to,
                             size: child.metadata()?.len(),
@@ -369,17 +369,20 @@ fn placed(relative: &Path) -> (PathBuf, Option<String>) {
     (placed, Some(world))
 }
 
-fn is_in_content_folder(relative: &Path) -> bool {
-    let first = relative.components().next();
-    matches!(first, Some(Component::Normal(name)) if CONTENT_FOLDERS.iter().any(|folder| name == *folder))
+fn content_folder_of(relative: &Path) -> Option<PackFolder> {
+    let Some(Component::Normal(first)) = relative.components().next() else {
+        return None;
+    };
+    folder_of(&first.to_string_lossy())
 }
 
 fn is_mod_jar(relative: &Path) -> bool {
     let mut parts = relative.components();
-    let in_mods = matches!(parts.next(), Some(Component::Normal(name)) if name == MODS);
-    let name = relative.to_string_lossy().to_lowercase();
-    let name = name.strip_suffix(DISABLED_SUFFIX).unwrap_or(&name);
-    in_mods && parts.count() == 1 && name.ends_with(JAR)
+    let (Some(_), Some(Component::Normal(name)), None) = (parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    content_folder_of(relative) == Some(PackFolder::Mods) && is_jar_name(&name.to_string_lossy())
 }
 
 fn is_held_already(to: &Path) -> bool {

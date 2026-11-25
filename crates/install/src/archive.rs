@@ -7,7 +7,11 @@ use std::{
 use sha1::Digest;
 use zip::{result::ZipError, ZipArchive};
 
-use crate::{abandon, error::InstallError, hash::Sha1};
+use crate::{
+    abandon,
+    error::{blocking, InstallError},
+    hash::Sha1,
+};
 
 const MAX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 const COPY_BUFFER: usize = 64 * 1024;
@@ -220,14 +224,6 @@ pub(crate) async fn main_class(jar: &Path) -> Result<String, InstallError> {
         .ok_or(InstallError::Archive(ZipError::InvalidArchive(
             "the jar file names no main class".into(),
         )))
-}
-
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, InstallError> + Send + 'static,
-) -> Result<T, InstallError> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|error| InstallError::Disk(io::Error::other(error)))?
 }
 
 fn open(archive: &Path) -> Result<ZipArchive<File>, InstallError> {

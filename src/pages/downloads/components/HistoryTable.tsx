@@ -5,8 +5,8 @@ import type { Downloads } from "@/hooks/use-downloads";
 import { useToday } from "@/hooks/use-today";
 import {
   detailOf,
+  downloadKindLabel,
   finishedLabel,
-  KIND_LABELS,
   reasonOf,
   type DownloadEntry,
 } from "@/lib/downloads";
@@ -19,8 +19,6 @@ import {
 import { StatusBadge } from "@/components/download-tiles";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import {
-  EDGE_PADDING,
-  HEAD_CELL,
   NameCell,
   ROW_HEIGHT,
 } from "@/pages/downloads/components/DownloadCells";
@@ -115,7 +113,7 @@ export function HistoryTable({
         width: 124,
         grow: 1,
         cellClassName: "text-muted-foreground",
-        render: (entry) => KIND_LABELS[entry.kind],
+        render: (entry) => downloadKindLabel(entry.kind),
       },
       {
         key: "status",
@@ -160,7 +158,7 @@ export function HistoryTable({
       className={chosen > 0 ? "pb-18" : undefined}
     >
       {downloads.failed && history.length === 0 ? (
-        <ErrorState onRetry={downloads.retry}>
+        <ErrorState error={downloads.error} onRetry={downloads.retry}>
           The downloads could not be read.
         </ErrorState>
       ) : !downloads.loading && history.length === 0 ? (
@@ -174,9 +172,7 @@ export function HistoryTable({
           actions={actions}
           actionSlots={1}
           windowed={{ scroller, ...ROW_WINDOW }}
-          edgePadding={EDGE_PADDING}
-          headerClassName="[&_tr]:border-b-0"
-          headCellClassName={HEAD_CELL}
+          stickyHead
           loading={downloads.loading}
           loadingRows={LOADING_ROWS}
         />

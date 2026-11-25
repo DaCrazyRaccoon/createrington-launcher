@@ -64,14 +64,16 @@ async fn install_pack(instance: &Path, site: &Site) -> PackRecord {
     let downloader = Downloader::for_tests();
     let progress = Progress::new();
     let plan = plan::plan_release(
-        instance,
-        &downloader,
+        plan::Planning {
+            instance,
+            downloader: &downloader,
+            cache: &pack::tests::cache(),
+            progress: &Progress::new(),
+            repair: false,
+        },
         &source,
         &source.pack(),
         false,
-        &Progress::new(),
-        false,
-        &pack::tests::cache(),
     )
     .await
     .unwrap();
@@ -124,7 +126,7 @@ async fn a_file_is_read_once_and_then_believed_from_the_cache_until_it_changes()
     assert_eq!(version_of(&read, "mods/broken.jar"), None);
 
     let key = instance.to_string_lossy().into_owned();
-    let on_disk = cache.lookup_inspections(&key).await.unwrap();
+    let on_disk = cache.lookup_inspections(&key).await;
     assert_eq!(on_disk.len(), 1, "what the file said is kept");
     assert_eq!(
         on_disk[0].path, "mods/create.jar",
@@ -160,7 +162,7 @@ async fn a_file_is_read_once_and_then_believed_from_the_cache_until_it_changes()
         Some("6.0.6"),
         "a file of another size is read again and replaces the row"
     );
-    let kept = cache.lookup_inspections(&key).await.unwrap();
+    let kept = cache.lookup_inspections(&key).await;
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].info.version.as_deref(), Some("6.0.6"));
 
@@ -178,7 +180,6 @@ async fn a_file_is_read_once_and_then_believed_from_the_cache_until_it_changes()
         cache
             .lookup_inspections(&key)
             .await
-            .unwrap()
             .iter()
             .map(|row| row.path.clone())
             .collect::<Vec<_>>(),
@@ -381,6 +382,9 @@ async fn logo_is_served_only_from_a_content_folder_of_the_instance() {
         ("mods/", "logo.png"),
         ("handmade.jar", "logo.png"),
         ("mods/sub/handmade.jar", "logo.png"),
+        ("mods/handmade.jar:stream", "logo.png"),
+        (r"mods\handmade.jar", "logo.png"),
+        ("mods/handmade.jar", r"assets\logo.png"),
     ] {
         assert!(
             logo(&instance, path, entry).await.is_err(),
@@ -441,7 +445,7 @@ async fn added_record_is_written_as_the_other_records_and_read_back() {
 #[tokio::test]
 async fn choices_are_kept_per_project_or_per_file_and_an_empty_one_is_dropped() {
     let instance = Scratch::new("content-choices");
-    let create = (ProjectSource::Curseforge, "1011".to_owned());
+    let create = ProjectKey::curseforge(1011);
     let mut added = Added::default();
     added.choose(Some(create.clone()), 11, |choice| {
         choice.enabled = Some(false);
@@ -582,4 +586,82 @@ fn an_entry_is_told_to_the_ui_with_its_origin_flat() {
         serde_json::to_value(ContentOrigin::ByHand).unwrap(),
         json!({"origin": "by-hand"})
     );
+}
+
+#[test]
+fn content_path_is_a_content_folder_and_one_plain_name_in_it() {
+    let jar = ContentPath::parse("mods/create.jar").unwrap();
+    assert_eq!((jar.folder, jar.name), (PackFolder::Mods, "create.jar"));
+    assert!(jar.is_mod_jar());
+    assert!(ContentPath::parse("mods/create.JAR.disabled")
+        .unwrap()
+        .is_mod_jar());
+    let pack = ContentPath::parse("resourcepacks/faithful.zip").unwrap();
+    assert_eq!(pack.folder, PackFolder::Resourcepacks);
+    assert!(!pack.is_mod_jar());
+    assert!(!ContentPath::parse("resourcepacks/a.jar")
+        .unwrap()
+        .is_mod_jar());
+    assert!(!ContentPath::parse("mods/readme.txt").unwrap().is_mod_jar());
+    assert_eq!(
+        ContentPath::parse("shaderpacks/unpacked").map(|path| path.folder),
+        Some(PackFolder::Shaderpacks)
+    );
+
+    for path in [
+        "",
+        "mods",
+        "mods/",
+        "create.jar",
+        "config/create.toml",
+        "Mods/create.jar",
+        "mods/sub/create.jar",
+        "mods/.",
+        "mods/..",
+        "mods/../pack.json",
+        "mods//create.jar",
+        "/mods/create.jar",
+        r"mods\create.jar",
+        r"mods/sub\create.jar",
+        r"mods/..\pack.json",
+        "mods/create.jar:stream",
+        "mods/C:create.jar",
+    ] {
+        assert_eq!(ContentPath::parse(path), None, "{path}");
+    }
+    assert_eq!(ContentPath::named(PackFolder::Mods, "a/b.jar"), None);
+    assert_eq!(ContentPath::named(PackFolder::Mods, "a:b.jar"), None);
+
+    assert_eq!(folder_of("mods/create.jar"), Some(PackFolder::Mods));
+    assert_eq!(
+        folder_of("resourcepacks/unpacked/assets/a.png"),
+        Some(PackFolder::Resourcepacks)
+    );
+    assert_eq!(folder_of("mods"), Some(PackFolder::Mods));
+    assert_eq!(folder_of("config/mods/a.jar"), None);
+    assert_eq!(folder_of("modsx/a.jar"), None);
+    assert_eq!(folder_of(""), None);
+}
+
+#[test]
+fn a_record_names_a_file_only_by_ids_its_site_can_have() {
+    let curseforge = ProjectSource::Curseforge;
+    assert_eq!(
+        AddedSource::of(&curseforge, "1011", "7000"),
+        Some(AddedSource::Curseforge {
+            project_id: 1011,
+            file_id: 7000,
+        })
+    );
+    assert_eq!(AddedSource::of(&curseforge, "create", "7000"), None);
+    assert_eq!(AddedSource::of(&curseforge, "1011", ""), None);
+    assert_eq!(
+        AddedSource::of(&ProjectSource::Modrinth, "AANobbMI", "mc1.21.1-0.6.0"),
+        Some(AddedSource::Modrinth {
+            project_id: "AANobbMI".into(),
+            version_id: "mc1.21.1-0.6.0".into(),
+        })
+    );
+    let other = ProjectSource::Other("gitea".into());
+    assert_eq!(AddedSource::of(&other, "1", "2"), None);
 }

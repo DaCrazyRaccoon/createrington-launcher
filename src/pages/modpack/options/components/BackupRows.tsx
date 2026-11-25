@@ -1,14 +1,11 @@
 import { Switch } from "@createrington/ui";
 import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
-import {
-  BACKUPS_HINT,
-  BACKUPS_NAME,
-  KEPT_HINT,
-  KEPT_NAME,
-  type AutoBackupSettings,
-} from "@/lib/backups";
+import type { AutoBackupSettings } from "@/lib/backups";
+import { GAME_SETTINGS } from "@/lib/gameSettings";
 import { ValueSlider } from "@/components/ui/value-slider";
+
+const ROWS = GAME_SETTINGS;
 
 interface BackupRowsProps {
   settings: AutoBackupSettings;
@@ -24,8 +21,8 @@ export function BackupRows({ settings, form }: BackupRowsProps) {
   return (
     <>
       <OverrideRow
-        name={BACKUPS_NAME}
-        hint={BACKUPS_HINT}
+        name={ROWS.backups.name}
+        hint={ROWS.backups.hint}
         own={values.backupsOwn}
         disabled={false}
         onChoose={(own) => form.choose("backups", own)}
@@ -36,19 +33,19 @@ export function BackupRows({ settings, form }: BackupRowsProps) {
           }
           disabled={!values.backupsOwn}
           className="disabled:cursor-default"
-          aria-label={BACKUPS_NAME}
+          aria-label={ROWS.backups.name}
           onCheckedChange={(on) => draft.change({ backupsOnExit: on })}
         />
       </OverrideRow>
       <OverrideRow
-        name={KEPT_NAME}
-        hint={KEPT_HINT}
+        name={ROWS.backupsKept.name}
+        hint={ROWS.backupsKept.hint}
         own={values.keptOwn}
         disabled={false}
         onChoose={(own) => form.choose("kept", own)}
       >
         <ValueSlider
-          label={KEPT_NAME}
+          label={ROWS.backupsKept.name}
           value={
             values.keptOwn ? values.backupsKept : settings.launcherKept.count
           }

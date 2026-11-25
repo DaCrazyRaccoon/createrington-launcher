@@ -12,7 +12,7 @@ bindings = ["dep:ts-rs", "launcher-api/bindings", "launcher-core/bindings"]
 
 [dependencies]
 launcher-api = { path = "../api" }
-launcher-core = { path = "../core" }
+launcher-core = { path = "../core", features = ["http"] }
 base64.workspace = true
 getrandom = "0.3"
 jiff.workspace = true

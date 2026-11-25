@@ -1,9 +1,11 @@
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useRef,
   useState,
   type PointerEvent,
+  type RefObject,
 } from "react";
 import {
   boundsOf,
@@ -14,16 +16,12 @@ import {
   type Pick,
 } from "@/lib/schematic/camera";
 import type { Scene } from "@/lib/schematic/scene";
+import type { Vec3 } from "@/lib/schematic/vectors";
 import type { Solids } from "@/lib/schematic/walking";
 import { blockName, type SchematicView } from "@/lib/schematics";
 import { loadChunk, logError } from "@/lib/uiLog";
-import {
-  pressesControl,
-  isTypingIn,
-  viewerAction,
-  type ViewerAction,
-} from "@/lib/viewerKeys";
-import { useThemeLook } from "@/hooks/use-theme-look";
+import type { CanvasKeys, ViewerAction } from "@/lib/viewerKeys";
+import { useThemeLook } from "@/pages/modpack/schematics/hooks/use-theme-look";
 import { PlaybackBar } from "@/pages/modpack/schematics/components/PlaybackBar";
 import { ViewerActions } from "@/pages/modpack/schematics/components/ViewerActions";
 import {
@@ -45,7 +43,7 @@ interface SchematicCanvasProps {
   view: SchematicView | null;
   failure: string | null;
   label: string;
-  layered: boolean;
+  keys: RefObject<CanvasKeys | null>;
   highlighted: string | null;
   onHighlight: (name: string | null) => void;
   onOpenScreenshots?: () => void;
@@ -74,7 +72,7 @@ export function SchematicCanvas({
   view,
   failure,
   label,
-  layered,
+  keys,
   highlighted,
   onHighlight,
   onOpenScreenshots,
@@ -82,7 +80,7 @@ export function SchematicCanvas({
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<Scene | null>(null);
   const lastDraw = useRef<LastDraw | null>(null);
-  const center = useRef<[number, number, number]>([0, 0, 0]);
+  const center = useRef<Vec3>([0, 0, 0]);
   const pressedAt = useRef<[number, number] | null>(null);
   const dragging = useRef(false);
   const [looked, setLooked] = useState<Pick | null>(null);
@@ -251,18 +249,17 @@ export function SchematicCanvas({
     }
   };
 
-  useEffect(() => {
-    if (layered) return;
-    function onKeyDown(event: KeyboardEvent) {
-      if (document.pointerLockElement || isTypingIn(event.target)) return;
-      const action = viewerAction(event);
-      if (!action || pressesControl(action, event.target)) return;
-      event.preventDefault();
-      actions.current(action);
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [layered]);
+  const { holdsPointer, letGoJustNow, holdKey } = rig;
+  useImperativeHandle(
+    keys,
+    () => ({
+      holdsPointer,
+      letGoJustNow,
+      move: holdKey,
+      act: (action) => actions.current(action),
+    }),
+    [holdsPointer, letGoJustNow, holdKey],
+  );
 
   useEffect(() => {
     highlightRef.current = highlighted;

@@ -2,7 +2,7 @@ import { Button } from "@createrington/ui";
 import { LogOut, UserPlus } from "lucide-react";
 import { isSamePlayer, type Account, type Profile } from "@/lib/auth";
 import { SETTINGS } from "@/lib/settingsSearch";
-import { Hint } from "@/components/ui/hint";
+import { Blocked } from "@/components/ui/blocked";
 import { ListRow } from "@/components/ui/list-row";
 import { Pill } from "@/components/ui/pill";
 import { PlayerHead } from "@/components/player-head";
@@ -64,62 +64,46 @@ export function AccountRows({
                 </div>
                 <div className="flex items-center gap-2">
                   {!active && (
-                    <Hint
-                      text={SWITCH_WAITS}
-                      side="top"
-                      when={() => downloading}
-                    >
+                    <Blocked reason={downloading ? SWITCH_WAITS : null}>
                       <Button
                         variant="outline"
                         size="sm"
-                        aria-disabled={downloading}
-                        className="aria-disabled:cursor-default aria-disabled:opacity-50"
-                        onClick={() => {
-                          if (!downloading) onSwitch(account.uuid);
-                        }}
+                        onClick={() => onSwitch(account.uuid)}
                       >
                         Switch
                       </Button>
-                    </Hint>
+                    </Blocked>
                   )}
-                  <Hint
-                    text={SWITCH_WAITS}
-                    side="top"
-                    when={() => active && handsOver}
-                  >
+                  <Blocked reason={active && handsOver ? SWITCH_WAITS : null}>
                     <Button
                       variant="outline"
                       tone="destructive"
                       size="sm"
-                      aria-disabled={active && handsOver}
-                      className="aria-disabled:cursor-default aria-disabled:opacity-50"
-                      onClick={() => {
-                        if (!(active && handsOver)) onSignOut(account.uuid);
-                      }}
+                      onClick={() => onSignOut(account.uuid)}
                     >
                       <LogOut />
                       Sign out
                     </Button>
-                  </Hint>
+                  </Blocked>
                 </div>
               </ListRow>
             );
           })}
         </ul>
-        <Hint text={SWITCH_WAITS} side="top" when={() => downloading}>
+        <Blocked reason={downloading ? SWITCH_WAITS : null}>
           <Button
             variant="outline"
             size="sm"
-            className="self-start aria-disabled:cursor-default aria-disabled:opacity-50"
-            aria-disabled={downloading || adding}
+            className="self-start"
+            aria-disabled={adding || undefined}
             onClick={() => {
-              if (!downloading && !adding) onAdd();
+              if (!adding) onAdd();
             }}
           >
             <UserPlus />
             Add an account
           </Button>
-        </Hint>
+        </Blocked>
       </SettingBlock>
     </SettingsSection>
   );

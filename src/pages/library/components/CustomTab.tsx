@@ -1,9 +1,7 @@
-import { Button, Input } from "@createrington/ui";
-import { LoaderCircle } from "lucide-react";
-import { LOADER_LABELS } from "@/lib/contents";
-import { LOADER_KINDS } from "@/lib/custom";
+import { Button, Input, Spinner } from "@createrington/ui";
 import type { LoaderKind } from "@/lib/install";
-import { DialogBottom as Footer, DialogNotice } from "@/components/ui/dialog";
+import { LOADER_KINDS, LOADER_NAMES } from "@/lib/loaders";
+import { DialogBottom, DialogNotice } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/notice";
 import { Choice, Field } from "@/components/filter-fields";
 import type { CustomInstance } from "@/pages/library/hooks/use-custom-instance";
@@ -12,7 +10,7 @@ const NO_LOADER = "none";
 
 const LOADERS: { id: string; label: string }[] = [
   { id: NO_LOADER, label: "None" },
-  ...LOADER_KINDS.map((kind) => ({ id: kind, label: LOADER_LABELS[kind] })),
+  ...LOADER_KINDS.map((kind) => ({ id: kind, label: LOADER_NAMES[kind] })),
 ];
 
 const VERSIONS_FAILED = "The versions could not be loaded.";
@@ -103,7 +101,7 @@ export function CustomTab({
           </Notice>
         </DialogNotice>
       )}
-      <Footer>
+      <DialogBottom>
         <span className="flex-1" />
         <Button variant="outline" size="sm" onClick={onClose}>
           Cancel
@@ -114,13 +112,9 @@ export function CustomTab({
           disabled={!custom.ready}
           onClick={custom.create}
         >
-          {custom.creating ? (
-            <LoaderCircle className="animate-spin" />
-          ) : (
-            "Create"
-          )}
+          {custom.creating ? <Spinner /> : "Create"}
         </Button>
-      </Footer>
+      </DialogBottom>
     </>
   );
 }

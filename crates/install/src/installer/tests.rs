@@ -9,8 +9,8 @@ use std::{
 };
 
 use launcher_api::{
-    ContentFilters, ContentKind, ContentLoader, ContentPage, ErrorCode, PackFile, PackFileSource,
-    PackFolder, Project, ProjectSource,
+    ContentKind, ContentPage, ErrorCode, PackFile, PackFileSource, PackFolder, Project,
+    ProjectSource,
 };
 use launcher_content::{ContentSource, Modrinth};
 use launcher_core::config::Channel;
@@ -22,7 +22,6 @@ use tokio::sync::Notify;
 use super::*;
 use crate::{
     cache::ProjectCache,
-    catalog::PackFilePreview,
     content::{self, AddedFile, AddedSource, ContentOrigin},
     download::Downloader,
     error::{manual_names, InstallFailureKind},
@@ -32,8 +31,8 @@ use crate::{
     history::{DownloadAction, DownloadHistory, DownloadKind, DownloadStatus},
     installers::{Installers, PackSites, Shared, LATEST_FRESH_FOR},
     instance::{
-        tests::{another_instance, first_instance},
-        InstanceProject, Instances,
+        tests::{another_instance, first_instance, write_instance_file},
+        Instances,
     },
     java::{
         self,
@@ -59,7 +58,7 @@ use crate::{
         InstallOutcome,
     },
     runtime::LOADER_WORK_BYTES,
-    testing::{archive_of, Site},
+    testing::{archive_of, project, Site},
     versions::{PackAction, PackState, ReleaseGame},
 };
 
@@ -86,6 +85,7 @@ mod repair;
 mod space;
 mod status;
 mod update;
+mod upkeep;
 mod versions;
 
 pub(crate) use support::*;

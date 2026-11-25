@@ -8,10 +8,10 @@ import { stopGame } from "@/lib/game";
 import type { Instance } from "@/lib/instances";
 import type { LauncherInfo } from "@/lib/launcher";
 import type { OpenIntent } from "@/lib/mainAction";
-import type { LaunchRequest } from "@/lib/shortcuts";
-import { Downloads } from "@/components/downloads";
-import { ReleaseNotesDialog } from "@/components/release-notes-dialog";
-import { TitleBar } from "@/components/title-bar";
+import { showFailure } from "@/components/toasts/show";
+import { Downloads } from "@/screens/components/Downloads";
+import { ReleaseNotesDialog } from "@/screens/components/ReleaseNotesDialog";
+import { TitleBar } from "@/components/title-bar/title-bar";
 import { AddAccountDialog } from "@/screens/components/AddAccountDialog";
 import { MainPage } from "@/screens/components/MainPage";
 import { MainSettings } from "@/screens/components/MainSettings";
@@ -26,8 +26,7 @@ import { useInstanceState } from "@/screens/hooks/use-instance-state";
 import { useMainNotices } from "@/screens/hooks/use-main-notices";
 import {
   usePendingRequests,
-  type PendingJoin,
-  type PendingRun,
+  type Pending,
 } from "@/screens/hooks/use-pending-requests";
 import { useSettingsDialog } from "@/screens/hooks/use-settings-dialog";
 import { useViewSync } from "@/screens/hooks/use-view-sync";
@@ -39,17 +38,13 @@ interface MainScreenProps {
   session: Session;
   info: LauncherInfo | null;
   update: LauncherUpdate;
-  pendingJoin: PendingJoin | null;
-  pendingRun: PendingRun | null;
-  pendingLaunch: LaunchRequest | null;
-  onLaunched: () => void;
+  pending: Pending | null;
+  onPendingDone: (done: Pending) => void;
   onInstanceRemoved: () => Promise<void>;
   onInstanceDescribed: () => void;
   onReady: (ready: boolean) => void;
   onOpenElsewhere: (instance: string, intent: OpenIntent) => Promise<boolean>;
   onJoinElsewhere: (instance: string, server: string) => void;
-  onJoined: () => void;
-  onRan: () => void;
 }
 
 export function MainScreen(props: MainScreenProps) {
@@ -135,7 +130,7 @@ export function MainScreen(props: MainScreenProps) {
           onClose={() => setStopping(null)}
           onConfirm={(id) => {
             setStopping(null);
-            stopGame(id).catch(() => undefined);
+            stopGame(id).catch(showFailure);
           }}
         />
       </div>

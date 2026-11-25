@@ -22,13 +22,12 @@ import {
   MODE_LABELS,
   newestBackupOf,
   playedLine,
-  sizeLabel,
   type Backup,
   type WorldRow,
 } from "@/lib/saves";
+import { sizeLabel, whenLabel } from "@/lib/format";
 import { createShortcut } from "@/lib/shortcuts";
-import { showFailure, showShortcutMade } from "@/lib/toasts";
-import { whenLabel } from "@/lib/when";
+import { showFailure, showShortcutMade } from "@/components/toasts/show";
 import { Hint } from "@/components/ui/hint";
 import { Pill, type PillTone } from "@/components/ui/pill";
 import {

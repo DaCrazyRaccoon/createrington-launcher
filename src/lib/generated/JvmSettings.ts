@@ -29,8 +29,4 @@ export type JvmSettings = {
    */
   environment: string;
   environmentOn: boolean;
-  /**
-   * The major Java version the Minecraft version asks for, once it is installed.
-   */
-  neededMajor: number | null;
 };

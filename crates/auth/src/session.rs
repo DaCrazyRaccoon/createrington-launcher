@@ -9,7 +9,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use launcher_api::{ApiClient, Build};
+use launcher_api::{ApiClient, Build, PackOffer};
+use launcher_core::http::client_builder;
 use reqwest::Client;
 use serde::Serialize;
 use tokio::sync::{watch, Mutex, RwLock};
@@ -19,12 +20,14 @@ use crate::{
     app::{self, AppAccess},
     error::{AuthError, PlayerError, StoreError},
     kept,
+    lifetime::EXPIRY_MARGIN,
     loopback::Loopback,
-    membership::{plain_uuid, Membership, MembershipStore},
+    membership::{Membership, MembershipStore},
     microsoft,
     minecraft::{self, Profile},
     pkce::{self, Pkce},
-    store::{TokenStore, Vault},
+    store::{Token, TokenStore, Vault},
+    uuid::plain_uuid,
     xbox,
 };
 
@@ -34,9 +37,9 @@ mod chain;
 
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
 const RENEWAL_HOLD: Duration = Duration::from_secs(30);
 const RENEWAL_HOLD_CAP: Duration = Duration::from_secs(5 * 60);
+const OFFERS_FRESH_FOR: Duration = Duration::from_secs(10 * 60);
 
 struct Session {
     profile: Profile,
@@ -54,6 +57,12 @@ impl Session {
     fn owner(&self) -> String {
         plain_uuid(&self.profile.uuid)
     }
+}
+
+struct Offered {
+    to: (String, Membership),
+    at: Instant,
+    offers: Vec<PackOffer>,
 }
 
 #[derive(Default)]
@@ -185,18 +194,18 @@ pub struct Auth {
     saving: Mutex<()>,
     earlier_cleared: AtomicBool,
     session: RwLock<Option<Session>>,
+    offered: Mutex<Option<Offered>>,
     parked: StdMutex<HashMap<String, Session>>,
     flow: Mutex<()>,
     signing_in: Mutex<()>,
     cancelled: watch::Sender<bool>,
     step: watch::Sender<Option<SignInStep>>,
     membership: watch::Sender<Option<Membership>>,
+    is_downloading: Box<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl Auth {
-    /// `vault` keeps each account's Microsoft refresh token and the one of the main app at `api_base_url`,
-    /// `account_store` the list of accounts, `membership_store` the app's last verdict on each account.
-    /// The app is told which `build` is calling on every request.
+    /// `vault` keeps every `Token` of each account, `account_store` the list of accounts, `membership_store` the last verdict of the main app at `api_base_url` on each account. The app is told which `build` is calling on every request.
     pub fn new(
         client_id: Option<&str>,
         api_base_url: &str,
@@ -205,10 +214,7 @@ impl Auth {
         account_store: impl AccountStore,
         membership_store: impl MembershipStore,
     ) -> Result<Self, AuthError> {
-        let http = Client::builder()
-            .timeout(REQUEST_TIMEOUT)
-            .user_agent(concat!("CreateringtonLauncher/", env!("CARGO_PKG_VERSION")))
-            .build()?;
+        let http = client_builder().timeout(REQUEST_TIMEOUT).build()?;
         let list = account_store.load().unwrap_or_else(|error| {
             log::error!("the list of accounts could not be read: {error}");
             Accounts::default()
@@ -228,13 +234,24 @@ impl Auth {
             saving: Mutex::new(()),
             earlier_cleared: AtomicBool::new(false),
             session: RwLock::new(None),
+            offered: Mutex::new(None),
             parked: StdMutex::new(HashMap::new()),
             flow: Mutex::new(()),
             signing_in: Mutex::new(()),
             cancelled: watch::Sender::new(false),
             step: watch::Sender::new(None),
             membership: watch::Sender::new(None),
+            is_downloading: Box::new(|| false),
         })
+    }
+
+    /// Keeps the active account while `is_downloading` says yes: a download goes through the app session of the active account, so `switch` and a `sign_out` that hands over to another account are refused with `AuthError::Downloading` meanwhile.
+    pub fn keeping_the_account_while(
+        mut self,
+        is_downloading: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.is_downloading = Box::new(is_downloading);
+        self
     }
 
     /// Every account signed in on this machine, and the active one.
@@ -299,8 +316,11 @@ impl Auth {
 
     /// Makes the account the active one at once, with its parked session when it still lasts. The
     /// session of the account it replaces is parked without its app session. Its sessions are
-    /// renewed by the next `restore`, or by the first call that needs them.
+    /// renewed by the next `restore`, or by the first call that needs them. Refused while something downloads.
     pub async fn switch(&self, uuid: &str) -> Result<Profile, AuthError> {
+        if (self.is_downloading)() {
+            return Err(AuthError::Downloading);
+        }
         let uuid = plain_uuid(uuid);
         {
             let mut roster = self.roster();
@@ -331,13 +351,16 @@ impl Auth {
         {
             return;
         }
-        let mut parked = self.parked();
-        let incoming = parked.remove(uuid).filter(Session::is_valid);
-        if let Some(mut outgoing) = std::mem::replace(&mut *session, incoming) {
-            outgoing.app = None;
-            if outgoing.is_valid() {
-                parked.insert(outgoing.owner(), outgoing);
-            }
+        let incoming = self.parked().remove(uuid).filter(Session::is_valid);
+        if let Some(outgoing) = std::mem::replace(&mut *session, incoming) {
+            self.park(outgoing);
+        }
+    }
+
+    fn park(&self, mut outgoing: Session) {
+        outgoing.app = None;
+        if outgoing.is_valid() {
+            self.parked().insert(outgoing.owner(), outgoing);
         }
     }
 
@@ -451,11 +474,8 @@ impl Auth {
         }
         self.parked().remove(&uuid);
         let outgoing = self.session.write().await.replace(session);
-        if let Some(mut outgoing) = outgoing.filter(|outgoing| outgoing.owner() != uuid) {
-            outgoing.app = None;
-            if outgoing.is_valid() {
-                self.parked().insert(outgoing.owner(), outgoing);
-            }
+        if let Some(outgoing) = outgoing.filter(|outgoing| outgoing.owner() != uuid) {
+            self.park(outgoing);
         }
         self.persist().await;
         self.publish(Some(profile.membership));
@@ -526,7 +546,7 @@ impl Auth {
         }
 
         let stored = self
-            .with_store(&self.vault.minecraft(uuid), |store| store.load())
+            .with_token(Token::Minecraft, uuid, |store| store.load())
             .await
             .unwrap_or_else(|error| {
                 log::warn!(
@@ -569,8 +589,10 @@ impl Auth {
     }
 
     async fn renew_account(&self, uuid: &str) -> Result<Option<Profile>, AuthError> {
-        let store = self.vault.microsoft(uuid);
-        let Some(refresh_token) = self.with_store(&store, |store| store.load()).await? else {
+        let stored = self
+            .with_token(Token::Microsoft, uuid, |store| store.load())
+            .await?;
+        let Some(refresh_token) = stored else {
             self.run_out(uuid).await?;
             return Ok(None);
         };
@@ -606,7 +628,7 @@ impl Auth {
     }
 
     async fn adopt_earlier(&self) -> Result<Option<Profile>, AuthError> {
-        let earlier = self.vault.earlier_microsoft();
+        let earlier = self.vault.earlier(Token::Microsoft);
         let Some(refresh_token) = self.with_store(&earlier, |store| store.load()).await? else {
             self.forget_nobody().await;
             return Ok(None);
@@ -645,11 +667,11 @@ impl Auth {
         let uuid = plain_uuid(&profile.uuid);
         self.save_refresh_token(&uuid, tokens.refresh_token).await?;
         let earlier_app = self
-            .with_store(&self.vault.earlier_app(), |store| store.load())
+            .with_store(&self.vault.earlier(Token::App), |store| store.load())
             .await?
             .filter(|entry| app::refresh_token_of(entry, &uuid).is_some());
         if let Some(entry) = earlier_app {
-            self.with_store(&self.vault.app(&uuid), move |store| store.save(&entry))
+            self.with_token(Token::App, &uuid, move |store| store.save(&entry))
                 .await?;
         }
         {
@@ -679,18 +701,23 @@ impl Auth {
     }
 
     async fn clear_earlier_now(&self) -> Result<(), AuthError> {
-        self.with_store(&self.vault.earlier_app(), |store| store.clear())
+        self.with_store(&self.vault.earlier(Token::App), |store| store.clear())
             .await?;
-        self.with_store(&self.vault.earlier_microsoft(), |store| store.clear())
+        self.with_store(&self.vault.earlier(Token::Microsoft), |store| store.clear())
             .await
     }
 
     /// Signs out of the account, the active one when `uuid` is `None`. When it was the active one
     /// the next account takes over at once, and the window gets its profile; `None` when no account is left.
+    /// A sign-out that hands over to another account is refused while something downloads.
     pub async fn sign_out(&self, uuid: Option<&str>) -> Result<Option<Profile>, AuthError> {
         let Some(uuid) = uuid.map(plain_uuid).or_else(|| self.active_uuid()) else {
             return Ok(None);
         };
+        let hands_over = self.roster().list.hands_over(&uuid);
+        if hands_over && (self.is_downloading)() {
+            return Err(AuthError::Downloading);
+        }
         if self.is_active(&uuid) {
             self.cancel_sign_in();
         }
@@ -705,7 +732,7 @@ impl Auth {
         Ok(self.active_profile().await)
     }
 
-    pub async fn profile(&self) -> Option<Profile> {
+    pub(crate) async fn profile(&self) -> Option<Profile> {
         self.session
             .read()
             .await
@@ -714,7 +741,7 @@ impl Auth {
     }
 
     /// The Minecraft access token for launching the game, while it is still valid.
-    pub async fn access_token(&self) -> Option<String> {
+    pub(crate) async fn access_token(&self) -> Option<String> {
         self.session
             .read()
             .await
@@ -781,9 +808,7 @@ impl Auth {
                     *self.session.write().await = Some(session);
                     self.publish(Some(profile.membership));
                 } else {
-                    let mut parked = session;
-                    parked.app = None;
-                    self.parked().insert(plain_uuid(uuid), parked);
+                    self.park(session);
                 }
                 Ok(profile)
             }
@@ -809,7 +834,7 @@ impl Auth {
     }
 
     async fn save_refresh_token(&self, uuid: &str, refresh_token: String) -> Result<(), AuthError> {
-        self.with_store(&self.vault.microsoft(uuid), move |store| {
+        self.with_token(Token::Microsoft, uuid, move |store| {
             store.save(&refresh_token)
         })
         .await
@@ -858,14 +883,8 @@ impl Auth {
         }
         self.persist().await;
         let mut result = Ok(());
-        for store in [
-            self.vault.app(&uuid),
-            self.vault.minecraft(&uuid),
-            self.vault.xsts(&uuid),
-            self.vault.xbox(&uuid),
-            self.vault.microsoft(&uuid),
-        ] {
-            let cleared = self.with_store(&store, |store| store.clear()).await;
+        for token in Token::ALL {
+            let cleared = self.with_token(token, &uuid, |store| store.clear()).await;
             if result.is_ok() {
                 result = cleared;
             }
@@ -880,6 +899,15 @@ impl Auth {
 
     fn client_id(&self) -> Result<&str, AuthError> {
         self.client_id.as_deref().ok_or(AuthError::NotConfigured)
+    }
+
+    async fn with_token<T, F>(&self, token: Token, uuid: &str, action: F) -> Result<T, AuthError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&dyn TokenStore) -> Result<T, StoreError> + Send + 'static,
+    {
+        self.with_store(&self.vault.store(token, uuid), action)
+            .await
     }
 
     async fn with_store<T, F>(&self, store: &Arc<dyn TokenStore>, action: F) -> Result<T, AuthError>

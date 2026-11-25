@@ -5,12 +5,12 @@ import type { Instance } from "@/lib/instances";
 import type { PackHits } from "@/lib/modpacks";
 import type { FeaturedPack } from "@/lib/packs";
 import { DEFAULT_CONTENT } from "@/lib/settings";
-import type { FeaturedEntry } from "@/pages/library/hooks/use-library";
 import { deferred, fails, type Args, type Commands } from "@/test/backend";
+import { FILTERS_OFFERED } from "@/test/content";
 import { renderWith } from "@/test/render";
 import { AddInstanceDialog } from "./AddInstanceDialog";
 
-const CREATERINGTON: FeaturedEntry = {
+const CREATERINGTON: FeaturedPack = {
   slug: "createrington",
   name: "Createrington",
   summary: "The server's own modpack",
@@ -22,17 +22,18 @@ const CREATERINGTON: FeaturedEntry = {
     loaderVersion: "21.1.249",
   },
   instance: null,
-  entry: null,
 };
 
 const NO_HITS: PackHits = {
   projects: [],
   pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
+  sort: "relevance",
 };
 
 const SEARCH: Commands = {
   pack_search: NO_HITS,
   content_categories: [],
+  content_filters: FILTERS_OFFERED,
   minecraft_versions: ["1.21.1", "1.20.1"],
 };
 
