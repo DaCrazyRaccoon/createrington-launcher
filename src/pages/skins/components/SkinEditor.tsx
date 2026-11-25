@@ -12,6 +12,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { ViewerShell } from "@/components/viewer-shell/viewer-shell";
 import { EditorRail } from "@/pages/skins/components/EditorRail";
 import { EditorSide } from "@/pages/skins/components/EditorSide";
+import { SkinName } from "@/pages/skins/components/SkinName";
 import {
   TextureCanvas,
   type TextureView,
@@ -25,14 +26,17 @@ interface SkinEditorProps {
   variant: SkinVariant;
   blocked: string | null;
   busy: boolean;
-  onKeep: (painted: Painted) => Promise<boolean>;
-  onWear: (painted: Painted) => Promise<{ kept: boolean; worn: boolean }>;
-  onExport: (painted: Painted) => void;
+  onKeep: (painted: Painted, name: string) => Promise<string | null>;
+  onWear: (
+    painted: Painted,
+    name: string,
+  ) => Promise<{ kept: string | null; worn: boolean }>;
+  onExport: (painted: Painted, name: string) => void;
   onClose: () => void;
 }
 
 export function SkinEditor({
-  name,
+  name: startName,
   start,
   variant,
   blocked,
@@ -46,14 +50,23 @@ export function SkinEditor({
   const texture = useRef<TextureView>(null);
   const [moving, setMoving] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [name, setName] = useState(startName);
+  const [savedName, setSavedName] = useState(startName);
   const painted = (): Painted => ({
     image: imageOf(editor.image()),
     variant: editor.variant,
   });
 
   function close() {
-    if (editor.dirty) setLeaving(true);
+    if (editor.dirty || name !== savedName) setLeaving(true);
     else onClose();
+  }
+
+  function saved(keptAs: string | null) {
+    if (keptAs === null) return;
+    setName(keptAs);
+    setSavedName(keptAs);
+    editor.markSaved();
   }
 
   function keyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -90,10 +103,14 @@ export function SkinEditor({
       onKeyUp={keyUp}
     >
       <header className="border-border flex h-13 shrink-0 items-center gap-1 border-b px-6">
-        <h1 className="text-base font-semibold">Edit skin</h1>
-        <span className="text-muted-foreground ml-2.5 min-w-0 flex-1 truncate text-[12.5px]">
-          {name}
-        </span>
+        <h1 className="shrink-0 text-base font-semibold">Edit skin</h1>
+        <div className="ml-4 flex min-w-0 flex-1">
+          <SkinName
+            name={name}
+            className="text-muted-foreground focus:text-foreground text-[13px]"
+            onRename={setName}
+          />
+        </div>
         <Hint
           text={EDITOR_KEYS.undo.label}
           keys={EDITOR_KEYS.undo.keys}
@@ -128,7 +145,7 @@ export function SkinEditor({
           onClick={close}
         />
       </header>
-      <div className="@container flex min-h-0 flex-1">
+      <div className="@container-size flex min-h-0 flex-1">
         <EditorRail editor={editor} />
         <TextureCanvas ref={texture} editor={editor} moving={moving} />
         <EditorSide editor={editor} />
@@ -137,7 +154,7 @@ export function SkinEditor({
         <Button
           variant="outline"
           className="h-8"
-          onClick={() => onExport(painted())}
+          onClick={() => onExport(painted(), name)}
         >
           <Download />
           Save as PNG
@@ -148,9 +165,7 @@ export function SkinEditor({
           className="h-8"
           disabled={busy}
           onClick={() => {
-            void onKeep(painted()).then((kept) => {
-              if (kept) editor.markSaved();
-            });
+            void onKeep(painted(), name).then(saved);
           }}
         >
           Save to your skins
@@ -160,8 +175,8 @@ export function SkinEditor({
             className="h-8"
             disabled={busy}
             onClick={() => {
-              void onWear(painted()).then(({ kept, worn }) => {
-                if (kept) editor.markSaved();
+              void onWear(painted(), name).then(({ kept, worn }) => {
+                saved(kept);
                 if (worn) onClose();
               });
             }}

@@ -5,7 +5,7 @@ import type { SkinEditorState } from "@/pages/skins/hooks/use-skin-editor";
 
 export function EditorSide({ editor }: { editor: SkinEditorState }) {
   return (
-    <div className="border-border flex w-60 shrink-0 flex-col border-l @min-[1000px]:w-70">
+    <div className="border-border flex w-[clamp(15rem,calc(100cqw-3rem-100cqh),40rem)] shrink-0 flex-col border-l">
       <div className="border-border flex min-h-0 flex-1 flex-col border-b">
         <SkinModel
           sheet={editor.sheet}
@@ -43,7 +43,7 @@ export function EditorSide({ editor }: { editor: SkinEditorState }) {
           <div
             role="group"
             aria-label="Colours of this skin"
-            className="grid grid-cols-8 gap-1"
+            className="grid grid-cols-[repeat(auto-fill,1.5rem)] gap-1"
           >
             {editor.swatches.map((swatch) => (
               <button

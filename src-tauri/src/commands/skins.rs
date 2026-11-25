@@ -2,7 +2,9 @@ use std::path::PathBuf;
 
 use launcher_auth::{Auth, Profile, SkinVariant};
 use launcher_game::Game;
-use launcher_skins::{OfferedSkins, SavedSkin, SkinSource, Skins, SkinsError, SkinsFailure};
+use launcher_skins::{
+    OfferedSkins, PlayerSkin, SavedSkin, SkinSource, Skins, SkinsError, SkinsFailure,
+};
 use tauri::State;
 
 #[tauri::command]
@@ -13,6 +15,14 @@ pub(crate) async fn skins_saved(skins: State<'_, Skins>) -> Result<Vec<SavedSkin
 #[tauri::command]
 pub(crate) async fn skins_offered(skins: State<'_, Skins>) -> Result<OfferedSkins, SkinsFailure> {
     Ok(skins.offered().await)
+}
+
+#[tauri::command]
+pub(crate) async fn skin_of_player(
+    name: String,
+    skins: State<'_, Skins>,
+) -> Result<PlayerSkin, SkinsFailure> {
+    Ok(skins.of_player(&name).await?)
 }
 
 #[tauri::command]
@@ -41,6 +51,15 @@ pub(crate) async fn skin_export(
     skins: State<'_, Skins>,
 ) -> Result<(), SkinsFailure> {
     Ok(skins.export(path, &image).await?)
+}
+
+#[tauri::command]
+pub(crate) async fn skin_rename(
+    id: String,
+    name: String,
+    skins: State<'_, Skins>,
+) -> Result<SavedSkin, SkinsFailure> {
+    Ok(skins.rename(id, name).await?)
 }
 
 #[tauri::command]

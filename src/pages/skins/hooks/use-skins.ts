@@ -15,6 +15,7 @@ import {
   OFFLINE_HINT,
   ownSkinsOf,
   removeSkin,
+  renameSkin,
   skinOfDefault,
   skinOfTrending,
   wearSkin,
@@ -58,6 +59,7 @@ export interface Skins {
   choose: () => void;
   add: (paths: string[]) => void;
   remove: (skin: Skin) => void;
+  rename: (skin: Skin, name: string) => Promise<void>;
   keepPainted: (
     painted: Painted,
     name: string,
@@ -182,6 +184,12 @@ export function useSkins(): Skins {
       removeSkin(skin.saved)
         .then(() => saved.reload())
         .catch(showFailure);
+    },
+    rename(skin, name) {
+      if (!skin.saved) return Promise.resolve();
+      return renameSkin(skin.saved, name)
+        .then(() => saved.reload())
+        .then(() => undefined, showFailure);
     },
     keepPainted(painted, name, replaces) {
       setWearing(true);

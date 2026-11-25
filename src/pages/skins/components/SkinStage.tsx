@@ -3,9 +3,9 @@ import { Pencil, Trash2 } from "lucide-react";
 import type { Skin, SkinVariant } from "@/lib/skins";
 import { Blocked } from "@/components/ui/blocked";
 import { Hint } from "@/components/ui/hint";
-import { Pill } from "@/components/ui/pill";
 import { ArmsToggle } from "@/pages/skins/components/ArmsToggle";
 import { SkinModel } from "@/pages/skins/components/SkinModel";
+import { SkinName } from "@/pages/skins/components/SkinName";
 import { useSkinSheet } from "@/pages/skins/hooks/use-skin-sheet";
 
 export const UNNAMED_SKIN = "Trending skin";
@@ -17,10 +17,13 @@ interface SkinStageProps {
   wearing: boolean;
   blocked: string | null;
   spinning: boolean;
+  naming: boolean;
   onTouch: () => void;
   onVariant: (variant: SkinVariant) => void;
   onWear: () => void;
   onEdit: () => void;
+  onRename?: (name: string) => Promise<void>;
+  onNamed: () => void;
   onRemove?: () => void;
 }
 
@@ -31,10 +34,13 @@ export function SkinStage({
   wearing,
   blocked,
   spinning,
+  naming,
   onTouch,
   onVariant,
   onWear,
   onEdit,
+  onRename,
+  onNamed,
   onRemove,
 }: SkinStageProps) {
   const sheet = useSkinSheet(skin.picture);
@@ -44,7 +50,7 @@ export function SkinStage({
   return (
     <section
       aria-label="Picked skin"
-      className="border-border flex w-[250px] shrink-0 flex-col gap-3 border-r px-5 pb-5 @min-[800px]:w-[300px]"
+      className="border-border flex w-[clamp(250px,30cqw,460px)] shrink-0 flex-col gap-3 border-r px-5 pb-5"
     >
       <SkinModel
         sheet={sheet}
@@ -54,9 +60,19 @@ export function SkinStage({
         onTouch={onTouch}
       />
       <div className="min-w-0">
-        <h2 className="truncate text-[15px] font-semibold">{name}</h2>
-        <p className="text-muted-foreground flex h-5 items-center text-[12.5px]">
-          {worn ? <Pill tone="success">In use</Pill> : skin.note}
+        {onRename ? (
+          <SkinName
+            name={name}
+            typing={naming}
+            className="text-[15px] font-semibold"
+            onRename={onRename}
+            onDone={onNamed}
+          />
+        ) : (
+          <h2 className="truncate py-0.5 text-[15px] font-semibold">{name}</h2>
+        )}
+        <p className="text-muted-foreground h-5 truncate text-[12.5px] leading-5">
+          {skin.note}
         </p>
       </div>
       <ArmsToggle variant={variant} onChange={onVariant} />

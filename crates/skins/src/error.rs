@@ -23,6 +23,12 @@ pub enum SkinsError {
     Download(#[source] reqwest::Error),
     #[error("The skin you wear now could not be kept, so it was not replaced.")]
     KeepWorn(#[source] Box<SkinsError>),
+    #[error("No player goes by that name.")]
+    NoSuchPlayer,
+    #[error("That player has no skin of their own.")]
+    NoPlayerSkin,
+    #[error("Minecraft is being asked too often right now. Try again in a minute.")]
+    AskedTooOften,
     #[error("The game is running. Change your skin after you close it.")]
     GameRunning,
     #[error("Minecraft could not be reached. Check your connection and try again.")]
@@ -55,6 +61,9 @@ pub enum SkinsFailureKind {
     UnknownSkin,
     Download,
     KeepWorn,
+    NoSuchPlayer,
+    NoPlayerSkin,
+    AskedTooOften,
     GameRunning,
     Unreachable,
     Stopped,
@@ -73,6 +82,9 @@ impl SkinsError {
             Self::Unknown => SkinsFailureKind::UnknownSkin,
             Self::Download(_) => SkinsFailureKind::Download,
             Self::KeepWorn(_) => SkinsFailureKind::KeepWorn,
+            Self::NoSuchPlayer => SkinsFailureKind::NoSuchPlayer,
+            Self::NoPlayerSkin => SkinsFailureKind::NoPlayerSkin,
+            Self::AskedTooOften => SkinsFailureKind::AskedTooOften,
             Self::GameRunning => SkinsFailureKind::GameRunning,
             Self::Unreachable(_) => SkinsFailureKind::Unreachable,
             Self::Stopped(_) => SkinsFailureKind::Stopped,

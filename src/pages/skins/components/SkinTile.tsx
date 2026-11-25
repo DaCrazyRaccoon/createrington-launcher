@@ -39,7 +39,7 @@ export function SkinTile({
     >
       <span
         className={cn(
-          "bg-card border-border grid aspect-[3/4] place-items-center rounded-lg border transition-colors group-hover:bg-hover",
+          "bg-card border-border relative aspect-[3/4] rounded-lg border transition-colors group-hover:bg-hover",
           picked && "border-primary ring-primary ring-1",
         )}
       >
@@ -47,7 +47,7 @@ export function SkinTile({
           sheet={sheet}
           variant={skin.variant}
           turned={turned}
-          className="h-[88%]"
+          className="inset-y-[6%]"
         />
       </span>
       <span className="flex min-w-0 flex-col">

@@ -4,7 +4,7 @@ import { showFailure, showSaved } from "@/components/toasts/show";
 import { InstanceContext, type InstanceState } from "@/hooks/use-instance";
 import type { Profile } from "@/lib/auth";
 import type { OfferedSkins, SavedSkin } from "@/lib/skins";
-import { fails } from "@/test/backend";
+import { deferred, fails } from "@/test/backend";
 import { renderWith } from "@/test/render";
 import { SkinsPage } from "./SkinsPage";
 
@@ -105,8 +105,13 @@ function stage(): HTMLElement {
   return screen.getByRole("region", { name: "Picked skin" });
 }
 
+function nameField(within_: HTMLElement): HTMLInputElement {
+  return within(within_).getByRole("textbox", { name: "Name of the skin" });
+}
+
 function title(): string | null {
-  return within(stage()).getByRole("heading").textContent;
+  const heading = within(stage()).queryByRole("heading");
+  return heading ? heading.textContent : nameField(stage()).value;
 }
 
 function buttonOf(name: string): HTMLButtonElement {
@@ -143,6 +148,7 @@ describe("SkinsPage", () => {
     ]);
     expect(title()).toBe("Steve");
     expect(buttonOf("In use").disabled).toBe(true);
+    expect(within(stage()).getAllByText("In use")).toHaveLength(1);
   });
 
   test("hides the trending row when there is no list", async () => {
@@ -236,6 +242,87 @@ describe("SkinsPage", () => {
     expect(backend.argsOf("skin_remove")).toEqual([{ id: WINTER.id }]);
   });
 
+  test("names a kept skin anew from its name on the stage", async () => {
+    const renamed: SavedSkin = { ...WINTER, name: "Summer coat" };
+    const { user, backend } = renderPage({
+      commands: {
+        skin_rename: () => {
+          backend.answer("skins_saved", [renamed]);
+          return renamed;
+        },
+      },
+    });
+
+    await user.click(
+      await screen.findByRole("button", { name: "Winter coat" }),
+    );
+    await user.clear(nameField(stage()));
+    await user.type(nameField(stage()), "Summer coat{Enter}");
+
+    await waitFor(() => expect(tilesOf("Your skins")).toContain("Summer coat"));
+    expect(backend.argsOf("skin_rename")).toEqual([
+      { id: WINTER.id, name: "Summer coat" },
+    ]);
+    expect(title()).toBe("Summer coat");
+  });
+
+  test("shows the typed name while the launcher takes it, and the old one again when it is refused", async () => {
+    const taking = deferred<SavedSkin>();
+    const refused = { kind: "save", message: "The skin could not be saved." };
+    const { user, backend } = renderPage({
+      commands: { skin_rename: taking.promise },
+    });
+
+    await user.click(
+      await screen.findByRole("button", { name: "Winter coat" }),
+    );
+    await user.clear(nameField(stage()));
+    await user.type(nameField(stage()), "Summer coat{Enter}");
+    await waitFor(() => expect(backend.argsOf("skin_rename")).toHaveLength(1));
+
+    expect(title()).toBe("Summer coat");
+    taking.resolve({ ...WINTER, name: "Summer coat" });
+    await waitFor(() => expect(tilesOf("Your skins")).toContain("Winter coat"));
+    await waitFor(() => expect(title()).toBe("Winter coat"));
+
+    backend.answer("skin_rename", fails(refused));
+    await user.clear(nameField(stage()));
+    await user.type(nameField(stage()), "Autumn coat{Enter}");
+
+    await waitFor(() => expect(showFailure).toHaveBeenCalledWith(refused));
+    await waitFor(() => expect(title()).toBe("Winter coat"));
+  });
+
+  test("keeps the name when the typing is given up or leaves nothing", async () => {
+    const { user, backend } = renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Winter coat" }),
+    );
+    await user.type(nameField(stage()), " of mine{Escape}");
+    expect(title()).toBe("Winter coat");
+    await user.clear(nameField(stage()));
+    await user.tab();
+
+    expect(title()).toBe("Winter coat");
+    expect(backend.argsOf("skin_rename")).toEqual([]);
+  });
+
+  test("starts the naming from the menu of a kept skin", async () => {
+    const { user } = renderPage();
+
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: await screen.findByRole("button", { name: "Winter coat" }),
+    });
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(nameField(stage())),
+    );
+    expect(title()).toBe("Winter coat");
+  });
+
   test("keeps a file the player opens and picks it", async () => {
     const opened: SavedSkin = {
       ...WINTER,
@@ -311,6 +398,125 @@ describe("SkinsPage", () => {
         replaces: kept.id,
       },
     ]);
+  });
+
+  test("names a skin in the editor and asks before a new name is left unsaved", async () => {
+    const kept: SavedSkin = { ...WINTER, name: "Night coat" };
+    const { user, backend } = renderPage({ commands: { skin_keep: kept } });
+
+    await user.click(
+      await screen.findByRole("button", { name: "Winter coat" }),
+    );
+    await user.click(within(stage()).getByRole("button", { name: "Edit" }));
+    await screen.findByRole("dialog", { name: "Skin editor" });
+    expect(nameField(editor()).value).toBe("Winter coat");
+    await user.clear(nameField(editor()));
+    await user.type(nameField(editor()), "Night coat{Enter}");
+    await user.click(
+      within(editor()).getByRole("button", { name: "Close the editor" }),
+    );
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Keep painting",
+      }),
+    );
+    await user.click(
+      within(editor()).getByRole("button", { name: "Save to your skins" }),
+    );
+
+    await waitFor(() =>
+      expect(backend.argsOf("skin_keep")).toEqual([
+        {
+          name: "Night coat",
+          variant: "slim",
+          image: PAINTED,
+          replaces: WINTER.id,
+        },
+      ]),
+    );
+    await user.click(
+      within(editor()).getByRole("button", { name: "Close the editor" }),
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  test("opens the skin of a player in the editor under the player's name", async () => {
+    const kept: SavedSkin = {
+      ...WINTER,
+      id: "cccccccccccccccc",
+      name: "Notch",
+    };
+    const { user, backend } = renderPage({
+      commands: {
+        skin_of_player: {
+          name: "Notch",
+          texture: "dddd",
+          url: `${TEXTURES}/dddd`,
+          variant: "slim",
+        },
+        skin_keep: kept,
+      },
+    });
+
+    await user.click(
+      await screen.findByRole("button", { name: "From a player" }),
+    );
+    const asking = screen.getByRole("alertdialog");
+    const open = within(asking).getByRole("button", {
+      name: "Open in the editor",
+    });
+    expect((open as HTMLButtonElement).disabled).toBe(true);
+    await user.type(
+      within(asking).getByRole("textbox", { name: "Player name" }),
+      " notch{Enter}",
+    );
+
+    await screen.findByRole("dialog", { name: "Skin editor" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(backend.argsOf("skin_of_player")).toEqual([{ name: "notch" }]);
+    expect(nameField(editor()).value).toBe("Notch");
+    expect(
+      within(editor())
+        .getByRole("radio", { name: "Slim arms" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    await user.click(
+      within(editor()).getByRole("button", { name: "Save to your skins" }),
+    );
+    await waitFor(() =>
+      expect(backend.argsOf("skin_keep")).toEqual([
+        { name: "Notch", variant: "slim", image: PAINTED, replaces: null },
+      ]),
+    );
+  });
+
+  test("says in the dialog why a player's skin could not be had, and lets the name be typed again", async () => {
+    const nobody = {
+      kind: "no-such-player",
+      message: "No player goes by that name.",
+    };
+    const { user, backend } = renderPage({
+      commands: { skin_of_player: fails(nobody) },
+    });
+
+    await user.click(
+      await screen.findByRole("button", { name: "From a player" }),
+    );
+    const asking = screen.getByRole("alertdialog");
+    const field = within(asking).getByRole("textbox", { name: "Player name" });
+    await user.type(field, "Nobody");
+    await user.click(
+      within(asking).getByRole("button", { name: "Open in the editor" }),
+    );
+
+    await within(asking).findByText("No player goes by that name.");
+    expect(screen.queryByRole("dialog", { name: "Skin editor" })).toBeNull();
+    expect(showFailure).not.toHaveBeenCalled();
+    await user.type(field, "y");
+    expect(within(asking).queryByText(nobody.message)).toBeNull();
+    await user.click(within(asking).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(backend.argsOf("skin_of_player")).toEqual([{ name: "Nobody" }]);
   });
 
   test("repaints a kept skin in its place and wears it from the editor", async () => {

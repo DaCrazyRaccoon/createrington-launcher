@@ -1,6 +1,13 @@
 import { useState, type ReactNode } from "react";
 import { Button, DropdownMenuItem } from "@createrington/ui";
-import { FolderOpen, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  FolderOpen,
+  Pencil,
+  Plus,
+  TextCursorInput,
+  Trash2,
+  UserRound,
+} from "lucide-react";
 import { useFileDrop } from "@/hooks/use-file-drop";
 import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
 import { blankSheet } from "@/lib/skin-model/paint";
@@ -9,6 +16,7 @@ import {
   NEW_SKIN_NAME,
   PAINTED_SKIN_NAME,
   paintedNameOf,
+  type PlayerSkin,
   type SavedSkin,
   type Skin,
   type SkinVariant,
@@ -20,12 +28,14 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
+import { PlayerSkinDialog } from "@/pages/skins/components/PlayerSkinDialog";
 import { SkinEditor } from "@/pages/skins/components/SkinEditor";
 import { SkinStage, UNNAMED_SKIN } from "@/pages/skins/components/SkinStage";
 import { SkinTile } from "@/pages/skins/components/SkinTile";
 import { useSkins, type Skins } from "@/pages/skins/hooks/use-skins";
 
-const TILES = "grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-3";
+const TILES =
+  "grid grid-cols-[repeat(auto-fill,minmax(clamp(84px,7.5cqw,128px),1fr))] gap-3";
 
 interface SkinsPageProps {
   notice: ReactNode;
@@ -101,12 +111,14 @@ export function SkinsPage({ notice }: SkinsPageProps) {
   const [spinning, setSpinning] = useState(true);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [removing, setRemoving] = useState<Skin | null>(null);
+  const [naming, setNaming] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const [painting, setPainting] = useState<Painting | null>(null);
-  const dragging = useFileDrop(painting === null, skins.add);
+  const dragging = useFileDrop(painting === null && !asking, skins.add);
   const { picked, own } = skins;
 
   function keptAs(kept: SavedSkin) {
-    setPainting((now) => now && { ...now, name: kept.name, replaces: kept.id });
+    setPainting((now) => now && { ...now, replaces: kept.id });
   }
 
   function paintNew() {
@@ -116,6 +128,17 @@ export function SkinsPage({ notice }: SkinsPageProps) {
       variant: "classic",
       replaces: null,
     });
+  }
+
+  function paintPlayer(player: PlayerSkin): Promise<void> {
+    return loadSheet(player.url).then((sheet) =>
+      setPainting({
+        name: player.name,
+        start: pixelsOf(sheet),
+        variant: player.variant,
+        replaces: null,
+      }),
+    );
   }
 
   function paint(skin: Skin, variant: SkinVariant) {
@@ -141,6 +164,14 @@ export function SkinsPage({ notice }: SkinsPageProps) {
               <Button variant="outline" size="sm" onClick={skins.choose}>
                 <FolderOpen />
                 Open a file
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setAsking(true)}
+              >
+                <UserRound />
+                From a player
               </Button>
               <Button variant="outline" size="sm" onClick={paintNew}>
                 <Plus />
@@ -176,10 +207,17 @@ export function SkinsPage({ notice }: SkinsPageProps) {
                   wearing={skins.wearing}
                   blocked={skins.blocked}
                   spinning={spinning}
+                  naming={naming === picked.key}
                   onTouch={() => setSpinning(false)}
                   onVariant={skins.setVariant}
                   onWear={skins.wear}
                   onEdit={() => paint(picked, skins.variant)}
+                  onRename={
+                    picked.saved
+                      ? (name) => skins.rename(picked, name)
+                      : undefined
+                  }
+                  onNamed={() => setNaming(null)}
                   onRemove={
                     picked.saved ? () => setRemoving(picked) : undefined
                   }
@@ -246,6 +284,15 @@ export function SkinsPage({ notice }: SkinsPageProps) {
               Edit
             </DropdownMenuItem>
             <DropdownMenuItem
+              onSelect={() => {
+                skins.pick(menu.skin);
+                setNaming(menu.skin.key);
+              }}
+            >
+              <TextCursorInput />
+              Rename
+            </DropdownMenuItem>
+            <DropdownMenuItem
               variant="destructive"
               onSelect={() => setRemoving(menu.skin)}
             >
@@ -270,6 +317,11 @@ export function SkinsPage({ notice }: SkinsPageProps) {
           setRemoving(null);
         }}
       />
+      <PlayerSkinDialog
+        open={asking}
+        onFound={paintPlayer}
+        onClose={() => setAsking(false)}
+      />
       {painting && (
         <SkinEditor
           name={painting.name}
@@ -277,23 +329,21 @@ export function SkinsPage({ notice }: SkinsPageProps) {
           variant={painting.variant}
           blocked={skins.blocked}
           busy={skins.wearing}
-          onKeep={(painted) =>
-            skins
-              .keepPainted(painted, painting.name, painting.replaces)
-              .then((kept) => {
-                if (kept) keptAs(kept);
-                return kept !== null;
-              })
+          onKeep={(painted, name) =>
+            skins.keepPainted(painted, name, painting.replaces).then((kept) => {
+              if (kept) keptAs(kept);
+              return kept?.name ?? null;
+            })
           }
-          onWear={(painted) =>
+          onWear={(painted, name) =>
             skins
-              .wearPainted(painted, painting.name, painting.replaces)
+              .wearPainted(painted, name, painting.replaces)
               .then(({ kept, worn }) => {
                 if (kept) keptAs(kept);
-                return { kept: kept !== null, worn };
+                return { kept: kept?.name ?? null, worn };
               })
           }
-          onExport={(painted) => skins.exportPainted(painted, painting.name)}
+          onExport={skins.exportPainted}
           onClose={() => setPainting(null)}
         />
       )}

@@ -1,6 +1,7 @@
 mod error;
 mod library;
 mod picture;
+mod players;
 mod trending;
 
 use std::{
@@ -21,7 +22,8 @@ pub use library::SavedSkin;
 
 use error::blocking;
 use library::Library;
-use picture::{decoded, download, url_of, TEXTURES_URL};
+use picture::{arms_at, decoded, download, url_of, TEXTURES_URL};
+use players::{Players, NAMES_URL, PROFILES_URL};
 use trending::{Trending, TRENDING_URL};
 
 const SKINS_DIR: &str = "skins";
@@ -62,6 +64,18 @@ pub struct TrendingSkin {
     pub variant: SkinVariant,
     /// How many players wore it when the list was asked for.
     pub players: u64,
+}
+
+/// The skin another player wears, found by the player's name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerSkin {
+    /// The name as the player writes it.
+    pub name: String,
+    pub texture: String,
+    pub url: String,
+    pub variant: SkinVariant,
 }
 
 /// The skins the launcher offers besides the player's own. `trending` is empty when the list could not be had.
@@ -113,6 +127,7 @@ impl Wearer for Auth {
 pub struct Skins {
     library: Library,
     trending: Trending,
+    players: Players,
     http: OnceLock<Client>,
     textures_url: String,
     changing: Mutex<()>,
@@ -121,13 +136,26 @@ pub struct Skins {
 impl Skins {
     /// Kept skins live under `data`, the list of trending skins under `cache`. Nothing is read or asked for until a skin is.
     pub fn new(data: &Path, cache: &Path) -> Self {
-        Self::asking(data, cache, TEXTURES_URL, TRENDING_URL)
+        Self::asking(
+            data,
+            cache,
+            TEXTURES_URL,
+            TRENDING_URL,
+            Players::asked_at(NAMES_URL, PROFILES_URL),
+        )
     }
 
-    fn asking(data: &Path, cache: &Path, textures_url: &str, trending_url: &str) -> Self {
+    fn asking(
+        data: &Path,
+        cache: &Path,
+        textures_url: &str,
+        trending_url: &str,
+        players: Players,
+    ) -> Self {
         Self {
             library: Library::at(data.join(SKINS_DIR)),
             trending: Trending::kept_at(cache.join(TRENDING_FILE), trending_url),
+            players,
             http: OnceLock::new(),
             textures_url: textures_url.to_owned(),
             changing: Mutex::new(()),
@@ -171,7 +199,7 @@ impl Skins {
             })
             .collect();
         let listed = match self.http() {
-            Ok(http) => self.trending.list(http).await,
+            Ok(http) => self.trending.list(http, &self.textures_url).await,
             Err(error) => {
                 log::warn!("the trending skins could not be asked for: {error}");
                 Vec::new()
@@ -192,6 +220,24 @@ impl Skins {
         OfferedSkins { defaults, trending }
     }
 
+    /// The skin the player `name` wears, asked of Mojang. Its arms are the ones Minecraft has for it, or slim when its picture was drawn for slim arms. `NoSuchPlayer` when nobody goes by that name.
+    pub async fn of_player(&self, name: &str) -> Result<PlayerSkin, SkinsError> {
+        let http = self.http()?;
+        let wearing = self.players.wearing(http, name).await?;
+        let variant = match wearing.variant {
+            SkinVariant::Slim => SkinVariant::Slim,
+            SkinVariant::Classic => arms_at(http, &self.textures_url, &wearing.texture)
+                .await
+                .unwrap_or_default(),
+        };
+        Ok(PlayerSkin {
+            url: url_of(&self.textures_url, &wearing.texture),
+            name: wearing.name,
+            texture: wearing.texture,
+            variant,
+        })
+    }
+
     /// Keeps the skin in the file at `path`. `NotASkin` when the file is no skin.
     pub async fn add_file(&self, path: PathBuf) -> Result<SavedSkin, SkinsError> {
         let _changing = self.changing.lock().await;
@@ -199,7 +245,7 @@ impl Skins {
             .await
     }
 
-    /// Keeps the picture the player painted, sent by the window as base64 in `image`. With `replaces` the kept skin of that id gets the picture and keeps its name; without it the picture is kept as a new skin under `name`. `NotASkin` when the picture is no skin.
+    /// Keeps the picture the player painted, sent by the window as base64 in `image`, under `name`. With `replaces` the kept skin of that id gets the picture and the name; without it the picture is kept as a new skin. `NotASkin` when the picture is no skin.
     pub async fn keep_painted(
         &self,
         name: String,
@@ -210,7 +256,7 @@ impl Skins {
         let png = decoded(image)?;
         let _changing = self.changing.lock().await;
         self.in_library(move |library| match replaces {
-            Some(id) => library.repaint(&id, variant, &png),
+            Some(id) => library.repaint(&id, &name, variant, &png),
             None => library.keep_painted(&name, variant, &png),
         })
         .await
@@ -220,6 +266,13 @@ impl Skins {
     pub async fn export(&self, path: PathBuf, image: &str) -> Result<(), SkinsError> {
         let png = decoded(image)?;
         blocking(move || write_whole(&path, &png).map_err(SkinsError::Save)).await
+    }
+
+    /// Names the kept skin `id` anew.
+    pub async fn rename(&self, id: String, name: String) -> Result<SavedSkin, SkinsError> {
+        let _changing = self.changing.lock().await;
+        self.in_library(move |library| library.rename(&id, &name))
+            .await
     }
 
     /// Forgets the kept skin `id`.
@@ -375,6 +428,7 @@ mod tests {
             &scratch.join("cache"),
             &site.url("/texture"),
             &site.url("/trending"),
+            Players::asked_at(&site.url("/names"), &site.url("/profiles")),
         )
     }
 
@@ -496,7 +550,7 @@ mod tests {
             .unwrap();
         let repainted = skins
             .keep_painted(
-                "ignored".into(),
+                "Mine, at night".into(),
                 SkinVariant::Slim,
                 &second,
                 Some(kept.id.clone()),
@@ -505,7 +559,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(kept.name, "Mine");
-        assert_eq!(repainted.name, "Mine");
+        assert_eq!(repainted.name, "Mine, at night");
         assert_eq!(repainted.variant, SkinVariant::Slim);
         assert_eq!(skins.saved().await.unwrap(), [repainted]);
         let refused = skins
@@ -574,6 +628,31 @@ mod tests {
         assert!(matches!(no_skin, SkinsError::NotASkin), "{no_skin:?}");
         assert!(matches!(no_texture, SkinsError::Unknown), "{no_texture:?}");
         assert!(player.sent.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_skin_of_a_player_comes_with_the_arms_its_picture_was_drawn_for() {
+        use crate::players::tests::{named, profile_of, ID};
+
+        let scratch = Scratch::new("of-player");
+        let site = site().await;
+        named(&site, "notch", "Notch");
+        site.page(&format!("/profiles/{ID}"), profile_of(NEXT, None));
+        let skins = skins(&scratch, &site);
+
+        let found = skins.of_player("notch").await.unwrap();
+
+        assert_eq!(
+            found,
+            PlayerSkin {
+                name: "Notch".into(),
+                texture: NEXT.into(),
+                url: site.url(&format!("/texture/{NEXT}")),
+                variant: SkinVariant::Slim,
+            }
+        );
+        let nobody = skins.of_player("Nobody").await.unwrap_err();
+        assert_eq!(nobody.to_string(), "No player goes by that name.");
     }
 
     #[tokio::test]

@@ -1,9 +1,10 @@
 import type { SkinVariant } from "../generated/SkinVariant";
 
 export const SHEET_SIDE = 64;
-export const FLOATS_PER_VERTEX = 8;
+export const FLOATS_PER_VERTEX = 12;
 export const FIGURE = { width: 16, height: 32 };
 export const VIEW = { width: 20, height: 36 };
+const HALF_PIXEL = 0.5;
 
 export interface Part {
   x: number;
@@ -111,7 +112,16 @@ function boxInto(
       [e, left, bottom],
     ];
     for (const [corner, s, t] of points) {
-      out.push(...corner, s / SHEET_SIDE, t / SHEET_SIDE, ...facing);
+      out.push(
+        ...corner,
+        s,
+        t,
+        ...facing,
+        left + HALF_PIXEL,
+        top + HALF_PIXEL,
+        right - HALF_PIXEL,
+        bottom - HALF_PIXEL,
+      );
     }
   };
   quad(

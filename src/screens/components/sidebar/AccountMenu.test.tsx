@@ -43,7 +43,6 @@ async function openMenu({
 }: Setup = {}) {
   const onSwitch = vi.fn();
   const onSignOut = vi.fn();
-  const onSkins = vi.fn();
   const onReleaseNotes = vi.fn();
   const rendered = renderWith(
     <AccountMenu
@@ -52,15 +51,13 @@ async function openMenu({
       accounts={accounts}
       downloading={downloading}
       version={version}
-      current={false}
-      onSkins={onSkins}
       onSwitch={onSwitch}
       onSignOut={onSignOut}
       onReleaseNotes={releaseNotes ? onReleaseNotes : undefined}
     />,
   );
   await rendered.user.click(screen.getByRole("button", { name: /Steve/ }));
-  return { ...rendered, onSwitch, onSignOut, onSkins, onReleaseNotes };
+  return { ...rendered, onSwitch, onSignOut, onReleaseNotes };
 }
 
 function items(): (string | null)[] {
@@ -71,24 +68,16 @@ describe("AccountMenu", () => {
   test("lists the other accounts, not the one signed in, and switches to one", async () => {
     const { user, onSwitch } = await openMenu();
 
-    expect(items()).toEqual(["Alex", "Skins", "Sign out"]);
+    expect(items()).toEqual(["Alex", "Sign out"]);
     await user.click(screen.getByRole("menuitem", { name: "Alex" }));
 
     expect(onSwitch).toHaveBeenCalledExactlyOnceWith("alex-uuid");
   });
 
-  test("opens the skins", async () => {
-    const { user, onSkins } = await openMenu();
-
-    await user.click(screen.getByRole("menuitem", { name: "Skins" }));
-
-    expect(onSkins).toHaveBeenCalledOnce();
-  });
-
   test("signs out", async () => {
     const { user, onSignOut } = await openMenu({ accounts: [STEVE_LISTED] });
 
-    expect(items()).toEqual(["Skins", "Sign out"]);
+    expect(items()).toEqual(["Sign out"]);
     await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
 
     expect(onSignOut).toHaveBeenCalledOnce();
@@ -132,7 +121,7 @@ describe("AccountMenu", () => {
   test("shows the version as plain text when there are no notes to open, and none when it is unknown", async () => {
     const plain = await openMenu({ version: "0.5.4", releaseNotes: false });
     expect(screen.getByText("v0.5.4")).toBeTruthy();
-    expect(items()).toEqual(["Alex", "Skins", "Sign out"]);
+    expect(items()).toEqual(["Alex", "Sign out"]);
     plain.unmount();
 
     await openMenu();

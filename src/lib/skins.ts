@@ -3,6 +3,7 @@ import { countedGrouped } from "./format";
 import type { Profile } from "./generated/Profile";
 import type { DefaultSkin } from "./generated/DefaultSkin";
 import type { OfferedSkins } from "./generated/OfferedSkins";
+import type { PlayerSkin } from "./generated/PlayerSkin";
 import type { SavedSkin } from "./generated/SavedSkin";
 import type { SkinSource } from "./generated/SkinSource";
 import type { SkinVariant } from "./generated/SkinVariant";
@@ -12,6 +13,7 @@ import { invoke } from "./invoke";
 export type {
   DefaultSkin,
   OfferedSkins,
+  PlayerSkin,
   SavedSkin,
   SkinSource,
   SkinVariant,
@@ -35,6 +37,8 @@ const NO_SKINS: OfferedSkins = { defaults: [], trending: [] };
 
 export const NEW_SKIN_NAME = "New skin";
 export const PAINTED_SKIN_NAME = "My skin";
+export const LONGEST_SKIN_NAME = 40;
+export const LONGEST_PLAYER_NAME = 16;
 export const GAME_RUNNING_HINT = "Close the game to change your skin";
 export const OFFLINE_HINT = "Minecraft cannot be reached right now";
 
@@ -46,8 +50,16 @@ export function getOfferedSkins(): Promise<OfferedSkins> {
   return invoke<OfferedSkins>("skins_offered").catch(() => NO_SKINS);
 }
 
+export function getPlayerSkin(name: string): Promise<PlayerSkin> {
+  return invoke<PlayerSkin>("skin_of_player", { name });
+}
+
 export function addSkin(path: string): Promise<SavedSkin> {
   return invoke<SavedSkin>("skin_add", { path });
+}
+
+export function renameSkin(id: string, name: string): Promise<SavedSkin> {
+  return invoke<SavedSkin>("skin_rename", { id, name });
 }
 
 export function removeSkin(id: string): Promise<void> {
