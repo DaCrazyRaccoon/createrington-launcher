@@ -55,6 +55,10 @@ pub enum AuthError {
     Downloading,
     #[error("Microsoft cannot be reached and the last sign-in on this computer is more than a day old. Connect to the internet, then try again.")]
     OfflineTooLong,
+    #[error("Minecraft did not take this skin. A skin is a PNG of 64 by 64 or 64 by 32 pixels.")]
+    SkinRefused,
+    #[error("Minecraft allows only a few skin changes in a short time. Try again in a minute.")]
+    SkinTooOften,
 }
 
 /// What an `AuthError` is to the window, which branches on it. Travels in kebab-case, `NotOwned` as `not-owned`.
@@ -89,6 +93,8 @@ pub enum AuthFailureKind {
     UnknownAccount,
     Downloading,
     OfflineTooLong,
+    SkinRefused,
+    SkinTooOften,
 }
 
 impl AuthError {
@@ -123,6 +129,8 @@ impl AuthError {
             Self::UnknownAccount => Kind::UnknownAccount,
             Self::Downloading => Kind::Downloading,
             Self::OfflineTooLong => Kind::OfflineTooLong,
+            Self::SkinRefused => Kind::SkinRefused,
+            Self::SkinTooOften => Kind::SkinTooOften,
         }
     }
 
