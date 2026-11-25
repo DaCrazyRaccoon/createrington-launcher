@@ -248,6 +248,7 @@ pub(crate) fn steve() -> Profile {
         name: "Steve".into(),
         uuid: "abc".into(),
         skin_url: None,
+        skin_texture: None,
         skin_variant: SkinVariant::Classic,
         membership: Membership::Member,
         app_reachable: true,

@@ -1,10 +1,11 @@
 use super::*;
 
-const WEARS_NEW: &str = r#"{"id":"abc","name":"Steve","skins":[{"id":"1","state":"ACTIVE","url":"http://textures.minecraft.net/texture/new","variant":"SLIM"}]}"#;
+const WEARS_NEW: &str = r#"{"id":"abc","name":"Steve","skins":[{"id":"1","state":"ACTIVE","url":"http://textures.minecraft.net/texture/beef","variant":"SLIM"}]}"#;
 
 fn steve_wearing_new() -> Profile {
     Profile {
-        skin_url: Some("https://textures.minecraft.net/texture/new".into()),
+        skin_url: Some("https://textures.minecraft.net/texture/beef".into()),
+        skin_texture: Some("beef".into()),
         skin_variant: SkinVariant::Slim,
         ..steve()
     }

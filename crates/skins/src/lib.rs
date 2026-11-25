@@ -21,7 +21,7 @@ pub use library::SavedSkin;
 
 use error::blocking;
 use library::Library;
-use picture::{download, texture_of, url_of, TEXTURES_URL};
+use picture::{download, url_of, TEXTURES_URL};
 use trending::{Trending, TRENDING_URL};
 
 const SKINS_DIR: &str = "skins";
@@ -205,7 +205,7 @@ impl Skins {
         self.in_library(move |library| library.remove(&id)).await
     }
 
-    /// Puts the skin of `source` on the account of `wearer`, drawn with the arms of `variant`. The skin it replaces is kept first unless the launcher has it already, and nothing is replaced when that fails.
+    /// Puts the skin of `source` on the account of `wearer`, drawn with the arms of `variant`. The skin it replaces is kept first, unless it is kept already, is Steve or Alex, or is the very skin being put on. A trending skin is kept too: the list changes and may drop it. Nothing is replaced when keeping fails.
     pub async fn wear(
         &self,
         wearer: &impl Wearer,
@@ -227,11 +227,7 @@ impl Skins {
             .map_err(|error| SkinsError::KeepWorn(Box::new(error)))?;
         let profile = wearer.wear(&png, variant).await?;
         if let SkinSource::Saved { id } = source {
-            let texture = profile
-                .skin_url
-                .as_deref()
-                .and_then(texture_of)
-                .map(str::to_owned);
+            let texture = profile.skin_texture.clone();
             let noted = self
                 .in_library(move |library| library.worn_as(&id, texture.as_deref(), variant))
                 .await;
@@ -246,13 +242,12 @@ impl Skins {
         let Some(profile) = wearer.worn().await else {
             return Ok(());
         };
-        let Some(texture) = profile.skin_url.as_deref().and_then(texture_of) else {
+        let Some(texture) = profile.skin_texture.clone() else {
             return Ok(());
         };
-        let texture = texture.to_owned();
-        let is_offered = DEFAULTS.iter().any(|(_, default, _)| *default == texture)
+        let is_always_there = DEFAULTS.iter().any(|(_, default, _)| *default == texture)
             || matches!(next, SkinSource::Texture { texture: next } if *next == texture);
-        if is_offered {
+        if is_always_there {
             return Ok(());
         }
         let asked = texture.clone();
@@ -331,6 +326,10 @@ mod tests {
         Profile {
             name: "Steve".into(),
             uuid: "abc".into(),
+            skin_texture: skin_url
+                .as_deref()
+                .and_then(launcher_auth::texture_of)
+                .map(str::to_owned),
             skin_url,
             skin_variant,
             membership: Membership::Member,

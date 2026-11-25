@@ -23,6 +23,7 @@ const STEVE: Profile = {
   name: "Steve",
   uuid: "abc",
   skinUrl: `${TEXTURES}/aaaa`,
+  skinTexture: "aaaa",
   skinVariant: "classic",
   membership: "member",
   appReachable: true,
@@ -136,7 +137,11 @@ describe("SkinsPage", () => {
   });
 
   test("puts a picked skin on the account with the arms it shows", async () => {
-    const wearing: Profile = { ...STEVE, skinUrl: `${TEXTURES}/bbbb` };
+    const wearing: Profile = {
+      ...STEVE,
+      skinUrl: `${TEXTURES}/bbbb`,
+      skinTexture: "bbbb",
+    };
     const { user, backend, worn } = renderPage({
       commands: { skin_wear: wearing },
     });

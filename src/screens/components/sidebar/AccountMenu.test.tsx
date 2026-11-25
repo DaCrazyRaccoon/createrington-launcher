@@ -8,6 +8,7 @@ const STEVE: Profile = {
   name: "Steve",
   uuid: "0a1b2c3d-0000-4000-8000-000000000001",
   skinUrl: null,
+  skinTexture: null,
   skinVariant: "classic",
   membership: "member",
   appReachable: true,

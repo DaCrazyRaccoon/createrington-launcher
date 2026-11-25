@@ -4,6 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use launcher_auth::is_texture;
 use launcher_core::{
     files::{blocking_or_none, write_whole},
     state::{self, Versioned},
@@ -13,8 +14,6 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::Mutex;
-
-use crate::picture::is_texture;
 
 pub(crate) const TRENDING_URL: &str = "https://api.crafty.gg/api/v2/skins/trending";
 const FRESH_FOR: u64 = 7 * 24 * 60 * 60;

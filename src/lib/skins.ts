@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { plural } from "./format";
+import { countedGrouped } from "./format";
 import type { Profile } from "./generated/Profile";
 import type { DefaultSkin } from "./generated/DefaultSkin";
 import type { OfferedSkins } from "./generated/OfferedSkins";
@@ -71,16 +71,6 @@ export function isSkinFile(path: string): boolean {
   return path.toLowerCase().endsWith(`.${SKIN_EXTENSION}`);
 }
 
-export function textureOf(url: string | null): string | null {
-  if (!url) return null;
-  const last = url.slice(url.lastIndexOf("/") + 1);
-  return /^[0-9a-f]{1,64}$/.test(last) ? last : null;
-}
-
-export function wearersLabel(players: number): string {
-  return `${players.toLocaleString("en-US")} ${plural(players, "player")}`;
-}
-
 export function skinOfSaved(saved: SavedSkin): Skin {
   return {
     key: `saved:${saved.id}`,
@@ -113,8 +103,8 @@ export function skinOfTrending(skin: TrendingSkin): Skin {
   return {
     key: `texture:${skin.texture}`,
     name: null,
-    caption: wearersLabel(skin.players),
-    note: `Worn by ${wearersLabel(skin.players)}`,
+    caption: countedGrouped(skin.players, "player"),
+    note: `Worn by ${countedGrouped(skin.players, "player")}`,
     picture: skin.url,
     variant: skin.variant,
     texture: skin.texture,
@@ -125,7 +115,7 @@ export function skinOfTrending(skin: TrendingSkin): Skin {
 
 export function skinOfProfile(profile: Profile): Skin | null {
   if (!profile.skinUrl) return null;
-  const texture = textureOf(profile.skinUrl);
+  const texture = profile.skinTexture;
   return {
     key: "worn",
     name: profile.name,
@@ -140,7 +130,7 @@ export function skinOfProfile(profile: Profile): Skin | null {
 }
 
 export function isWorn(skin: Skin, profile: Profile): boolean {
-  const worn = textureOf(profile.skinUrl);
+  const worn = profile.skinTexture;
   return skin.key === "worn" || (worn !== null && skin.texture === worn);
 }
 

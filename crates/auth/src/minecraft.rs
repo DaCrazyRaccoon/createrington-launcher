@@ -17,6 +17,22 @@ pub(crate) const PROFILE_URL: &str = "https://api.minecraftservices.com/minecraf
 pub(crate) const JOIN_URL: &str = "https://sessionserver.mojang.com/session/minecraft/join";
 pub(crate) const SKINS_URL: &str = "https://api.minecraftservices.com/minecraft/profile/skins";
 const SERVICE: &str = "Minecraft";
+const LONGEST_TEXTURE: usize = 64;
+
+/// Whether `text` can name a texture on Mojang's servers: lowercase hex, 64 characters at most.
+pub fn is_texture(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= LONGEST_TEXTURE
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+/// The texture the address of a skin names, `None` when its last part is not one.
+pub fn texture_of(url: &str) -> Option<&str> {
+    let last = url.rsplit('/').next()?;
+    is_texture(last).then_some(last)
+}
 
 /// The arms a skin is drawn with: four pixels wide, or three.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -53,6 +69,8 @@ pub struct Profile {
     pub name: String,
     pub uuid: String,
     pub skin_url: Option<String>,
+    /// The texture `skin_url` names, by which a skin is told from another.
+    pub skin_texture: Option<String>,
     pub skin_variant: SkinVariant,
     /// What the main app last said about the player, this run or an earlier one: `Unknown` when it never answered for this account.
     pub membership: Membership,
@@ -120,6 +138,7 @@ impl From<ProfileResponse> for Profile {
         Self {
             name: response.name,
             uuid: response.id,
+            skin_texture: skin_url.as_deref().and_then(texture_of).map(str::to_owned),
             skin_url,
             skin_variant,
             membership: Membership::Unknown,
@@ -289,7 +308,27 @@ mod tests {
             profile.skin_url.as_deref(),
             Some("https://textures.minecraft.net/texture/current")
         );
+        assert_eq!(profile.skin_texture, None);
         assert_eq!(profile.skin_variant, SkinVariant::Slim);
+    }
+
+    #[test]
+    fn a_texture_is_read_from_the_end_of_a_skin_address() {
+        assert_eq!(
+            texture_of("https://textures.minecraft.net/texture/31f477eb"),
+            Some("31f477eb")
+        );
+        assert_eq!(texture_of("https://example.com/skin.png"), None);
+        assert_eq!(texture_of("https://example.com/"), None);
+        assert!(!is_texture("31F477EB"));
+        assert!(!is_texture(&"a".repeat(65)));
+
+        let wears: Profile = serde_json::from_str::<ProfileResponse>(
+            r#"{"id":"abc","name":"Steve","skins":[{"state":"ACTIVE","url":"http://textures.minecraft.net/texture/31f477eb"}]}"#,
+        )
+        .unwrap()
+        .into();
+        assert_eq!(wears.skin_texture.as_deref(), Some("31f477eb"));
     }
 
     #[test]
@@ -342,6 +381,7 @@ mod tests {
             name: "Steve".into(),
             uuid: "abc".into(),
             skin_url: None,
+            skin_texture: None,
             skin_variant: SkinVariant::Slim,
             membership: Membership::NotAMember,
             app_reachable: true,
@@ -357,6 +397,7 @@ mod tests {
                 "membership",
                 "name",
                 "offline",
+                "skinTexture",
                 "skinUrl",
                 "skinVariant",
                 "uuid"
