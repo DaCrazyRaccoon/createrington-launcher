@@ -413,6 +413,85 @@ describe("SkinsPage", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  test("opens the skin of a player in the editor under the player's name", async () => {
+    const kept: SavedSkin = {
+      ...WINTER,
+      id: "cccccccccccccccc",
+      name: "Notch",
+    };
+    const { user, backend } = renderPage({
+      commands: {
+        skin_of_player: {
+          name: "Notch",
+          texture: "dddd",
+          url: `${TEXTURES}/dddd`,
+          variant: "slim",
+        },
+        skin_keep: kept,
+      },
+    });
+
+    await user.click(
+      await screen.findByRole("button", { name: "From a player" }),
+    );
+    const asking = screen.getByRole("alertdialog");
+    const open = within(asking).getByRole("button", {
+      name: "Open in the editor",
+    });
+    expect((open as HTMLButtonElement).disabled).toBe(true);
+    await user.type(
+      within(asking).getByRole("textbox", { name: "Player name" }),
+      " notch{Enter}",
+    );
+
+    await screen.findByRole("dialog", { name: "Skin editor" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(backend.argsOf("skin_of_player")).toEqual([{ name: "notch" }]);
+    expect(nameField(editor()).value).toBe("Notch");
+    expect(
+      within(editor())
+        .getByRole("radio", { name: "Slim arms" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    await user.click(
+      within(editor()).getByRole("button", { name: "Save to your skins" }),
+    );
+    await waitFor(() =>
+      expect(backend.argsOf("skin_keep")).toEqual([
+        { name: "Notch", variant: "slim", image: PAINTED, replaces: null },
+      ]),
+    );
+  });
+
+  test("says in the dialog why a player's skin could not be had, and lets the name be typed again", async () => {
+    const nobody = {
+      kind: "no-such-player",
+      message: "No player goes by that name.",
+    };
+    const { user, backend } = renderPage({
+      commands: { skin_of_player: fails(nobody) },
+    });
+
+    await user.click(
+      await screen.findByRole("button", { name: "From a player" }),
+    );
+    const asking = screen.getByRole("alertdialog");
+    const field = within(asking).getByRole("textbox", { name: "Player name" });
+    await user.type(field, "Nobody");
+    await user.click(
+      within(asking).getByRole("button", { name: "Open in the editor" }),
+    );
+
+    await within(asking).findByText("No player goes by that name.");
+    expect(screen.queryByRole("dialog", { name: "Skin editor" })).toBeNull();
+    expect(showFailure).not.toHaveBeenCalled();
+    await user.type(field, "y");
+    expect(within(asking).queryByText(nobody.message)).toBeNull();
+    await user.click(within(asking).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(backend.argsOf("skin_of_player")).toEqual([{ name: "Nobody" }]);
+  });
+
   test("repaints a kept skin in its place and wears it from the editor", async () => {
     const wearing: Profile = { ...STEVE, skinUrl: `${TEXTURES}/cccc` };
     const { user, backend, worn } = renderPage({

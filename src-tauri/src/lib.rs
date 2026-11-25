@@ -381,6 +381,7 @@ pub fn run() {
             commands::skins::skins_saved,
             commands::skins::skins_offered,
             commands::skins::skin_add,
+            commands::skins::skin_of_player,
             commands::skins::skin_rename,
             commands::skins::skin_remove,
             commands::skins::skin_keep,

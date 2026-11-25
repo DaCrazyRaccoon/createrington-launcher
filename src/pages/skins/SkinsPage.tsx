@@ -6,6 +6,7 @@ import {
   Plus,
   TextCursorInput,
   Trash2,
+  UserRound,
 } from "lucide-react";
 import { useFileDrop } from "@/hooks/use-file-drop";
 import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
@@ -15,6 +16,7 @@ import {
   NEW_SKIN_NAME,
   PAINTED_SKIN_NAME,
   paintedNameOf,
+  type PlayerSkin,
   type SavedSkin,
   type Skin,
   type SkinVariant,
@@ -26,6 +28,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
+import { PlayerSkinDialog } from "@/pages/skins/components/PlayerSkinDialog";
 import { SkinEditor } from "@/pages/skins/components/SkinEditor";
 import { SkinStage, UNNAMED_SKIN } from "@/pages/skins/components/SkinStage";
 import { SkinTile } from "@/pages/skins/components/SkinTile";
@@ -109,8 +112,9 @@ export function SkinsPage({ notice }: SkinsPageProps) {
   const [menu, setMenu] = useState<Menu | null>(null);
   const [removing, setRemoving] = useState<Skin | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const [painting, setPainting] = useState<Painting | null>(null);
-  const dragging = useFileDrop(painting === null, skins.add);
+  const dragging = useFileDrop(painting === null && !asking, skins.add);
   const { picked, own } = skins;
 
   function keptAs(kept: SavedSkin) {
@@ -124,6 +128,17 @@ export function SkinsPage({ notice }: SkinsPageProps) {
       variant: "classic",
       replaces: null,
     });
+  }
+
+  function paintPlayer(player: PlayerSkin): Promise<void> {
+    return loadSheet(player.url).then((sheet) =>
+      setPainting({
+        name: player.name,
+        start: pixelsOf(sheet),
+        variant: player.variant,
+        replaces: null,
+      }),
+    );
   }
 
   function paint(skin: Skin, variant: SkinVariant) {
@@ -149,6 +164,14 @@ export function SkinsPage({ notice }: SkinsPageProps) {
               <Button variant="outline" size="sm" onClick={skins.choose}>
                 <FolderOpen />
                 Open a file
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setAsking(true)}
+              >
+                <UserRound />
+                From a player
               </Button>
               <Button variant="outline" size="sm" onClick={paintNew}>
                 <Plus />
@@ -293,6 +316,11 @@ export function SkinsPage({ notice }: SkinsPageProps) {
           if (removing) skins.remove(removing);
           setRemoving(null);
         }}
+      />
+      <PlayerSkinDialog
+        open={asking}
+        onFound={paintPlayer}
+        onClose={() => setAsking(false)}
       />
       {painting && (
         <SkinEditor
