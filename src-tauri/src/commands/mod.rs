@@ -16,6 +16,7 @@ pub(crate) mod screenshots;
 pub(crate) mod servers;
 pub(crate) mod settings;
 pub(crate) mod shortcuts;
+pub(crate) mod skins;
 pub(crate) mod storage;
 pub(crate) mod troubleshooting;
 pub(crate) mod update;

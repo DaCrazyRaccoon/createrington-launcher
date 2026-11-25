@@ -14,4 +14,5 @@ export type Page =
   | "screenshots"
   | "schematics"
   | "saves"
-  | "library";
+  | "library"
+  | "skins";
