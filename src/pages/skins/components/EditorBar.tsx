@@ -1,10 +1,8 @@
 import { Maximize, ZoomIn, ZoomOut } from "lucide-react";
-import { EDITOR_KEYS } from "@/lib/skin-model/editorKeys";
+import { EDITOR_KEYS, ZOOM_STEP } from "@/lib/skin-model/editorKeys";
 import { Hint } from "@/components/ui/hint";
 import { IconButton } from "@/components/ui/icon-button";
 import type { SkinEditorState } from "@/pages/skins/hooks/use-skin-editor";
-
-const ZOOM_STEP = 1.5;
 
 export function EditorBar({ editor }: { editor: SkinEditorState }) {
   const { zooms, stage } = editor;

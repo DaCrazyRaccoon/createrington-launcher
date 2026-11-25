@@ -50,6 +50,7 @@ export const EDITOR_KEYS = {
   apart: { label: "Take the player apart", keys: "X" },
 };
 
+export const ZOOM_STEP = 1.5;
 export const RESET_LABEL = "Reset rotation";
 export const PAN_HINT = "Scroll to zoom, hold Space and drag to move";
 export const MODEL_HINT = "Drag beside the player to turn, scroll to zoom";

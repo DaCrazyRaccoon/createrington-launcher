@@ -1,7 +1,11 @@
 import { useState, type KeyboardEvent } from "react";
 import { Button } from "@createrington/ui";
 import { Combine, Download, Redo2, Undo2 } from "lucide-react";
-import { EDITOR_KEYS, editorActionOf } from "@/lib/skin-model/editorKeys";
+import {
+  EDITOR_KEYS,
+  editorActionOf,
+  ZOOM_STEP,
+} from "@/lib/skin-model/editorKeys";
 import { imageOf, type SkinVariant } from "@/lib/skins";
 import { isTypingIn } from "@/lib/viewerKeys";
 import { Blocked } from "@/components/ui/blocked";
@@ -22,8 +26,6 @@ import {
 import { TextureCanvas } from "@/pages/skins/components/TextureCanvas";
 import { useSkinEditor } from "@/pages/skins/hooks/use-skin-editor";
 import type { Painted } from "@/pages/skins/hooks/use-skins";
-
-const ZOOM_STEP = 1.5;
 
 interface SkinEditorProps {
   name: string;
