@@ -179,7 +179,7 @@ fn every_jar_found_in_the_mods_folder_is_checked_for_a_mod_the_instance_carries(
         .collect();
 
     let carry = carry_of(&other, &["mods", "resourcepacks"]);
-    let planned = planned_of(&carry, &instance).unwrap();
+    let planned = planned_of(&carry.from, &carry.entries, &instance).unwrap();
 
     let mut jars: Vec<String> = planned
         .copies
@@ -195,7 +195,7 @@ fn every_jar_found_in_the_mods_folder_is_checked_for_a_mod_the_instance_carries(
         &other,
         &["mods/iris.jar.disabled", "resourcepacks/faithful.zip"],
     );
-    let planned = planned_of(&carry, &instance).unwrap();
+    let planned = planned_of(&carry.from, &carry.entries, &instance).unwrap();
     let jars: Vec<bool> = planned.copies.iter().map(|copy| copy.jar).collect();
     assert_eq!(jars, [true, false]);
 }

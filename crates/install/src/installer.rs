@@ -516,6 +516,12 @@ impl Installer {
         Ok((running, progress))
     }
 
+    /// Shows `progress` as the progress of the run that is on, for a run that only waits for the run of another instance, as an instance does while its copy is made.
+    pub(crate) fn show_progress(&self, progress: &Progress) {
+        self.update(|state| state.progress = progress.clone());
+        self.tell_followers();
+    }
+
     /// Marks the run that is on as a repair, which `Installers::repairing` counts. `end` takes the mark away.
     pub(crate) fn mark_repair(&self) {
         self.update(|state| state.repair = true);

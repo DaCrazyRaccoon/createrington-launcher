@@ -12,8 +12,9 @@ use crate::{
 };
 
 use super::{
-    folder_name, found_metadata, is_empty_folder, is_same_name, main_pack_slug, numbered, Instance,
-    InstanceId, InstanceProject, Named, Origin, Stored, CREATERINGTON, INSTANCE_FILE,
+    folder_name, found_metadata, is_empty_folder, is_same_name, main_pack_slug, numbered,
+    unnumbered, Instance, InstanceId, InstanceProject, Named, Origin, Stored, CREATERINGTON,
+    INSTANCE_FILE,
 };
 
 /// The instances of one channel. Their folders are the only list of them: a folder with an instance file is an instance, and a folder that is deleted is gone. A clone is the same list.
@@ -36,7 +37,7 @@ impl Instances {
         }
     }
 
-    /// Removes every instance whose pack file was still being downloaded when the launcher last ran: it is marked as such and holds no pack, so it would only fail. For the start of the launcher, before any add runs.
+    /// Removes every instance that was still being made when the launcher last ran, its pack file half downloaded or its folder half copied from another instance: it is marked as such and would only fail. For the start of the launcher, before any add runs.
     pub(crate) fn remove_unfinished_adds(&self) {
         let Ok(entries) = std::fs::read_dir(&self.folder) else {
             return;
@@ -48,11 +49,11 @@ impl Instances {
             }
             match std::fs::remove_dir_all(&folder) {
                 Ok(()) => log::info!(
-                    "removed {}, whose pack file never finished downloading",
+                    "removed {}, which the launcher never finished making",
                     folder.display()
                 ),
                 Err(error) => log::warn!(
-                    "{} never got its pack file and could not be removed: {error}",
+                    "{} was never finished and could not be removed: {error}",
                     folder.display()
                 ),
             }
@@ -153,6 +154,38 @@ impl Instances {
                 log::error!("no instance for the modpack {name} could be made: {error}");
                 InstallError::Disk(error)
             })
+    }
+
+    /// A new instance for a copy of `of`, in a folder named after `name` that stays: the same origin and the same project, under `name`, which it keeps whatever its modpack is called. The caller fills the folder.
+    pub(crate) async fn create_copy(
+        &self,
+        of: &Instance,
+        name: &str,
+    ) -> Result<Instance, InstallError> {
+        let _changing = self.changing.lock().await;
+        self.create_named(name, of.origin.clone(), of.project.clone(), false, true)
+            .await
+            .map_err(|error| {
+                log::error!("no copy of the instance {} could be made: {error}", of.id);
+                InstallError::Disk(error)
+            })
+    }
+
+    /// The first name no instance of this channel has, counted up from `name` without its own number: `Createrington (2)` after `Createrington`, and `Createrington (3)` when that is taken or `name` is `Createrington (2)` itself.
+    pub(crate) async fn free_name(&self, name: &str) -> Result<String, InstallError> {
+        let _changing = self.changing.lock().await;
+        let taken: HashSet<String> = self
+            .read()
+            .await
+            .map_err(InstallError::Disk)?
+            .into_iter()
+            .map(|instance| instance.name.to_lowercase())
+            .collect();
+        let first = unnumbered(name.trim());
+        Ok((2..)
+            .map(|number| numbered(first, number))
+            .find(|candidate| !taken.contains(&candidate.to_lowercase()))
+            .unwrap_or_else(|| name.to_owned()))
     }
 
     /// The instance with this ID, as its folder says right now. Changes nothing on disk.
@@ -293,6 +326,7 @@ impl Instances {
             folder,
             newer,
             unnamed_folder: record.unnamed_folder,
+            own_name: record.own_name,
         })
     }
 
@@ -338,6 +372,18 @@ impl Instances {
         project: Option<InstanceProject>,
         unnamed_folder: bool,
     ) -> io::Result<Instance> {
+        self.create_named(name, origin, project, unnamed_folder, false)
+            .await
+    }
+
+    async fn create_named(
+        &self,
+        name: &str,
+        origin: Origin,
+        project: Option<InstanceProject>,
+        unnamed_folder: bool,
+        own_name: bool,
+    ) -> io::Result<Instance> {
         let _creating = self.creating.lock().await;
         fs::create_dir_all(&self.folder).await?;
         let first = folder_name(name);
@@ -364,6 +410,7 @@ impl Instances {
             folder,
             newer: false,
             unnamed_folder,
+            own_name,
         };
         let file = instance.folder.join(INSTANCE_FILE);
         marker::write(&file, &instance.stored(self.channel)).await?;

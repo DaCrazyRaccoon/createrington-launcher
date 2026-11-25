@@ -353,6 +353,25 @@ describe("installing and playing", () => {
     });
   });
 
+  test("a joined run is named after its step: a copy, a removal, else an install", () => {
+    const status = (step: InstallStatus["step"]): InstallStatus => ({
+      running: true,
+      step,
+      waiting: null,
+      cancellable: true,
+      progress: { done: 0, total: 0, filesDone: 0, filesTotal: 0 },
+    });
+    const at = (step: InstallStatus["step"]) =>
+      installing(null, true, status(step));
+    expect(buttonLabel(at("import"), null)).toBe("Copying");
+    expect(summary(at("import"), null)).toBe("Copying");
+    expect(buttonLabel(at("remove"), null)).toBe("Removing");
+    expect(buttonLabel(at("pack"), null)).toBe("Installing");
+    expect(buttonLabel(at(null), null)).toBe("Installing");
+    const started = installing("install", false, status("import"));
+    expect(buttonLabel(started, null)).toBe("Installing");
+  });
+
   test("a game starts without a backup running", () => {
     expect(playing(false)).toEqual({
       status: "playing",

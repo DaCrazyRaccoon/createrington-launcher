@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Button, DropdownMenuItem } from "@createrington/ui";
-import { FolderOpen, Plus, SquareArrowOutUpRight } from "lucide-react";
+import { Copy, FolderOpen, Plus, SquareArrowOutUpRight } from "lucide-react";
 import { useInstance } from "@/hooks/use-instance";
 import { useToday } from "@/hooks/use-today";
 import type { LibraryEntry } from "@/pages/library/hooks/use-library";
@@ -14,6 +14,10 @@ import { showFailure, showShortcutMade } from "@/components/toasts/show";
 import { byRecentPlay, sorted, type LibrarySort } from "@/lib/library";
 import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
 import { textMatches, whenLabel } from "@/lib/format";
+import {
+  DuplicateInstanceDialog,
+  type Duplicated,
+} from "@/components/duplicate-instance-dialog";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
@@ -84,6 +88,7 @@ export function LibraryPage({
     at: MenuPoint;
     open: boolean;
   } | null>(null);
+  const [duplicating, setDuplicating] = useState<Duplicated | null>(null);
   const { view, setView } = useLibraryView();
   const today = useToday();
   const now = new Date(today);
@@ -273,9 +278,22 @@ export function LibraryPage({
               <FolderOpen />
               Open folder
             </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={menuEntry.busy}
+              onSelect={() =>
+                setDuplicating({ id: menuEntry.id, name: menuEntry.name })
+              }
+            >
+              <Copy />
+              Duplicate
+            </DropdownMenuItem>
           </>
         )}
       </ContextMenu>
+      <DuplicateInstanceDialog
+        instance={duplicating}
+        onClose={() => setDuplicating(null)}
+      />
       <AddInstanceDialog
         open={adding}
         featured={library.featured}

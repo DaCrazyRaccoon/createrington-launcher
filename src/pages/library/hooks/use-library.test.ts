@@ -2,6 +2,7 @@ import { act, waitFor } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Profile } from "@/lib/auth";
+import type { ActiveDownload } from "@/lib/downloads";
 import type { PackState } from "@/lib/install";
 import type { Instance } from "@/lib/instances";
 import { fails, type Commands } from "@/test/backend";
@@ -57,16 +58,30 @@ const UNREADABLE = {
   message: "The instances folder could not be read.",
 };
 
+const COPYING = {
+  key: "run-copy",
+  instance: "copy",
+  queued: false,
+  progress: { label: "Copying...", done: 1, total: 4 },
+} as unknown as ActiveDownload;
+
 function start(commands: Commands, shown = true) {
-  const given = { shown };
+  const given: { shown: boolean; downloads: ActiveDownload[] } = {
+    shown,
+    downloads: [],
+  };
   const rendered = renderHookWith(
-    () => useLibrary(OPEN, ACTION, [], PROFILE, null, given.shown),
+    () => useLibrary(OPEN, ACTION, given.downloads, PROFILE, null, given.shown),
     { game_running: null, game_last_played: {}, ...commands },
   );
   return {
     ...rendered,
     show(next: boolean) {
       given.shown = next;
+      rendered.rerender();
+    },
+    download(next: ActiveDownload[]) {
+      given.downloads = next;
       rendered.rerender();
     },
   };
@@ -140,6 +155,39 @@ describe("useLibrary", () => {
 
     await waitFor(() => expect(result.current.entries).toHaveLength(1));
     expect(backend.argsOf("instances_list")).toHaveLength(1);
+  });
+
+  test("lists again when an instance it does not hold starts a run, and shows that run", async () => {
+    const { result, backend, download } = start({
+      instances_list: [OPEN, OTHER],
+      pack_state: OUTDATED,
+    });
+    await waitFor(() => expect(result.current.entries).toHaveLength(2));
+    const copy: Instance = { ...OPEN, id: "copy", name: "Open pack (2)" };
+    backend.answer("instances_list", [OPEN, OTHER, copy]);
+
+    download([COPYING]);
+
+    await waitFor(() => expect(result.current.entries).toHaveLength(3));
+    expect(backend.argsOf("instances_list")).toHaveLength(2);
+    const shown = result.current.entries?.find((entry) => entry.id === "copy");
+    expect(shown).toMatchObject({
+      name: "Open pack (2)",
+      summary: "Installing",
+      progress: 25,
+      busy: true,
+    });
+
+    const asked = () =>
+      backend.argsOf("pack_state").map((args) => args.instance);
+    expect(asked()).not.toContain("copy");
+
+    download([]);
+
+    await waitFor(() =>
+      expect(backend.argsOf("instances_list")).toHaveLength(3),
+    );
+    await waitFor(() => expect(asked()).toContain("copy"));
   });
 
   test("drops the state of an earlier list once a newer one is there", async () => {

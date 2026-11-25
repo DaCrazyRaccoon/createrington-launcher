@@ -213,6 +213,7 @@ export const BANNED_HINT = "This player is banned from Createrington";
 export const PLAYING_HINT = "The game is running";
 export const BUSY_HINT = "The launcher is busy";
 const BACKING_UP = "Backing up";
+const COPYING = "Copying";
 
 const BYTES_PER_MB = 1_000_000;
 const PLAY_CHECK_GRACE_MS = 1000;
@@ -257,9 +258,10 @@ export function refusalOf(
 }
 
 function busyLabel(activity: Extract<Activity, { status: "installing" }>) {
-  const joinedPurpose =
-    activity.current?.step === "remove" ? "remove" : "install";
-  return BUSY_LABELS[activity.purpose ?? joinedPurpose];
+  if (activity.purpose) return BUSY_LABELS[activity.purpose];
+  const step = activity.current?.step;
+  if (step === "import") return COPYING;
+  return BUSY_LABELS[step === "remove" ? "remove" : "install"];
 }
 
 export function buttonLabel(
