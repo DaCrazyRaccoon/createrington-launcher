@@ -8,6 +8,7 @@ const STEVE: Profile = {
   name: "Steve",
   uuid: "0a1b2c3d-0000-4000-8000-000000000001",
   skinUrl: null,
+  skinVariant: "classic",
   membership: "member",
   appReachable: true,
   offline: false,
@@ -17,8 +18,14 @@ const STEVE_LISTED: Account = {
   uuid: "0A1B2C3D000040008000000000000001",
   name: "Steve",
   skinUrl: null,
+  skinVariant: "classic",
 };
-const ALEX: Account = { uuid: "alex-uuid", name: "Alex", skinUrl: null };
+const ALEX: Account = {
+  uuid: "alex-uuid",
+  name: "Alex",
+  skinUrl: null,
+  skinVariant: "classic",
+};
 
 interface Setup {
   accounts?: Account[];
@@ -35,6 +42,7 @@ async function openMenu({
 }: Setup = {}) {
   const onSwitch = vi.fn();
   const onSignOut = vi.fn();
+  const onSkins = vi.fn();
   const onReleaseNotes = vi.fn();
   const rendered = renderWith(
     <AccountMenu
@@ -43,13 +51,15 @@ async function openMenu({
       accounts={accounts}
       downloading={downloading}
       version={version}
+      current={false}
+      onSkins={onSkins}
       onSwitch={onSwitch}
       onSignOut={onSignOut}
       onReleaseNotes={releaseNotes ? onReleaseNotes : undefined}
     />,
   );
   await rendered.user.click(screen.getByRole("button", { name: /Steve/ }));
-  return { ...rendered, onSwitch, onSignOut, onReleaseNotes };
+  return { ...rendered, onSwitch, onSignOut, onSkins, onReleaseNotes };
 }
 
 function items(): (string | null)[] {
@@ -60,16 +70,24 @@ describe("AccountMenu", () => {
   test("lists the other accounts, not the one signed in, and switches to one", async () => {
     const { user, onSwitch } = await openMenu();
 
-    expect(items()).toEqual(["Alex", "Sign out"]);
+    expect(items()).toEqual(["Alex", "Skins", "Sign out"]);
     await user.click(screen.getByRole("menuitem", { name: "Alex" }));
 
     expect(onSwitch).toHaveBeenCalledExactlyOnceWith("alex-uuid");
   });
 
+  test("opens the skins", async () => {
+    const { user, onSkins } = await openMenu();
+
+    await user.click(screen.getByRole("menuitem", { name: "Skins" }));
+
+    expect(onSkins).toHaveBeenCalledOnce();
+  });
+
   test("signs out", async () => {
     const { user, onSignOut } = await openMenu({ accounts: [STEVE_LISTED] });
 
-    expect(items()).toEqual(["Sign out"]);
+    expect(items()).toEqual(["Skins", "Sign out"]);
     await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
 
     expect(onSignOut).toHaveBeenCalledOnce();
@@ -113,7 +131,7 @@ describe("AccountMenu", () => {
   test("shows the version as plain text when there are no notes to open, and none when it is unknown", async () => {
     const plain = await openMenu({ version: "0.5.4", releaseNotes: false });
     expect(screen.getByText("v0.5.4")).toBeTruthy();
-    expect(items()).toEqual(["Alex", "Sign out"]);
+    expect(items()).toEqual(["Alex", "Skins", "Sign out"]);
     plain.unmount();
 
     await openMenu();

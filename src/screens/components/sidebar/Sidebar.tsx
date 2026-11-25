@@ -212,6 +212,8 @@ export function Sidebar({
         accounts={session.accounts}
         downloading={state.downloads.active.length > 0}
         version={version}
+        current={navigation.page === "skins"}
+        onSkins={() => navigation.go("skins")}
         onSwitch={session.switchTo}
         onSignOut={onSignOut}
         onReleaseNotes={onReleaseNotes}

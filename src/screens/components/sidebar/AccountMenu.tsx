@@ -5,7 +5,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@createrington/ui";
-import { ChevronsUpDown, LogOut } from "lucide-react";
+import { ChevronsUpDown, LogOut, Shirt } from "lucide-react";
 import { isSamePlayer, type Account, type Profile } from "@/lib/auth";
 import { Blocked } from "@/components/ui/blocked";
 import { PlayerHead } from "@/components/player-head";
@@ -19,6 +19,8 @@ interface AccountMenuProps {
   accounts: Account[];
   downloading: boolean;
   version: string | null;
+  current: boolean;
+  onSkins: () => void;
   onSwitch: (account: string) => void;
   onSignOut: () => void;
   onReleaseNotes?: () => void;
@@ -30,6 +32,8 @@ export function AccountMenu({
   accounts,
   downloading,
   version,
+  current,
+  onSkins,
   onSwitch,
   onSignOut,
   onReleaseNotes,
@@ -50,6 +54,7 @@ export function AccountMenu({
             />
           }
           label={profile.name}
+          current={current}
           collapsed={collapsed}
           trailing={<ChevronsUpDown className="mr-1 size-4 shrink-0" />}
         />
@@ -71,6 +76,10 @@ export function AccountMenu({
           </Blocked>
         ))}
         {others.length > 0 && <DropdownMenuSeparator />}
+        <DropdownMenuItem onSelect={onSkins}>
+          <Shirt />
+          Skins
+        </DropdownMenuItem>
         <Blocked reason={handsOver ? SWITCH_WAITS : null} side="right">
           <DropdownMenuItem onSelect={onSignOut}>
             <LogOut />

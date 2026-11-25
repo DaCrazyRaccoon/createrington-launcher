@@ -12,6 +12,7 @@ import { DownloadsPage } from "@/pages/downloads/DownloadsPage";
 import { LibraryPage } from "@/pages/library/LibraryPage";
 import { ModpackPage } from "@/pages/modpack/ModpackPage";
 import { ServersPage } from "@/pages/servers/ServersPage";
+import { SkinsPage } from "@/pages/skins/SkinsPage";
 import { MainNotice } from "@/screens/components/MainNotice";
 
 interface MainPageProps {
@@ -57,6 +58,8 @@ export function MainPage({
         />
       ) : page === "downloads" ? (
         <DownloadsPage notice={notice} />
+      ) : page === "skins" ? (
+        <SkinsPage notice={notice} />
       ) : page === "servers" ? (
         <ServersPage
           notice={notice}

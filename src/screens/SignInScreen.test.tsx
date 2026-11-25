@@ -29,6 +29,7 @@ const STEVE: Profile = {
   name: "Steve",
   uuid: "abc",
   skinUrl: null,
+  skinVariant: "classic",
   membership: "member",
   appReachable: true,
   offline: false,
@@ -49,6 +50,7 @@ function sessionWith(view: SessionView): Session {
     addAccount: vi.fn(),
     cancelAdding: vi.fn(),
     refuse: vi.fn(),
+    worn: vi.fn(),
   };
 }
 
