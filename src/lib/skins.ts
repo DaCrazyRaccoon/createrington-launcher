@@ -34,6 +34,7 @@ const SKIN_EXTENSION = "png";
 const NO_SKINS: OfferedSkins = { defaults: [], trending: [] };
 
 export const NEW_SKIN_NAME = "New skin";
+export const PAINTED_SKIN_NAME = "My skin";
 export const GAME_RUNNING_HINT = "Close the game to change your skin";
 export const OFFLINE_HINT = "Minecraft cannot be reached right now";
 
@@ -90,9 +91,9 @@ export function imageOf(dataUrl: string): string {
 }
 
 export function paintedNameOf(skin: Skin | null): string {
-  if (!skin) return NEW_SKIN_NAME;
-  if (skin.saved) return skin.name ?? NEW_SKIN_NAME;
-  return skin.name ? `${skin.name}, edited` : NEW_SKIN_NAME;
+  if (!skin) return PAINTED_SKIN_NAME;
+  if (skin.saved) return skin.name ?? PAINTED_SKIN_NAME;
+  return skin.name ? `${skin.name}, edited` : PAINTED_SKIN_NAME;
 }
 
 export function chooseSkinFile(): Promise<string | null> {

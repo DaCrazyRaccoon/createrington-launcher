@@ -281,11 +281,13 @@ describe("SkinsPage", () => {
     const kept: SavedSkin = {
       ...WINTER,
       id: "aaaaaaaaaaaaaaaa",
-      name: "New skin",
+      name: "My skin",
     };
     const { user, backend } = renderPage({ commands: { skin_keep: kept } });
 
-    await user.click(await screen.findByRole("button", { name: "New skin" }));
+    await user.click(
+      (await screen.findAllByRole("button", { name: "New skin" }))[0],
+    );
     expect(
       within(editor())
         .getAllByRole("button", { pressed: true })
@@ -301,9 +303,9 @@ describe("SkinsPage", () => {
 
     await waitFor(() => expect(backend.argsOf("skin_keep")).toHaveLength(2));
     expect(backend.argsOf("skin_keep")).toEqual([
-      { name: "New skin", variant: "classic", image: PAINTED, replaces: null },
+      { name: "My skin", variant: "classic", image: PAINTED, replaces: null },
       {
-        name: "New skin",
+        name: "My skin",
         variant: "classic",
         image: PAINTED,
         replaces: kept.id,
@@ -349,7 +351,9 @@ describe("SkinsPage", () => {
   test("picks tools by their keys and asks before unsaved paint is left", async () => {
     const { user } = renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "New skin" }));
+    await user.click(
+      (await screen.findAllByRole("button", { name: "New skin" }))[0],
+    );
     await user.keyboard("e");
     expect(
       within(editor())
@@ -397,7 +401,9 @@ describe("SkinsPage", () => {
       },
     });
 
-    await user.click(await screen.findByRole("button", { name: "New skin" }));
+    await user.click(
+      (await screen.findAllByRole("button", { name: "New skin" }))[0],
+    );
     await user.click(
       within(editor()).getByRole("button", { name: "Save as PNG" }),
     );

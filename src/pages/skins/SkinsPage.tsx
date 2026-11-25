@@ -7,6 +7,7 @@ import { blankSheet } from "@/lib/skin-model/paint";
 import { loadSheet, pixelsOf } from "@/lib/skin-model/sheets";
 import {
   NEW_SKIN_NAME,
+  PAINTED_SKIN_NAME,
   paintedNameOf,
   type Skin,
   type SkinVariant,
@@ -105,7 +106,7 @@ export function SkinsPage({ notice }: SkinsPageProps) {
 
   function paintNew() {
     setPainting({
-      name: NEW_SKIN_NAME,
+      name: PAINTED_SKIN_NAME,
       start: blankSheet("classic"),
       variant: "classic",
       replaces: null,

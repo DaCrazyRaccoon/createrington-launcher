@@ -135,7 +135,7 @@ impl Library {
             None => {
                 let entry = Entry {
                     id: id.clone(),
-                    name: name_of(name),
+                    name: unused_name(&index, &name_of(name)),
                     variant,
                     texture: texture.map(str::to_owned),
                     unknown: Map::new(),
@@ -233,6 +233,17 @@ impl Library {
             .iter()
             .any(|entry| entry.texture.as_deref() == Some(texture)))
     }
+}
+
+fn unused_name(index: &Index, wanted: &str) -> String {
+    let is_taken = |name: &str| index.skins.iter().any(|entry| entry.name == name);
+    if !is_taken(wanted) {
+        return wanted.to_owned();
+    }
+    (2..)
+        .map(|number| format!("{wanted} {number}"))
+        .find(|numbered| !is_taken(numbered))
+        .unwrap_or_else(|| wanted.to_owned())
 }
 
 fn name_of(given: &str) -> String {
@@ -403,6 +414,28 @@ mod tests {
             library.repaint(&first.id, SkinVariant::Slim, &painted),
             Err(SkinsError::Unknown)
         ));
+    }
+
+    #[test]
+    fn a_second_skin_of_a_name_is_numbered() {
+        let scratch = Scratch::new("skins-numbered");
+        let library = Library::at(scratch.join("skins"));
+
+        let names: Vec<String> = (1..=3)
+            .map(|shade| {
+                library
+                    .keep(
+                        "My skin",
+                        SkinVariant::Classic,
+                        None,
+                        &png(64, 64, shade, false),
+                    )
+                    .unwrap()
+                    .name
+            })
+            .collect();
+
+        assert_eq!(names, ["My skin", "My skin 2", "My skin 3"]);
     }
 
     #[test]
