@@ -7,38 +7,24 @@ import {
 } from "react";
 import { Button, cn } from "@createrington/ui";
 import { RotateCcw, Ungroup } from "lucide-react";
-import { useLatest } from "@/hooks/use-latest";
-import { isMotionReduced } from "@/lib/motion";
 import { EDITOR_KEYS, RESET_LABEL } from "@/lib/skin-model/editorKeys";
 import { PART_NAMES, type Point } from "@/lib/skin-model/paint";
-import { LIMBS, PART_COUNT, partsOf, SHEET_SIDE } from "@/lib/skin-model/parts";
+import { LIMBS, PART_COUNT, partsOf } from "@/lib/skin-model/parts";
 import { pixelUnder } from "@/lib/skin-model/picking";
-import {
-  aimUnder,
-  framingOf,
-  handOf,
-  rayThrough,
-  spotOf,
-  type Spot,
-  type Stance,
-} from "@/lib/skin-model/pose";
-import type { SkinRenderer } from "@/lib/skin-model/renderer";
-import { loadChunk } from "@/lib/uiLog";
+import { aimUnder, rayThrough, type Spot } from "@/lib/skin-model/pose";
 import { Hint } from "@/components/ui/hint";
 import { IconButton } from "@/components/ui/icon-button";
 import { PartFigure } from "@/pages/skins/components/PartFigure";
 import { SkinFigure } from "@/pages/skins/components/SkinFigure";
+import { stanceOf, useModelFrames } from "@/pages/skins/hooks/use-model-frames";
 import type { SkinEditorState } from "@/pages/skins/hooks/use-skin-editor";
 
 const TURN_PER_PIXEL = 0.012;
 const ZOOM_PER_NOTCH = 0.0015;
-const LONGEST_STEP_MS = 100;
-const PULSE_MS = 260;
 const SAMPLE_EVERY_PX = 2;
 const DRAG_FROM_PX = 3;
 const DIMMED = 0.3;
 const FLOATING = "border-border bg-background size-7 border";
-const TURNED = "var(--primary)";
 const HELD = { cursor: "grabbing" };
 const DOT_PLACE = { margin: "-7px 0 0 -7px" };
 const FIGURE_PLACE = { left: 12, bottom: 12 };
@@ -61,26 +47,10 @@ interface ModelCanvasProps {
   large: boolean;
 }
 
-function litCanvas(): HTMLCanvasElement {
-  const canvas = document.createElement("canvas");
-  canvas.width = SHEET_SIDE;
-  canvas.height = SHEET_SIDE;
-  return canvas;
-}
-
 function partLabel(editor: SkinEditorState, part: number): string {
   return editor.shown.size === 1 && editor.shown.has(part)
     ? "Show the whole player"
     : `Show only the ${PART_NAMES[part].toLowerCase()}`;
-}
-
-function stanceOf(editor: SkinEditorState): Stance {
-  return {
-    shown: editor.shown,
-    layer: editor.layer,
-    apart: editor.figure.apartNow(),
-    aims: editor.figure.aimsNow(),
-  };
 }
 
 export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
@@ -90,26 +60,21 @@ export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
   const drag = useRef<Drag | null>(null);
   const grab = useRef<Grab | null>(null);
   const stale = useRef(true);
-  const litStale = useRef(true);
   const inside = useRef(false);
-  const [lit] = useState(litCanvas);
-  const [flat, setFlat] = useState(false);
   const [aimed, setAimed] = useState(false);
   const [held, setHeld] = useState(false);
-  const { figure, register, changing } = editor;
-  const latest = useLatest(editor);
+  const { figure, register } = editor;
+  const flat = useModelFrames(editor, {
+    holderRef: holder,
+    canvasRef: canvas,
+    dotsRef: dots,
+    staleRef: stale,
+    insideRef: inside,
+  });
 
   useEffect(() => {
     stale.current = true;
   });
-
-  useEffect(() => {
-    const context = lit.getContext("2d");
-    if (!context) return;
-    context.clearRect(0, 0, SHEET_SIDE, SHEET_SIDE);
-    for (const [x, y] of changing) context.fillRect(x, y, 1, 1);
-    litStale.current = true;
-  }, [lit, changing]);
 
   useEffect(() => {
     register("model", {
@@ -124,114 +89,6 @@ export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
     });
     return () => register("model", null);
   }, [register, figure]);
-
-  useEffect(() => {
-    let frame = 0;
-    let gone = false;
-    let renderer: SkinRenderer | null = null;
-    let shown: HTMLCanvasElement | null = null;
-    let shownRevision = -1;
-    let before = performance.now();
-    let told = "";
-
-    const loop = (now: number) => {
-      frame = requestAnimationFrame(loop);
-      const passed = Math.min(LONGEST_STEP_MS, now - before);
-      before = now;
-      const box = holder.current;
-      const wanted = latest.current;
-      if (!renderer || !box) return;
-      const ratio = window.devicePixelRatio || 1;
-      const width = Math.round(box.clientWidth * ratio);
-      const height = Math.round(box.clientHeight * ratio);
-      if (width === 0 || height === 0) return;
-      const aspect = width / height;
-      const parts = partsOf(wanted.variant);
-      const still = isMotionReduced();
-      const moved = figure.advance(
-        framingOf(parts, wanted.shown, wanted.apart ? 1 : 0, aspect),
-        wanted.apart,
-        passed,
-        still,
-      );
-      const glowing = wanted.changing.length > 0;
-      const resized =
-        renderer.canvas.width !== width || renderer.canvas.height !== height;
-      if (moved || resized || (glowing && !still)) stale.current = true;
-
-      const camera = figure.cameraNow();
-      const posed = figure.isPosed();
-      const framed = figure.isInFrame();
-      const label = `${Math.round(camera.zoom * 100)}%`;
-      const telling = `${posed} ${framed} ${label}`;
-      if (telling !== told) {
-        told = telling;
-        wanted.setPosed(posed);
-        wanted.zoomed("model", { label, framed });
-      }
-      if (!stale.current) return;
-      stale.current = false;
-
-      if (shown !== wanted.sheet || shownRevision !== wanted.revision) {
-        renderer.show(wanted.sheet);
-        shown = wanted.sheet;
-        shownRevision = wanted.revision;
-      }
-      if (litStale.current) {
-        renderer.light(lit);
-        litStale.current = false;
-      }
-      const stance = stanceOf(wanted);
-      const pulse = still ? 0.5 : 0.5 + 0.5 * Math.sin(now / PULSE_MS);
-      renderer.draw(
-        wanted.variant,
-        { ...camera, outer: true, flat: false },
-        width,
-        height,
-        {
-          stance,
-          centre: camera.centre,
-          fit: camera.fit,
-          pan: camera.pan,
-          marks: wanted.marks,
-          glow: glowing ? 0.3 + 0.3 * pulse : 0,
-        },
-      );
-
-      for (const part of LIMBS) {
-        const dot = dots.current[part];
-        const hand = handOf(parts[part], stance.aims[part], stance.apart);
-        if (!dot || !hand) continue;
-        const spot = spotOf(camera, aspect, hand);
-        const ray = rayThrough(camera, aspect, spot);
-        const under = pixelUnder(parts, stance, ray, wanted.pixels) !== null;
-        const left = ((spot[0] + 1) / 2) * box.clientWidth;
-        const top = ((1 - spot[1]) / 2) * box.clientHeight;
-        dot.hidden = !wanted.shown.has(part);
-        dot.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
-        dot.style.opacity = !inside.current ? "0" : under ? "0.4" : "1";
-        dot.style.backgroundColor = figure.isTurned(part) ? TURNED : "";
-      }
-    };
-
-    loadChunk(() => import("@/lib/skin-model/renderer"))
-      .then(({ createSkinRenderer }) => {
-        if (gone || !canvas.current) return;
-        renderer = createSkinRenderer(canvas.current);
-        if (!renderer) {
-          setFlat(true);
-          return;
-        }
-        frame = requestAnimationFrame(loop);
-      })
-      .catch(() => setFlat(true));
-
-    return () => {
-      gone = true;
-      cancelAnimationFrame(frame);
-      renderer?.dispose();
-    };
-  }, [latest, figure, lit]);
 
   function spotAt(event: { clientX: number; clientY: number }): Spot {
     const box = holder.current?.getBoundingClientRect();
