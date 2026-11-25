@@ -710,6 +710,7 @@ dependencies = [
  "launcher-screenshots",
  "launcher-servers",
  "launcher-shortcuts",
+ "launcher-skins",
  "log",
  "percent-encoding",
  "serde",
@@ -2795,6 +2796,25 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "windows 0.61.3",
+]
+
+[[package]]
+name = "launcher-skins"
+version = "0.5.5"
+dependencies = [
+ "base64 0.22.1",
+ "image",
+ "launcher-auth",
+ "launcher-core",
+ "launcher-testing",
+ "log",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "tokio",
+ "ts-rs",
 ]
 
 [[package]]
