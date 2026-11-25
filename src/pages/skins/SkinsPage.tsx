@@ -25,7 +25,8 @@ import { SkinStage, UNNAMED_SKIN } from "@/pages/skins/components/SkinStage";
 import { SkinTile } from "@/pages/skins/components/SkinTile";
 import { useSkins, type Skins } from "@/pages/skins/hooks/use-skins";
 
-const TILES = "grid grid-cols-[repeat(auto-fill,minmax(84px,1fr))] gap-3";
+const TILES =
+  "grid grid-cols-[repeat(auto-fill,minmax(clamp(84px,7.5cqw,128px),1fr))] gap-3";
 
 interface SkinsPageProps {
   notice: ReactNode;

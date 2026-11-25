@@ -128,7 +128,7 @@ export function SkinEditor({
           onClick={close}
         />
       </header>
-      <div className="@container flex min-h-0 flex-1">
+      <div className="@container-size flex min-h-0 flex-1">
         <EditorRail editor={editor} />
         <TextureCanvas ref={texture} editor={editor} moving={moving} />
         <EditorSide editor={editor} />

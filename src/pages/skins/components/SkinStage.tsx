@@ -44,7 +44,7 @@ export function SkinStage({
   return (
     <section
       aria-label="Picked skin"
-      className="border-border flex w-[250px] shrink-0 flex-col gap-3 border-r px-5 pb-5 @min-[800px]:w-[300px]"
+      className="border-border flex w-[clamp(250px,30cqw,460px)] shrink-0 flex-col gap-3 border-r px-5 pb-5"
     >
       <SkinModel
         sheet={sheet}
