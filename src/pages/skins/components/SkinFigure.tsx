@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@createrington/ui";
 import { isMotionReduced } from "@/lib/motion";
 import type { SkinRenderer } from "@/lib/skin-model/renderer";
@@ -30,19 +30,23 @@ export function SkinFigure({
   turned,
   className,
 }: SkinFigureProps) {
+  const box = useRef<HTMLSpanElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const shown = useRef(0);
+  const [drawn, setDrawn] = useState(false);
 
   useEffect(() => {
     const target = canvas.current;
-    if (!target || !sheet) return;
+    const sized = box.current;
+    if (!target || !sized || !sheet) return;
     let frame = 0;
     let current = true;
     const paint = (turner: SkinRenderer | null, yaw: number) => {
       shown.current = yaw;
       fitToScreen(target);
-      if (yaw === 0 || !turner) drawFront(target, sheet, variant);
-      else drawTurned(target, turner, sheet, variant, yaw);
+      if (turner) drawTurned(target, turner, sheet, variant, yaw);
+      else drawFront(target, sheet, variant);
+      setDrawn(true);
     };
     const withTurner = (act: (turner: SkinRenderer | null) => void) => {
       void turnerNow().then((turner) => {
@@ -52,32 +56,27 @@ export function SkinFigure({
 
     const goal = turned ? HALF_TURN : 0;
     const from = shown.current;
-    if (goal === 0 && from === 0) {
-      paint(null, 0);
-    } else {
-      withTurner((turner) => {
-        if (!turner || from === goal || isMotionReduced()) {
-          paint(turner, goal);
-          return;
-        }
-        const started = performance.now();
-        const step = (now: number) => {
-          const part = Math.min(1, Math.max(0, now - started) / TURN_MS);
-          paint(turner, from + (goal - from) * eased(part));
-          if (part < 1) frame = requestAnimationFrame(step);
-        };
-        frame = requestAnimationFrame(step);
-      });
-    }
+    withTurner((turner) => {
+      if (!turner || from === goal || isMotionReduced()) {
+        paint(turner, turner ? goal : 0);
+        return;
+      }
+      const started = performance.now();
+      const step = (now: number) => {
+        const part = Math.min(1, Math.max(0, now - started) / TURN_MS);
+        paint(turner, from + (goal - from) * eased(part));
+        if (part < 1) frame = requestAnimationFrame(step);
+      };
+      frame = requestAnimationFrame(step);
+    });
 
     const resized =
       typeof ResizeObserver === "undefined"
         ? null
         : new ResizeObserver(() => {
-            if (shown.current === 0) paint(null, 0);
-            else withTurner((turner) => paint(turner, shown.current));
+            withTurner((turner) => paint(turner, shown.current));
           });
-    resized?.observe(target);
+    resized?.observe(sized);
     return () => {
       current = false;
       cancelAnimationFrame(frame);
@@ -86,10 +85,21 @@ export function SkinFigure({
   }, [sheet, variant, turned]);
 
   return (
-    <canvas
-      ref={canvas}
+    <span
+      ref={box}
       aria-hidden
-      className={cn("aspect-[5/9] [image-rendering:pixelated]", className)}
-    />
+      className={cn(
+        "absolute left-1/2 aspect-[5/9] -translate-x-1/2",
+        className,
+      )}
+    >
+      <canvas
+        ref={canvas}
+        className={cn(
+          "absolute inset-0 size-full transition-opacity duration-300 motion-reduce:transition-none",
+          !drawn && "opacity-0",
+        )}
+      />
+    </span>
   );
 }

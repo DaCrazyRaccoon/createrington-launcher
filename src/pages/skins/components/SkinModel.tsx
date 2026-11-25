@@ -56,6 +56,7 @@ export function SkinModel({
   const drag = useRef<Drag | null>(null);
   const stale = useRef(true);
   const [flat, setFlat] = useState(false);
+  const [drawn, setDrawn] = useState(false);
   const latest = useLatest({ sheet, variant, spinning, revision, outer });
 
   useEffect(() => {
@@ -104,6 +105,7 @@ export function SkinModel({
         width,
         height,
       );
+      setDrawn(true);
     };
 
     loadChunk(() => import("@/lib/skin-model/renderer"))
@@ -172,7 +174,7 @@ export function SkinModel({
       aria-label={label}
       className={cn(
         "relative min-h-0 flex-1 touch-none",
-        flat ? "grid place-items-center" : "cursor-grab active:cursor-grabbing",
+        !flat && "cursor-grab active:cursor-grabbing",
       )}
       onPointerDown={flat ? undefined : start}
       onPointerMove={flat ? undefined : turn}
@@ -185,13 +187,16 @@ export function SkinModel({
           sheet={sheet}
           variant={variant}
           turned={false}
-          className="h-[86%]"
+          className="inset-y-[7%]"
         />
       ) : (
         <canvas
           ref={canvas}
           aria-hidden
-          className="absolute inset-0 size-full"
+          className={cn(
+            "absolute inset-0 size-full transition-opacity duration-300 motion-reduce:transition-none",
+            !drawn && "opacity-0",
+          )}
         />
       )}
     </div>
