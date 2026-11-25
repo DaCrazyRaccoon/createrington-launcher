@@ -818,3 +818,75 @@ async fn pack_file_of_an_added_version_is_a_run_of_the_new_instance_and_can_be_c
     assert!(!added.folder().join("pack.adding").exists());
     assert_eq!(history().await, 0);
 }
+
+#[tokio::test]
+async fn an_add_that_fails_is_gone_by_the_time_its_run_ends() {
+    let InstallersSetup {
+        installers,
+        site,
+        root,
+        ..
+    } = installers("installer-add-pack-order").await;
+    publish_versions(
+        &site,
+        &[
+            version(&site, "1.21.1", ASSETS),
+            version(&site, "1.19", &[]),
+        ],
+    );
+    let not_a_pack = b"not a pack";
+    site.page("/files/fo.mrpack", not_a_pack);
+    let wrong = pack_version_on_modrinth(&site, "notPack0", "neoforge", "1.21.1", not_a_pack);
+    site.page("/project/1KVo5zza", PACK_PROJECT_ON_MODRINTH.as_bytes());
+    site.page("/version/notPack0", serde_json::to_vec(&wrong).unwrap());
+    site.page("/search", PACK_SEARCH_ON_MODRINTH.as_bytes());
+    let modrinth = Modrinth::at(&site.url("")).unwrap();
+    installers
+        .catalog()
+        .search_packs(
+            &modrinth,
+            "fab",
+            ContentFilters::default(),
+            ContentPage::default(),
+        )
+        .await
+        .unwrap();
+    let folders = || {
+        std::fs::read_dir(root.join("instances"))
+            .map(|entries| entries.count())
+            .unwrap_or(0)
+    };
+    let before = folders();
+
+    let done = std::cell::Cell::new(false);
+    let run_ended = async {
+        let mut ran = false;
+        loop {
+            installers.shared.changes.notified().await;
+            let running = !installers.running().is_empty();
+            if (ran && !running) || done.get() {
+                return (ran, folders());
+            }
+            ran |= running;
+        }
+    };
+    let add = async {
+        let added = installers
+            .catalog()
+            .add_pack_version(&modrinth, "notPack0")
+            .await;
+        done.set(true);
+        installers.shared.changes.notify_one();
+        added
+    };
+    let (result, (ran, left_then)) = tokio::join!(add, run_ended);
+
+    assert!(matches!(result, Err(InstallError::NotAPack)), "{result:?}");
+    assert!(ran, "the download of the pack file was a run");
+    assert_eq!(
+        left_then, before,
+        "the instance is still there when its run ends"
+    );
+    assert_eq!(folders(), before);
+    assert!(installers.installers().is_empty());
+}

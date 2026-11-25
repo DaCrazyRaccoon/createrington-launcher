@@ -6,7 +6,6 @@ use launcher_api::{
     CONTENT_MAX_PAGE_SIZE,
 };
 use launcher_content::{ContentSource, HashedFile, Modrinth, PackFit, ProjectDetails};
-use launcher_core::causes::with_causes;
 use serde::Serialize;
 
 use crate::{
@@ -18,7 +17,6 @@ use crate::{
     kept::KeptPack,
     manage::newest_among,
     mojang::Releases,
-    pack,
     versions::{PackVersion, PackVersions, ReleaseGame},
 };
 
@@ -281,7 +279,7 @@ impl<'a> PackCatalog<'a> {
             .ok_or(InstallError::PackUnfit)
     }
 
-    /// A new instance for the modpack version with this ID on `site`, named and described after its project as `import_pack_file` names one the site knows. The instance is made first and the version's pack file is downloaded straight into it as the instance's run: listed among the downloads with its size and progress and cancellable. The file is checked against the hash the site publishes and read as a pack; a download that fails, is cancelled or brings no pack takes the instance away again, and one the launcher does not see the end of is removed at the next start. `PackUnfit` for a version this launcher does not install, `ContentNotFound` for a file of something other than a modpack, and `ContentManual` for a pack zip its author does not let a launcher download: the player downloads it from its page and imports it.
+    /// A new instance for the modpack version with this ID on `site`, named and described after its project as `import_pack_file` names one the site knows. The instance is made first and the version's pack file is downloaded straight into it as the instance's run: listed among the downloads with its size and progress and cancellable. The file is checked against the hash the site publishes and read as a pack; a download that fails, is cancelled or brings no pack takes the instance away again before its run ends, and one the launcher does not see the end of is removed at the next start. `PackUnfit` for a version this launcher does not install, `ContentNotFound` for a file of something other than a modpack, and `ContentManual` for a pack zip its author does not let a launcher download: the player downloads it from its page and imports it.
     pub async fn add_pack_version(
         self,
         site: &impl ContentSource,
@@ -319,30 +317,14 @@ impl<'a> PackCatalog<'a> {
             .instances
             .create_pack(&name, origin, Some(described))
             .await?;
-        let adding = instance.folder().join(pack::ADDING_FILE);
-        let fetched = match tokio::fs::write(&adding, b"").await {
-            Ok(()) => {
-                self.installers
-                    .of(&instance)
-                    .versions()
-                    .fetch_pack_file(&file)
-                    .await
-            }
-            Err(error) => Err(InstallError::Disk(error)),
+        let installer = self.installers.of(&instance);
+        let (making, fetched) = (installer.as_ref(), &file);
+        let fetching = |progress| async move {
+            let versions = making.versions();
+            versions.fetch_pack_file(fetched, &progress).await
         };
-        let fetched = fetched.and(
-            tokio::fs::remove_file(&adding)
-                .await
-                .map_err(InstallError::Disk),
-        );
-        if let Err(error) = fetched {
-            if let Err(removal) = self.installers.remove(&instance).await {
-                log::warn!(
-                    "the instance {} that got no pack file stays: {}",
-                    instance.id,
-                    with_causes(&removal)
-                );
-            }
+        if let Err(error) = making.run_making(fetching).await {
+            self.installers.installers().remove(&instance.id);
             return Err(error);
         }
         log::info!(

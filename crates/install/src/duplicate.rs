@@ -13,7 +13,8 @@ use crate::{
     installer::{Installer, Step, Stop},
     installers::Installers,
     instance::{Instance, INSTANCE_FILE},
-    pack::{self, ADDING_FILE},
+    pack::ADDING_FILE,
+    progress::Progress,
 };
 
 const BACKUPS: &str = "backups";
@@ -101,49 +102,31 @@ impl Installers {
 }
 
 async fn fill(original: &Installer, copy: &Installer, worlds: bool) -> Result<(), InstallError> {
-    let (running, progress) = copy.begin(Stop::Possible)?;
-    original.show_progress(&progress);
     let from = original.instance.folder();
-    let folder = copy.instance.folder();
-    let adding = folder.join(ADDING_FILE);
-    let copying = async {
-        tokio::fs::write(&adding, b"")
-            .await
-            .map_err(InstallError::Disk)?;
-        let (name, icon_url) = copy.instance.shown_now().await;
-        let (copied, _) = original.instance.shown_now().await;
-        let item = DownloadItem {
-            kind: DownloadKind::Other,
-            action: DownloadAction::Install,
-            name,
-            file: format!("A copy of {copied}"),
-            icon_url,
+    let filling = |progress: Progress| async move {
+        original.show_progress(&progress);
+        let copying = async {
+            let (name, icon_url) = copy.instance.shown_now().await;
+            let (copied, _) = original.instance.shown_now().await;
+            let item = DownloadItem {
+                kind: DownloadKind::Other,
+                action: DownloadAction::Install,
+                name,
+                file: format!("A copy of {copied}"),
+                icon_url,
+            };
+            copy.declare_shown(vec![item], false).await;
+            copy.update_step(Some(Step::Import));
+            let entries = entries_of(from, worlds).await?;
+            copy.carrying().copy_all(from, &entries, &progress).await
         };
-        copy.declare_shown(vec![item], false).await;
-        copy.update_step(Some(Step::Import));
-        let entries = entries_of(from, worlds).await?;
-        copy.carrying().copy_all(from, &entries, &progress).await?;
-        tokio::fs::remove_file(&adding)
-            .await
-            .map_err(InstallError::Disk)
-    };
-    let filled = tokio::select! {
-        biased;
-        () = original.stop_asked() => Err(InstallError::Cancelled),
-        filled = copy.unless_cancelled(copying) => filled,
-    };
-    if filled.is_err() {
-        let _ = copy.pass_the_last_stop();
-        copy.update_step(Some(Step::Remove));
-        if let Err(removal) = pack::remove(folder).await {
-            log::warn!(
-                "the instance {} that was not copied to the end stays: {}",
-                copy.instance.id,
-                with_causes(&removal)
-            );
+        tokio::select! {
+            biased;
+            () = original.stop_asked() => Err(InstallError::Cancelled),
+            copied = copying => copied,
         }
-    }
-    copy.finish(running, filled).await
+    };
+    copy.run_making(filling).await
 }
 
 async fn entries_of(folder: &Path, worlds: bool) -> Result<Vec<String>, InstallError> {
