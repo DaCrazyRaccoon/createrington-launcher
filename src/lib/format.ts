@@ -31,6 +31,10 @@ export function counted(count: number, noun: string): string {
   return `${count} ${plural(count, noun)}`;
 }
 
+export function countedGrouped(count: number, noun: string): string {
+  return `${count.toLocaleString("en-US")} ${plural(count, noun)}`;
+}
+
 export function textMatches(
   query: string,
   ...texts: (string | null | undefined)[]
