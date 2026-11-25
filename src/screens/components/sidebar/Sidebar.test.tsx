@@ -1,16 +1,10 @@
 import { screen } from "@testing-library/react";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { InstanceContext, type InstanceState } from "@/hooks/use-instance";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import type { Navigation } from "@/hooks/use-navigation";
 import { renderWith } from "@/test/render";
 import { Sidebar } from "./Sidebar";
-
-const NAVIGATION = {
-  page: "overview",
-  inLibrary: false,
-  go: () => undefined,
-} as unknown as Navigation;
 
 const NO_UPDATE = { available: null } as unknown as LauncherUpdate;
 
@@ -20,13 +14,21 @@ interface Setup {
   collapsed?: boolean;
   contentUpdates?: number;
   behind?: boolean;
+  inLibrary?: boolean;
 }
 
 function renderSidebar({
   collapsed = false,
   contentUpdates = 0,
   behind = false,
+  inLibrary = false,
 }: Setup) {
+  const go = vi.fn();
+  const navigation = {
+    page: inLibrary ? "library" : "overview",
+    inLibrary,
+    go,
+  } as unknown as Navigation;
   localStorage.setItem("sidebar-collapsed", String(collapsed));
   const updates = new Map(
     Array.from({ length: contentUpdates }, (_, at) => [`mods/${at}.jar`, {}]),
@@ -56,7 +58,7 @@ function renderSidebar({
   const { user } = renderWith(
     <InstanceContext.Provider value={state}>
       <Sidebar
-        navigation={NAVIGATION}
+        navigation={navigation}
         update={NO_UPDATE}
         version={null}
         onRun={() => undefined}
@@ -67,13 +69,14 @@ function renderSidebar({
       />
     </InstanceContext.Provider>,
   );
-  return async function tooltipOf(name: RegExp): Promise<string | null> {
+  async function tooltipOf(name: RegExp): Promise<string | null> {
     await user.hover(screen.getByRole("button", { name }));
     const shown = await screen
       .findByRole("tooltip", undefined, { timeout: TOOLTIP_WAIT_MS })
       .catch(() => null);
     return shown?.textContent ?? null;
-  };
+  }
+  return { tooltipOf, user, go };
 }
 
 afterEach(() => {
@@ -82,19 +85,19 @@ afterEach(() => {
 
 describe("Sidebar, the tooltip of a section", () => {
   test("is its name on a collapsed sidebar", async () => {
-    const tooltipOf = renderSidebar({ collapsed: true });
+    const { tooltipOf } = renderSidebar({ collapsed: true });
 
     expect(await tooltipOf(/^Saves/)).toBe("Saves");
   });
 
   test("stays the name for Contents with updates on a collapsed sidebar", async () => {
-    const tooltipOf = renderSidebar({ collapsed: true, contentUpdates: 3 });
+    const { tooltipOf } = renderSidebar({ collapsed: true, contentUpdates: 3 });
 
     expect(await tooltipOf(/^Contents/)).toBe("Contents");
   });
 
   test("does not show for Contents with updates on an open sidebar", async () => {
-    const tooltipOf = renderSidebar({ contentUpdates: 3 });
+    const { tooltipOf } = renderSidebar({ contentUpdates: 3 });
 
     expect(await tooltipOf(/^Contents/)).toBeNull();
   });
@@ -108,13 +111,13 @@ describe("Sidebar, the tooltip of a section", () => {
   });
 
   test("stays the name for Versions with a newer version on a collapsed sidebar", async () => {
-    const tooltipOf = renderSidebar({ collapsed: true, behind: true });
+    const { tooltipOf } = renderSidebar({ collapsed: true, behind: true });
 
     expect(await tooltipOf(/^Versions/)).toBe("Versions");
   });
 
   test("does not show for Versions with a newer version on an open sidebar", async () => {
-    const tooltipOf = renderSidebar({ behind: true });
+    const { tooltipOf } = renderSidebar({ behind: true });
 
     expect(await tooltipOf(/^Versions/)).toBeNull();
   });
@@ -125,5 +128,18 @@ describe("Sidebar, the tooltip of a section", () => {
     expect(
       screen.getByRole("button", { name: "Versions: Update available" }),
     ).toBeTruthy();
+  });
+});
+
+describe("the Skins entry of the sidebar", () => {
+  test.each([
+    ["an instance", false],
+    ["the library", true],
+  ])("opens the skins from the sidebar of %s", async (_, inLibrary) => {
+    const { user, go } = renderSidebar({ inLibrary });
+
+    await user.click(screen.getByRole("button", { name: "Skins" }));
+
+    expect(go).toHaveBeenCalledExactlyOnceWith("skins");
   });
 });
