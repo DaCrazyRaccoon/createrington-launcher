@@ -3,13 +3,15 @@ use std::{path::Path, sync::Arc};
 use launcher_api::ProjectSource;
 use launcher_content::Modrinth;
 use launcher_core::startup::Startup;
+use launcher_game::Game;
 use launcher_install::{
-    InstallFailure, Installers, Instance, InstanceId, InstanceProject, Instances, LoaderKind,
-    LoaderVersion, PackFilePreview,
+    DuplicateOffer, InstallError, InstallFailure, Installers, Instance, InstanceId,
+    InstanceProject, Instances, LoaderKind, LoaderVersion, PackFilePreview,
 };
+use launcher_saves::{Saves, SavesError};
 use tauri::{AppHandle, State};
 
-use super::site_of;
+use super::{instance_if_not_running, site_of};
 use crate::{error::OpenFailure, open};
 
 #[tauri::command]
@@ -71,6 +73,36 @@ pub(crate) async fn instance_create_custom(
     Ok(installers
         .create_custom(&name, &minecraft_version, loader.as_deref())
         .await?)
+}
+
+#[tauri::command]
+pub(crate) async fn instance_duplicate_offer(
+    instance: InstanceId,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+) -> Result<DuplicateOffer, InstallFailure> {
+    let instance = instances.find(&instance).await?;
+    Ok(installers.duplicate_offer(&instance).await?)
+}
+
+#[tauri::command]
+pub(crate) async fn instance_duplicate(
+    instance: InstanceId,
+    name: String,
+    worlds: bool,
+    instances: State<'_, Instances>,
+    installers: State<'_, Installers>,
+    game: State<'_, Game>,
+    saves: State<'_, Saves>,
+) -> Result<Instance, InstallFailure> {
+    let original = instance_if_not_running(&instance, &instances, &game).await?;
+    let _worlds = saves
+        .hold(&original, || game.is_running(&instance))
+        .map_err(|error| match error {
+            SavesError::GameRunning => InstallError::GameRunning,
+            _ => InstallError::InProgress,
+        })?;
+    Ok(installers.duplicate(&original, &name, worlds).await?)
 }
 
 #[tauri::command]

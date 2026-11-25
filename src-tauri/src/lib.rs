@@ -307,6 +307,8 @@ pub fn run() {
             commands::instances::minecraft_versions,
             commands::instances::loader_versions,
             commands::instances::instance_create_custom,
+            commands::instances::instance_duplicate_offer,
+            commands::instances::instance_duplicate,
             commands::instances::instance_import_pack_file,
             commands::instances::pack_file_peek,
             commands::import::import_scan,
