@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import { InstanceContext, type InstanceState } from "@/hooks/use-instance";
 import type { Modpack } from "@/lib/modpack";
@@ -41,6 +41,11 @@ const HAS_TO_APPLY: LibraryEntry = {
   refusal: "apply",
   label: "Apply to join",
 };
+
+function openMenu() {
+  const names = screen.getAllByText("Createrington");
+  fireEvent.contextMenu(names[names.length - 1]);
+}
 
 function renderPage(entry: LibraryEntry, more: Partial<Library> = {}) {
   const onRun = vi.fn();
@@ -135,6 +140,32 @@ describe("LibraryPage, the Continue banner", () => {
     await user.click(screen.getByRole("button", { name: "Play" }));
 
     expect(onRun).toHaveBeenCalledWith("createrington");
+  });
+
+  test("offers to duplicate an instance from its menu, and not while it is busy", async () => {
+    const { user, backend, unmount } = renderPage(PLAYED);
+    backend.answer("instance_duplicate_offer", {
+      name: "Createrington (2)",
+      worldsSize: 0,
+    });
+
+    openMenu();
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Duplicate" }),
+    );
+
+    expect(await screen.findByText("Duplicate Createrington")).toBeTruthy();
+    await waitFor(() =>
+      expect(backend.argsOf("instance_duplicate_offer")).toEqual([
+        { instance: "createrington" },
+      ]),
+    );
+    unmount();
+
+    renderPage({ ...PLAYED, busy: true, playing: true });
+    openMenu();
+    const item = await screen.findByRole("menuitem", { name: "Duplicate" });
+    expect(item.getAttribute("aria-disabled")).toBe("true");
   });
 
   test("opens the apply page for a player who has to apply", async () => {
