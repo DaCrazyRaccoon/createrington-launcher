@@ -11,7 +11,7 @@ use std::{
 };
 
 use launcher_auth::{Auth, AuthError, Profile, SkinVariant};
-use launcher_core::http::client_builder;
+use launcher_core::{files::write_whole, http::client_builder};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -21,7 +21,7 @@ pub use library::SavedSkin;
 
 use error::blocking;
 use library::Library;
-use picture::{download, texture_of, url_of, TEXTURES_URL};
+use picture::{decoded, download, texture_of, url_of, TEXTURES_URL};
 use trending::{Trending, TRENDING_URL};
 
 const SKINS_DIR: &str = "skins";
@@ -197,6 +197,29 @@ impl Skins {
         let _changing = self.changing.lock().await;
         self.in_library(move |library| library.keep_file(&path))
             .await
+    }
+
+    /// Keeps the picture the player painted, sent by the window as base64 in `image`. With `replaces` the kept skin of that id gets the picture and keeps its name; without it the picture is kept as a new skin under `name`. `NotASkin` when the picture is no skin.
+    pub async fn keep_painted(
+        &self,
+        name: String,
+        variant: SkinVariant,
+        image: &str,
+        replaces: Option<String>,
+    ) -> Result<SavedSkin, SkinsError> {
+        let png = decoded(image)?;
+        let _changing = self.changing.lock().await;
+        self.in_library(move |library| match replaces {
+            Some(id) => library.repaint(&id, variant, &png),
+            None => library.keep(&name, variant, None, &png),
+        })
+        .await
+    }
+
+    /// Writes the picture the player painted, sent as base64 in `image`, to the file at `path`.
+    pub async fn export(&self, path: PathBuf, image: &str) -> Result<(), SkinsError> {
+        let png = decoded(image)?;
+        blocking(move || write_whole(&path, &png).map_err(SkinsError::Save)).await
     }
 
     /// Forgets the kept skin `id`.
@@ -456,6 +479,45 @@ mod tests {
 
         skins.remove(kept.id).await.unwrap();
         assert!(skins.saved().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_painted_skin_is_kept_as_new_or_in_place_of_the_one_it_was_painted_from() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+
+        let scratch = Scratch::new("painted");
+        let site = site().await;
+        let skins = skins(&scratch, &site);
+        let first = STANDARD.encode(png(64, 64, 4, false));
+        let second = STANDARD.encode(png(64, 64, 5, true));
+
+        let kept = skins
+            .keep_painted("Mine".into(), SkinVariant::Classic, &first, None)
+            .await
+            .unwrap();
+        let repainted = skins
+            .keep_painted(
+                "ignored".into(),
+                SkinVariant::Slim,
+                &second,
+                Some(kept.id.clone()),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(kept.name, "Mine");
+        assert_eq!(repainted.name, "Mine");
+        assert_eq!(repainted.variant, SkinVariant::Slim);
+        assert_eq!(skins.saved().await.unwrap(), [repainted]);
+        let refused = skins
+            .keep_painted("Bad".into(), SkinVariant::Classic, "YWJj", None)
+            .await
+            .unwrap_err();
+        assert!(matches!(refused, SkinsError::NotASkin), "{refused:?}");
+
+        let file = scratch.join("out").join("mine.png");
+        skins.export(file.clone(), &second).await.unwrap();
+        assert_eq!(std::fs::read(file).unwrap(), png(64, 64, 5, true));
     }
 
     #[tokio::test]

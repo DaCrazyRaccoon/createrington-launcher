@@ -160,6 +160,35 @@ impl Library {
         self.keep(&name, variant, None, &bytes)
     }
 
+    /// Gives the kept skin `id` the picture `bytes` and the arms of `variant`. It keeps its name and its place, and is no longer the skin Minecraft knows. A kept skin that has that very picture already gives way to it.
+    pub(crate) fn repaint(
+        &self,
+        id: &str,
+        variant: SkinVariant,
+        bytes: &[u8],
+    ) -> Result<SavedSkin, SkinsError> {
+        let mut index = self.index()?;
+        let painted = id_of(bytes);
+        if painted != id {
+            index.skins.retain(|entry| entry.id != painted);
+        }
+        let Some(entry) = index.skins.iter_mut().find(|entry| entry.id == id) else {
+            return Err(SkinsError::Unknown);
+        };
+        entry.variant = variant;
+        if painted != id {
+            entry.id = painted.clone();
+            entry.texture = None;
+        }
+        let entry = entry.clone();
+        write_whole_to_disk(&self.picture_path(&painted), bytes).map_err(SkinsError::Save)?;
+        self.write(&index)?;
+        if painted != id {
+            missing_is_fine(fs::remove_file(self.picture_path(id))).map_err(SkinsError::Remove)?;
+        }
+        self.shown(&entry).map_err(SkinsError::Read)
+    }
+
     /// The picture of the kept skin `id`.
     pub(crate) fn picture(&self, id: &str) -> Result<Vec<u8>, SkinsError> {
         if !is_id(id) || !self.index()?.skins.iter().any(|entry| entry.id == id) {
@@ -327,6 +356,53 @@ mod tests {
         let listed = library.list().unwrap();
         assert_eq!(listed[0].texture.as_deref(), Some("abc"));
         assert_eq!(listed[0].variant, SkinVariant::Slim);
+    }
+
+    #[test]
+    fn a_repainted_skin_keeps_its_name_and_place_and_forgets_its_texture() {
+        let scratch = Scratch::new("skins-repainted");
+        let library = Library::at(scratch.join("skins"));
+        let first = library
+            .keep(
+                "First",
+                SkinVariant::Classic,
+                Some("abc"),
+                &png(64, 64, 1, false),
+            )
+            .unwrap();
+        let second = library
+            .keep("Second", SkinVariant::Classic, None, &png(64, 64, 2, false))
+            .unwrap();
+        let painted = png(64, 64, 3, true);
+
+        let repainted = library
+            .repaint(&first.id, SkinVariant::Slim, &painted)
+            .unwrap();
+
+        assert_eq!(repainted.name, "First");
+        assert_eq!(repainted.variant, SkinVariant::Slim);
+        assert_eq!(repainted.texture, None);
+        assert_eq!(repainted.picture, data_url(&painted));
+        let listed = library.list().unwrap();
+        assert_eq!(
+            listed.iter().map(|skin| &*skin.name).collect::<Vec<_>>(),
+            ["Second", "First"]
+        );
+        assert!(!scratch
+            .join("skins")
+            .join(format!("{}.png", first.id))
+            .exists());
+
+        let twin = library
+            .repaint(&repainted.id, SkinVariant::Slim, &png(64, 64, 2, false))
+            .unwrap();
+        assert_eq!(twin.id, second.id);
+        assert_eq!(twin.name, "First");
+        assert_eq!(library.list().unwrap().len(), 1);
+        assert!(matches!(
+            library.repaint(&first.id, SkinVariant::Slim, &painted),
+            Err(SkinsError::Unknown)
+        ));
     }
 
     #[test]

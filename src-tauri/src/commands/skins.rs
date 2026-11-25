@@ -24,6 +24,26 @@ pub(crate) async fn skin_add(
 }
 
 #[tauri::command]
+pub(crate) async fn skin_keep(
+    name: String,
+    variant: SkinVariant,
+    image: String,
+    replaces: Option<String>,
+    skins: State<'_, Skins>,
+) -> Result<SavedSkin, SkinsFailure> {
+    Ok(skins.keep_painted(name, variant, &image, replaces).await?)
+}
+
+#[tauri::command]
+pub(crate) async fn skin_export(
+    path: PathBuf,
+    image: String,
+    skins: State<'_, Skins>,
+) -> Result<(), SkinsFailure> {
+    Ok(skins.export(path, &image).await?)
+}
+
+#[tauri::command]
 pub(crate) async fn skin_remove(id: String, skins: State<'_, Skins>) -> Result<(), SkinsFailure> {
     Ok(skins.remove(id).await?)
 }

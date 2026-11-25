@@ -40,6 +40,13 @@ pub(crate) fn arms_of(bytes: &[u8]) -> Result<SkinVariant, SkinsError> {
     }
 }
 
+/// The bytes of a picture the window sends as base64. `NotASkin` when they are no skin.
+pub(crate) fn decoded(image: &str) -> Result<Vec<u8>, SkinsError> {
+    let bytes = STANDARD.decode(image).map_err(|_| SkinsError::NotASkin)?;
+    arms_of(&bytes)?;
+    Ok(bytes)
+}
+
 /// The picture as an address the window can show without asking again.
 pub(crate) fn data_url(bytes: &[u8]) -> String {
     format!("data:image/png;base64,{}", STANDARD.encode(bytes))
@@ -162,6 +169,14 @@ pub(crate) mod tests {
         assert_eq!(texture_of("https://example.com/"), None);
         assert!(!is_texture("31F477EB"));
         assert!(!is_texture(&"a".repeat(65)));
+    }
+
+    #[test]
+    fn a_picture_from_the_window_has_to_be_a_skin() {
+        let picture = png(64, 64, 1, false);
+        assert_eq!(decoded(&STANDARD.encode(&picture)).unwrap(), picture);
+        assert!(matches!(decoded("not base64!"), Err(SkinsError::NotASkin)));
+        assert!(matches!(decoded("YWJj"), Err(SkinsError::NotASkin)));
     }
 
     #[test]

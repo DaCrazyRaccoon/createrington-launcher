@@ -382,6 +382,8 @@ pub fn run() {
             commands::skins::skins_offered,
             commands::skins::skin_add,
             commands::skins::skin_remove,
+            commands::skins::skin_keep,
+            commands::skins::skin_export,
             commands::skins::skin_wear,
             commands::screenshots::screenshots_list,
             commands::screenshots::screenshot_delete,
