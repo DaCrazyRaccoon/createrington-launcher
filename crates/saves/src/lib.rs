@@ -160,7 +160,8 @@ struct KnownSize {
     bytes: u64,
 }
 
-struct Changing<'a> {
+/// Held while the worlds of one instance belong to one change: no other change of them starts, and no game on them.
+pub struct Changing<'a> {
     saves: &'a Saves,
     id: InstanceId,
 }
@@ -189,6 +190,15 @@ impl Saves {
 
     fn held(&self) -> std::sync::MutexGuard<'_, HashSet<InstanceId>> {
         self.changing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keeps the worlds of the instance as they are until the guard is dropped, for something that reads all of them, as a copy of the instance does: no world is changed and `is_changing` says so meanwhile. Refused as a change of a world is.
+    pub fn hold(
+        &self,
+        instance: &Instance,
+        game_running: impl FnOnce() -> bool,
+    ) -> Result<Changing<'_>, SavesError> {
+        self.change(instance, game_running)
     }
 
     fn change(
