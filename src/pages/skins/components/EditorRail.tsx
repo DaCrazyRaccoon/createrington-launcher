@@ -2,9 +2,12 @@ import {
   Eraser,
   FlipHorizontal2,
   Grid3x3,
+  Moon,
   PaintBucket,
   Pencil,
   Pipette,
+  Replace,
+  Sun,
   type LucideIcon,
 } from "lucide-react";
 import { EDITOR_KEYS, TOOLS } from "@/lib/skin-model/editorKeys";
@@ -18,6 +21,9 @@ const TOOL_ICONS: Record<Tool, LucideIcon> = {
   eraser: Eraser,
   fill: PaintBucket,
   pick: Pipette,
+  replace: Replace,
+  lighten: Sun,
+  darken: Moon,
 };
 
 export function EditorRail({ editor }: { editor: SkinEditorState }) {

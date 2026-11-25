@@ -1,10 +1,19 @@
+import { counted } from "../format";
 import type { SkinVariant } from "../generated/SkinVariant";
-import { partsOf, SHEET_SIDE } from "./parts";
+import {
+  EVERY_PART,
+  PART_COUNT,
+  partsOf,
+  SHEET_SIDE,
+  type Layer,
+} from "./parts";
 
-export type Tool = "pencil" | "eraser" | "fill" | "pick";
+export type Tool =
+  "pencil" | "eraser" | "fill" | "pick" | "replace" | "lighten" | "darken";
 export type Face = "top" | "bottom" | "right" | "front" | "left" | "back";
 export type Area = [x: number, y: number, width: number, height: number];
 export type Point = [x: number, y: number];
+export type Rgb = [red: number, green: number, blue: number];
 
 export interface Region {
   area: Area;
@@ -13,10 +22,20 @@ export interface Region {
   outer: boolean;
 }
 
-const CHANNELS = 4;
-const SOLID = 255;
-const SEEN_FROM = 128;
-const PART_NAMES = [
+export interface Focus {
+  shown: ReadonlySet<number>;
+  layer: Layer;
+}
+
+export const WHOLE_SKIN: Focus = { shown: EVERY_PART, layer: "both" };
+export const SHADE_STEP = 0.05;
+export const ERASER_HINT = "Only the outer layer can be erased";
+export const LAYERS: { value: Layer; label: string }[] = [
+  { value: "both", label: "Both" },
+  { value: "base", label: "Base" },
+  { value: "outer", label: "Outer" },
+];
+export const PART_NAMES = [
   "Head",
   "Body",
   "Right arm",
@@ -24,6 +43,15 @@ const PART_NAMES = [
   "Right leg",
   "Left leg",
 ];
+
+const CHANNELS = 4;
+const SOLID = 255;
+const SEEN_FROM = 128;
+const DARKEST = 0.03;
+const LIGHTEST = 0.97;
+const GREY_BELOW = 0.12;
+const HUE_STEPS = 2;
+const DRAGGED: Tool[] = ["pencil", "eraser", "lighten", "darken"];
 const PARTNERS = [0, 1, 3, 2, 5, 4];
 const OPPOSITE: Record<Face, Face> = {
   top: "top",
@@ -79,6 +107,21 @@ export function regionLabel(region: Region): string {
   return `${PART_NAMES[region.part]}, ${region.face}${layer}`;
 }
 
+export function isOpen(region: Region, focus: Focus): boolean {
+  return (
+    focus.shown.has(region.part) &&
+    (focus.layer === "both" || (focus.layer === "outer") === region.outer)
+  );
+}
+
+export function isWhole(focus: Focus): boolean {
+  return focus.layer === "both" && focus.shown.size === PART_COUNT;
+}
+
+export function paintsAlongADrag(tool: Tool): boolean {
+  return DRAGGED.includes(tool);
+}
+
 export function mirroredAt(
   regions: Region[],
   x: number,
@@ -101,9 +144,16 @@ export function hexOf(red: number, green: number, blue: number): string {
   return `#${[red, green, blue].map((part) => part.toString(16).padStart(2, "0")).join("")}`;
 }
 
-export function rgbOf(hex: string): [number, number, number] {
+export function rgbOf(hex: string): Rgb {
   const value = Number.parseInt(hex.slice(1), 16);
   return [value >> 16, (value >> 8) & 255, value & 255];
+}
+
+export function typedColour(text: string): string | null {
+  const typed = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(text.trim());
+  if (!typed) return null;
+  const digits = typed[1].toLowerCase();
+  return `#${digits.length === 3 ? [...digits].map((one) => one + one).join("") : digits}`;
 }
 
 export function colourAt(
@@ -143,14 +193,28 @@ function targetsOf(
   x: number,
   y: number,
   mirror: boolean,
+  focus: Focus,
 ): { point: Point; region: Region }[] {
   const points: Point[] = [[x, y]];
   const twin = mirror ? mirroredAt(regions, x, y) : null;
   if (twin && (twin[0] !== x || twin[1] !== y)) points.push(twin);
   return points.flatMap((point) => {
     const region = regionAt(regions, ...point);
-    return region ? [{ point, region }] : [];
+    return region && isOpen(region, focus) ? [{ point, region }] : [];
   });
+}
+
+export function marksAt(
+  regions: Region[],
+  point: Point,
+  mirror: boolean,
+  focus: Focus,
+): Point[] {
+  const first = regionAt(regions, ...point);
+  if (!first || !isOpen(first, focus)) return [];
+  return targetsOf(regions, ...point, mirror, focus).map(
+    (target) => target.point,
+  );
 }
 
 export function paintAt(
@@ -159,13 +223,37 @@ export function paintAt(
   [x, y]: Point,
   colour: string | null,
   mirror: boolean,
+  focus: Focus = WHOLE_SKIN,
 ): boolean {
   let changed = false;
-  for (const { point, region } of targetsOf(regions, x, y, mirror)) {
+  for (const { point, region } of targetsOf(regions, x, y, mirror, focus)) {
     if (colour === null && !region.outer) continue;
     changed = put(pixels, ...point, colour) || changed;
   }
   return changed;
+}
+
+function floodOf(
+  pixels: Uint8ClampedArray,
+  region: Region,
+  point: Point,
+): Point[] {
+  const [left, top, width, height] = region.area;
+  const wanted = colourAt(pixels, ...point);
+  const seen = new Set<number>();
+  const found: Point[] = [];
+  const waiting: Point[] = [point];
+  while (waiting.length > 0) {
+    const [x, y] = waiting.pop() as Point;
+    const inside =
+      x >= left && x < left + width && y >= top && y < top + height;
+    const key = y * SHEET_SIDE + x;
+    if (!inside || seen.has(key) || colourAt(pixels, x, y) !== wanted) continue;
+    seen.add(key);
+    found.push([x, y]);
+    waiting.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+  }
+  return found;
 }
 
 export function fillAt(
@@ -174,30 +262,129 @@ export function fillAt(
   [x, y]: Point,
   colour: string,
   mirror: boolean,
+  focus: Focus = WHOLE_SKIN,
 ): boolean {
   let changed = false;
-  for (const { point, region } of targetsOf(regions, x, y, mirror)) {
-    const [left, top, width, height] = region.area;
-    const wanted = colourAt(pixels, ...point);
-    if (wanted === colour) continue;
-    const waiting: Point[] = [point];
-    while (waiting.length > 0) {
-      const [nextX, nextY] = waiting.pop() as Point;
-      const inside =
-        nextX >= left &&
-        nextX < left + width &&
-        nextY >= top &&
-        nextY < top + height;
-      if (!inside || colourAt(pixels, nextX, nextY) !== wanted) continue;
-      put(pixels, nextX, nextY, colour);
-      changed = true;
-      waiting.push(
-        [nextX + 1, nextY],
-        [nextX - 1, nextY],
-        [nextX, nextY + 1],
-        [nextX, nextY - 1],
-      );
+  for (const { point, region } of targetsOf(regions, x, y, mirror, focus)) {
+    if (colourAt(pixels, ...point) === colour) continue;
+    for (const found of floodOf(pixels, region, point)) {
+      changed = put(pixels, ...found, colour) || changed;
     }
+  }
+  return changed;
+}
+
+export function matchesOf(
+  pixels: Uint8ClampedArray,
+  regions: Region[],
+  point: Point,
+  focus: Focus = WHOLE_SKIN,
+): Point[] {
+  const from = regionAt(regions, ...point);
+  const wanted = colourAt(pixels, ...point);
+  if (!from || !isOpen(from, focus) || wanted === null) return [];
+  const found: Point[] = [];
+  for (const region of regions) {
+    if (!isOpen(region, focus)) continue;
+    const [left, top, width, height] = region.area;
+    for (let y = top; y < top + height; y++) {
+      for (let x = left; x < left + width; x++) {
+        if (colourAt(pixels, x, y) === wanted) found.push([x, y]);
+      }
+    }
+  }
+  return found;
+}
+
+export function replaceAt(
+  pixels: Uint8ClampedArray,
+  regions: Region[],
+  point: Point,
+  colour: string,
+  focus: Focus = WHOLE_SKIN,
+): boolean {
+  let changed = false;
+  for (const found of matchesOf(pixels, regions, point, focus)) {
+    changed = put(pixels, ...found, colour) || changed;
+  }
+  return changed;
+}
+
+export function previewOf(
+  pixels: Uint8ClampedArray,
+  regions: Region[],
+  tool: Tool,
+  point: Point,
+  mirror: boolean,
+  focus: Focus = WHOLE_SKIN,
+): Point[] {
+  if (tool === "replace") return matchesOf(pixels, regions, point, focus);
+  if (tool !== "fill") return [];
+  const seen = new Set<number>();
+  return targetsOf(regions, ...point, mirror, focus)
+    .flatMap((target) => floodOf(pixels, target.region, target.point))
+    .filter(([x, y]) => {
+      const key = y * SHEET_SIDE + x;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+function toneOf([red, green, blue]: Rgb): [number, number, number] {
+  const most = Math.max(red, green, blue) / 255;
+  const least = Math.min(red, green, blue) / 255;
+  const light = (most + least) / 2;
+  const span = most - least;
+  if (span === 0) return [0, 0, light];
+  const strength = span / (1 - Math.abs(2 * light - 1));
+  const hue =
+    most === red / 255
+      ? ((green - blue) / 255 / span + 6) % 6
+      : most === green / 255
+        ? (blue - red) / 255 / span + 2
+        : (red - green) / 255 / span + 4;
+  return [hue, strength, light];
+}
+
+export function shadeOf(colour: Rgb, by: number): Rgb {
+  const [hue, strength, light] = toneOf(colour);
+  const next = Math.max(DARKEST, Math.min(LIGHTEST, light + by));
+  const chroma = (1 - Math.abs(2 * next - 1)) * strength;
+  const second = chroma * (1 - Math.abs((hue % 2) - 1));
+  const base = next - chroma / 2;
+  const sixths: Rgb[] = [
+    [chroma, second, 0],
+    [second, chroma, 0],
+    [0, chroma, second],
+    [0, second, chroma],
+    [second, 0, chroma],
+    [chroma, 0, second],
+  ];
+  const [red, green, blue] = sixths[Math.min(5, Math.floor(hue))];
+  return [
+    Math.round((red + base) * 255),
+    Math.round((green + base) * 255),
+    Math.round((blue + base) * 255),
+  ];
+}
+
+export function shadeAt(
+  pixels: Uint8ClampedArray,
+  regions: Region[],
+  [x, y]: Point,
+  by: number,
+  mirror: boolean,
+  shaded: Set<number>,
+  focus: Focus = WHOLE_SKIN,
+): boolean {
+  let changed = false;
+  for (const { point } of targetsOf(regions, x, y, mirror, focus)) {
+    const at = (point[1] * SHEET_SIDE + point[0]) * CHANNELS;
+    if (shaded.has(at) || pixels[at + 3] < SEEN_FROM) continue;
+    shaded.add(at);
+    const next = shadeOf([pixels[at], pixels[at + 1], pixels[at + 2]], by);
+    changed = put(pixels, ...point, hexOf(...next)) || changed;
   }
   return changed;
 }
@@ -238,6 +425,100 @@ export function coloursOf(pixels: Uint8ClampedArray, limit: number): string[] {
     .sort((one, other) => other[1] - one[1])
     .slice(0, limit)
     .map(([colour]) => colour);
+}
+
+export function byTone(colours: string[]): string[] {
+  const placed = colours.map((colour) => {
+    const [hue, strength, light] = toneOf(rgbOf(colour));
+    const family = strength < GREY_BELOW ? -1 : Math.floor(hue * HUE_STEPS);
+    return { colour, family, light };
+  });
+  placed.sort(
+    (one, other) =>
+      one.family - other.family ||
+      one.light - other.light ||
+      one.colour.localeCompare(other.colour),
+  );
+  return placed.map(({ colour }) => colour);
+}
+
+export function usedLast(
+  recent: string[],
+  colour: string,
+  limit: number,
+): string[] {
+  return [colour, ...recent.filter((one) => one !== colour)].slice(0, limit);
+}
+
+export function withPartsOf(
+  own: Uint8ClampedArray,
+  regions: Region[],
+  theirs: Uint8ClampedArray,
+  theirRegions: Region[],
+  taken: Focus,
+): Uint8ClampedArray {
+  const mixed = new Uint8ClampedArray(own);
+  for (const region of regions) {
+    if (!isOpen(region, taken)) continue;
+    const from = theirRegions.find(
+      (one) =>
+        one.part === region.part &&
+        one.face === region.face &&
+        one.outer === region.outer,
+    );
+    if (!from) continue;
+    const [left, top, width, height] = region.area;
+    const [fromLeft, fromTop, fromWidth] = from.area;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const column =
+          width === fromWidth
+            ? x
+            : Math.min(
+                fromWidth - 1,
+                Math.round((x * (fromWidth - 1)) / Math.max(1, width - 1)),
+              );
+        const source =
+          ((fromTop + y) * SHEET_SIDE + fromLeft + column) * CHANNELS;
+        const target = ((top + y) * SHEET_SIDE + left + x) * CHANNELS;
+        mixed.set(theirs.subarray(source, source + CHANNELS), target);
+      }
+    }
+  }
+  return mixed;
+}
+
+export function takenLabel(parts: ReadonlySet<number>): string {
+  if (parts.size === 0) return "Take a part";
+  if (parts.size === PART_COUNT) return "Take the whole skin";
+  if (parts.size > 1) return `Take ${parts.size} parts`;
+  const [only] = parts;
+  return `Take the ${PART_NAMES[only].toLowerCase()}`;
+}
+
+export function hoverLine(
+  pixels: Uint8ClampedArray,
+  regions: Region[],
+  tool: Tool,
+  point: Point,
+  changing: number,
+  focus: Focus = WHOLE_SKIN,
+): string | null {
+  const region = regionAt(regions, ...point);
+  if (!region) return null;
+  if (!focus.shown.has(region.part)) {
+    return `${PART_NAMES[region.part]} is hidden. Show it to paint on it.`;
+  }
+  if (!isOpen(region, focus)) {
+    return `The ${region.outer ? "outer" : "base"} layer is hidden. Pick it to paint on it.`;
+  }
+  if (tool === "eraser" && !region.outer) return ERASER_HINT;
+  const colour = colourAt(pixels, ...point);
+  if (tool === "replace" && colour && changing > 0) {
+    const where = isWhole(focus) ? "" : " of what is shown";
+    return `Replace ${colour} on ${counted(changing, "pixel")}${where}`;
+  }
+  return regionLabel(region);
 }
 
 export function blankSheet(variant: SkinVariant): Uint8ClampedArray {

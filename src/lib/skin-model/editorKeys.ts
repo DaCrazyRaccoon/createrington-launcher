@@ -1,5 +1,7 @@
 import type { Tool } from "./paint";
 
+export type Surface = "sheet" | "model";
+
 export type EditorAction =
   | { act: "tool"; tool: Tool }
   | { act: "mirror" }
@@ -8,7 +10,9 @@ export type EditorAction =
   | { act: "redo" }
   | { act: "zoom-in" }
   | { act: "zoom-out" }
-  | { act: "fit" };
+  | { act: "fit" }
+  | { act: "swap" }
+  | { act: "apart" };
 
 export interface EditorPress {
   key: string;
@@ -29,6 +33,9 @@ export const TOOLS: ToolRow[] = [
   { tool: "eraser", label: "Eraser", keys: "E" },
   { tool: "fill", label: "Fill", keys: "G" },
   { tool: "pick", label: "Pick a colour", keys: "I" },
+  { tool: "replace", label: "Replace a colour everywhere", keys: "R" },
+  { tool: "lighten", label: "Lighten", keys: "L" },
+  { tool: "darken", label: "Darken", keys: "D" },
 ];
 
 export const EDITOR_KEYS = {
@@ -38,10 +45,27 @@ export const EDITOR_KEYS = {
   redo: { label: "Redo", keys: "Ctrl Y" },
   zoomIn: { label: "Zoom in", keys: "+" },
   zoomOut: { label: "Zoom out", keys: "-" },
-  fit: { label: "Show the whole skin", keys: "0" },
+  fit: { label: "Show all of it", keys: "0" },
+  swap: { label: "Swap the sheet and the model", keys: "V" },
+  apart: { label: "Take the player apart", keys: "X" },
 };
 
+export const RESET_LABEL = "Reset rotation";
 export const PAN_HINT = "Scroll to zoom, hold Space and drag to move";
+export const MODEL_HINT = "Drag beside the player to turn, scroll to zoom";
+export const BESIDE_HINT = "Drag here to turn, scroll to zoom";
+export const ZOOMED_HINT = "Right button turns, hold Space and drag to move";
+
+const SIMPLE: Record<string, EditorAction> = {
+  m: { act: "mirror" },
+  h: { act: "grid" },
+  v: { act: "swap" },
+  x: { act: "apart" },
+  "+": { act: "zoom-in" },
+  "=": { act: "zoom-in" },
+  "-": { act: "zoom-out" },
+  "0": { act: "fit" },
+};
 
 export function editorActionOf(press: EditorPress): EditorAction | null {
   const key = press.key.toLowerCase();
@@ -53,10 +77,21 @@ export function editorActionOf(press: EditorPress): EditorAction | null {
   }
   const row = TOOLS.find((tool) => tool.keys.toLowerCase() === key);
   if (row) return { act: "tool", tool: row.tool };
-  if (key === "m") return { act: "mirror" };
-  if (key === "h") return { act: "grid" };
-  if (key === "+" || key === "=") return { act: "zoom-in" };
-  if (key === "-") return { act: "zoom-out" };
-  if (key === "0") return { act: "fit" };
-  return null;
+  return SIMPLE[key] ?? null;
+}
+
+export function swapLabel(stage: Surface): string {
+  return stage === "sheet"
+    ? "Paint on the model, large"
+    : "Paint on the sheet, large";
+}
+
+export function restingLine(
+  over: Surface | null,
+  stage: Surface,
+  modelFramed: boolean,
+): string {
+  if ((over ?? stage) === "sheet") return PAN_HINT;
+  if (!modelFramed) return ZOOMED_HINT;
+  return over === "model" ? BESIDE_HINT : MODEL_HINT;
 }
