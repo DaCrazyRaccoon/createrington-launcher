@@ -43,17 +43,26 @@ describe("the mesh of a player", () => {
   });
 
   it("puts the face of the head on its front", () => {
-    const [x, y, z, u, v, ...facing] = vertexAt(meshOf("classic").vertices, 0);
+    const [x, y, z, u, v, ...rest] = vertexAt(meshOf("classic").vertices, 0);
     expect([x, y, z]).toEqual([-4, 32, 4]);
-    expect([u * 64, v * 64]).toEqual([8, 8]);
-    expect(facing).toEqual([0, 0, 1]);
+    expect([u, v]).toEqual([8, 8]);
+    expect(rest.slice(0, 3)).toEqual([0, 0, 1]);
   });
 
   it("makes the outer layer of the head half a pixel larger", () => {
     const mesh = meshOf("classic");
     const [x, y, z, u, v] = vertexAt(mesh.vertices, mesh.inner);
     expect([x, y, z]).toEqual([-4.5, 32.5, 4.5]);
-    expect([u * 64, v * 64]).toEqual([40, 8]);
+    expect([u, v]).toEqual([40, 8]);
+  });
+
+  it("tells every corner of a face the middles of the pixels at its rim", () => {
+    const mesh = meshOf("classic");
+    for (const index of [0, 1, 2, 5]) {
+      expect(vertexAt(mesh.vertices, index).slice(8)).toEqual([
+        8.5, 8.5, 15.5, 15.5,
+      ]);
+    }
   });
 });
 
