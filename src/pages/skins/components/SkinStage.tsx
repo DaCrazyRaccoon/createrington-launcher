@@ -3,7 +3,6 @@ import { Pencil, Trash2 } from "lucide-react";
 import type { Skin, SkinVariant } from "@/lib/skins";
 import { Blocked } from "@/components/ui/blocked";
 import { Hint } from "@/components/ui/hint";
-import { Pill } from "@/components/ui/pill";
 import { ArmsToggle } from "@/pages/skins/components/ArmsToggle";
 import { SkinModel } from "@/pages/skins/components/SkinModel";
 import { useSkinSheet } from "@/pages/skins/hooks/use-skin-sheet";
@@ -55,8 +54,8 @@ export function SkinStage({
       />
       <div className="min-w-0">
         <h2 className="truncate text-[15px] font-semibold">{name}</h2>
-        <p className="text-muted-foreground flex h-5 items-center text-[12.5px]">
-          {worn ? <Pill tone="success">In use</Pill> : skin.note}
+        <p className="text-muted-foreground h-5 truncate text-[12.5px] leading-5">
+          {skin.note}
         </p>
       </div>
       <ArmsToggle variant={variant} onChange={onVariant} />
