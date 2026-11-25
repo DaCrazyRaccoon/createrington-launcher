@@ -5,6 +5,7 @@ import { Blocked } from "@/components/ui/blocked";
 import { Hint } from "@/components/ui/hint";
 import { ArmsToggle } from "@/pages/skins/components/ArmsToggle";
 import { SkinModel } from "@/pages/skins/components/SkinModel";
+import { SkinName } from "@/pages/skins/components/SkinName";
 import { useSkinSheet } from "@/pages/skins/hooks/use-skin-sheet";
 
 export const UNNAMED_SKIN = "Trending skin";
@@ -16,10 +17,13 @@ interface SkinStageProps {
   wearing: boolean;
   blocked: string | null;
   spinning: boolean;
+  naming: boolean;
   onTouch: () => void;
   onVariant: (variant: SkinVariant) => void;
   onWear: () => void;
   onEdit: () => void;
+  onRename?: (name: string) => void;
+  onNamed: () => void;
   onRemove?: () => void;
 }
 
@@ -30,10 +34,13 @@ export function SkinStage({
   wearing,
   blocked,
   spinning,
+  naming,
   onTouch,
   onVariant,
   onWear,
   onEdit,
+  onRename,
+  onNamed,
   onRemove,
 }: SkinStageProps) {
   const sheet = useSkinSheet(skin.picture);
@@ -53,7 +60,17 @@ export function SkinStage({
         onTouch={onTouch}
       />
       <div className="min-w-0">
-        <h2 className="truncate text-[15px] font-semibold">{name}</h2>
+        {onRename ? (
+          <SkinName
+            name={name}
+            typing={naming}
+            className="text-[15px] font-semibold"
+            onRename={onRename}
+            onDone={onNamed}
+          />
+        ) : (
+          <h2 className="truncate py-0.5 text-[15px] font-semibold">{name}</h2>
+        )}
         <p className="text-muted-foreground h-5 truncate text-[12.5px] leading-5">
           {skin.note}
         </p>

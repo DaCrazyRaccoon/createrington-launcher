@@ -1,6 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { Button, DropdownMenuItem } from "@createrington/ui";
-import { FolderOpen, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  FolderOpen,
+  Pencil,
+  Plus,
+  TextCursorInput,
+  Trash2,
+} from "lucide-react";
 import { useFileDrop } from "@/hooks/use-file-drop";
 import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
 import { blankSheet } from "@/lib/skin-model/paint";
@@ -102,12 +108,13 @@ export function SkinsPage({ notice }: SkinsPageProps) {
   const [spinning, setSpinning] = useState(true);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [removing, setRemoving] = useState<Skin | null>(null);
+  const [naming, setNaming] = useState<string | null>(null);
   const [painting, setPainting] = useState<Painting | null>(null);
   const dragging = useFileDrop(painting === null, skins.add);
   const { picked, own } = skins;
 
   function keptAs(kept: SavedSkin) {
-    setPainting((now) => now && { ...now, name: kept.name, replaces: kept.id });
+    setPainting((now) => now && { ...now, replaces: kept.id });
   }
 
   function paintNew() {
@@ -177,10 +184,17 @@ export function SkinsPage({ notice }: SkinsPageProps) {
                   wearing={skins.wearing}
                   blocked={skins.blocked}
                   spinning={spinning}
+                  naming={naming === picked.key}
                   onTouch={() => setSpinning(false)}
                   onVariant={skins.setVariant}
                   onWear={skins.wear}
                   onEdit={() => paint(picked, skins.variant)}
+                  onRename={
+                    picked.saved
+                      ? (name) => skins.rename(picked, name)
+                      : undefined
+                  }
+                  onNamed={() => setNaming(null)}
                   onRemove={
                     picked.saved ? () => setRemoving(picked) : undefined
                   }
@@ -247,6 +261,15 @@ export function SkinsPage({ notice }: SkinsPageProps) {
               Edit
             </DropdownMenuItem>
             <DropdownMenuItem
+              onSelect={() => {
+                skins.pick(menu.skin);
+                setNaming(menu.skin.key);
+              }}
+            >
+              <TextCursorInput />
+              Rename
+            </DropdownMenuItem>
+            <DropdownMenuItem
               variant="destructive"
               onSelect={() => setRemoving(menu.skin)}
             >
@@ -278,23 +301,21 @@ export function SkinsPage({ notice }: SkinsPageProps) {
           variant={painting.variant}
           blocked={skins.blocked}
           busy={skins.wearing}
-          onKeep={(painted) =>
-            skins
-              .keepPainted(painted, painting.name, painting.replaces)
-              .then((kept) => {
-                if (kept) keptAs(kept);
-                return kept !== null;
-              })
+          onKeep={(painted, name) =>
+            skins.keepPainted(painted, name, painting.replaces).then((kept) => {
+              if (kept) keptAs(kept);
+              return kept?.name ?? null;
+            })
           }
-          onWear={(painted) =>
+          onWear={(painted, name) =>
             skins
-              .wearPainted(painted, painting.name, painting.replaces)
+              .wearPainted(painted, name, painting.replaces)
               .then(({ kept, worn }) => {
                 if (kept) keptAs(kept);
-                return { kept: kept !== null, worn };
+                return { kept: kept?.name ?? null, worn };
               })
           }
-          onExport={(painted) => skins.exportPainted(painted, painting.name)}
+          onExport={skins.exportPainted}
           onClose={() => setPainting(null)}
         />
       )}

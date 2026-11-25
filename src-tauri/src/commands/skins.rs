@@ -44,6 +44,15 @@ pub(crate) async fn skin_export(
 }
 
 #[tauri::command]
+pub(crate) async fn skin_rename(
+    id: String,
+    name: String,
+    skins: State<'_, Skins>,
+) -> Result<SavedSkin, SkinsFailure> {
+    Ok(skins.rename(id, name).await?)
+}
+
+#[tauri::command]
 pub(crate) async fn skin_remove(id: String, skins: State<'_, Skins>) -> Result<(), SkinsFailure> {
     Ok(skins.remove(id).await?)
 }

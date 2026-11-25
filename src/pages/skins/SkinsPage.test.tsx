@@ -105,8 +105,13 @@ function stage(): HTMLElement {
   return screen.getByRole("region", { name: "Picked skin" });
 }
 
+function nameField(within_: HTMLElement): HTMLInputElement {
+  return within(within_).getByRole("textbox", { name: "Name of the skin" });
+}
+
 function title(): string | null {
-  return within(stage()).getByRole("heading").textContent;
+  const heading = within(stage()).queryByRole("heading");
+  return heading ? heading.textContent : nameField(stage()).value;
 }
 
 function buttonOf(name: string): HTMLButtonElement {
@@ -143,6 +148,7 @@ describe("SkinsPage", () => {
     ]);
     expect(title()).toBe("Steve");
     expect(buttonOf("In use").disabled).toBe(true);
+    expect(within(stage()).getAllByText("In use")).toHaveLength(1);
   });
 
   test("hides the trending row when there is no list", async () => {
@@ -236,6 +242,60 @@ describe("SkinsPage", () => {
     expect(backend.argsOf("skin_remove")).toEqual([{ id: WINTER.id }]);
   });
 
+  test("names a kept skin anew from its name on the stage", async () => {
+    const renamed: SavedSkin = { ...WINTER, name: "Summer coat" };
+    const { user, backend } = renderPage({
+      commands: {
+        skin_rename: () => {
+          backend.answer("skins_saved", [renamed]);
+          return renamed;
+        },
+      },
+    });
+
+    await user.click(
+      await screen.findByRole("button", { name: "Winter coat" }),
+    );
+    await user.clear(nameField(stage()));
+    await user.type(nameField(stage()), "Summer coat{Enter}");
+
+    await waitFor(() => expect(tilesOf("Your skins")).toContain("Summer coat"));
+    expect(backend.argsOf("skin_rename")).toEqual([
+      { id: WINTER.id, name: "Summer coat" },
+    ]);
+    expect(title()).toBe("Summer coat");
+  });
+
+  test("keeps the name when the typing is given up or leaves nothing", async () => {
+    const { user, backend } = renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Winter coat" }),
+    );
+    await user.type(nameField(stage()), " of mine{Escape}");
+    expect(title()).toBe("Winter coat");
+    await user.clear(nameField(stage()));
+    await user.tab();
+
+    expect(title()).toBe("Winter coat");
+    expect(backend.argsOf("skin_rename")).toEqual([]);
+  });
+
+  test("starts the naming from the menu of a kept skin", async () => {
+    const { user } = renderPage();
+
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: await screen.findByRole("button", { name: "Winter coat" }),
+    });
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(nameField(stage())),
+    );
+    expect(title()).toBe("Winter coat");
+  });
+
   test("keeps a file the player opens and picks it", async () => {
     const opened: SavedSkin = {
       ...WINTER,
@@ -311,6 +371,46 @@ describe("SkinsPage", () => {
         replaces: kept.id,
       },
     ]);
+  });
+
+  test("names a skin in the editor and asks before a new name is left unsaved", async () => {
+    const kept: SavedSkin = { ...WINTER, name: "Night coat" };
+    const { user, backend } = renderPage({ commands: { skin_keep: kept } });
+
+    await user.click(
+      await screen.findByRole("button", { name: "Winter coat" }),
+    );
+    await user.click(within(stage()).getByRole("button", { name: "Edit" }));
+    await screen.findByRole("dialog", { name: "Skin editor" });
+    expect(nameField(editor()).value).toBe("Winter coat");
+    await user.clear(nameField(editor()));
+    await user.type(nameField(editor()), "Night coat{Enter}");
+    await user.click(
+      within(editor()).getByRole("button", { name: "Close the editor" }),
+    );
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Keep painting",
+      }),
+    );
+    await user.click(
+      within(editor()).getByRole("button", { name: "Save to your skins" }),
+    );
+
+    await waitFor(() =>
+      expect(backend.argsOf("skin_keep")).toEqual([
+        {
+          name: "Night coat",
+          variant: "slim",
+          image: PAINTED,
+          replaces: WINTER.id,
+        },
+      ]),
+    );
+    await user.click(
+      within(editor()).getByRole("button", { name: "Close the editor" }),
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   test("repaints a kept skin in its place and wears it from the editor", async () => {

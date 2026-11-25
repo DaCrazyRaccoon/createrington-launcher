@@ -135,7 +135,7 @@ impl Library {
             None => {
                 let entry = Entry {
                     id: id.clone(),
-                    name: unused_name(&index, &name_of(name)),
+                    name: unused_name(&index, &name_of(name), None),
                     variant,
                     texture: texture.map(str::to_owned),
                     unknown: Map::new(),
@@ -179,10 +179,11 @@ impl Library {
         Ok(SavedSkin { variant, ..kept })
     }
 
-    /// Gives the kept skin `id` the picture `bytes` and the arms of `variant`. It keeps its name and its place, and is no longer the skin Minecraft knows. A kept skin that has that very picture already gives way to it.
+    /// Gives the kept skin `id` the picture `bytes`, the arms of `variant` and the name `name`. It keeps its place, and is no longer the skin Minecraft knows. A kept skin that has that very picture already gives way to it.
     pub(crate) fn repaint(
         &self,
         id: &str,
+        name: &str,
         variant: SkinVariant,
         bytes: &[u8],
     ) -> Result<SavedSkin, SkinsError> {
@@ -194,9 +195,11 @@ impl Library {
         if painted != id {
             index.skins.retain(|entry| entry.id != painted);
         }
+        let named = unused_name(&index, &name_of(name), Some(id));
         let Some(entry) = index.skins.iter_mut().find(|entry| entry.id == id) else {
             return Err(SkinsError::Unknown);
         };
+        entry.name = named;
         entry.variant = variant;
         if painted != id {
             entry.id = painted.clone();
@@ -208,6 +211,19 @@ impl Library {
         if painted != id {
             missing_is_fine(fs::remove_file(self.picture_path(id))).map_err(SkinsError::Remove)?;
         }
+        self.shown(&entry).map_err(SkinsError::Read)
+    }
+
+    /// Names the kept skin `id` anew. A name another kept skin goes by is numbered, an empty one becomes "Skin".
+    pub(crate) fn rename(&self, id: &str, name: &str) -> Result<SavedSkin, SkinsError> {
+        let mut index = self.index()?;
+        let named = unused_name(&index, &name_of(name), Some(id));
+        let Some(entry) = index.skins.iter_mut().find(|entry| entry.id == id) else {
+            return Err(SkinsError::Unknown);
+        };
+        entry.name = named;
+        let entry = entry.clone();
+        self.write(&index)?;
         self.shown(&entry).map_err(SkinsError::Read)
     }
 
@@ -257,8 +273,13 @@ impl Library {
     }
 }
 
-fn unused_name(index: &Index, wanted: &str) -> String {
-    let is_taken = |name: &str| index.skins.iter().any(|entry| entry.name == name);
+fn unused_name(index: &Index, wanted: &str, own: Option<&str>) -> String {
+    let is_taken = |name: &str| {
+        index
+            .skins
+            .iter()
+            .any(|entry| entry.name == name && Some(entry.id.as_str()) != own)
+    };
     if !is_taken(wanted) {
         return wanted.to_owned();
     }
@@ -414,7 +435,7 @@ mod tests {
         let painted = png(64, 64, 3, true);
 
         let repainted = library
-            .repaint(&first.id, SkinVariant::Slim, &painted)
+            .repaint(&first.id, "First", SkinVariant::Slim, &painted)
             .unwrap();
 
         assert_eq!(repainted.name, "First");
@@ -432,13 +453,56 @@ mod tests {
             .exists());
 
         let twin = library
-            .repaint(&repainted.id, SkinVariant::Slim, &png(64, 64, 2, false))
+            .repaint(
+                &repainted.id,
+                "Second",
+                SkinVariant::Slim,
+                &png(64, 64, 2, false),
+            )
             .unwrap();
         assert_eq!(twin.id, second.id);
-        assert_eq!(twin.name, "First");
+        assert_eq!(twin.name, "Second");
         assert_eq!(library.list().unwrap().len(), 1);
         assert!(matches!(
-            library.repaint(&first.id, SkinVariant::Slim, &painted),
+            library.repaint(&first.id, "First", SkinVariant::Slim, &painted),
+            Err(SkinsError::Unknown)
+        ));
+    }
+
+    #[test]
+    fn a_kept_skin_is_named_anew_and_keeps_its_picture_and_its_place() {
+        let scratch = Scratch::new("skins-renamed");
+        let library = Library::at(scratch.join("skins"));
+        let first = library
+            .keep(
+                "First",
+                SkinVariant::Classic,
+                Some("abc"),
+                &png(64, 64, 1, false),
+            )
+            .unwrap();
+        library
+            .keep("Second", SkinVariant::Classic, None, &png(64, 64, 2, false))
+            .unwrap();
+
+        let renamed = library.rename(&first.id, "  Winter coat ").unwrap();
+
+        assert_eq!(renamed.name, "Winter coat");
+        assert_eq!(renamed.id, first.id);
+        assert_eq!(renamed.texture.as_deref(), Some("abc"));
+        let listed = library.list().unwrap();
+        assert_eq!(
+            listed.iter().map(|skin| &*skin.name).collect::<Vec<_>>(),
+            ["Second", "Winter coat"]
+        );
+        let same = library.rename(&first.id, "Winter coat").unwrap();
+        assert_eq!(same.name, "Winter coat");
+        let taken = library.rename(&first.id, "Second").unwrap();
+        assert_eq!(taken.name, "Second 2");
+        let empty = library.rename(&first.id, "   ").unwrap();
+        assert_eq!(empty.name, "Skin");
+        assert!(matches!(
+            library.rename("0000000000000000", "Gone"),
             Err(SkinsError::Unknown)
         ));
     }
@@ -511,7 +575,12 @@ mod tests {
         .unwrap();
         let library = Library::at(folder);
 
-        let refused = library.repaint("../outside", SkinVariant::Slim, &png(64, 64, 1, false));
+        let refused = library.repaint(
+            "../outside",
+            "Bad",
+            SkinVariant::Slim,
+            &png(64, 64, 1, false),
+        );
 
         assert!(matches!(refused, Err(SkinsError::Unknown)));
         assert_eq!(fs::read(&outside).unwrap(), b"not ours");

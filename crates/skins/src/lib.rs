@@ -199,7 +199,7 @@ impl Skins {
             .await
     }
 
-    /// Keeps the picture the player painted, sent by the window as base64 in `image`. With `replaces` the kept skin of that id gets the picture and keeps its name; without it the picture is kept as a new skin under `name`. `NotASkin` when the picture is no skin.
+    /// Keeps the picture the player painted, sent by the window as base64 in `image`, under `name`. With `replaces` the kept skin of that id gets the picture and the name; without it the picture is kept as a new skin. `NotASkin` when the picture is no skin.
     pub async fn keep_painted(
         &self,
         name: String,
@@ -210,7 +210,7 @@ impl Skins {
         let png = decoded(image)?;
         let _changing = self.changing.lock().await;
         self.in_library(move |library| match replaces {
-            Some(id) => library.repaint(&id, variant, &png),
+            Some(id) => library.repaint(&id, &name, variant, &png),
             None => library.keep_painted(&name, variant, &png),
         })
         .await
@@ -220,6 +220,13 @@ impl Skins {
     pub async fn export(&self, path: PathBuf, image: &str) -> Result<(), SkinsError> {
         let png = decoded(image)?;
         blocking(move || write_whole(&path, &png).map_err(SkinsError::Save)).await
+    }
+
+    /// Names the kept skin `id` anew.
+    pub async fn rename(&self, id: String, name: String) -> Result<SavedSkin, SkinsError> {
+        let _changing = self.changing.lock().await;
+        self.in_library(move |library| library.rename(&id, &name))
+            .await
     }
 
     /// Forgets the kept skin `id`.
@@ -496,7 +503,7 @@ mod tests {
             .unwrap();
         let repainted = skins
             .keep_painted(
-                "ignored".into(),
+                "Mine, at night".into(),
                 SkinVariant::Slim,
                 &second,
                 Some(kept.id.clone()),
@@ -505,7 +512,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(kept.name, "Mine");
-        assert_eq!(repainted.name, "Mine");
+        assert_eq!(repainted.name, "Mine, at night");
         assert_eq!(repainted.variant, SkinVariant::Slim);
         assert_eq!(skins.saved().await.unwrap(), [repainted]);
         let refused = skins

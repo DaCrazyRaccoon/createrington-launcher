@@ -35,6 +35,7 @@ const NO_SKINS: OfferedSkins = { defaults: [], trending: [] };
 
 export const NEW_SKIN_NAME = "New skin";
 export const PAINTED_SKIN_NAME = "My skin";
+export const LONGEST_SKIN_NAME = 40;
 export const GAME_RUNNING_HINT = "Close the game to change your skin";
 export const OFFLINE_HINT = "Minecraft cannot be reached right now";
 
@@ -48,6 +49,10 @@ export function getOfferedSkins(): Promise<OfferedSkins> {
 
 export function addSkin(path: string): Promise<SavedSkin> {
   return invoke<SavedSkin>("skin_add", { path });
+}
+
+export function renameSkin(id: string, name: string): Promise<SavedSkin> {
+  return invoke<SavedSkin>("skin_rename", { id, name });
 }
 
 export function removeSkin(id: string): Promise<void> {
