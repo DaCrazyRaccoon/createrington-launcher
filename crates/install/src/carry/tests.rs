@@ -40,6 +40,7 @@ fn carry_of(other: &Path, entries: &[&str]) -> Carry {
         from: other.to_owned(),
         source: "CurseForge app".into(),
         entries: entries.iter().map(|entry| (*entry).to_owned()).collect(),
+        replaces: None,
     }
 }
 
@@ -278,6 +279,62 @@ async fn an_import_that_fails_is_tried_once_and_no_later_install_tries_it_again(
     let instance = installer.instance.folder();
     assert!(!instance.join(CARRY_FILE).exists());
     installer.modpack().install(&pack(&site)).await.unwrap();
+}
+
+fn replacing(other: &Path, entries: &[&str]) -> (Carry, InstanceId) {
+    let Ok(replaced) = "the-instance-the-player-had".parse::<InstanceId>();
+    let carry = Carry {
+        replaces: Some(replaced.clone()),
+        ..carry_of(other, entries)
+    };
+    (carry, replaced)
+}
+
+#[tokio::test]
+async fn the_instance_an_import_replaces_is_named_once_the_files_are_in() {
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = custom_installer("carry-replaces", "1.21.1", None).await;
+    let other = other_instance("carry-replaces-other");
+    let carrying = installer.carrying();
+    let (carry, replaced) = replacing(&other, &["options.txt"]);
+    carrying.prepare(carry).await.unwrap();
+
+    let installed = installer.modpack().install(&pack(&site)).await.unwrap();
+
+    assert_eq!(installed.replaces_instance, Some(replaced.clone()));
+    let again = installer.modpack().install(&pack(&site)).await.unwrap();
+    assert_eq!(again.replaces_instance, None, "named once, with the copy");
+    let (carry, _) = replacing(&other, &["options.txt"]);
+    carrying.prepare(carry).await.unwrap();
+    assert_eq!(carrying.run().await.unwrap(), Some(replaced));
+    assert_eq!(carrying.run().await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn an_import_that_fails_names_no_instance_to_replace_then_or_later() {
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("carry-replaces-gone").await;
+    installer.modpack().install(&pack(&site)).await.unwrap();
+    let other = other_instance("carry-replaces-gone-other");
+    let carrying = installer.carrying();
+    let (carry, _) = replacing(&other, &["options.txt"]);
+    carrying.prepare(carry).await.unwrap();
+    std::fs::remove_dir_all(&other).unwrap();
+
+    let refused = carrying.run().await.unwrap_err();
+
+    assert!(matches!(refused, InstallError::ImportSourceGone));
+    assert_eq!(carrying.run().await.unwrap(), None);
+    let later = installer.modpack().install(&pack(&site)).await.unwrap();
+    assert_eq!(later.replaces_instance, None);
 }
 
 #[tokio::test]

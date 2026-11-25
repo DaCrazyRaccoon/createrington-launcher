@@ -6,10 +6,9 @@ use launcher_install::{
     InstallError, InstallFailure, Installers, Instance, InstanceId, Instances, PackHits, PackState,
     PackVersions,
 };
-use launcher_shortcuts::Icons;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
-use super::{instance_if_not_running, page_of, site_of, tidy_shared};
+use super::{instance_if_not_running, page_of, remove_instance, site_of};
 
 #[tauri::command]
 pub(crate) async fn packs_list(auth: State<'_, Auth>) -> Result<Vec<PackOffer>, InstallFailure> {
@@ -127,17 +126,10 @@ pub(crate) async fn pack_remove(
     instance: InstanceId,
     app: AppHandle,
     instances: State<'_, Instances>,
-    installers: State<'_, Installers>,
     game: State<'_, Game>,
 ) -> Result<(), InstallFailure> {
     let instance = instance_if_not_running(&instance, &instances, &game).await?;
-    installers.remove(&instance).await?;
-    game.remove_logs(&instance).await;
-    if let Err(error) = app.state::<Icons>().forget(&instance.id.to_string()).await {
-        log::warn!("the shortcut icon of {} stays: {error}", instance.id);
-    }
-    tidy_shared(&app);
-    Ok(())
+    Ok(remove_instance(&instance, &app).await?)
 }
 
 #[tauri::command]

@@ -4,4 +4,10 @@ import type { Replaced } from "./Replaced";
 /**
  * What a pack install did beyond putting the release in place.
  */
-export type InstallOutcome = { replaced: Array<Replaced> };
+export type InstallOutcome = {
+  replaced: Array<Replaced>;
+  /**
+   * Why the instance this one was to replace is still there, in words for the player: the install itself went through, and the caller that could not remove that instance says so here.
+   */
+  instanceStays?: string;
+};

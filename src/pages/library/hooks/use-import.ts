@@ -37,7 +37,7 @@ export interface Importing {
   pick: (found: FoundInstance) => void;
   back: () => void;
   toggle: (kind: ImportKind) => void;
-  start: () => void;
+  start: (replaces: string | null) => void;
   dismissFailure: () => void;
 }
 
@@ -144,15 +144,18 @@ export function useImport(
     });
   }, []);
 
-  const start = useCallback(() => {
-    if (!picked || starting) return;
-    setStarting(true);
-    setFailure(null);
-    startImport(picked, [...ticked])
-      .then((started) => onImported(started))
-      .catch((error: unknown) => setFailure(failureText(error, START_FAILED)))
-      .finally(() => setStarting(false));
-  }, [picked, starting, ticked, onImported]);
+  const start = useCallback(
+    (replaces: string | null) => {
+      if (!picked || starting) return;
+      setStarting(true);
+      setFailure(null);
+      startImport(picked, [...ticked], replaces)
+        .then((started) => onImported(started))
+        .catch((error: unknown) => setFailure(failureText(error, START_FAILED)))
+        .finally(() => setStarting(false));
+    },
+    [picked, starting, ticked, onImported],
+  );
 
   const dismissFailure = useCallback(() => setFailure(null), []);
 

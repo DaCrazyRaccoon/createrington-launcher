@@ -73,8 +73,11 @@ impl<'a> Modpack<'a> {
         wanted: Wanted<'_>,
     ) -> Result<InstallOutcome, InstallError> {
         let outcome = self.run(source, &progress, false, wanted).await?;
-        self.installer.carrying().carry_pending(&progress).await?;
-        Ok(outcome)
+        let replaces_instance = self.installer.carrying().carry_pending(&progress).await?;
+        Ok(InstallOutcome {
+            replaces_instance,
+            ..outcome
+        })
     }
 
     #[cfg(test)]

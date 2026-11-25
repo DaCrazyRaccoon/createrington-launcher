@@ -748,6 +748,8 @@ impl PackPlan {
         );
         Ok(InstallOutcome {
             replaced: custom.replaced,
+            replaces_instance: None,
+            instance_stays: None,
         })
     }
 }

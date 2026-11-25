@@ -1,6 +1,6 @@
 import { Dialog } from "@createrington/ui";
 import { screen } from "@testing-library/react";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { FoundInstance, ImportHolding } from "@/lib/importing";
 import { DialogContent } from "@/components/ui/dialog";
 import type { Importing } from "@/pages/library/hooks/use-import";
@@ -20,6 +20,7 @@ const LINKED: FoundInstance = {
     name: "Cogs & Steam",
     version: "2.1.0",
   },
+  existing: [],
   installs: true,
   lastPlayed: null,
   worlds: 1,
@@ -39,7 +40,11 @@ const WORLDS: ImportHolding = {
   names: ["New World"],
 };
 
+const HERE = { id: "here", name: "Cogs & Steam", folder: "Cogs & Steam" };
+const COPY = { id: "copy", name: "Cogs & Steam", folder: "Cogs & Steam (2)" };
+
 function renderStep(found: FoundInstance, ticked: boolean) {
+  const start = vi.fn();
   const importing = {
     picked: found,
     holdings: [WORLDS],
@@ -49,10 +54,10 @@ function renderStep(found: FoundInstance, ticked: boolean) {
     failure: null,
     back: () => undefined,
     toggle: () => undefined,
-    start: () => undefined,
+    start,
     dismissFailure: () => undefined,
   } as unknown as Importing;
-  return renderWith(
+  const rendered = renderWith(
     <Dialog open>
       <DialogContent>
         <ImportPickStep
@@ -63,6 +68,7 @@ function renderStep(found: FoundInstance, ticked: boolean) {
       </DialogContent>
     </Dialog>,
   );
+  return { ...rendered, start };
 }
 
 describe("ImportPickStep", () => {
@@ -90,5 +96,68 @@ describe("ImportPickStep", () => {
     renderStep(UNLINKED, false);
 
     expect(screen.getByText("Nothing to copy")).toBeTruthy();
+  });
+
+  test("starts at once when the launcher has no instance of the modpack", async () => {
+    const { user, start } = renderStep(LINKED, true);
+
+    await user.click(screen.getByRole("button", { name: "Import" }));
+
+    expect(start).toHaveBeenCalledExactlyOnceWith(null);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  test("asks before it starts when the launcher has the modpack, and makes a copy on New copy", async () => {
+    const { user, start } = renderStep({ ...LINKED, existing: [HERE] }, true);
+
+    await user.click(screen.getByRole("button", { name: "Import" }));
+
+    const question = screen.getByRole("alertdialog", {
+      name: "You already have this modpack",
+    });
+    expect(question.textContent).toContain(
+      "Cogs & Steam is already in your library.",
+    );
+    expect(question.textContent).toContain(
+      "Replacing removes that instance with its worlds",
+    );
+    expect(start).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "New copy" }));
+    expect(start).toHaveBeenCalledExactlyOnceWith(null);
+  });
+
+  test("names the one instance the launcher has on Replace", async () => {
+    const { user, start } = renderStep({ ...LINKED, existing: [HERE] }, true);
+
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await user.click(screen.getByRole("button", { name: "Replace" }));
+
+    expect(start).toHaveBeenCalledExactlyOnceWith("here");
+  });
+
+  test("starts nothing on Cancel", async () => {
+    const { user, start } = renderStep({ ...LINKED, existing: [HERE] }, true);
+
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  test("has the player pick which instance to replace when the launcher has several", async () => {
+    const found = { ...LINKED, existing: [HERE, COPY] };
+    const { user, start } = renderStep(found, true);
+
+    await user.click(screen.getByRole("button", { name: "Import" }));
+
+    const replace = screen.getByRole("button", { name: "Replace" });
+    expect(replace).toHaveProperty("disabled", true);
+    await user.click(
+      screen.getByRole("combobox", { name: "Instance to replace" }),
+    );
+    await user.click(screen.getByRole("option", { name: "Cogs & Steam (2)" }));
+    await user.click(screen.getByRole("button", { name: "Replace" }));
+
+    expect(start).toHaveBeenCalledExactlyOnceWith("copy");
   });
 });

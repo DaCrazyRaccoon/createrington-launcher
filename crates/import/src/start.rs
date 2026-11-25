@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use launcher_api::ProjectSource;
 use launcher_content::ContentSource;
 use launcher_core::files::blocking_or_none;
-use launcher_install::{is_world_open, Carry, InstallError, Installers, Instance};
+use launcher_install::{is_world_open, Carry, InstallError, Installers, Instance, InstanceId};
 use serde::Serialize;
 
 use crate::{holdings, worlds_in, Found, ImportError, Kind};
@@ -23,16 +23,23 @@ pub struct Started {
 }
 
 /// Starts importing `found` with what `kinds` names, into an instance made for it. An import never goes into an instance the launcher has: every one makes a new instance and leaves the others as they are, also when the launcher holds the same modpack already. An instance linked to a modpack becomes a new instance of the same version, from `site` (the pack file is downloaded as the instance's run, as `PackCatalog::add_pack_version` does it); the pack the app offers is no exception and comes in as the pack of its site. Any other becomes a new instance without a pack on the same Minecraft version and loader. The files are noted for the instance's next run, as `Carrying::prepare` does it, and nothing is copied yet. A world the other launcher's game has open is refused before anything is made. The memory setting is the caller's to carry over.
+///
+/// `replaces` is the instance of the launcher the new one takes the place of, when the player picked that: one of `found.existing`, anything else is refused as an unknown instance before anything is made. It is noted with the files and not touched here, and the run that copies the files answers it once they are in, for the caller to remove.
 pub async fn start<S: ContentSource>(
     installers: &Installers,
     found: &Found,
     kinds: &[Kind],
+    replaces: Option<&InstanceId>,
     site: impl FnOnce(ProjectSource) -> Result<S, InstallError>,
 ) -> Result<Started, ImportError> {
     let folder = PathBuf::from(&found.folder);
     let label = found.launcher.label();
     if kinds.contains(&Kind::Worlds) && is_any_world_open(&folder).await {
         return Err(InstallError::WorldOpen(label.to_owned()).into());
+    }
+    let is_existing = |id: &InstanceId| found.existing.iter().any(|existing| existing.id == *id);
+    if replaces.is_some_and(|id| !is_existing(id)) {
+        return Err(InstallError::UnknownInstance.into());
     }
     let entries = entries_of(found, kinds).await?;
     let instance = match &found.pack {
@@ -55,13 +62,17 @@ pub async fn start<S: ContentSource>(
         from: folder,
         source: label.to_owned(),
         entries,
+        replaces: replaces.cloned(),
     };
     installer.carrying().prepare(carry).await?;
     let installs = installer.carrying().waits_for_install().await?;
     log::info!(
-        "importing {} from the {label} into the new instance {}",
+        "importing {} from the {label} into the new instance {}{}",
         found.name,
-        instance.id
+        instance.id,
+        replaces.map_or_else(String::new, |replaced| format!(
+            ", which takes the place of {replaced} once its files are in"
+        ))
     );
     Ok(Started { instance, installs })
 }
@@ -96,7 +107,7 @@ mod tests {
     use super::*;
     use crate::{
         testing::{files_under, launcher_in, world, write},
-        Launcher, LinkedPack,
+        Existing, Launcher, LinkedPack,
     };
 
     fn found(folder: &Path, linked: bool) -> Found {
@@ -113,6 +124,7 @@ mod tests {
                 name: Some("Createrington Rails 'n Sails".into()),
                 version: Some("1.6.0".into()),
             }),
+            existing: Vec::new(),
             installs: linked,
             last_played: None,
             worlds: 1,
@@ -144,7 +156,7 @@ mod tests {
         let asked = RefCell::new(Vec::new());
         let kinds = [Kind::Worlds, Kind::Options, Kind::Configs];
 
-        let refused = start(&installers, &found(&game, true), &kinds, |source| {
+        let refused = start(&installers, &found(&game, true), &kinds, None, |source| {
             asked.borrow_mut().push(source.clone());
             no_site(source)
         })
@@ -177,7 +189,8 @@ mod tests {
         let (installers, instances) = launcher_in(&root.join("launcher"));
         let before = instances.list().await.unwrap().len();
 
-        let refused = start(&installers, &found(&game, true), &[Kind::Worlds], no_site).await;
+        let linked = found(&game, true);
+        let refused = start(&installers, &linked, &[Kind::Worlds], None, no_site).await;
 
         assert!(matches!(
             refused,
@@ -186,5 +199,45 @@ mod tests {
             )))
         ));
         assert_eq!(instances.list().await.unwrap().len(), before);
+    }
+
+    #[tokio::test]
+    async fn only_an_instance_that_holds_the_modpack_can_be_named_to_replace() {
+        let root = Scratch::new("start-replaces");
+        let game = root.join("other").join("Pack");
+        world(&game, "Main");
+        let (installers, instances) = launcher_in(&root.join("launcher"));
+        let had = instances.list().await.unwrap();
+        let other = had[0].id.clone();
+        let asked = RefCell::new(Vec::new());
+        let site = |source: ProjectSource| {
+            asked.borrow_mut().push(source.clone());
+            no_site(source)
+        };
+        let unheld = found(&game, true);
+        let held = Found {
+            existing: vec![Existing {
+                id: other.clone(),
+                name: had[0].name.clone(),
+                folder: had[0].folder_name(),
+            }],
+            ..found(&game, true)
+        };
+        let kinds = [Kind::Worlds];
+
+        let refused = start(&installers, &unheld, &kinds, Some(&other), site).await;
+
+        assert!(matches!(
+            refused,
+            Err(ImportError::Install(InstallError::UnknownInstance))
+        ));
+        assert!(asked.borrow().is_empty(), "refused before anything is made");
+        let taken = start(&installers, &held, &kinds, Some(&other), site).await;
+        assert!(matches!(
+            taken,
+            Err(ImportError::Install(InstallError::ContentNotFound(_)))
+        ));
+        assert_eq!(asked.borrow().len(), 1, "one that holds it goes on");
+        assert_eq!(instances.list().await.unwrap(), had);
     }
 }
