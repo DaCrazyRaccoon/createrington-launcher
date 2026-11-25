@@ -211,7 +211,7 @@ impl Skins {
         let _changing = self.changing.lock().await;
         self.in_library(move |library| match replaces {
             Some(id) => library.repaint(&id, variant, &png),
-            None => library.keep(&name, variant, None, &png),
+            None => library.keep_painted(&name, variant, &png),
         })
         .await
     }
