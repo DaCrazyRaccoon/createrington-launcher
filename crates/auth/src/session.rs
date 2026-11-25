@@ -24,7 +24,7 @@ use crate::{
     loopback::Loopback,
     membership::{Membership, MembershipStore},
     microsoft,
-    minecraft::{self, Profile},
+    minecraft::{self, Profile, SkinVariant},
     pkce::{self, Pkce},
     store::{Token, TokenStore, Vault},
     uuid::plain_uuid,
@@ -80,6 +80,7 @@ struct Services {
     minecraft_login: String,
     minecraft_profile: String,
     minecraft_join: String,
+    minecraft_skins: String,
 }
 
 impl Default for Services {
@@ -91,6 +92,7 @@ impl Default for Services {
             minecraft_login: minecraft::LOGIN_URL.into(),
             minecraft_profile: minecraft::PROFILE_URL.into(),
             minecraft_join: minecraft::JOIN_URL.into(),
+            minecraft_skins: minecraft::SKINS_URL.into(),
         }
     }
 }
@@ -105,6 +107,7 @@ impl Services {
             minecraft_login: format!("{base_url}/authentication/login_with_xbox"),
             minecraft_profile: format!("{base_url}/minecraft/profile"),
             minecraft_join: format!("{base_url}/session/minecraft/join"),
+            minecraft_skins: format!("{base_url}/minecraft/profile/skins"),
         }
     }
 }
@@ -297,6 +300,12 @@ impl Auth {
             name: account.name.clone(),
             uuid: account.uuid.clone(),
             skin_url: account.skin_url.clone(),
+            skin_texture: account
+                .skin_url
+                .as_deref()
+                .and_then(minecraft::texture_of)
+                .map(str::to_owned),
+            skin_variant: account.skin_variant,
             membership: self
                 .remembered(&account.uuid)
                 .await
@@ -732,7 +741,8 @@ impl Auth {
         Ok(self.active_profile().await)
     }
 
-    pub(crate) async fn profile(&self) -> Option<Profile> {
+    /// The signed-in player of the active account, `None` when its session is not there.
+    pub async fn profile(&self) -> Option<Profile> {
         self.session
             .read()
             .await
@@ -781,6 +791,47 @@ impl Auth {
             profile: session.profile.clone(),
             access_token: session.access_token.clone(),
         })
+    }
+
+    /// Puts the picture `png` on the active account as its skin, drawn with the arms of `variant`, and answers the profile that wears it. A session that ran out is renewed first.
+    pub async fn change_skin(
+        &self,
+        png: &[u8],
+        variant: SkinVariant,
+    ) -> Result<Profile, AuthError> {
+        let player = self.player().await.map_err(|error| match error {
+            PlayerError::SignedOut => AuthError::SessionExpired,
+            PlayerError::Lost(error) | PlayerError::Renewal(error) => error,
+        })?;
+        let urls = (
+            self.services.minecraft_skins.as_str(),
+            self.services.minecraft_profile.as_str(),
+        );
+        let changed =
+            minecraft::change_skin(&self.http, urls, &player.access_token, png, variant).await?;
+        let wearer = plain_uuid(&player.profile.uuid);
+        let profile = {
+            let mut session = self.session.write().await;
+            let Some(session) = session.as_mut().filter(|session| session.owner() == wearer) else {
+                return Err(AuthError::UnknownAccount);
+            };
+            session.profile.skin_url = changed.skin_url;
+            session.profile.skin_texture = changed.skin_texture;
+            session.profile.skin_variant = changed.skin_variant;
+            session.profile.clone()
+        };
+        let listed = {
+            let mut roster = self.roster();
+            let listed = roster.list.find(&wearer).is_some();
+            if listed {
+                roster.list.keep(Account::from(&profile));
+            }
+            listed
+        };
+        if listed {
+            self.persist().await;
+        }
+        Ok(profile)
     }
 
     async fn settle(

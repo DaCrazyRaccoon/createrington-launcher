@@ -21,6 +21,7 @@ use launcher_schematics::Schematics;
 use launcher_screenshots::Screenshots;
 use launcher_servers::Servers;
 use launcher_shortcuts::Icons;
+use launcher_skins::Skins;
 use tauri::{App, Manager, WebviewWindowBuilder};
 
 use crate::{
@@ -120,6 +121,7 @@ fn manage_instances_and_pages(
     app.manage(Saves::new(recycle));
     app.manage(Schematics::new(layout.shared(), layout.cache(), recycle));
     app.manage(Icons::new(layout.data().join(SHORTCUT_ICONS))?);
+    app.manage(Skins::new(&layout.data(), &layout.cache()));
     app.manage(modrinth);
     app.manage(Changelogs::new());
     app.manage(Categories::new());
@@ -376,6 +378,11 @@ pub fn run() {
             commands::servers::servers_list,
             commands::servers::server_check,
             commands::servers::server_star,
+            commands::skins::skins_saved,
+            commands::skins::skins_offered,
+            commands::skins::skin_add,
+            commands::skins::skin_remove,
+            commands::skins::skin_wear,
             commands::screenshots::screenshots_list,
             commands::screenshots::screenshot_delete,
             commands::screenshots::screenshot_copy,

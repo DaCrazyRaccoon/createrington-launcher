@@ -30,6 +30,7 @@ bindings = [
   "launcher-schematics/bindings",
   "launcher-screenshots/bindings",
   "launcher-servers/bindings",
+  "launcher-skins/bindings",
 ]
 
 [build-dependencies]
@@ -51,6 +52,7 @@ launcher-schematics = { path = "../crates/schematics" }
 launcher-screenshots = { path = "../crates/screenshots" }
 launcher-servers = { path = "../crates/servers" }
 launcher-shortcuts = { path = "../crates/shortcuts" }
+launcher-skins = { path = "../crates/skins" }
 tauri = { version = "2", features = [] }
 tokio = { workspace = true, features = ["macros"] }
 tauri-plugin-opener = "2"

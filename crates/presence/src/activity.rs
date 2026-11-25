@@ -51,6 +51,7 @@ pub enum Page {
     Schematics,
     Saves,
     Library,
+    Skins,
 }
 
 impl Page {
@@ -67,6 +68,7 @@ impl Page {
             Self::Schematics => "Looking at schematics",
             Self::Saves => "Looking at worlds",
             Self::Library => "Browsing the library",
+            Self::Skins => "Picking a skin",
         }
     }
 }

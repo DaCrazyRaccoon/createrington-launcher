@@ -1,0 +1,261 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { showFailure, showSaved } from "@/components/toasts/show";
+import { InstanceContext, type InstanceState } from "@/hooks/use-instance";
+import type { Profile } from "@/lib/auth";
+import type { OfferedSkins, SavedSkin } from "@/lib/skins";
+import { fails } from "@/test/backend";
+import { renderWith } from "@/test/render";
+import { SkinsPage } from "./SkinsPage";
+
+vi.mock("@/components/toasts/show", () => ({
+  showFailure: vi.fn(),
+  showSaved: vi.fn(),
+}));
+vi.mock("@/lib/skin-model/renderer", () => ({
+  createSkinRenderer: () => null,
+}));
+
+const TEXTURES = "https://textures.minecraft.net/texture";
+const PICTURE = "data:image/png;base64,AAAA";
+
+const STEVE: Profile = {
+  name: "Steve",
+  uuid: "abc",
+  skinUrl: `${TEXTURES}/aaaa`,
+  skinTexture: "aaaa",
+  skinVariant: "classic",
+  membership: "member",
+  appReachable: true,
+  offline: false,
+};
+
+const WINTER: SavedSkin = {
+  id: "0123456789abcdef",
+  name: "Winter coat",
+  variant: "slim",
+  texture: null,
+  picture: PICTURE,
+};
+
+const OFFERED: OfferedSkins = {
+  defaults: [
+    {
+      name: "Steve",
+      texture: "5555",
+      url: `${TEXTURES}/5555`,
+      variant: "classic",
+    },
+    { name: "Alex", texture: "a1ec", url: `${TEXTURES}/a1ec`, variant: "slim" },
+  ],
+  trending: [
+    {
+      texture: "bbbb",
+      url: `${TEXTURES}/bbbb`,
+      variant: "slim",
+      players: 30559,
+    },
+  ],
+};
+
+interface Setup {
+  profile?: Profile;
+  saved?: SavedSkin[];
+  offered?: OfferedSkins;
+  playing?: boolean;
+  commands?: Record<string, unknown>;
+}
+
+function renderPage({
+  profile = STEVE,
+  saved = [WINTER],
+  offered = OFFERED,
+  playing = false,
+  commands = {},
+}: Setup = {}) {
+  const worn = vi.fn();
+  const state = {
+    profile,
+    session: { worn },
+    library: { playing: playing ? "createrington" : null },
+  } as unknown as InstanceState;
+  const rendered = renderWith(
+    <InstanceContext.Provider value={state}>
+      <SkinsPage notice={null} />
+    </InstanceContext.Provider>,
+    { skins_saved: saved, skins_offered: offered, ...commands },
+  );
+  return { ...rendered, worn };
+}
+
+function tilesOf(group: string): string[] {
+  const section = screen.getByRole("region", { name: group });
+  return within(section)
+    .getAllByRole("button")
+    .map((tile) => tile.getAttribute("aria-label") ?? "");
+}
+
+function stage(): HTMLElement {
+  return screen.getByRole("region", { name: "Picked skin" });
+}
+
+function title(): string | null {
+  return within(stage()).getByRole("heading").textContent;
+}
+
+function buttonOf(name: string): HTMLButtonElement {
+  return within(stage()).getByRole("button", { name });
+}
+
+beforeEach(() => {
+  vi.mocked(showFailure).mockReset();
+  vi.mocked(showSaved).mockReset();
+});
+
+describe("SkinsPage", () => {
+  test("shows the skin in use first, then the kept, the default and the trending ones", async () => {
+    renderPage();
+
+    await waitFor(() =>
+      expect(tilesOf("Your skins")).toEqual(["Steve, in use", "Winter coat"]),
+    );
+    await waitFor(() => expect(tilesOf("Default")).toEqual(["Steve", "Alex"]));
+    expect(tilesOf("Trending this week")).toEqual([
+      "Trending skin, Worn by 30,559 players",
+    ]);
+    expect(title()).toBe("Steve");
+    expect(buttonOf("In use").disabled).toBe(true);
+  });
+
+  test("hides the trending row when there is no list", async () => {
+    renderPage({ offered: { ...OFFERED, trending: [] } });
+
+    await waitFor(() => expect(tilesOf("Default")).toHaveLength(2));
+    expect(
+      screen.queryByRole("region", { name: "Trending this week" }),
+    ).toBeNull();
+  });
+
+  test("puts a picked skin on the account with the arms it shows", async () => {
+    const wearing: Profile = {
+      ...STEVE,
+      skinUrl: `${TEXTURES}/bbbb`,
+      skinTexture: "bbbb",
+    };
+    const { user, backend, worn } = renderPage({
+      commands: { skin_wear: wearing },
+    });
+    const trending = await screen.findByRole("button", {
+      name: "Trending skin, Worn by 30,559 players",
+    });
+
+    await user.click(trending);
+    expect(title()).toBe("Trending skin");
+    expect(
+      within(stage())
+        .getByRole("radio", { name: "Slim arms" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    await user.click(
+      within(stage()).getByRole("radio", { name: "Classic arms" }),
+    );
+    await user.click(
+      within(stage()).getByRole("button", { name: "Use this skin" }),
+    );
+
+    await waitFor(() => expect(worn).toHaveBeenCalledExactlyOnceWith(wearing));
+    expect(backend.argsOf("skin_wear")).toEqual([
+      { source: { from: "texture", texture: "bbbb" }, variant: "classic" },
+    ]);
+    expect(showSaved).toHaveBeenCalledOnce();
+  });
+
+  test("says why when Minecraft does not take the skin", async () => {
+    const refused = {
+      kind: "skin-too-often",
+      message: "Try again in a minute.",
+    };
+    const { user, worn } = renderPage({
+      commands: { skin_wear: fails(refused) },
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Alex" }));
+    await user.click(
+      within(stage()).getByRole("button", { name: "Use this skin" }),
+    );
+
+    await waitFor(() => expect(showFailure).toHaveBeenCalledWith(refused));
+    expect(worn).not.toHaveBeenCalled();
+    expect(buttonOf("Use this skin").disabled).toBe(false);
+  });
+
+  test("holds a change back while the game runs", async () => {
+    const { user, backend } = renderPage({ playing: true });
+
+    await user.click(await screen.findByRole("button", { name: "Alex" }));
+    const use = within(stage()).getByRole("button", { name: "Use this skin" });
+    await user.click(use);
+
+    expect(use.getAttribute("aria-disabled")).toBe("true");
+    expect(backend.argsOf("skin_wear")).toEqual([]);
+  });
+
+  test("removes a kept skin after asking", async () => {
+    const { user, backend } = renderPage({ commands: { skin_remove: null } });
+
+    await user.click(
+      await screen.findByRole("button", { name: "Winter coat" }),
+    );
+    await user.click(within(stage()).getByRole("button", { name: "Remove" }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog.textContent).toContain("Winter coat leaves the launcher");
+    backend.answer("skins_saved", []);
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+
+    await waitFor(() =>
+      expect(tilesOf("Your skins")).toEqual(["Steve, in use"]),
+    );
+    expect(backend.argsOf("skin_remove")).toEqual([{ id: WINTER.id }]);
+  });
+
+  test("keeps a file the player opens and picks it", async () => {
+    const opened: SavedSkin = {
+      ...WINTER,
+      id: "fedcba9876543210",
+      name: "Mine",
+    };
+    const { user, backend } = renderPage({
+      commands: {
+        "plugin:dialog|open": "C:\\skins\\Mine.png",
+        skin_add: () => {
+          backend.answer("skins_saved", [opened, WINTER]);
+          return opened;
+        },
+      },
+    });
+
+    await user.click(
+      await screen.findByRole("button", { name: "Open a file" }),
+    );
+
+    await waitFor(() => expect(title()).toBe("Mine"));
+    expect(backend.argsOf("skin_add")).toEqual([
+      { path: "C:\\skins\\Mine.png" },
+    ]);
+  });
+
+  test("says so when the kept skins cannot be read", async () => {
+    renderPage({
+      commands: {
+        skins_saved: fails({
+          kind: "read",
+          message: "Your skins could not be read.",
+        }),
+      },
+    });
+
+    expect(
+      await screen.findByText("Your skins could not be read."),
+    ).toBeDefined();
+  });
+});

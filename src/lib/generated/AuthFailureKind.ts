@@ -30,4 +30,6 @@ export type AuthFailureKind =
   | "update-required"
   | "unknown-account"
   | "downloading"
-  | "offline-too-long";
+  | "offline-too-long"
+  | "skin-refused"
+  | "skin-too-often";

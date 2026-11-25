@@ -22,6 +22,7 @@ mod renewal_hold;
 mod restore;
 mod sign_in;
 mod sign_out;
+mod skin;
 mod steps;
 
 pub(crate) use support::*;
