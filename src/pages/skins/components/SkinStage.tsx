@@ -59,21 +59,39 @@ export function SkinStage({
         spinning={spinning}
         onTouch={onTouch}
       />
-      <div className="min-w-0">
-        {onRename ? (
-          <SkinName
-            name={name}
-            typing={naming}
-            className="text-[15px] font-semibold"
-            onRename={onRename}
-            onDone={onNamed}
-          />
-        ) : (
-          <h2 className="truncate py-0.5 text-[15px] font-semibold">{name}</h2>
+      <div className="flex items-start gap-2.5">
+        <div className="min-w-0 flex-1">
+          {onRename ? (
+            <SkinName
+              name={name}
+              typing={naming}
+              className="text-[15px] font-semibold"
+              onRename={onRename}
+              onDone={onNamed}
+            />
+          ) : (
+            <h2 className="truncate py-0.5 text-[15px] font-semibold">
+              {name}
+            </h2>
+          )}
+          <p className="text-muted-foreground h-5 truncate text-[12.5px] leading-5">
+            {skin.note}
+          </p>
+        </div>
+        {onRemove && (
+          <Hint text="Remove" side="top">
+            <Button
+              variant="outline"
+              tone="destructive"
+              aria-label="Remove"
+              className="h-8 px-2.5"
+              disabled={wearing}
+              onClick={onRemove}
+            >
+              <Trash2 />
+            </Button>
+          </Hint>
         )}
-        <p className="text-muted-foreground h-5 truncate text-[12.5px] leading-5">
-          {skin.note}
-        </p>
       </div>
       <ArmsToggle variant={variant} onChange={onVariant} />
       <div className="flex items-start gap-2.5">
@@ -95,20 +113,6 @@ export function SkinStage({
           <Pencil />
           Edit
         </Button>
-        {onRemove && (
-          <Hint text="Remove" side="top">
-            <Button
-              variant="outline"
-              tone="destructive"
-              aria-label="Remove"
-              className="h-8 px-2.5"
-              disabled={wearing}
-              onClick={onRemove}
-            >
-              <Trash2 />
-            </Button>
-          </Hint>
-        )}
       </div>
     </section>
   );
