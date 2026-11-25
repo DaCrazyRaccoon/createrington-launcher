@@ -3,7 +3,6 @@ import { cn } from "@createrington/ui";
 import { FIGURE, standingOf } from "@/lib/skin-model/parts";
 import { drawParts } from "@/lib/skin-model/sheets";
 import type { SkinVariant } from "@/lib/skins";
-import { Hint } from "@/components/ui/hint";
 
 interface PartFigureProps {
   sheet: HTMLCanvasElement | null;
@@ -56,23 +55,21 @@ export function PartFigure({
         className="absolute inset-0 size-full [image-rendering:pixelated]"
       />
       {standingOf(variant).map(([x, y, width, height], part) => (
-        <Hint key={part} text={labelOf(part)} side="top">
-          <button
-            type="button"
-            aria-label={labelOf(part)}
-            aria-pressed={lit.has(part)}
-            className="focus-ring absolute rounded-xs outline-none hover:bg-hover"
-            style={{
-              boxShadow:
-                ringed && lit.has(part) ? RING_OF_THE_PICKED : undefined,
-              left: share(x, FIGURE.width),
-              top: share(y, FIGURE.height),
-              width: share(width, FIGURE.width),
-              height: share(height, FIGURE.height),
-            }}
-            onClick={(event) => onPick(part, event.shiftKey || event.ctrlKey)}
-          />
-        </Hint>
+        <button
+          key={part}
+          type="button"
+          aria-label={labelOf(part)}
+          aria-pressed={lit.has(part)}
+          className="focus-ring absolute rounded-xs outline-none hover:bg-hover"
+          style={{
+            boxShadow: ringed && lit.has(part) ? RING_OF_THE_PICKED : undefined,
+            left: share(x, FIGURE.width),
+            top: share(y, FIGURE.height),
+            width: share(width, FIGURE.width),
+            height: share(height, FIGURE.height),
+          }}
+          onClick={(event) => onPick(part, event.shiftKey || event.ctrlKey)}
+        />
       ))}
     </div>
   );
