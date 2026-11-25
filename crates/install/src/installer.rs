@@ -632,6 +632,41 @@ impl Installer {
         self.finish(running, result).await
     }
 
+    /// Runs what `fill` makes of the progress as the run that makes this new instance: its pack file is downloaded, or its folder copied. The instance carries `pack::ADDING_FILE` meanwhile, and `cancel` stops the run. A run that does not end well takes the instance away again before it ends, so whatever lists the instances when the run is over no longer finds it; the caller drops the installer. Refused while a run is on.
+    pub(crate) async fn run_making<R>(
+        &self,
+        fill: impl FnOnce(Progress) -> R,
+    ) -> Result<(), InstallError>
+    where
+        R: Future<Output = Result<(), InstallError>>,
+    {
+        let (running, progress) = self.begin(Stop::Possible)?;
+        let folder = self.instance.folder();
+        let adding = folder.join(pack::ADDING_FILE);
+        let making = async {
+            tokio::fs::write(&adding, b"")
+                .await
+                .map_err(InstallError::Disk)?;
+            fill(progress).await?;
+            tokio::fs::remove_file(&adding)
+                .await
+                .map_err(InstallError::Disk)
+        };
+        let made = self.unless_cancelled(making).await;
+        if made.is_err() {
+            let _ = self.pass_the_last_stop();
+            self.update_step(Some(Step::Remove));
+            if let Err(removal) = pack::remove(folder).await {
+                log::warn!(
+                    "the instance {} that was not made to the end stays: {}",
+                    self.instance.id,
+                    with_causes(&removal)
+                );
+            }
+        }
+        self.finish(running, made).await
+    }
+
     /// Runs `run` until it ends or `cancel` asks the run to stop, which ends it with `Cancelled`.
     pub(crate) async fn unless_cancelled<T>(
         &self,
