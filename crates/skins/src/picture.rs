@@ -84,7 +84,8 @@ pub(crate) async fn download(
     textures_url: &str,
     texture: &str,
 ) -> Result<Vec<u8>, SkinsError> {
-    downloaded_within(http, textures_url, texture, DOWNLOAD_TIMEOUT).await
+    let (bytes, _) = downloaded_within(http, textures_url, texture, DOWNLOAD_TIMEOUT).await?;
+    Ok(bytes)
 }
 
 /// The arms the picture of `texture` was drawn for, `None` when the picture cannot be had soon or is no skin.
@@ -93,10 +94,10 @@ pub(crate) async fn arms_at(
     textures_url: &str,
     texture: &str,
 ) -> Option<SkinVariant> {
-    let bytes = downloaded_within(http, textures_url, texture, CHECK_TIMEOUT)
+    let (_, arms) = downloaded_within(http, textures_url, texture, CHECK_TIMEOUT)
         .await
         .ok()?;
-    arms_of(&bytes).ok()
+    Some(arms)
 }
 
 async fn downloaded_within(
@@ -104,7 +105,7 @@ async fn downloaded_within(
     textures_url: &str,
     texture: &str,
     timeout: Duration,
-) -> Result<Vec<u8>, SkinsError> {
+) -> Result<(Vec<u8>, SkinVariant), SkinsError> {
     if !is_texture(texture) {
         return Err(SkinsError::Unknown);
     }
@@ -116,8 +117,8 @@ async fn downloaded_within(
         .and_then(reqwest::Response::error_for_status)
         .map_err(SkinsError::Download)?;
     let bytes = response.bytes().await.map_err(SkinsError::Download)?;
-    arms_of(&bytes)?;
-    Ok(bytes.to_vec())
+    let arms = arms_of(&bytes)?;
+    Ok((bytes.to_vec(), arms))
 }
 
 #[cfg(test)]
