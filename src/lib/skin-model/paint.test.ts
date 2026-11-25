@@ -25,6 +25,7 @@ import {
   SHADE_STEP,
   shadeAt,
   shadeOf,
+  shownColours,
   takenLabel,
   typedColour,
   usedLast,
@@ -359,6 +360,19 @@ describe("the colours beside the picker", () => {
       green,
       BLUE,
     ]);
+  });
+
+  it("show as many as two rows hold, the least used ones left out", () => {
+    const byUse = Array.from({ length: 30 }, (_, index) =>
+      hexOf(index * 8, 0, 255 - index * 8),
+    );
+
+    expect(shownColours(byUse, 332)).toHaveLength(24);
+    expect(shownColours(byUse, 332)).toEqual(byTone(byUse.slice(0, 24)));
+    expect(shownColours(byUse, 332)).not.toContain(byUse[24]);
+    expect(shownColours(byUse, 52)).toHaveLength(4);
+    expect(shownColours(byUse, 2000)).toHaveLength(30);
+    expect(shownColours(byUse, 0)).toEqual([]);
   });
 
   it("list what was used last first, once each", () => {

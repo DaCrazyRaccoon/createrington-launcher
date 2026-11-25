@@ -9,7 +9,6 @@ import { createEditing, type Editing } from "@/lib/skin-model/editing";
 import { restingLine, type Surface } from "@/lib/skin-model/editorKeys";
 import { createFigure, type Figure } from "@/lib/skin-model/figure";
 import {
-  byTone,
   colourAt,
   coloursOf,
   hoverLine,
@@ -27,7 +26,7 @@ import { EVERY_PART, SHEET_SIDE, type Layer } from "@/lib/skin-model/parts";
 import type { SkinVariant } from "@/lib/skins";
 
 const START_COLOUR = "#3a7bd5";
-const MOST_SWATCHES = 26;
+const MOST_SWATCHES = 48;
 const MOST_RECENT = 8;
 const RECENT_KEY = "skin-editor:recent-colours";
 const COUNTED_TOOLS: Tool[] = ["pencil", "fill", "replace"];
@@ -176,7 +175,7 @@ export function useSkinEditor(
   const focus = useMemo<Focus>(() => ({ shown, layer }), [shown, layer]);
   const painted = useMemo(() => ({ pixels, revision }), [pixels, revision]);
   const swatches = useMemo(
-    () => byTone(coloursOf(painted.pixels, MOST_SWATCHES)),
+    () => coloursOf(painted.pixels, MOST_SWATCHES),
     [painted],
   );
   const changing = useMemo(

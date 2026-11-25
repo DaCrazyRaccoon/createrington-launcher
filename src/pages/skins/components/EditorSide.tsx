@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@createrington/ui";
 import { ArrowLeftRight } from "lucide-react";
 import { EDITOR_KEYS, swapLabel } from "@/lib/skin-model/editorKeys";
-import { LAYERS, typedColour } from "@/lib/skin-model/paint";
+import { LAYERS, shownColours, typedColour } from "@/lib/skin-model/paint";
 import { Hint } from "@/components/ui/hint";
 import { IconButton } from "@/components/ui/icon-button";
 import { ArmsToggle } from "@/pages/skins/components/ArmsToggle";
@@ -48,6 +48,34 @@ function Swatches({
           onClick={() => onPick(colour)}
         />
       ))}
+    </div>
+  );
+}
+
+function SkinColours({ editor }: { editor: SkinEditorState }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+
+  useEffect(() => {
+    const measured = box.current;
+    if (!measured) return;
+    const measure = () => setWidth(measured.clientWidth);
+    measure();
+    const resized = new ResizeObserver(measure);
+    resized.observe(measured);
+    return () => resized.disconnect();
+  }, []);
+
+  return (
+    <div ref={box}>
+      <Swatches
+        label="Colours of this skin"
+        colours={shownColours(editor.swatches, width)}
+        picked={editor.colour}
+        className="grid h-13 grid-cols-[repeat(auto-fill,1.5rem)] gap-1 overflow-hidden"
+        size="h-6"
+        onPick={editor.setColour}
+      />
     </div>
   );
 }
@@ -139,14 +167,7 @@ export function EditorSide({ editor, children }: EditorSideProps) {
             onPick={editor.setColour}
           />
         </div>
-        <Swatches
-          label="Colours of this skin"
-          colours={editor.swatches}
-          picked={editor.colour}
-          className="grid h-13 grid-cols-[repeat(auto-fill,1.5rem)] gap-1 overflow-hidden"
-          size="h-6"
-          onPick={editor.setColour}
-        />
+        <SkinColours editor={editor} />
       </div>
     </div>
   );

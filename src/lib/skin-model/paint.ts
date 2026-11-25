@@ -51,6 +51,9 @@ const DARKEST = 0.03;
 const LIGHTEST = 0.97;
 const GREY_BELOW = 0.12;
 const HUE_STEPS = 2;
+const SWATCH_SIDE = 24;
+const SWATCH_GAP = 4;
+const SWATCH_ROWS = 2;
 const DRAGGED: Tool[] = ["pencil", "eraser", "lighten", "darken"];
 const PARTNERS = [0, 1, 3, 2, 5, 4];
 const OPPOSITE: Record<Face, Face> = {
@@ -440,6 +443,11 @@ export function byTone(colours: string[]): string[] {
       one.colour.localeCompare(other.colour),
   );
   return placed.map(({ colour }) => colour);
+}
+
+export function shownColours(byUse: string[], width: number): string[] {
+  const columns = Math.floor((width + SWATCH_GAP) / (SWATCH_SIDE + SWATCH_GAP));
+  return byTone(byUse.slice(0, Math.max(0, columns) * SWATCH_ROWS));
 }
 
 export function usedLast(
