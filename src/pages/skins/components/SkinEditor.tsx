@@ -1,6 +1,6 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent } from "react";
 import { Button } from "@createrington/ui";
-import { Download, Redo2, Undo2 } from "lucide-react";
+import { Combine, Download, Redo2, Undo2 } from "lucide-react";
 import { EDITOR_KEYS, editorActionOf } from "@/lib/skin-model/editorKeys";
 import { imageOf, type SkinVariant } from "@/lib/skins";
 import { isTypingIn } from "@/lib/viewerKeys";
@@ -10,15 +10,20 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Hint } from "@/components/ui/hint";
 import { IconButton } from "@/components/ui/icon-button";
 import { ViewerShell } from "@/components/viewer-shell/viewer-shell";
+import { EditorBar } from "@/pages/skins/components/EditorBar";
 import { EditorRail } from "@/pages/skins/components/EditorRail";
 import { EditorSide } from "@/pages/skins/components/EditorSide";
+import { ModelCanvas } from "@/pages/skins/components/ModelCanvas";
 import { SkinName } from "@/pages/skins/components/SkinName";
 import {
-  TextureCanvas,
-  type TextureView,
-} from "@/pages/skins/components/TextureCanvas";
+  TakePartDialog,
+  type SkinGroup,
+} from "@/pages/skins/components/TakePartDialog";
+import { TextureCanvas } from "@/pages/skins/components/TextureCanvas";
 import { useSkinEditor } from "@/pages/skins/hooks/use-skin-editor";
 import type { Painted } from "@/pages/skins/hooks/use-skins";
+
+const ZOOM_STEP = 1.5;
 
 interface SkinEditorProps {
   name: string;
@@ -26,6 +31,7 @@ interface SkinEditorProps {
   variant: SkinVariant;
   blocked: string | null;
   busy: boolean;
+  sources: SkinGroup[];
   onKeep: (painted: Painted, name: string) => Promise<string | null>;
   onWear: (
     painted: Painted,
@@ -41,21 +47,30 @@ export function SkinEditor({
   variant,
   blocked,
   busy,
+  sources,
   onKeep,
   onWear,
   onExport,
   onClose,
 }: SkinEditorProps) {
   const editor = useSkinEditor(start, variant);
-  const texture = useRef<TextureView>(null);
   const [moving, setMoving] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [taking, setTaking] = useState(false);
   const [name, setName] = useState(startName);
   const [savedName, setSavedName] = useState(startName);
   const painted = (): Painted => ({
     image: imageOf(editor.image()),
     variant: editor.variant,
   });
+  const sheet = <TextureCanvas editor={editor} moving={moving} />;
+  const model = (
+    <ModelCanvas
+      editor={editor}
+      moving={moving}
+      large={editor.stage === "model"}
+    />
+  );
 
   function close() {
     if (editor.dirty || name !== savedName) setLeaving(true);
@@ -70,9 +85,18 @@ export function SkinEditor({
   }
 
   function keyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (isTypingIn(event.target) || leaving) return;
+    if (isTypingIn(event.target) || leaving || taking) return;
+    if (event.key === "Alt") {
+      if (editor.over) event.preventDefault();
+      return;
+    }
     if (event.key === " ") {
-      if (!(event.target instanceof HTMLButtonElement)) setMoving(true);
+      const button =
+        event.target instanceof HTMLButtonElement ? event.target : null;
+      if (button && editor.over === null) return;
+      button?.blur();
+      event.preventDefault();
+      setMoving(true);
       return;
     }
     const action = editorActionOf(event);
@@ -83,13 +107,20 @@ export function SkinEditor({
     else if (action.act === "grid") editor.toggleGrid();
     else if (action.act === "undo") editor.undo();
     else if (action.act === "redo") editor.redo();
-    else if (action.act === "zoom-in") texture.current?.zoomIn();
-    else if (action.act === "zoom-out") texture.current?.zoomOut();
-    else texture.current?.fit();
+    else if (action.act === "swap") {
+      editor.swap();
+      event.currentTarget.focus();
+    } else if (action.act === "apart") editor.toggleApart();
+    else if (action.act === "zoom-in") editor.zoomBy(ZOOM_STEP);
+    else if (action.act === "zoom-out") editor.zoomBy(1 / ZOOM_STEP);
+    else editor.frameAll();
   }
 
   function keyUp(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === " ") setMoving(false);
+    if (event.key === "Alt" && editor.over) event.preventDefault();
+    if (event.key !== " ") return;
+    if (editor.over) event.preventDefault();
+    setMoving(false);
   }
 
   return (
@@ -98,7 +129,7 @@ export function SkinEditor({
       previous={null}
       next={null}
       onClose={close}
-      layered={leaving}
+      layered={leaving || taking}
       onKeyDown={keyDown}
       onKeyUp={keyUp}
     >
@@ -111,6 +142,14 @@ export function SkinEditor({
             onRename={setName}
           />
         </div>
+        <Button
+          variant="outline"
+          className="mr-1 h-7 px-2.5 text-[12.5px]"
+          onClick={() => setTaking(true)}
+        >
+          <Combine />
+          Take a part from a skin
+        </Button>
         <Hint
           text={EDITOR_KEYS.undo.label}
           keys={EDITOR_KEYS.undo.keys}
@@ -147,8 +186,13 @@ export function SkinEditor({
       </header>
       <div className="@container-size flex min-h-0 flex-1">
         <EditorRail editor={editor} />
-        <TextureCanvas ref={texture} editor={editor} moving={moving} />
-        <EditorSide editor={editor} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          {editor.stage === "sheet" ? sheet : model}
+          <EditorBar editor={editor} />
+        </div>
+        <EditorSide editor={editor}>
+          {editor.stage === "sheet" ? model : sheet}
+        </EditorSide>
       </div>
       <footer className="border-border flex h-16 shrink-0 items-center gap-2.5 border-t px-6">
         <Button
@@ -185,6 +229,12 @@ export function SkinEditor({
           </Button>
         </Blocked>
       </footer>
+      <TakePartDialog
+        open={taking}
+        editor={editor}
+        groups={sources}
+        onClose={() => setTaking(false)}
+      />
       <ConfirmDialog
         open={leaving}
         title="Leave without saving?"

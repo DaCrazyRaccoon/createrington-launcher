@@ -1,22 +1,13 @@
 import {
   useCallback,
   useEffect,
-  useImperativeHandle,
   useRef,
   useState,
   type PointerEvent,
-  type Ref,
   type WheelEvent,
 } from "react";
 import { cn } from "@createrington/ui";
-import { Maximize, ZoomIn, ZoomOut } from "lucide-react";
-import { EDITOR_KEYS, PAN_HINT } from "@/lib/skin-model/editorKeys";
-import {
-  mirroredAt,
-  regionAt,
-  regionLabel,
-  type Point,
-} from "@/lib/skin-model/paint";
+import { isOpen, type Point } from "@/lib/skin-model/paint";
 import { SHEET_SIDE } from "@/lib/skin-model/parts";
 import {
   fittedTo,
@@ -29,25 +20,16 @@ import {
   type Size,
   type View,
 } from "@/lib/skin-model/viewport";
-import { Hint } from "@/components/ui/hint";
-import { IconButton } from "@/components/ui/icon-button";
 import type { SkinEditorState } from "@/pages/skins/hooks/use-skin-editor";
 
-const ZOOM_STEP = 1.5;
 const ZOOM_PER_NOTCH = 0.0018;
 const NO_ROOM: Size = { width: 0, height: 0 };
 const PAN_BUTTONS = [1, 2];
-
-export interface TextureView {
-  zoomIn: () => void;
-  zoomOut: () => void;
-  fit: () => void;
-}
+const OUTLINED_FROM_SCALE = 5;
 
 interface TextureCanvasProps {
   editor: SkinEditorState;
   moving: boolean;
-  ref: Ref<TextureView>;
 }
 
 interface Pan {
@@ -55,16 +37,16 @@ interface Pan {
   y: number;
 }
 
-export function TextureCanvas({ editor, moving, ref }: TextureCanvasProps) {
+export function TextureCanvas({ editor, moving }: TextureCanvasProps) {
   const holder = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [room, setRoom] = useState<Size>(NO_ROOM);
   const [zoomed, setZoomed] = useState<View | null>(null);
-  const [hover, setHover] = useState<Point | null>(null);
   const last = useRef<Point | null>(null);
   const pan = useRef<Pan | null>(null);
   const view = zoomed ?? fittedTo(room);
-  const { sheet, revision, regions, grid, mirror } = editor;
+  const { sheet, revision, regions, grid, focus, marks, changing } = editor;
+  const { register, zoomed: tellZoom } = editor;
 
   useEffect(() => {
     const box = holder.current;
@@ -86,15 +68,16 @@ export function TextureCanvas({ editor, moving, ref }: TextureCanvasProps) {
     [room, view],
   );
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      zoomIn: () => zoomBy(ZOOM_STEP),
-      zoomOut: () => zoomBy(1 / ZOOM_STEP),
-      fit: () => setZoomed(null),
-    }),
-    [zoomBy],
-  );
+  useEffect(() => {
+    register("sheet", { zoomBy, frame: () => setZoomed(null) });
+    return () => register("sheet", null);
+  }, [register, zoomBy]);
+
+  const label = zoomLabel(view, room);
+  const framed = zoomed === null;
+  useEffect(() => {
+    tellZoom("sheet", { label, framed });
+  }, [tellZoom, label, framed]);
 
   useEffect(() => {
     const target = canvas.current;
@@ -107,7 +90,8 @@ export function TextureCanvas({ editor, moving, ref }: TextureCanvasProps) {
       target.width = width;
       target.height = height;
     }
-    const ink = getComputedStyle(target).color;
+    const style = getComputedStyle(target);
+    const ink = style.color;
     const { scale, x, y } = view;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, room.width, room.height);
@@ -140,13 +124,26 @@ export function TextureCanvas({ editor, moving, ref }: TextureCanvasProps) {
     context.globalAlpha = 1;
     context.imageSmoothingEnabled = false;
     context.drawImage(sheet, x, y, SHEET_SIDE * scale, SHEET_SIDE * scale);
+    context.fillStyle = style.backgroundColor;
+    context.globalAlpha = 0.74;
+    for (const region of regions) {
+      if (isOpen(region, focus)) continue;
+      const [left, top, columns, rows] = region.area;
+      context.fillRect(
+        x + left * scale,
+        y + top * scale,
+        columns * scale,
+        rows * scale,
+      );
+    }
     context.strokeStyle = ink;
     context.lineWidth = 1;
     if (grid && scale >= GRID_FROM_SCALE) {
       context.globalAlpha = 0.09;
       context.beginPath();
-      for (const { area } of regions) {
-        const [left, top, columns, rows] = area;
+      for (const region of regions) {
+        if (!isOpen(region, focus)) continue;
+        const [left, top, columns, rows] = region.area;
         for (let column = 1; column < columns; column++) {
           const lineX = Math.round(x + (left + column) * scale) + 0.5;
           context.moveTo(lineX, y + top * scale);
@@ -160,9 +157,9 @@ export function TextureCanvas({ editor, moving, ref }: TextureCanvasProps) {
       }
       context.stroke();
     }
-    context.globalAlpha = 0.32;
-    for (const { area } of regions) {
-      const [left, top, columns, rows] = area;
+    for (const region of regions) {
+      const [left, top, columns, rows] = region.area;
+      context.globalAlpha = isOpen(region, focus) ? 0.32 : 0.12;
       context.strokeRect(
         Math.round(x + left * scale) + 0.5,
         Math.round(y + top * scale) + 0.5,
@@ -170,21 +167,29 @@ export function TextureCanvas({ editor, moving, ref }: TextureCanvasProps) {
         Math.round(rows * scale),
       );
     }
-    if (hover && regionAt(regions, ...hover)) {
-      const twin = mirror ? mirroredAt(regions, ...hover) : null;
-      context.globalAlpha = 0.9;
-      context.lineWidth = 2;
-      for (const [pixelX, pixelY] of twin ? [hover, twin] : [hover]) {
+    context.fillStyle = ink;
+    context.globalAlpha = 0.4;
+    for (const [pixelX, pixelY] of changing) {
+      context.fillRect(x + pixelX * scale, y + pixelY * scale, scale, scale);
+    }
+    if (scale >= OUTLINED_FROM_SCALE) {
+      context.globalAlpha = 0.85;
+      for (const [pixelX, pixelY] of changing) {
         context.strokeRect(
-          x + pixelX * scale,
-          y + pixelY * scale,
-          scale,
-          scale,
+          Math.round(x + pixelX * scale) + 0.5,
+          Math.round(y + pixelY * scale) + 0.5,
+          Math.round(scale) - 1,
+          Math.round(scale) - 1,
         );
       }
     }
+    context.globalAlpha = 0.9;
+    context.lineWidth = 2;
+    for (const [pixelX, pixelY] of marks) {
+      context.strokeRect(x + pixelX * scale, y + pixelY * scale, scale, scale);
+    }
     context.globalAlpha = 1;
-  }, [sheet, revision, regions, grid, mirror, hover, room, view]);
+  }, [sheet, revision, regions, grid, focus, marks, changing, room, view]);
 
   function pointOf(event: { clientX: number; clientY: number }): Point {
     const box = holder.current?.getBoundingClientRect();
@@ -201,7 +206,7 @@ export function TextureCanvas({ editor, moving, ref }: TextureCanvasProps) {
     const pixel = pixelAt(view, pointOf(event));
     if (!pixel) return;
     last.current = pixel;
-    editor.stroke(null, pixel);
+    editor.press(pixel, event.altKey);
   }
 
   function move(event: PointerEvent<HTMLDivElement>) {
@@ -218,19 +223,15 @@ export function TextureCanvas({ editor, moving, ref }: TextureCanvasProps) {
       setZoomed(isFitted(seen, room) ? null : seen);
     }
     const pixel = pixelAt(seen, pointOf(event));
-    setHover((shown) =>
-      shown?.[0] === pixel?.[0] && shown?.[1] === pixel?.[1] ? shown : pixel,
-    );
+    editor.setHover(pixel);
     if (from || !last.current || !pixel) return;
-    if (editor.tool === "pencil" || editor.tool === "eraser") {
-      editor.stroke(last.current, pixel);
-      last.current = pixel;
-    }
+    editor.drag(last.current, pixel);
+    last.current = pixel;
   }
 
   function release() {
     pan.current = null;
-    if (last.current) editor.endStroke();
+    if (last.current) editor.release();
     last.current = null;
   }
 
@@ -238,80 +239,31 @@ export function TextureCanvas({ editor, moving, ref }: TextureCanvasProps) {
     zoomBy(Math.exp(-event.deltaY * ZOOM_PER_NOTCH), pointOf(event));
   }
 
-  const hovered = hover ? regionAt(regions, ...hover) : null;
-
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
-      <div
-        ref={holder}
-        className={cn(
-          "relative min-h-0 flex-1 touch-none overflow-hidden",
-          moving ? "cursor-grab active:cursor-grabbing" : "cursor-crosshair",
-        )}
-        onPointerDown={press}
-        onPointerMove={move}
-        onPointerUp={release}
-        onPointerCancel={release}
-        onPointerLeave={() => setHover(null)}
-        onWheel={wheel}
-        onContextMenu={(event) => event.preventDefault()}
-      >
-        <canvas
-          ref={canvas}
-          role="img"
-          aria-label="The skin as a flat picture, to paint on"
-          className="text-foreground absolute inset-0 size-full"
-        />
-      </div>
-      <div className="border-border flex h-10 shrink-0 items-center gap-0.5 border-t pr-2 pl-4">
-        <p className="text-muted-foreground min-w-0 flex-1 truncate text-[12.5px]">
-          {hovered ? regionLabel(hovered) : PAN_HINT}
-        </p>
-        <Hint
-          text={EDITOR_KEYS.zoomOut.label}
-          keys={EDITOR_KEYS.zoomOut.keys}
-          side="top"
-        >
-          <IconButton
-            label={EDITOR_KEYS.zoomOut.label}
-            className="size-7"
-            disabled={zoomed === null}
-            onClick={() => zoomBy(1 / ZOOM_STEP)}
-          >
-            <ZoomOut />
-          </IconButton>
-        </Hint>
-        <span className="text-muted-foreground w-12 text-center text-xs tabular-nums">
-          {zoomLabel(view, room)}
-        </span>
-        <Hint
-          text={EDITOR_KEYS.zoomIn.label}
-          keys={EDITOR_KEYS.zoomIn.keys}
-          side="top"
-        >
-          <IconButton
-            label={EDITOR_KEYS.zoomIn.label}
-            className="size-7"
-            onClick={() => zoomBy(ZOOM_STEP)}
-          >
-            <ZoomIn />
-          </IconButton>
-        </Hint>
-        <Hint
-          text={EDITOR_KEYS.fit.label}
-          keys={EDITOR_KEYS.fit.keys}
-          side="top"
-        >
-          <IconButton
-            label={EDITOR_KEYS.fit.label}
-            className="size-7"
-            disabled={zoomed === null}
-            onClick={() => setZoomed(null)}
-          >
-            <Maximize />
-          </IconButton>
-        </Hint>
-      </div>
+    <div
+      ref={holder}
+      className={cn(
+        "relative min-h-0 flex-1 touch-none overflow-hidden",
+        moving ? "cursor-grab active:cursor-grabbing" : "cursor-crosshair",
+      )}
+      onPointerDown={press}
+      onPointerMove={move}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onPointerEnter={() => editor.setOver("sheet")}
+      onPointerLeave={() => {
+        editor.setHover(null);
+        editor.setOver(null);
+      }}
+      onWheel={wheel}
+      onContextMenu={(event) => event.preventDefault()}
+    >
+      <canvas
+        ref={canvas}
+        role="img"
+        aria-label="The skin as a flat picture, to paint on"
+        className="text-foreground bg-background absolute inset-0 size-full"
+      />
     </div>
   );
 }
