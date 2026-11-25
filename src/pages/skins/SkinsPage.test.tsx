@@ -6,6 +6,7 @@ import type { Profile } from "@/lib/auth";
 import type { OfferedSkins, SavedSkin } from "@/lib/skins";
 import { deferred, fails } from "@/test/backend";
 import { renderWith } from "@/test/render";
+import { sizeEveryElement } from "@/test/sized";
 import { SkinsPage } from "./SkinsPage";
 
 vi.mock("@/components/toasts/show", () => ({
@@ -671,5 +672,31 @@ describe("SkinsPage", () => {
         { path: "C:\\skins\\New skin.png", image: PAINTED },
       ]),
     );
+  });
+});
+
+describe("the sheet of the skin editor", () => {
+  sizeEveryElement(600, 600);
+
+  test("keeps naming the pixel under the pointer while the right button is held", async () => {
+    const { user } = renderPage();
+
+    await user.click(
+      (await screen.findAllByRole("button", { name: "New skin" }))[0],
+    );
+    const sheet = within(editor()).getByRole("img", {
+      name: "The skin as a flat picture, to paint on",
+    });
+    await user.pointer([
+      { target: sheet, coords: { clientX: 198, clientY: 198 } },
+      { keys: "[MouseRight>]", target: sheet },
+    ]);
+    expect(within(editor()).getByText("Body, front")).toBeDefined();
+    await user.pointer([
+      { target: sheet, coords: { clientX: 109, clientY: 109 } },
+      { keys: "[/MouseRight]", target: sheet },
+    ]);
+
+    expect(within(editor()).getByText("Head, front")).toBeDefined();
   });
 });

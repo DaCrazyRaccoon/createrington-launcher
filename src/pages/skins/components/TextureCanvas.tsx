@@ -206,22 +206,22 @@ export function TextureCanvas({ editor, moving, ref }: TextureCanvasProps) {
 
   function move(event: PointerEvent<HTMLDivElement>) {
     const from = pan.current;
+    let seen = view;
     if (from) {
-      const next = pannedBy(
+      seen = pannedBy(
         view,
         room,
         event.clientX - from.x,
         event.clientY - from.y,
       );
       pan.current = { x: event.clientX, y: event.clientY };
-      setZoomed(isFitted(next, room) ? null : next);
-      return;
+      setZoomed(isFitted(seen, room) ? null : seen);
     }
-    const pixel = pixelAt(view, pointOf(event));
+    const pixel = pixelAt(seen, pointOf(event));
     setHover((shown) =>
       shown?.[0] === pixel?.[0] && shown?.[1] === pixel?.[1] ? shown : pixel,
     );
-    if (!last.current || !pixel) return;
+    if (from || !last.current || !pixel) return;
     if (editor.tool === "pencil" || editor.tool === "eraser") {
       editor.stroke(last.current, pixel);
       last.current = pixel;
