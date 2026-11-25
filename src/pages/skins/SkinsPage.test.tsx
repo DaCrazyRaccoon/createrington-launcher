@@ -15,9 +15,15 @@ vi.mock("@/components/toasts/show", () => ({
 vi.mock("@/lib/skin-model/renderer", () => ({
   createSkinRenderer: () => null,
 }));
+vi.mock("@/lib/skin-model/sheets", async (original) => ({
+  ...(await original<typeof import("@/lib/skin-model/sheets")>()),
+  loadSheet: () => Promise.resolve(document.createElement("canvas")),
+  pixelsOf: () => new Uint8ClampedArray(64 * 64 * 4),
+}));
 
 const TEXTURES = "https://textures.minecraft.net/texture";
 const PICTURE = "data:image/png;base64,AAAA";
+const PAINTED = "UEFJTlQ=";
 
 const STEVE: Profile = {
   name: "Steve",
@@ -91,7 +97,7 @@ function tilesOf(group: string): string[] {
   const section = screen.getByRole("region", { name: group });
   return within(section)
     .getAllByRole("button")
-    .map((tile) => tile.getAttribute("aria-label") ?? "");
+    .map((tile) => tile.getAttribute("aria-label") ?? tile.textContent ?? "");
 }
 
 function stage(): HTMLElement {
@@ -106,9 +112,17 @@ function buttonOf(name: string): HTMLButtonElement {
   return within(stage()).getByRole("button", { name });
 }
 
+function editor(): HTMLElement {
+  return screen.getByRole("dialog", { name: "Skin editor" });
+}
+
 beforeEach(() => {
   vi.mocked(showFailure).mockReset();
   vi.mocked(showSaved).mockReset();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
+    `data:image/png;base64,${PAINTED}`,
+  );
 });
 
 describe("SkinsPage", () => {
@@ -116,7 +130,11 @@ describe("SkinsPage", () => {
     renderPage();
 
     await waitFor(() =>
-      expect(tilesOf("Your skins")).toEqual(["Steve, in use", "Winter coat"]),
+      expect(tilesOf("Your skins")).toEqual([
+        "Steve, in use",
+        "Winter coat",
+        "New skin",
+      ]),
     );
     await waitFor(() => expect(tilesOf("Default")).toEqual(["Steve", "Alex"]));
     expect(tilesOf("Trending this week")).toEqual([
@@ -208,7 +226,7 @@ describe("SkinsPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Remove" }));
 
     await waitFor(() =>
-      expect(tilesOf("Your skins")).toEqual(["Steve, in use"]),
+      expect(tilesOf("Your skins")).toEqual(["Steve, in use", "New skin"]),
     );
     expect(backend.argsOf("skin_remove")).toEqual([{ id: WINTER.id }]);
   });
@@ -252,5 +270,137 @@ describe("SkinsPage", () => {
     expect(
       await screen.findByText("Your skins could not be read."),
     ).toBeDefined();
+  });
+
+  test("paints a new skin, keeps it, and keeps the next save in the same place", async () => {
+    const kept: SavedSkin = {
+      ...WINTER,
+      id: "aaaaaaaaaaaaaaaa",
+      name: "New skin",
+    };
+    const { user, backend } = renderPage({ commands: { skin_keep: kept } });
+
+    await user.click(await screen.findByRole("button", { name: "New skin" }));
+    expect(
+      within(editor())
+        .getAllByRole("button", { pressed: true })
+        .map((tool) => tool.getAttribute("aria-label")),
+    ).toEqual(["Pencil", "Pixel grid"]);
+    await user.click(
+      within(editor()).getByRole("button", { name: "Save to your skins" }),
+    );
+    await waitFor(() => expect(showSaved).toHaveBeenCalledOnce());
+    await user.click(
+      within(editor()).getByRole("button", { name: "Save to your skins" }),
+    );
+
+    await waitFor(() => expect(backend.argsOf("skin_keep")).toHaveLength(2));
+    expect(backend.argsOf("skin_keep")).toEqual([
+      { name: "New skin", variant: "classic", image: PAINTED, replaces: null },
+      {
+        name: "New skin",
+        variant: "classic",
+        image: PAINTED,
+        replaces: kept.id,
+      },
+    ]);
+  });
+
+  test("repaints a kept skin in its place and wears it from the editor", async () => {
+    const wearing: Profile = { ...STEVE, skinUrl: `${TEXTURES}/cccc` };
+    const { user, backend, worn } = renderPage({
+      commands: { skin_keep: WINTER, skin_wear: wearing },
+    });
+
+    await user.click(
+      await screen.findByRole("button", { name: "Winter coat" }),
+    );
+    await user.click(within(stage()).getByRole("button", { name: "Edit" }));
+    await screen.findByRole("dialog", { name: "Skin editor" });
+    await user.click(
+      within(editor()).getByRole("radio", { name: "Classic arms" }),
+    );
+    await user.click(
+      within(editor()).getByRole("button", { name: "Use this skin" }),
+    );
+
+    await waitFor(() => expect(worn).toHaveBeenCalledExactlyOnceWith(wearing));
+    expect(backend.argsOf("skin_keep")).toEqual([
+      {
+        name: "Winter coat",
+        variant: "classic",
+        image: PAINTED,
+        replaces: WINTER.id,
+      },
+    ]);
+    expect(backend.argsOf("skin_wear")).toEqual([
+      { source: { from: "saved", id: WINTER.id }, variant: "classic" },
+    ]);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Skin editor" })).toBeNull(),
+    );
+  });
+
+  test("picks tools by their keys and asks before unsaved paint is left", async () => {
+    const { user } = renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "New skin" }));
+    await user.keyboard("e");
+    expect(
+      within(editor())
+        .getByRole("button", { name: "Eraser" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    await user.keyboard("m");
+    expect(
+      within(editor())
+        .getByRole("button", { name: "Mirror left and right" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    await user.click(
+      within(editor()).getByRole("radio", { name: "Slim arms" }),
+    );
+    await user.click(
+      within(editor()).getByRole("button", { name: "Close the editor" }),
+    );
+    const asking = screen.getByRole("alertdialog");
+    expect(asking.textContent).toContain("Leave without saving?");
+    await user.click(
+      within(asking).getByRole("button", { name: "Keep painting" }),
+    );
+    expect(editor()).toBeDefined();
+
+    await user.click(
+      within(editor()).getByRole("button", { name: "Close the editor" }),
+    );
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Leave",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Skin editor" })).toBeNull(),
+    );
+  });
+
+  test("saves the painted skin as a file where the player says", async () => {
+    const { user, backend } = renderPage({
+      commands: {
+        "plugin:dialog|save": "C:\\skins\\New skin.png",
+        skin_export: null,
+      },
+    });
+
+    await user.click(await screen.findByRole("button", { name: "New skin" }));
+    await user.click(
+      within(editor()).getByRole("button", { name: "Save as PNG" }),
+    );
+
+    await waitFor(() =>
+      expect(backend.argsOf("skin_export")).toEqual([
+        { path: "C:\\skins\\New skin.png", image: PAINTED },
+      ]),
+    );
   });
 });

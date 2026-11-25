@@ -1,4 +1,4 @@
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { plural } from "./format";
 import type { Profile } from "./generated/Profile";
 import type { DefaultSkin } from "./generated/DefaultSkin";
@@ -33,6 +33,7 @@ export interface Skin {
 const SKIN_EXTENSION = "png";
 const NO_SKINS: OfferedSkins = { defaults: [], trending: [] };
 
+export const NEW_SKIN_NAME = "New skin";
 export const GAME_RUNNING_HINT = "Close the game to change your skin";
 export const OFFLINE_HINT = "Minecraft cannot be reached right now";
 
@@ -57,6 +58,41 @@ export function wearSkin(
   variant: SkinVariant,
 ): Promise<Profile> {
   return invoke<Profile>("skin_wear", { source, variant });
+}
+
+export function keepPaintedSkin(
+  name: string,
+  variant: SkinVariant,
+  image: string,
+  replaces: string | null,
+): Promise<SavedSkin> {
+  return invoke<SavedSkin>("skin_keep", { name, variant, image, replaces });
+}
+
+export function exportSkin(path: string, image: string): Promise<void> {
+  return invoke<void>("skin_export", { path, image });
+}
+
+export function chooseSkinTarget(name: string): Promise<string | null> {
+  return save({
+    defaultPath: `${fileNameOf(name)}.${SKIN_EXTENSION}`,
+    filters: [{ name: "Skin", extensions: [SKIN_EXTENSION] }],
+  });
+}
+
+export function fileNameOf(name: string): string {
+  const safe = name.replace(/[<>:"/\\|?*]/g, "").trim();
+  return safe === "" ? "skin" : safe;
+}
+
+export function imageOf(dataUrl: string): string {
+  return dataUrl.slice(dataUrl.indexOf(",") + 1);
+}
+
+export function paintedNameOf(skin: Skin | null): string {
+  if (!skin) return NEW_SKIN_NAME;
+  if (skin.saved) return skin.name ?? NEW_SKIN_NAME;
+  return skin.name ? `${skin.name}, edited` : NEW_SKIN_NAME;
 }
 
 export function chooseSkinFile(): Promise<string | null> {

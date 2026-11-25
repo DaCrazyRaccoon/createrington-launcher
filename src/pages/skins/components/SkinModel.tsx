@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type WheelEvent,
+} from "react";
 import { cn } from "@createrington/ui";
 import { useLatest } from "@/hooks/use-latest";
 import { isMotionReduced } from "@/lib/motion";
@@ -12,6 +18,9 @@ const TURN_PER_SECOND = 0.24;
 const TURN_PER_PIXEL = 0.012;
 const STEEPEST = 1.2;
 const LONGEST_STEP_MS = 100;
+const ZOOM_PER_NOTCH = 0.0015;
+const CLOSEST = 2.6;
+const FURTHEST = 0.6;
 
 interface Drag {
   x: number;
@@ -25,7 +34,10 @@ interface SkinModelProps {
   variant: SkinVariant;
   label: string;
   spinning: boolean;
-  onTouch: () => void;
+  revision?: number;
+  outer?: boolean;
+  zoomable?: boolean;
+  onTouch?: () => void;
 }
 
 export function SkinModel({
@@ -33,25 +45,29 @@ export function SkinModel({
   variant,
   label,
   spinning,
+  revision = 0,
+  outer = true,
+  zoomable = false,
   onTouch,
 }: SkinModelProps) {
   const holder = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const pose = useRef({ ...START });
+  const pose = useRef({ ...START, zoom: 1 });
   const drag = useRef<Drag | null>(null);
   const stale = useRef(true);
   const [flat, setFlat] = useState(false);
-  const latest = useLatest({ sheet, variant, spinning });
+  const latest = useLatest({ sheet, variant, spinning, revision, outer });
 
   useEffect(() => {
     stale.current = true;
-  }, [sheet, variant]);
+  }, [sheet, variant, revision, outer]);
 
   useEffect(() => {
     let frame = 0;
     let gone = false;
     let renderer: SkinRenderer | null = null;
     let shown: HTMLCanvasElement | null = null;
+    let shownRevision = -1;
     let before = performance.now();
 
     const loop = (now: number) => {
@@ -59,9 +75,9 @@ export function SkinModel({
       const passed = Math.min(LONGEST_STEP_MS, now - before);
       before = now;
       const box = holder.current;
-      const { sheet: wanted, variant: arms, spinning: turns } = latest.current;
-      if (!renderer || !box || !wanted) return;
-      if (turns && !isMotionReduced()) {
+      const wanted = latest.current;
+      if (!renderer || !box || !wanted.sheet) return;
+      if (wanted.spinning && !isMotionReduced()) {
         pose.current.yaw += (passed / 1000) * TURN_PER_SECOND;
         stale.current = true;
       }
@@ -77,13 +93,14 @@ export function SkinModel({
       }
       if (!stale.current) return;
       stale.current = false;
-      if (shown !== wanted) {
-        renderer.show(wanted);
-        shown = wanted;
+      if (shown !== wanted.sheet || shownRevision !== wanted.revision) {
+        renderer.show(wanted.sheet);
+        shown = wanted.sheet;
+        shownRevision = wanted.revision;
       }
       renderer.draw(
-        arms,
-        { ...pose.current, outer: true, flat: false },
+        wanted.variant,
+        { ...pose.current, outer: wanted.outer, flat: false },
         width,
         height,
       );
@@ -109,11 +126,12 @@ export function SkinModel({
   }, [latest]);
 
   function start(event: PointerEvent<HTMLDivElement>) {
-    onTouch();
+    onTouch?.();
     drag.current = {
       x: event.clientX,
       y: event.clientY,
-      ...pose.current,
+      yaw: pose.current.yaw,
+      pitch: pose.current.pitch,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
@@ -121,21 +139,30 @@ export function SkinModel({
   function turn(event: PointerEvent<HTMLDivElement>) {
     const from = drag.current;
     if (!from) return;
-    pose.current = {
-      yaw: from.yaw + (event.clientX - from.x) * TURN_PER_PIXEL,
-      pitch: Math.max(
-        -STEEPEST,
-        Math.min(
-          STEEPEST,
-          from.pitch + (event.clientY - from.y) * TURN_PER_PIXEL,
-        ),
+    pose.current.yaw = from.yaw + (event.clientX - from.x) * TURN_PER_PIXEL;
+    pose.current.pitch = Math.max(
+      -STEEPEST,
+      Math.min(
+        STEEPEST,
+        from.pitch + (event.clientY - from.y) * TURN_PER_PIXEL,
       ),
-    };
+    );
     stale.current = true;
   }
 
   function stop() {
     drag.current = null;
+  }
+
+  function zoom(event: WheelEvent<HTMLDivElement>) {
+    pose.current.zoom = Math.max(
+      FURTHEST,
+      Math.min(
+        CLOSEST,
+        pose.current.zoom * Math.exp(-event.deltaY * ZOOM_PER_NOTCH),
+      ),
+    );
+    stale.current = true;
   }
 
   return (
@@ -151,6 +178,7 @@ export function SkinModel({
       onPointerMove={flat ? undefined : turn}
       onPointerUp={stop}
       onPointerCancel={stop}
+      onWheel={zoomable && !flat ? zoom : undefined}
     >
       {flat ? (
         <SkinFigure

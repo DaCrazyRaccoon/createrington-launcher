@@ -4,6 +4,7 @@ import { FLOATS_PER_VERTEX, meshOf, VIEW, type Mesh } from "./parts";
 export interface SkinPose {
   yaw: number;
   pitch: number;
+  zoom: number;
   outer: boolean;
   flat: boolean;
 }
@@ -28,6 +29,7 @@ uniform float yaw;
 uniform float pitch;
 uniform float aspect;
 uniform float ortho;
+uniform float zoom;
 uniform vec2 view;
 varying vec2 at;
 varying float lit;
@@ -43,7 +45,8 @@ void main() {
     gl_Position = vec4(2.0 * q.x / view.x, 2.0 * q.y / view.y, -q.z / 40.0, 1.0);
   } else {
     float w = 74.0 - q.z;
-    gl_Position = vec4(3.5 * q.x / aspect, 3.5 * q.y, -q.z / 30.0 * w, w);
+    float size = 3.5 * zoom;
+    gl_Position = vec4(size * q.x / aspect, size * q.y, -q.z / 30.0 * w, w);
   }
   vec3 n = vec3(cy * facing.x + sy * facing.z, facing.y, cy * facing.z - sy * facing.x);
   n = vec3(n.x, cx * n.y - sx * n.z, sx * n.y + cx * n.z);
@@ -121,6 +124,7 @@ export function createSkinRenderer(
     pitch: uniform("pitch"),
     aspect: uniform("aspect"),
     ortho: uniform("ortho"),
+    zoom: uniform("zoom"),
     view: uniform("view"),
   };
   const built = new Map<SkinVariant, Built>();
@@ -180,6 +184,7 @@ export function createSkinRenderer(
       gl.uniform1f(uniforms.pitch, pose.pitch);
       gl.uniform1f(uniforms.aspect, Math.max(width / height, NARROWEST_ASPECT));
       gl.uniform1f(uniforms.ortho, pose.flat ? 1 : 0);
+      gl.uniform1f(uniforms.zoom, pose.zoom);
       gl.uniform2f(uniforms.view, VIEW.width, VIEW.height);
       gl.drawArrays(gl.TRIANGLES, 0, pose.outer ? mesh.all : mesh.inner);
     },
