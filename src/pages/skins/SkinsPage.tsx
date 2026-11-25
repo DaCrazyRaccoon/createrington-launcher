@@ -9,6 +9,7 @@ import {
   NEW_SKIN_NAME,
   PAINTED_SKIN_NAME,
   paintedNameOf,
+  type SavedSkin,
   type Skin,
   type SkinVariant,
 } from "@/lib/skins";
@@ -103,6 +104,10 @@ export function SkinsPage({ notice }: SkinsPageProps) {
   const [painting, setPainting] = useState<Painting | null>(null);
   const dragging = useFileDrop(painting === null, skins.add);
   const { picked, own } = skins;
+
+  function keptAs(kept: SavedSkin) {
+    setPainting((now) => now && { ...now, name: kept.name, replaces: kept.id });
+  }
 
   function paintNew() {
     setPainting({
@@ -276,18 +281,17 @@ export function SkinsPage({ notice }: SkinsPageProps) {
             skins
               .keepPainted(painted, painting.name, painting.replaces)
               .then((kept) => {
-                if (!kept) return false;
-                setPainting(
-                  (now) =>
-                    now && { ...now, name: kept.name, replaces: kept.id },
-                );
-                return true;
+                if (kept) keptAs(kept);
+                return kept !== null;
               })
           }
           onWear={(painted) =>
             skins
               .wearPainted(painted, painting.name, painting.replaces)
-              .then((kept) => kept !== null)
+              .then(({ kept, worn }) => {
+                if (kept) keptAs(kept);
+                return { kept: kept !== null, worn };
+              })
           }
           onExport={(painted) => skins.exportPainted(painted, painting.name)}
           onClose={() => setPainting(null)}

@@ -26,7 +26,7 @@ interface SkinEditorProps {
   blocked: string | null;
   busy: boolean;
   onKeep: (painted: Painted) => Promise<boolean>;
-  onWear: (painted: Painted) => Promise<boolean>;
+  onWear: (painted: Painted) => Promise<{ kept: boolean; worn: boolean }>;
   onExport: (painted: Painted) => void;
   onClose: () => void;
 }
@@ -85,6 +85,7 @@ export function SkinEditor({
       previous={null}
       next={null}
       onClose={close}
+      layered={leaving}
       onKeyDown={keyDown}
       onKeyUp={keyUp}
     >
@@ -159,7 +160,8 @@ export function SkinEditor({
             className="h-8"
             disabled={busy}
             onClick={() => {
-              void onWear(painted()).then((worn) => {
+              void onWear(painted()).then(({ kept, worn }) => {
+                if (kept) editor.markSaved();
                 if (worn) onClose();
               });
             }}

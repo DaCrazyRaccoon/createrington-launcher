@@ -348,6 +348,45 @@ describe("SkinsPage", () => {
     );
   });
 
+  test("a skin that was kept but could not be put on is saved in its place the next time", async () => {
+    const kept: SavedSkin = {
+      ...WINTER,
+      id: "bbbbbbbbbbbbbbbb",
+      name: "My skin",
+    };
+    const refused = { kind: "unreachable", message: "No connection." };
+    const { user, backend, worn } = renderPage({
+      commands: { skin_keep: kept, skin_wear: fails(refused) },
+    });
+
+    await user.click(
+      (await screen.findAllByRole("button", { name: "New skin" }))[0],
+    );
+    await user.click(
+      within(editor()).getByRole("button", { name: "Use this skin" }),
+    );
+    await waitFor(() => expect(showFailure).toHaveBeenCalledWith(refused));
+    expect(worn).not.toHaveBeenCalled();
+    await user.click(
+      within(editor()).getByRole("button", { name: "Save to your skins" }),
+    );
+
+    await waitFor(() => expect(backend.argsOf("skin_keep")).toHaveLength(2));
+    expect(backend.argsOf("skin_keep")[1]).toEqual({
+      name: "My skin",
+      variant: "classic",
+      image: PAINTED,
+      replaces: kept.id,
+    });
+    await user.click(
+      within(editor()).getByRole("button", { name: "Close the editor" }),
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Skin editor" })).toBeNull(),
+    );
+  });
+
   test("picks tools by their keys and asks before unsaved paint is left", async () => {
     const { user } = renderPage();
 
@@ -378,6 +417,19 @@ describe("SkinsPage", () => {
     await user.click(
       within(asking).getByRole("button", { name: "Keep painting" }),
     );
+    expect(editor()).toBeDefined();
+
+    await user.click(
+      within(editor()).getByRole("button", { name: "Close the editor" }),
+    );
+    const asked = screen.getByRole("alertdialog");
+    within(asked).getByRole("button", { name: "Keep painting" }).focus();
+    await user.tab();
+    expect(document.activeElement).toBe(
+      within(asked).getByRole("button", { name: "Leave" }),
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(editor()).toBeDefined();
 
     await user.click(

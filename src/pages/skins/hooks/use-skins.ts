@@ -35,6 +35,11 @@ export interface Painted {
   variant: SkinVariant;
 }
 
+export interface WornPainted {
+  kept: SavedSkin | null;
+  worn: boolean;
+}
+
 export interface Skins {
   own: Skin[] | null;
   defaults: Skin[];
@@ -62,7 +67,7 @@ export interface Skins {
     painted: Painted,
     name: string,
     replaces: string | null,
-  ) => Promise<SavedSkin | null>;
+  ) => Promise<WornPainted>;
   exportPainted: (painted: Painted, name: string) => void;
 }
 
@@ -196,12 +201,16 @@ export function useSkins(): Skins {
       return kept(painted, name, replaces)
         .then((skin) =>
           worn({ from: "saved", id: skin.id }, painted.variant).then(
-            () => skin,
+            () => ({ kept: skin, worn: true }),
+            (error: unknown) => {
+              showFailure(error);
+              return { kept: skin, worn: false };
+            },
           ),
         )
         .catch((error: unknown) => {
           showFailure(error);
-          return null;
+          return { kept: null, worn: false };
         })
         .finally(() => setWearing(false));
     },
