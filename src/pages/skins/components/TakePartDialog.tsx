@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   Button,
   Dialog,
@@ -65,6 +65,7 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [spinning, setSpinning] = useState(true);
+  const picks = useRef(0);
   const sheet = useSkinSheet(source?.picture ?? null);
   const asked = name.trim();
   const { pixels, regions } = editor;
@@ -85,14 +86,17 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
     if (asked === "" || asking) return;
     setAsking(true);
     setProblem(null);
+    picks.current += 1;
+    const mine = picks.current;
     getPlayerSkin(asked)
-      .then((player) =>
+      .then((player) => {
+        if (picks.current !== mine) return;
         setSource({
           key: `player:${player.name}`,
           picture: player.url,
           variant: player.variant,
-        }),
-      )
+        });
+      })
       .catch((error: unknown) => setProblem(failureText(error, NOT_FOUND)))
       .finally(() => setAsking(false));
   }
@@ -161,7 +165,10 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
                     caption={skin.name ?? ""}
                     picked={source?.key === skin.key}
                     worn={false}
-                    onPick={() => setSource(skin)}
+                    onPick={() => {
+                      picks.current += 1;
+                      setSource(skin);
+                    }}
                   />
                 ))}
               </div>

@@ -4,7 +4,7 @@ import { showFailure, showSaved } from "@/components/toasts/show";
 import { InstanceContext, type InstanceState } from "@/hooks/use-instance";
 import type { Profile } from "@/lib/auth";
 import { hexOf } from "@/lib/skin-model/paint";
-import type { OfferedSkins, SavedSkin } from "@/lib/skins";
+import type { OfferedSkins, PlayerSkin, SavedSkin } from "@/lib/skins";
 import { deferred, fails } from "@/test/backend";
 import { renderWith } from "@/test/render";
 import { sizeEveryElement } from "@/test/sized";
@@ -885,6 +885,38 @@ describe("the skin editor", () => {
     says("Drag beside the player to turn, scroll to zoom");
     await user.keyboard("v");
     says("Scroll to zoom, hold Space and drag to move");
+  });
+
+  test("keeps the skin that was picked while a player was looked for", async () => {
+    const looking = deferred<PlayerSkin>();
+    const { user } = renderPage({
+      commands: { skin_of_player: looking.promise },
+    });
+    await open(user);
+    await user.click(button("Take a part from a skin"));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Take a part from a skin",
+    });
+
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Player name" }),
+      "Notch",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Find" }));
+    await user.click(within(dialog).getByRole("button", { name: "Alex" }));
+    looking.resolve({
+      name: "Notch",
+      texture: "dddd",
+      url: `${TEXTURES}/dddd`,
+      variant: "slim",
+    });
+
+    await within(dialog).findByRole("button", { name: "Find" });
+    expect(
+      within(dialog)
+        .getByRole("button", { name: "Alex" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
   });
 
   test("takes a part from another skin as one step and asks before it is lost", async () => {
