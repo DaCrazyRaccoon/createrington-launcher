@@ -49,6 +49,13 @@ export function loadSheet(url: string): Promise<HTMLCanvasElement> {
   return asked;
 }
 
+export function pixelsOf(sheet: HTMLCanvasElement): Uint8ClampedArray {
+  const context = sheet.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("the skin could not be read");
+  const { data } = context.getImageData(0, 0, SHEET_SIDE, SHEET_SIDE);
+  return new Uint8ClampedArray(data);
+}
+
 export function drawFront(
   canvas: HTMLCanvasElement,
   sheet: HTMLCanvasElement,
@@ -98,7 +105,7 @@ export function drawTurned(
   turner.show(sheet);
   turner.draw(
     variant,
-    { yaw, pitch: 0, outer: true, flat: true },
+    { yaw, pitch: 0, zoom: 1, outer: true, flat: true },
     canvas.width,
     canvas.height,
   );

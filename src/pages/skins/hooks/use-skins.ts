@@ -4,10 +4,13 @@ import { useLoaded } from "@/hooks/use-loaded";
 import {
   addSkin,
   chooseSkinFile,
+  chooseSkinTarget,
+  exportSkin,
   GAME_RUNNING_HINT,
   getOfferedSkins,
   isSkinFile,
   isWorn,
+  keepPaintedSkin,
   listSavedSkins,
   OFFLINE_HINT,
   ownSkinsOf,
@@ -15,7 +18,9 @@ import {
   skinOfDefault,
   skinOfTrending,
   wearSkin,
+  type SavedSkin,
   type Skin,
+  type SkinSource,
   type SkinVariant,
 } from "@/lib/skins";
 import { showFailure, showSaved } from "@/components/toasts/show";
@@ -23,6 +28,16 @@ import { showFailure, showSaved } from "@/components/toasts/show";
 interface Arms {
   key: string;
   variant: SkinVariant;
+}
+
+export interface Painted {
+  image: string;
+  variant: SkinVariant;
+}
+
+export interface WornPainted {
+  kept: SavedSkin | null;
+  worn: boolean;
 }
 
 export interface Skins {
@@ -43,7 +58,21 @@ export interface Skins {
   choose: () => void;
   add: (paths: string[]) => void;
   remove: (skin: Skin) => void;
+  keepPainted: (
+    painted: Painted,
+    name: string,
+    replaces: string | null,
+  ) => Promise<SavedSkin | null>;
+  wearPainted: (
+    painted: Painted,
+    name: string,
+    replaces: string | null,
+  ) => Promise<WornPainted>;
+  exportPainted: (painted: Painted, name: string) => void;
 }
+
+const WORN_TITLE = "Skin changed";
+const WORN_TEXT = "The game shows it the next time you start it.";
 
 export function useSkins(): Skins {
   const { profile, session, library } = useInstance();
@@ -82,6 +111,30 @@ export function useSkins(): Skins {
       .catch(showFailure);
   }
 
+  function worn(source: SkinSource, arms: SkinVariant): Promise<void> {
+    return wearSkin(source, arms).then((wearer) => {
+      session.worn(wearer);
+      setArms(null);
+      showSaved(WORN_TITLE, WORN_TEXT);
+      return saved.reload();
+    });
+  }
+
+  function kept(
+    painted: Painted,
+    name: string,
+    replaces: string | null,
+  ): Promise<SavedSkin> {
+    return keepPaintedSkin(name, painted.variant, painted.image, replaces).then(
+      (skin) =>
+        saved.reload().then(() => {
+          setPickedKey(`saved:${skin.id}`);
+          setArms(null);
+          return skin;
+        }),
+    );
+  }
+
   return {
     own,
     defaults,
@@ -108,16 +161,7 @@ export function useSkins(): Skins {
     wear() {
       if (!picked?.source || wearing) return;
       setWearing(true);
-      wearSkin(picked.source, variant ?? picked.variant)
-        .then((wearer) => {
-          session.worn(wearer);
-          setArms(null);
-          showSaved(
-            "Skin changed",
-            "The game shows it the next time you start it.",
-          );
-          return saved.reload();
-        })
+      worn(picked.source, variant ?? picked.variant)
         .catch(showFailure)
         .finally(() => setWearing(false));
     },
@@ -137,6 +181,47 @@ export function useSkins(): Skins {
       if (!skin.saved) return;
       removeSkin(skin.saved)
         .then(() => saved.reload())
+        .catch(showFailure);
+    },
+    keepPainted(painted, name, replaces) {
+      setWearing(true);
+      return kept(painted, name, replaces)
+        .then((skin) => {
+          showSaved("Skin saved", `${skin.name} is in your skins.`);
+          return skin;
+        })
+        .catch((error: unknown) => {
+          showFailure(error);
+          return null;
+        })
+        .finally(() => setWearing(false));
+    },
+    wearPainted(painted, name, replaces) {
+      setWearing(true);
+      return kept(painted, name, replaces)
+        .then((skin) =>
+          worn({ from: "saved", id: skin.id }, painted.variant).then(
+            () => ({ kept: skin, worn: true }),
+            (error: unknown) => {
+              showFailure(error);
+              return { kept: skin, worn: false };
+            },
+          ),
+        )
+        .catch((error: unknown) => {
+          showFailure(error);
+          return { kept: null, worn: false };
+        })
+        .finally(() => setWearing(false));
+    },
+    exportPainted(painted, name) {
+      chooseSkinTarget(name)
+        .then((path) => {
+          if (!path) return;
+          return exportSkin(path, painted.image).then(() =>
+            showSaved("Skin saved as a file", path),
+          );
+        })
         .catch(showFailure);
     },
   };

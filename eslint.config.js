@@ -20,6 +20,16 @@ const RAW_COLOURS_ALLOWED = [
     why: "a shadow stays black in both themes",
   },
   {
+    match: "^#[0-9a-f]{6}$",
+    in: "src/lib/skin-model/paint.ts",
+    why: "the greys a new skin starts with are pixels of a skin, not a colour of the window",
+  },
+  {
+    match: "^#[0-9a-f]{6}$",
+    in: "src/pages/skins/hooks/use-skin-editor.ts",
+    why: "the colour the pencil starts with is paint for a skin",
+  },
+  {
     match: "red-600|-white$",
     in: "src/components/title-bar/title-bar.tsx",
     why: "the window close button turns red like the OS's",

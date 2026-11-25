@@ -1,4 +1,9 @@
-import { useRef, type ReactNode, type RefObject } from "react";
+import {
+  useRef,
+  type KeyboardEventHandler,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type { CanvasKeys } from "@/lib/viewerKeys";
 import { useViewerKeys } from "@/components/viewer-shell/use-viewer-keys";
 
@@ -9,6 +14,8 @@ interface ViewerShellProps {
   onClose: () => void;
   layered?: boolean;
   canvas?: RefObject<CanvasKeys | null>;
+  onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
+  onKeyUp?: KeyboardEventHandler<HTMLDivElement>;
   children: ReactNode;
 }
 
@@ -19,6 +26,8 @@ export function ViewerShell({
   onClose,
   layered = false,
   canvas,
+  onKeyDown,
+  onKeyUp,
   children,
 }: ViewerShellProps) {
   const dialog = useRef<HTMLDivElement>(null);
@@ -32,6 +41,8 @@ export function ViewerShell({
       aria-modal="true"
       aria-label={label}
       tabIndex={-1}
+      onKeyDown={onKeyDown}
+      onKeyUp={onKeyUp}
       className="bg-background fixed inset-x-0 top-9 bottom-0 z-50 flex flex-col text-sm outline-none"
     >
       {children}

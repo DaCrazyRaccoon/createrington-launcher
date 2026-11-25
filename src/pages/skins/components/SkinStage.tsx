@@ -1,15 +1,12 @@
-import { Button, cn } from "@createrington/ui";
-import { Trash2 } from "lucide-react";
+import { Button } from "@createrington/ui";
+import { Pencil, Trash2 } from "lucide-react";
 import type { Skin, SkinVariant } from "@/lib/skins";
 import { Blocked } from "@/components/ui/blocked";
+import { Hint } from "@/components/ui/hint";
 import { Pill } from "@/components/ui/pill";
+import { ArmsToggle } from "@/pages/skins/components/ArmsToggle";
 import { SkinModel } from "@/pages/skins/components/SkinModel";
 import { useSkinSheet } from "@/pages/skins/hooks/use-skin-sheet";
-
-const ARMS: { variant: SkinVariant; label: string }[] = [
-  { variant: "classic", label: "Classic arms" },
-  { variant: "slim", label: "Slim arms" },
-];
 
 export const UNNAMED_SKIN = "Trending skin";
 
@@ -23,6 +20,7 @@ interface SkinStageProps {
   onTouch: () => void;
   onVariant: (variant: SkinVariant) => void;
   onWear: () => void;
+  onEdit: () => void;
   onRemove?: () => void;
 }
 
@@ -36,6 +34,7 @@ export function SkinStage({
   onTouch,
   onVariant,
   onWear,
+  onEdit,
   onRemove,
 }: SkinStageProps) {
   const sheet = useSkinSheet(skin.picture);
@@ -60,29 +59,7 @@ export function SkinStage({
           {worn ? <Pill tone="success">In use</Pill> : skin.note}
         </p>
       </div>
-      <div
-        role="radiogroup"
-        aria-label="Arms"
-        className="border-input grid grid-cols-2 overflow-hidden rounded-lg border"
-      >
-        {ARMS.map(({ variant: arms, label }, index) => (
-          <button
-            key={arms}
-            type="button"
-            role="radio"
-            aria-checked={variant === arms}
-            className={cn(
-              "text-muted-foreground focus-ring-inset h-[30px] text-[13px] outline-none hover:bg-hover",
-              index > 0 && "border-input border-l",
-              variant === arms &&
-                "bg-selected text-foreground hover:bg-selected",
-            )}
-            onClick={() => onVariant(arms)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <ArmsToggle variant={variant} onChange={onVariant} />
       <div className="flex items-start gap-2.5">
         <Blocked reason={fits ? null : blocked}>
           <Button
@@ -93,17 +70,28 @@ export function SkinStage({
             {fits ? "In use" : wearing ? "Changing" : "Use this skin"}
           </Button>
         </Blocked>
+        <Button
+          variant="outline"
+          className="h-8"
+          disabled={wearing || sheet === null}
+          onClick={onEdit}
+        >
+          <Pencil />
+          Edit
+        </Button>
         {onRemove && (
-          <Button
-            variant="outline"
-            tone="destructive"
-            className="h-8"
-            disabled={wearing}
-            onClick={onRemove}
-          >
-            <Trash2 />
-            Remove
-          </Button>
+          <Hint text="Remove" side="top">
+            <Button
+              variant="outline"
+              tone="destructive"
+              aria-label="Remove"
+              className="h-8 px-2.5"
+              disabled={wearing}
+              onClick={onRemove}
+            >
+              <Trash2 />
+            </Button>
+          </Hint>
         )}
       </div>
     </section>
