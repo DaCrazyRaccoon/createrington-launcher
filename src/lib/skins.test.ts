@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Profile } from "./generated/Profile";
 import {
+  fileNameOf,
+  imageOf,
   isSkinFile,
   isWorn,
   ownSkinsOf,
+  paintedNameOf,
   skinOfDefault,
   skinOfProfile,
   skinOfSaved,
@@ -83,6 +86,49 @@ describe("a skin as the page shows it", () => {
     expect(
       skinOfProfile({ ...STEVE, skinUrl: null, skinTexture: null }),
     ).toBeNull();
+  });
+});
+
+describe("fileNameOf", () => {
+  it("drops what a file name cannot hold and is never empty", () => {
+    expect(fileNameOf('Winter: "coat" <v2>')).toBe("Winter coat v2");
+    expect(fileNameOf("a/b\\c|d?e*f")).toBe("abcdef");
+    expect(fileNameOf("  ??  ")).toBe("skin");
+  });
+});
+
+describe("imageOf", () => {
+  it("is what follows the comma of a data address", () => {
+    expect(imageOf("data:image/png;base64,UEFJTlQ=")).toBe("UEFJTlQ=");
+  });
+});
+
+describe("paintedNameOf", () => {
+  it("names a skin painted from nothing", () => {
+    expect(paintedNameOf(null)).toBe("My skin");
+  });
+
+  it("keeps the name of a kept skin", () => {
+    expect(paintedNameOf(skinOfSaved(KEPT))).toBe("Winter coat");
+    expect(paintedNameOf({ ...skinOfSaved(KEPT), name: null })).toBe("My skin");
+  });
+
+  it("says that a skin that is not kept was edited, when it has a name", () => {
+    const steve = skinOfDefault({
+      name: "Steve",
+      texture: "5555",
+      url: `${TEXTURES}/5555`,
+      variant: "classic",
+    });
+    const trending = skinOfTrending({
+      texture: "bbbb",
+      url: `${TEXTURES}/bbbb`,
+      variant: "slim",
+      players: 12,
+    });
+
+    expect(paintedNameOf(steve)).toBe("Steve, edited");
+    expect(paintedNameOf(trending)).toBe("My skin");
   });
 });
 
