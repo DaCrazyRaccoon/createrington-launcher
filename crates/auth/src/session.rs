@@ -300,6 +300,11 @@ impl Auth {
             name: account.name.clone(),
             uuid: account.uuid.clone(),
             skin_url: account.skin_url.clone(),
+            skin_texture: account
+                .skin_url
+                .as_deref()
+                .and_then(minecraft::texture_of)
+                .map(str::to_owned),
             skin_variant: account.skin_variant,
             membership: self
                 .remembered(&account.uuid)
@@ -811,6 +816,7 @@ impl Auth {
                 return Err(AuthError::UnknownAccount);
             };
             session.profile.skin_url = changed.skin_url;
+            session.profile.skin_texture = changed.skin_texture;
             session.profile.skin_variant = changed.skin_variant;
             session.profile.clone()
         };

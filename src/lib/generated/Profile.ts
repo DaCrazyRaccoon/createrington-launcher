@@ -9,6 +9,10 @@ export type Profile = {
   name: string;
   uuid: string;
   skinUrl: string | null;
+  /**
+   * The texture `skin_url` names, by which a skin is told from another.
+   */
+  skinTexture: string | null;
   skinVariant: SkinVariant;
   /**
    * What the main app last said about the player, this run or an earlier one: `Unknown` when it never answered for this account.

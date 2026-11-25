@@ -8,8 +8,6 @@ import {
   skinOfProfile,
   skinOfSaved,
   skinOfTrending,
-  textureOf,
-  wearersLabel,
   type SavedSkin,
 } from "./skins";
 
@@ -19,6 +17,7 @@ const STEVE: Profile = {
   name: "Steve",
   uuid: "abc",
   skinUrl: `${TEXTURES}/aaaa`,
+  skinTexture: "aaaa",
   skinVariant: "slim",
   membership: "member",
   appReachable: true,
@@ -32,21 +31,6 @@ const KEPT: SavedSkin = {
   texture: null,
   picture: "data:image/png;base64,AAAA",
 };
-
-describe("textureOf", () => {
-  it("is the last part of a skin address when that is a hash", () => {
-    expect(textureOf(`${TEXTURES}/31f477eb`)).toBe("31f477eb");
-    expect(textureOf("https://example.com/skin.png")).toBeNull();
-    expect(textureOf(null)).toBeNull();
-  });
-});
-
-describe("wearersLabel", () => {
-  it("counts players with a comma per thousand", () => {
-    expect(wearersLabel(30559)).toBe("30,559 players");
-    expect(wearersLabel(1)).toBe("1 player");
-  });
-});
 
 describe("isSkinFile", () => {
   it("is a PNG, whatever the case of its ending", () => {
@@ -96,7 +80,9 @@ describe("a skin as the page shows it", () => {
       variant: "slim",
       source: { from: "texture", texture: "aaaa" },
     });
-    expect(skinOfProfile({ ...STEVE, skinUrl: null })).toBeNull();
+    expect(
+      skinOfProfile({ ...STEVE, skinUrl: null, skinTexture: null }),
+    ).toBeNull();
   });
 });
 
@@ -105,7 +91,9 @@ describe("isWorn", () => {
     const worn = skinOfSaved({ ...KEPT, texture: "aaaa" });
     expect(isWorn(worn, STEVE)).toBe(true);
     expect(isWorn(skinOfSaved(KEPT), STEVE)).toBe(false);
-    expect(isWorn(skinOfSaved(KEPT), { ...STEVE, skinUrl: null })).toBe(false);
+    expect(
+      isWorn(skinOfSaved(KEPT), { ...STEVE, skinUrl: null, skinTexture: null }),
+    ).toBe(false);
   });
 });
 
@@ -122,6 +110,8 @@ describe("ownSkinsOf", () => {
       "saved:0123456789abcdef",
       "saved:fedcba9876543210",
     ]);
-    expect(ownSkinsOf([other], { ...STEVE, skinUrl: null })).toHaveLength(1);
+    expect(
+      ownSkinsOf([other], { ...STEVE, skinUrl: null, skinTexture: null }),
+    ).toHaveLength(1);
   });
 });

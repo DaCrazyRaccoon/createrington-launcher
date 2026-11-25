@@ -5,6 +5,7 @@ fn alex() -> Profile {
         name: "Alex".into(),
         uuid: "def".into(),
         skin_url: Some("https://textures.minecraft.net/texture/alex".into()),
+        skin_texture: None,
         skin_variant: SkinVariant::Slim,
         membership: Membership::Member,
         app_reachable: true,
