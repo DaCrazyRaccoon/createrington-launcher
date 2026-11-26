@@ -50,6 +50,12 @@ impl Versioned for Carry {
     const FORMAT: u32 = 1;
 }
 
+impl Carry {
+    fn is_as_prepared(&self) -> bool {
+        self.from.is_absolute() && self.entries.iter().all(|entry| is_entry(entry))
+    }
+}
+
 struct Copy {
     from: PathBuf,
     to: PathBuf,
@@ -109,7 +115,7 @@ impl<'a> Carrying<'a> {
         self.installer.run(carry).await
     }
 
-    /// Copies what `prepare` noted into the instance, as part of a run that has the instance claimed. The note is taken away as the copy starts: an import is tried once, and one that fails, is cancelled or is cut off is not tried again by a later run, which would copy stale files over what the player changed since; the player imports again instead. Files of the instance's own are replaced, except in `mods`, `resourcepacks` and `shaderpacks`, where what the modpack installed stays, and a jar whose mod a switched on jar of the instance carries is left out. Each file is copied next to its place and moved in when complete, and each world is copied under a staging name and takes its own name, or the next free one like `world (1)`, once all of it is in, so a copy that stops leaves no half file and no half world. A world the other launcher's game has open is refused before anything is copied. Answers the instance the note names to replace, only once everything is copied: a copy that fails or is cancelled names none, so the instance the player had stays.
+    /// Copies what `prepare` noted into the instance, as part of a run that has the instance claimed. The note lies in the game folder, where a pack and the game write, so it is checked again as it is read: one with an entry `prepare` leaves out, or with a source that is no absolute path, is dropped whole before its source is touched, and nothing is copied and no instance named. The note is taken away as the copy starts: an import is tried once, and one that fails, is cancelled or is cut off is not tried again by a later run, which would copy stale files over what the player changed since; the player imports again instead. Files of the instance's own are replaced, except in `mods`, `resourcepacks` and `shaderpacks`, where what the modpack installed stays, and a jar whose mod a switched on jar of the instance carries is left out. Each file is copied next to its place and moved in when complete, and each world is copied under a staging name and takes its own name, or the next free one like `world (1)`, once all of it is in, so a copy that stops leaves no half file and no half world. A world the other launcher's game has open is refused before anything is copied. Answers the instance the note names to replace, only once everything is copied: a copy that fails or is cancelled names none, so the instance the player had stays.
     pub(crate) async fn carry_pending(
         self,
         progress: &Progress,
@@ -127,6 +133,14 @@ impl<'a> Carrying<'a> {
         }
         let saves = instance.join(SAVES);
         remove_staged_worlds(&saves).await;
+        if !carry.is_as_prepared() {
+            log::error!(
+                "the import note of the instance is not one the launcher wrote, nothing is imported: it copies {} from {}",
+                carry.entries.join(", "),
+                carry.from.display()
+            );
+            return Ok(None);
+        }
         if !fs::try_exists(&carry.from).await.unwrap_or(false) {
             return Err(InstallError::ImportSourceGone);
         }
