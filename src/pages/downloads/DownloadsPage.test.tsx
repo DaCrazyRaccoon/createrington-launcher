@@ -223,7 +223,7 @@ describe("DownloadsPage, completed", () => {
     const bar = screen.getByRole("toolbar", { name: "Selected downloads" });
     expect(within(bar).getByText("2 selected")).toBeTruthy();
 
-    await user.click(within(bar).getByRole("button", { name: "Delete" }));
+    await user.click(within(bar).getByRole("button", { name: "Remove" }));
 
     expect(downloads.forget).toHaveBeenCalledWith([1, 3]);
     expect(screen.queryByRole("toolbar")).toBeNull();
@@ -255,7 +255,7 @@ describe("DownloadsPage, completed", () => {
     await user.click(screen.getByRole("checkbox", { name: "Select Iris" }));
 
     await user.click(
-      within(rowOf("Iris")).getByRole("button", { name: "Delete" }),
+      within(rowOf("Iris")).getByRole("button", { name: "Remove" }),
     );
 
     expect(downloads.forget).toHaveBeenCalledWith([2]);
