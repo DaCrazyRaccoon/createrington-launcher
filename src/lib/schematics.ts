@@ -219,7 +219,7 @@ export function suggestedName(name: string, swaps: Swaps): string {
     ),
   );
   const [only] = words;
-  return words.size === 1 && only ? `${name} (${only})` : `${name} (modified)`;
+  return words.size === 1 && only ? `${name} (${only})` : `${name} (edited)`;
 }
 
 export function listNames(names: string[]): string {
@@ -227,9 +227,9 @@ export function listNames(names: string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-export function modifiedLabel(swaps: Swaps): string {
+export function editedLabel(swaps: Swaps): string {
   const count = Object.keys(swaps).length;
-  return `${counted(count, "block")} modified`;
+  return `${counted(count, "block")} edited`;
 }
 
 export function fileNameProblem(stem: string): string | null {

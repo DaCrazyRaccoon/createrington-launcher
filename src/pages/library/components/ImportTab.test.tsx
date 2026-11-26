@@ -147,7 +147,7 @@ describe("ImportTab, the launchers", () => {
       within(cogs).getByText("Cogs & Steam 2.1.0 · NeoForge 1.21.1"),
     ).toBeTruthy();
     expect(within(cogs).getByText("2 worlds")).toBeTruthy();
-    expect(within(cogs).getByText("Never played")).toBeTruthy();
+    expect(within(cogs).getByText("Not played yet")).toBeTruthy();
     const plain = screen.getByRole("button", { name: "Import Plain" });
     expect(
       within(plain).getByText("No linked modpack · Minecraft 1.21.1"),
@@ -231,7 +231,7 @@ describe("ImportTab, a modpack file", () => {
       true,
     );
 
-    await user.click(screen.getByRole("button", { name: "Choose file" }));
+    await user.click(screen.getByRole("button", { name: "Choose a file" }));
 
     expect(file.choose).toHaveBeenCalledTimes(1);
   });

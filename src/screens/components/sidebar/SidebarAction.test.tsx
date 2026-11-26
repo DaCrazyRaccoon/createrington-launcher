@@ -81,7 +81,7 @@ describe("SidebarAction", () => {
       action: {
         working: true,
         progress: {
-          label: "Downloading...",
+          label: "Downloading",
           done: 30,
           total: 120,
           filesDone: 0,

@@ -123,7 +123,7 @@ describe("found instances", () => {
   it("show the day they were last played", () => {
     const now = new Date(2026, 9, 25, 12);
     const at = (date: Date) => Math.floor(date.getTime() / 1000);
-    expect(lastPlayedLabel(null, now)).toBe("Never played");
+    expect(lastPlayedLabel(null, now)).toBe("Not played yet");
     expect(lastPlayedLabel(at(new Date(2026, 9, 25, 1)), now)).toBe("Today");
     expect(lastPlayedLabel(at(new Date(2026, 9, 24, 23)), now)).toBe(
       "Yesterday",

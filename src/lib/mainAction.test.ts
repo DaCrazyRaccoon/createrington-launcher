@@ -244,7 +244,7 @@ describe("statusProgress", () => {
 
   test("a run that waits for nobody shows its step", () => {
     expect(statusProgress(status(null))).toEqual({
-      label: "Downloading...",
+      label: "Downloading",
       done: 5,
       total: 10,
       filesDone: 1,
@@ -254,7 +254,7 @@ describe("statusProgress", () => {
 
   test("a run that prepares shows its figures without filling the bar", () => {
     const preparing = statusProgress({ ...status(null), step: "prepare" });
-    expect(preparing.label).toBe("Preparing...");
+    expect(preparing.label).toBe("Preparing");
     expect(progressFigures(preparing)).toBe("1 of 3 files · 0 of 0 MB");
     expect(percent(preparing)).toBe(0);
     expect(percent(statusProgress(status(null)))).toBe(50);
@@ -288,7 +288,7 @@ describe("shownStatusOf", () => {
     const shown = shownStatusOf(running, ended);
     expect(shown).toEqual({ ...running, running: false, cancellable: false });
     expect(percent(statusProgress(shown))).toBe(99);
-    expect(statusProgress(shown).label).toBe("Downloading...");
+    expect(statusProgress(shown).label).toBe("Downloading");
   });
 
   test("the end told a second time changes nothing", () => {
@@ -307,7 +307,7 @@ describe("progressFigures", () => {
   test("shows the files of the step next to the size of the run", () => {
     expect(
       progressFigures({
-        label: "Downloading...",
+        label: "Downloading",
         done: 120 * BYTES_PER_MB,
         total: 512 * BYTES_PER_MB,
         filesDone: 4,
@@ -319,14 +319,14 @@ describe("progressFigures", () => {
   test("leaves out what is not counted", () => {
     expect(
       progressFigures({
-        label: "Downloading...",
+        label: "Downloading",
         done: 0,
         total: 512 * BYTES_PER_MB,
         filesDone: 0,
         filesTotal: 0,
       }),
     ).toBe("0 of 512 MB");
-    expect(progressFigures(labelOnly("Preparing..."))).toBeNull();
+    expect(progressFigures(labelOnly("Preparing"))).toBeNull();
   });
 });
 
@@ -593,14 +593,14 @@ describe("a run and its first second", () => {
 
   test("installProgress shows the step of a run and nothing without one", () => {
     expect(installProgress(run("install", status({})))).toEqual({
-      label: "Downloading...",
+      label: "Downloading",
       done: 5,
       total: 10,
       filesDone: 1,
       filesTotal: 3,
     });
     expect(installProgress(run("install", null))).toEqual(
-      labelOnly("Preparing..."),
+      labelOnly("Preparing"),
     );
     expect(installProgress(IDLE)).toBeNull();
     expect(installProgress(playing(false))).toBeNull();

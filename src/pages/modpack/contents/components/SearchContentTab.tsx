@@ -111,8 +111,8 @@ export function SearchContentTab({
         <SearchField
           autoFocus
           value={add.text}
-          label={`Search ${noun} on ${SITE_LABELS[add.site]}`}
-          placeholder={`Search ${noun} on ${SITE_LABELS[add.site]}`}
+          label={`Search the ${noun} on ${SITE_LABELS[add.site]}`}
+          placeholder={`Search the ${noun} on ${SITE_LABELS[add.site]}`}
           className="min-w-0 flex-1"
           disabled={unavailable}
           onChange={add.setText}

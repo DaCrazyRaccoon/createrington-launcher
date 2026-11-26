@@ -85,7 +85,7 @@ export function Gate({ info, update, loading, children }: GateProps) {
               className="hover:text-foreground underline underline-offset-2"
               onClick={() => openLogFolder().catch(showFailure)}
             >
-              Open log folder
+              Open the log folder
             </button>
           )}
         </div>

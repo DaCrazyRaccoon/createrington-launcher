@@ -74,7 +74,9 @@ describe("InstancesFailedScreen", () => {
       data_open: null,
     });
 
-    await user.click(screen.getByRole("button", { name: "Open data folder" }));
+    await user.click(
+      screen.getByRole("button", { name: "Open the data folder" }),
+    );
 
     await waitFor(() => expect(backend.argsOf("data_open")).toHaveLength(1));
     expect(showFailure).not.toHaveBeenCalled();
@@ -85,7 +87,9 @@ describe("InstancesFailedScreen", () => {
       data_open: fails(DENIED),
     });
 
-    await user.click(screen.getByRole("button", { name: "Open data folder" }));
+    await user.click(
+      screen.getByRole("button", { name: "Open the data folder" }),
+    );
 
     await waitFor(() => expect(showFailure).toHaveBeenCalledWith(DENIED));
   });

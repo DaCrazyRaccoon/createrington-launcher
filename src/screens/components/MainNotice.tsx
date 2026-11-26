@@ -20,7 +20,7 @@ import { Notice } from "@/components/ui/notice";
 import { RetryButton } from "@/components/ui/retry-button";
 
 const SHARE_NOTE =
-  "Share log uploads the game log to mclo.gs, where anyone with the link can read it.";
+  "Share log uploads the log of your last game to mclo.gs, where anyone with the link can read it.";
 const MANUAL_TEXT =
   "Their authors do not allow launchers to download them. Download each file from its page into the folder named, then try again.";
 
@@ -113,7 +113,7 @@ export function MainNotice() {
           onClick={() => openLogFolder().catch(showFailure)}
         >
           <FolderOpen />
-          Open log folder
+          Open the log folder
         </Button>
         <Button
           variant="outline"

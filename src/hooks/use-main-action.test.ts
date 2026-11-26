@@ -218,7 +218,7 @@ describe("useMainAction for our pack", () => {
       emit("install-status", { instance: "pack", status: DOWNLOADING }),
     );
     expect(result.current.progress).toMatchObject({
-      label: "Downloading...",
+      label: "Downloading",
       done: 40,
     });
     expect(result.current.cancellable).toBe(true);
@@ -233,7 +233,7 @@ describe("useMainAction for our pack", () => {
     expect(result.current.label).toBe("Installing");
     expect(result.current.working).toBe(true);
     expect(result.current.progress).toMatchObject({
-      label: "Downloading...",
+      label: "Downloading",
       done: 40,
     });
     expect(result.current.cancellable).toBe(false);

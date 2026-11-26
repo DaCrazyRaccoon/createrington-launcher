@@ -104,7 +104,7 @@ export function DownloadsPage({ notice }: DownloadsPageProps) {
                   onClick={() => forgetThese(chosen)}
                 >
                   <Trash2 />
-                  Delete
+                  Remove
                 </Button>
               </SelectionBar>
             )

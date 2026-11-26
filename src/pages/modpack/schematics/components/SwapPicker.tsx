@@ -147,7 +147,7 @@ export function SwapPicker({
       </div>
       <SearchField
         value={query}
-        label="Search blocks"
+        label="Search the blocks"
         className="mx-2.5 mb-2"
         autoFocus
         onChange={setQuery}

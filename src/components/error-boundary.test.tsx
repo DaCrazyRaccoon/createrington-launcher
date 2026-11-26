@@ -82,7 +82,9 @@ describe("ErrorBoundary", () => {
       { logs_open: null },
     );
 
-    await user.click(screen.getByRole("button", { name: "Open log folder" }));
+    await user.click(
+      screen.getByRole("button", { name: "Open the log folder" }),
+    );
 
     await waitFor(() => expect(backend.argsOf("logs_open")).toHaveLength(1));
   });

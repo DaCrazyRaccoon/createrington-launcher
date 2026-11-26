@@ -137,7 +137,7 @@ describe("activeDownloads", () => {
     instance: "a",
     name: "Createrington",
     label: "Installing",
-    progress: labelOnly("Preparing..."),
+    progress: labelOnly("Preparing"),
     cancellable: true,
   };
 
@@ -151,7 +151,7 @@ describe("activeDownloads", () => {
       detail: "Update · sodium.jar and 2 more",
       queued: false,
       cancellable: true,
-      progress: { label: "Downloading...", done: 40, total: 100 },
+      progress: { label: "Downloading", done: 40, total: 100 },
     });
   });
 
@@ -190,7 +190,7 @@ describe("activeDownloads", () => {
         download.cancellable,
       ]),
     ).toEqual([
-      ["pending-1", "Preparing...", false, true],
+      ["pending-1", "Preparing", false, true],
       ["pending-2", "Queued", true, false],
       ["pending-3", "Queued", true, false],
     ]);

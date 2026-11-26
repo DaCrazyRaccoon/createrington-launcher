@@ -226,7 +226,7 @@ export function summaryLine(
 }
 
 export function lastPlayedLabel(seconds: number | null, now: Date): string {
-  if (seconds === null) return "Never played";
+  if (seconds === null) return "Not played yet";
   return dayLabel(new Date(seconds * MS_PER_SECOND), now);
 }
 

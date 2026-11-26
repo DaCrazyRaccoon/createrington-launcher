@@ -77,7 +77,7 @@ describe("UpdatingScreen", () => {
 
     expect(screen.queryByText(/is available/)).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "Open log folder" }),
+      screen.queryByRole("button", { name: "Open the log folder" }),
     ).toBeNull();
   });
 });

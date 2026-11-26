@@ -110,7 +110,7 @@ const FAILURE_REASONS: Partial<Record<InstallFailureKind, string>> = {
 };
 
 const INTERRUPTED_REASON = "Launcher was closed";
-const PREPARING: InstallProgress = labelOnly("Preparing...");
+const PREPARING: InstallProgress = labelOnly("Preparing");
 const QUEUED: InstallProgress = labelOnly("Queued");
 
 export function getRunningDownloads(): Promise<RunningDownloads> {

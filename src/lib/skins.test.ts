@@ -127,7 +127,7 @@ describe("paintedNameOf", () => {
       players: 12,
     });
 
-    expect(paintedNameOf(steve)).toBe("Steve, edited");
+    expect(paintedNameOf(steve)).toBe("Steve (edited)");
     expect(paintedNameOf(trending)).toBe("My skin");
   });
 });

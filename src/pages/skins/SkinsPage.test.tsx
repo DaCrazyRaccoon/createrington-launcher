@@ -342,7 +342,7 @@ describe("SkinsPage", () => {
     });
 
     await user.click(
-      await screen.findByRole("button", { name: "Open a file" }),
+      await screen.findByRole("button", { name: "Choose a file" }),
     );
 
     await waitFor(() => expect(title()).toBe("Mine"));

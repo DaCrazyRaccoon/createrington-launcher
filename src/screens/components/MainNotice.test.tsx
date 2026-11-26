@@ -88,7 +88,7 @@ describe("MainNotice", () => {
       screen.queryByRole("button", { name: "Turn off arguments" }),
     ).toBeNull();
     await user.click(button("Share log"));
-    await user.click(button("Open log folder"));
+    await user.click(button("Open the log folder"));
     await user.click(button("Repair"));
 
     expect(share).toHaveBeenCalledOnce();
