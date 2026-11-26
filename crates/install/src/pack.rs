@@ -548,9 +548,12 @@ pub(crate) async fn is_launcher_file_on_disk(instance: &Path, path: &str) -> boo
     }
 }
 
-/// Whether a path of the instance is a file of a pack's overrides that belongs to the player once the game wrote it, which an update and a repair leave alone. Compared as the plans compare paths.
+/// Whether a path of the instance is a file of a pack's overrides that belongs to the player once the game wrote it, which an update and a repair leave alone. Compared like `is_launcher_file`, without case on every system: Windows and macOS have none by default, and where a file system has it a pack's `Options.txt` is only left alone.
 pub(crate) fn is_player_file(path: &str) -> bool {
-    PLAYER_FILES.contains(&key(path).as_str())
+    let name = windows_name_of(path);
+    PLAYER_FILES
+        .iter()
+        .any(|kept| kept.eq_ignore_ascii_case(name))
 }
 
 /// Whether a path of the instance is one a pack's overrides may put there and take away: not the launcher's, and not the player's.

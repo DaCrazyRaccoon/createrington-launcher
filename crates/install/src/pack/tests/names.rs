@@ -34,14 +34,10 @@ fn launcher_file_is_known_under_every_name_windows_opens_it_by() {
 }
 
 #[test]
-fn players_file_is_known_as_the_plans_compare_paths() {
-    for path in PLAYER_FILES {
+fn players_file_is_known_in_every_case_on_every_system() {
+    for path in ["options.txt", "servers.dat", "Options.txt", "SERVERS.DAT"] {
         assert!(is_player_file(path), "{path}");
         assert!(!is_pack_override(path), "{path}");
-    }
-    for path in ["Options.txt", "SERVERS.DAT"] {
-        assert_eq!(is_player_file(path), cfg!(windows), "{path}");
-        assert_eq!(is_pack_override(path), !cfg!(windows), "{path}");
     }
     for path in ["config/options.txt", "options.txt.bak", "servers.dat_old"] {
         assert!(!is_player_file(path), "{path}");
