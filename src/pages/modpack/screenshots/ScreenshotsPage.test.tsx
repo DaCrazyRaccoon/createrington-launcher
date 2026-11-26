@@ -137,7 +137,7 @@ describe("ScreenshotsPage", () => {
 
     await user.click(
       within(viewer()).getByRole("button", {
-        name: "Show the file in its folder",
+        name: "Show in folder",
       }),
     );
     await user.click(within(viewer()).getByRole("button", { name: "Delete" }));

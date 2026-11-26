@@ -91,7 +91,7 @@ export function ScreenshotViewer({
         <Button
           variant="outline"
           size="sm"
-          aria-label="Show the file in its folder"
+          aria-label="Show in folder"
           onClick={onReveal}
         >
           <FolderOpen />

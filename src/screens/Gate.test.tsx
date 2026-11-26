@@ -61,7 +61,7 @@ describe("Gate", () => {
 
     expect(screen.queryByText(/is available/)).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "Open log folder" }),
+      screen.queryByRole("button", { name: "Open the log folder" }),
     ).toBeNull();
   });
 
@@ -84,7 +84,9 @@ describe("Gate", () => {
     const { user, backend } = renderGate(updateWith({ available: null }));
 
     expect(screen.getByText("v0.5.0 · preview")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Open log folder" }));
+    await user.click(
+      screen.getByRole("button", { name: "Open the log folder" }),
+    );
 
     await waitFor(() => expect(backend.argsOf("logs_open")).toHaveLength(1));
   });

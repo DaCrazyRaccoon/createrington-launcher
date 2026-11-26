@@ -27,12 +27,14 @@ describe("FailureToast", () => {
     const { user } = renderWith(
       <FailureToast
         message="The log could not be shared."
-        action={{ label: "Open log folder", onClick }}
+        action={{ label: "Open the log folder", onClick }}
         onClose={onClose}
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Open log folder" }));
+    await user.click(
+      screen.getByRole("button", { name: "Open the log folder" }),
+    );
 
     expect(onClick).toHaveBeenCalledOnce();
     expect(onClose).not.toHaveBeenCalled();

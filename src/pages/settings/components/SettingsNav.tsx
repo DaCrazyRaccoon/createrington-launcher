@@ -57,7 +57,7 @@ export function SettingsNav({ sections, onFind }: SettingsNavProps) {
     <>
       <SearchField
         value={text}
-        label="Search settings"
+        label="Search the settings"
         onChange={setText}
         onSubmit={() => {
           const first = found[0];

@@ -18,7 +18,7 @@ import {
 import { Field } from "@/components/filter-fields";
 import { AlertDialogContent } from "@/components/ui/dialog";
 
-const NOT_FOUND = "The skin could not be loaded. Try again.";
+const NOT_FOUND = "The skin could not be read. Try again.";
 
 interface AskProps {
   onFound: (player: PlayerSkin) => Promise<void>;

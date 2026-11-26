@@ -57,9 +57,7 @@ describe("DeleteContentDialog", () => {
 
     expect(within(alert()).getByText("Delete Fabric API?")).toBeTruthy();
     expect(
-      within(alert()).getByText(
-        "Are you sure you want to delete fabric-api-0.100.jar?",
-      ),
+      within(alert()).getByText("fabric-api-0.100.jar is deleted for good."),
     ).toBeTruthy();
     expect(within(alert()).queryByText(/may stop working/)).toBeNull();
     expect(within(alert()).queryByRole("checkbox")).toBeNull();

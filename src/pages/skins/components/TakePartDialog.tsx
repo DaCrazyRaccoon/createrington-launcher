@@ -31,7 +31,7 @@ import { SkinTile } from "@/pages/skins/components/SkinTile";
 import type { SkinEditorState } from "@/pages/skins/hooks/use-skin-editor";
 import { useSkinSheet } from "@/pages/skins/hooks/use-skin-sheet";
 
-const NOT_FOUND = "The skin could not be loaded. Try again.";
+const NOT_FOUND = "The skin could not be read. Try again.";
 const DIMMED = 0.5;
 
 export interface SkinGroup {

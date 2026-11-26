@@ -62,7 +62,7 @@ const COPYING = {
   key: "run-copy",
   instance: "copy",
   queued: false,
-  progress: { label: "Copying...", done: 1, total: 4 },
+  progress: { label: "Copying", done: 1, total: 4 },
 } as unknown as ActiveDownload;
 
 function start(commands: Commands, shown = true) {

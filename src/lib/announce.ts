@@ -46,7 +46,7 @@ export function spokenLine(stage: string, share: number | null): string {
 }
 
 export function actionStage(label: string, progress: InstallProgress): string {
-  const step = progress.label.replace(/\.+$/, "");
+  const step = progress.label;
   if (step.toLowerCase() === label.toLowerCase()) return label;
   return `${label}, ${step.charAt(0).toLowerCase()}${step.slice(1)}`;
 }

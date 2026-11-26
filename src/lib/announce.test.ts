@@ -14,7 +14,7 @@ import {
 import { labelOnly, type InstallProgress } from "./mainAction";
 
 const downloading: InstallProgress = {
-  label: "Downloading...",
+  label: "Downloading",
   done: 40,
   total: 100,
   filesDone: 3,
@@ -53,7 +53,7 @@ describe("lines", () => {
   });
 
   it("do not repeat a step that says the same as the action", () => {
-    expect(actionStage("Installing", labelOnly("Installing..."))).toBe(
+    expect(actionStage("Installing", labelOnly("Installing"))).toBe(
       "Installing",
     );
   });

@@ -16,7 +16,7 @@ const RUNNING: ActiveDownload = {
   detail: "Update · Createrington-1.3.4.zip",
   queued: false,
   progress: {
-    label: "Downloading...",
+    label: "Downloading",
     done: 0,
     total: 0,
     filesDone: 12,
@@ -125,7 +125,7 @@ describe("DownloadsPage, in progress", () => {
     const running = within(rowOf("Createrington"));
     expect(running.getByText("Update · Createrington-1.3.4.zip")).toBeTruthy();
     expect(running.getByText("Modpack")).toBeTruthy();
-    expect(running.getByText("Downloading...")).toBeTruthy();
+    expect(running.getByText("Downloading")).toBeTruthy();
     expect(running.getByText("12 of 40 files")).toBeTruthy();
     expect(running.getByRole("progressbar")).toBeTruthy();
     const waiting = within(rowOf("Jade"));

@@ -16,7 +16,7 @@ const RUNNING: ActiveDownload = {
   detail: "Update · sodium-0.6.0.jar",
   queued: false,
   progress: {
-    label: "Downloading...",
+    label: "Downloading",
     done: 4 * MB,
     total: 10 * MB,
     filesDone: 1,
@@ -100,7 +100,7 @@ describe("Downloads", () => {
     expect(within(panel).getByText("Sodium")).toBeTruthy();
     expect(within(panel).queryByText("Jade")).toBeNull();
     expect(within(panel).getByText("Update · sodium-0.6.0.jar")).toBeTruthy();
-    expect(within(panel).getByText("Downloading...")).toBeTruthy();
+    expect(within(panel).getByText("Downloading")).toBeTruthy();
     expect(within(panel).getByText("1 of 3 files · 4 of 10 MB")).toBeTruthy();
     await setup.user.click(
       within(panel).getByRole("button", { name: "Cancel" }),

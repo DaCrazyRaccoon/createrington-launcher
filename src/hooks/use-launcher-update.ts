@@ -20,7 +20,7 @@ export interface LauncherUpdate extends UpdateStanding {
   recheck: () => void;
 }
 
-const UNKNOWN_FAILURE = "The update could not be installed";
+const UNKNOWN_FAILURE = "The update could not be installed.";
 
 export function useLauncherUpdate(): LauncherUpdate {
   const [available, setAvailable] = useState<AvailableUpdate | null>(null);

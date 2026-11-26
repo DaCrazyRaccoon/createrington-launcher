@@ -173,15 +173,15 @@ export function labelOnly(label: string): InstallProgress {
 }
 
 const STEP_LABELS: Record<Step, string> = {
-  verify: "Checking...",
-  prepare: "Preparing...",
-  java: "Downloading...",
-  minecraft: "Downloading...",
-  loader: "Installing...",
-  pack: "Downloading...",
-  remove: "Removing...",
-  content: "Downloading...",
-  import: "Copying...",
+  verify: "Checking",
+  prepare: "Preparing",
+  java: "Downloading",
+  minecraft: "Downloading",
+  loader: "Installing",
+  pack: "Downloading",
+  remove: "Removing",
+  content: "Downloading",
+  import: "Copying",
 };
 
 const WAITING_LABELS: Record<Waiting, string> = {
@@ -305,7 +305,7 @@ export function installProgress(activity: Activity): InstallProgress | null {
 
 export function statusProgress(current: InstallStatus | null): InstallProgress {
   if (current?.waiting) return labelOnly(WAITING_LABELS[current.waiting]);
-  if (!current?.step) return labelOnly("Preparing...");
+  if (!current?.step) return labelOnly("Preparing");
   const progress = { label: STEP_LABELS[current.step], ...current.progress };
   return current.step === "prepare"
     ? { ...progress, measuring: true }

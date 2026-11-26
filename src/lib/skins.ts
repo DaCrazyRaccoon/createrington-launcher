@@ -105,7 +105,7 @@ export function imageOf(dataUrl: string): string {
 export function paintedNameOf(skin: Skin | null): string {
   if (!skin) return PAINTED_SKIN_NAME;
   if (skin.saved) return skin.name ?? PAINTED_SKIN_NAME;
-  return skin.name ? `${skin.name}, edited` : PAINTED_SKIN_NAME;
+  return skin.name ? `${skin.name} (edited)` : PAINTED_SKIN_NAME;
 }
 
 export function chooseSkinFile(): Promise<string | null> {

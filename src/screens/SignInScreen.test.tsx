@@ -157,7 +157,7 @@ describe("SignInScreen, signing in", () => {
     expect(bar().getAttribute("aria-valuenow")).toBe("0");
     expect(screen.queryByText(SIGN_IN_HINT)).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "Open log folder" }),
+      screen.queryByRole("button", { name: "Open the log folder" }),
     ).toBeNull();
   });
 

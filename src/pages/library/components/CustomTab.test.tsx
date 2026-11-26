@@ -96,10 +96,10 @@ describe("CustomTab", () => {
     );
     expect(choice("Loader version").textContent).toBe("Not available");
     expect(screen.getByRole("alert").textContent).toBe(
-      "The versions could not be loaded.",
+      "The versions could not be read.",
     );
 
-    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(custom.retryVersions).toHaveBeenCalledTimes(1);
   });
@@ -115,7 +115,7 @@ describe("CustomTab", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       "The instance folder could not be made.",
     );
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Dismiss" }));
 
