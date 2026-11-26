@@ -1,9 +1,21 @@
 name: Setup
 description: Set up Node and pnpm, restore a cached store, and install dependencies
 
+inputs:
+  shared-caches:
+    description: Take Node from the runner's tool cache and the pnpm store from the action cache. Every job can write both, a pull request's among them, so a job whose output is signed or published turns this off and downloads Node and the packages.
+    default: "true"
+
 runs:
   using: composite
   steps:
+    - name: Keep Node to a folder of this job
+      if: inputs.shared-caches != 'true'
+      shell: bash
+      run: |
+        mkdir -p "$HOME/.toolcache"
+        echo "RUNNER_TOOL_CACHE=$HOME/.toolcache" >> "$GITHUB_ENV"
+
     - name: Setup Node.js
       uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
       with:
@@ -12,12 +24,28 @@ runs:
     - name: Setup pnpm
       uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
+    - name: Check that Node and pnpm are this job's own
+      if: inputs.shared-caches != 'true'
+      shell: bash
+      run: |
+        for TOOL in node pnpm; do
+          FOUND=$(command -v "$TOOL")
+          case "$FOUND" in
+            "$HOME"/*) ;;
+            *)
+              echo "::error::$TOOL is $FOUND, not one this job installed in $HOME"
+              exit 1
+              ;;
+          esac
+        done
+
     - name: Resolve pnpm store path
       id: pnpm-store
       shell: bash
       run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
 
     - name: Cache pnpm store
+      if: inputs.shared-caches == 'true'
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ${{ steps.pnpm-store.outputs.path }}
