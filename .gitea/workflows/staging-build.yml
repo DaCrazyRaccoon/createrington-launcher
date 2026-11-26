@@ -44,6 +44,11 @@ jobs:
         with:
           ref: ${{ github.event_name == 'pull_request' && 'staging' || github.ref }}
 
+      - name: Setup
+        uses: ./.gitea/actions/setup
+        with:
+          shared-caches: "false"
+
       - name: Check the version files
         id: version
         run: |
@@ -51,11 +56,6 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "file=${PACKAGE_NAME}_${VERSION}_x64-setup.exe" >> "$GITHUB_OUTPUT"
           echo "Building version $VERSION"
-
-      - name: Setup
-        uses: ./.gitea/actions/setup
-        with:
-          shared-caches: "false"
 
       - name: Login to Infisical
         uses: ./.gitea/actions/infisical-login
@@ -185,6 +185,11 @@ jobs:
         with:
           ref: ${{ github.event_name == 'pull_request' && 'staging' || github.ref }}
 
+      - name: Setup
+        uses: ./.gitea/actions/setup
+        with:
+          shared-caches: "false"
+
       - name: Check the version files
         id: version
         run: |
@@ -193,11 +198,6 @@ jobs:
           echo "appimage=${PACKAGE_NAME}_${VERSION}_amd64.AppImage" >> "$GITHUB_OUTPUT"
           echo "deb=${PACKAGE_NAME}_${VERSION}_amd64.deb" >> "$GITHUB_OUTPUT"
           echo "Building version $VERSION"
-
-      - name: Setup
-        uses: ./.gitea/actions/setup
-        with:
-          shared-caches: "false"
 
       - name: Login to Infisical
         uses: ./.gitea/actions/infisical-login
