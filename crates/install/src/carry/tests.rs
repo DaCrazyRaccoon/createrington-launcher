@@ -556,3 +556,35 @@ async fn a_note_that_names_a_file_of_the_launcher_copies_nothing() {
         b"player options"
     );
 }
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_note_that_names_a_launcher_file_by_its_short_name_copies_nothing() {
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("carry-short-name").await;
+    installer.modpack().install(&pack(&site)).await.unwrap();
+    let instance = installer.instance.folder().to_owned();
+    write(&instance.join("launcher.json"), b"the player's");
+    if !instance.join("LAUNCH~1.JSO").exists() {
+        eprintln!("this volume makes no short names, nothing to drop");
+        return;
+    }
+    let other = other_instance("carry-short-name-other");
+    write(&other.join("LAUNCH~1.JSO"), b"forged settings");
+    let forged = carry_of(&other, &["screenshots", "LAUNCH~1.JSO"]);
+    marker::write(&instance.join(CARRY_FILE), &forged)
+        .await
+        .unwrap();
+
+    assert_eq!(installer.carrying().run().await.unwrap(), None);
+
+    assert_eq!(
+        std::fs::read(instance.join("launcher.json")).unwrap(),
+        b"the player's"
+    );
+    assert!(!instance.join("screenshots").exists());
+}
