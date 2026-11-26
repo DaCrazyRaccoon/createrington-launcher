@@ -97,6 +97,30 @@ async fn record_that_names_a_file_outside_the_instance_removes_nothing_there() {
 }
 
 #[tokio::test]
+async fn record_that_names_a_launcher_file_as_windows_opens_it_removes_nothing() {
+    let instance = Scratch::new("pack-record-folded");
+    let site = Site::open().await;
+    let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+    install(&instance, &source, &Progress::new()).await.unwrap();
+    std::fs::write(instance.join("launcher.json"), b"the player's").unwrap();
+
+    let path = instance.join(RECORD_FILE);
+    let mut tampered: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    tampered["overrides"][0]["path"] = json!("launcher.json.");
+    tampered["overrides"][1]["path"] = json!("launcher.json ");
+    std::fs::write(&path, serde_json::to_vec(&tampered).unwrap()).unwrap();
+
+    let source = next(&site, &MODS, &[]);
+    install(&instance, &source, &Progress::new()).await.unwrap();
+
+    assert_eq!(
+        std::fs::read(instance.join("launcher.json")).unwrap(),
+        b"the player's"
+    );
+}
+
+#[tokio::test]
 async fn release_that_is_not_what_the_app_announced_is_refused() {
     let instance = Scratch::new("pack-mismatch");
     let site = Site::open().await;
@@ -132,4 +156,95 @@ async fn release_that_is_not_what_the_app_announced_is_refused() {
     install(&instance, &source, &Progress::new()).await.unwrap();
     assert!(!instance.join("mods/optional.jar.disabled").exists());
     assert_eq!(site.asked_for("/files/11"), 1);
+}
+
+#[tokio::test]
+async fn override_under_a_name_windows_opens_another_file_for_is_refused_on_every_system() {
+    let instance = Scratch::new("pack-folded-names");
+    let site = Site::open().await;
+    std::fs::write(instance.join("launcher.json"), b"the player's").unwrap();
+    std::fs::write(instance.join("options.txt"), b"the player's").unwrap();
+
+    let shipped: [Overrides; 9] = [
+        &[("launcher.json.", b"planted")],
+        &[("launcher.json ", b"planted")],
+        &[("launcher.json. .", b"planted")],
+        &[("launcher.json::$DATA", b"planted")],
+        &[("import.json:notes", b"planted")],
+        &[("options.txt.", b"planted")],
+        &[("pack.new./mods/sneaked.jar", b"planted")],
+        &[("config./create.toml", b"planted")],
+        &[("config/create.toml ", b"planted")],
+    ];
+    for overrides in shipped {
+        let source = publish_pack(&site, "1.21.1", LOADER, &MODS, overrides);
+        let result = install(&instance, &source, &Progress::new()).await;
+        assert!(
+            matches!(result, Err(InstallError::UnsafePath)),
+            "{:?}: {result:?}",
+            overrides[0].0
+        );
+    }
+
+    assert_eq!(site.asked_for("/files/11"), 0);
+    let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
+    assert_eq!(read("launcher.json"), b"the player's");
+    assert_eq!(read("options.txt"), b"the player's");
+    assert_eq!(
+        names(&instance),
+        ["launcher.json", "options.txt", "pack.zip"]
+    );
+}
+
+#[tokio::test]
+async fn players_file_the_pack_names_in_another_case_stays_the_players() {
+    let instance = Scratch::new("pack-player-file-case");
+    let site = Site::open().await;
+    std::fs::write(instance.join("options.txt"), b"the player's").unwrap();
+    let overrides: Overrides = &[
+        ("config/create.toml", b"pack settings"),
+        ("Options.txt", b"pack options"),
+    ];
+
+    let source = publish_pack(&site, "1.21.1", LOADER, &MODS, overrides);
+    install(&instance, &source, &Progress::new()).await.unwrap();
+    let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
+    assert_eq!(read("options.txt"), b"the player's");
+
+    let source = next(&site, &MODS, &[("config/create.toml", b"pack settings")]);
+    install(&instance, &source, &Progress::new()).await.unwrap();
+    assert_eq!(read("options.txt"), b"the player's");
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn override_under_a_short_name_of_a_launcher_file_is_refused_and_the_release_stays() {
+    let instance = Scratch::new("pack-short-name");
+    let site = Site::open().await;
+    let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+    install(&instance, &source, &Progress::new()).await.unwrap();
+    std::fs::write(instance.join("launcher.json"), b"the player's").unwrap();
+    if !instance.join("LAUNCH~1.JSO").exists() {
+        eprintln!("this volume makes no short names, nothing to refuse");
+        return;
+    }
+
+    let source = next(&site, &MODS, &[("LAUNCH~1.JSO", b"planted")]);
+    let result = install(&instance, &source, &Progress::new()).await;
+
+    assert!(
+        matches!(result, Err(InstallError::UnsafePath)),
+        "{result:?}"
+    );
+    let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
+    assert_eq!(read("launcher.json"), b"the player's");
+    let installed = record(&instance).await.unwrap().unwrap();
+    assert_eq!(installed.version, "1.3.3");
+    assert!(installed.is_intact(&instance).await.unwrap());
+
+    let source = next(&site, &MODS, OVERRIDES);
+    install(&instance, &source, &Progress::new()).await.unwrap();
+    assert_eq!(read("launcher.json"), b"the player's");
+    assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.4");
+    assert!(is_nothing_under_way(&instance));
 }

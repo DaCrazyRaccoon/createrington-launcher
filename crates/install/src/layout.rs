@@ -1,5 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 
+use launcher_core::files::is_folded_by_windows;
+
 const SHARED_DIR: &str = "shared";
 const INSTANCES_DIR: &str = "instances";
 const DATA_DIR: &str = "data";
@@ -66,9 +68,9 @@ impl Layout {
     }
 }
 
-/// `path` when it stays below the folder it is joined to: plain names with forward slashes between them. A backslash is refused wherever it stands and on every system: Windows reads it as a slash, so a check that splits the text at `/` does not see the folders it makes.
+/// `path` when it stays below the folder it is joined to and names there the file it spells: plain names with forward slashes between them. A backslash is refused wherever it stands and on every system: Windows reads it as a slash, so a check that splits the text at `/` does not see the folders it makes. So is a name Windows opens another file for (`is_folded_by_windows`), like `pack.json.`: a check that compares the text does not see the file it lands on.
 pub(crate) fn safe_relative(path: &str) -> Option<PathBuf> {
-    if path.contains('\\') {
+    if path.contains('\\') || path.split('/').any(is_folded_by_windows) {
         return None;
     }
     let path = Path::new(path);
@@ -105,6 +107,36 @@ mod tests {
     }
 
     #[test]
+    fn a_name_windows_opens_another_file_for_is_not_safe_on_any_system() {
+        for path in [
+            "pack.json.",
+            "pack.json ",
+            "pack.json..",
+            "pack.json::$DATA",
+            "pack.json:notes",
+            "config./create.toml",
+            "config /create.toml",
+            "config/create.toml.",
+            "config/a/./b",
+            "config/nul",
+            "config/COM1.toml",
+            "aux/create.toml",
+        ] {
+            assert_eq!(safe_relative(path), None, "{path:?}");
+        }
+        for path in [
+            "config/.hidden",
+            "config/ leading space.toml",
+            "config/two  spaces.toml",
+            "config/a.b.c",
+            "config/console.toml",
+            "kubejs/assets/icon.png",
+        ] {
+            assert_eq!(safe_relative(path), Some(path.into()), "{path:?}");
+        }
+    }
+
+    #[test]
     fn only_one_plain_name_is_a_single_name() {
         for name in ["1.21.1", "java-runtime-delta", "create.jar"] {
             assert_eq!(single_name(name), Some(name));
@@ -114,6 +146,9 @@ mod tests {
         }
         for name in ["a/", "a/.", "a//", r"a\", r"a\b"] {
             assert_eq!(single_name(name), None, "{name}");
+        }
+        for name in ["a.", "a ", "a:b", "a::$DATA", "nul"] {
+            assert_eq!(single_name(name), None, "{name:?}");
         }
     }
 

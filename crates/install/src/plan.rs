@@ -18,9 +18,9 @@ use crate::{
     layout::safe_relative,
     marker::{self, InstalledFile},
     pack::{
-        is_launcher_file, key, mod_id_of, record, toggled, InstallOutcome, Manifest,
-        PackFileRecord, PackRecord, Replaced, Swap, APP_PROJECT_SOURCE, MANIFEST_FILE,
-        PLAYER_FILES, RECORD_FILE, STAGING_DIR, SWAP_FILE, ZIP_FILE,
+        is_launcher_file, is_launcher_file_on_disk, is_player_file, key, mod_id_of, record,
+        toggled, InstallOutcome, Manifest, PackFileRecord, PackRecord, Replaced, Swap,
+        APP_PROJECT_SOURCE, MANIFEST_FILE, RECORD_FILE, STAGING_DIR, SWAP_FILE, ZIP_FILE,
     },
     progress::Progress,
 };
@@ -95,7 +95,7 @@ impl Override {
         let there = fs::try_exists(instance.join(&self.path))
             .await
             .unwrap_or(false);
-        there && (!self.changed || PLAYER_FILES.contains(&self.path.as_str()))
+        there && (!self.changed || is_player_file(&self.path))
     }
 
     fn extract(&self, staging: &Path) -> Extract {
@@ -135,6 +135,14 @@ impl Moves {
             move_staged(staging, instance, path).await?;
         }
         Ok(removed)
+    }
+
+    fn paths(&self) -> impl Iterator<Item = &String> {
+        let renamed = self
+            .renames
+            .iter()
+            .flat_map(|rename| [&rename.from, &rename.to]);
+        self.incoming.iter().chain(renamed).chain(&self.removals)
     }
 }
 
@@ -591,7 +599,7 @@ pub(crate) async fn plan_release(
     Ok(planned)
 }
 
-/// The files the pack file at `archive` ships below `folders`, each named with its closing slash, as `(path, entry)`: where the file goes in the instance and the entry that holds it, in the order the pack file has them. A file below a later folder takes the place of the one at the same path below an earlier folder. A path that leaves the instance fails the walk as `UnsafePath`, and a file the launcher keeps for itself is left out.
+/// The files the pack file at `archive` ships below `folders`, each named with its closing slash, as `(path, entry)`: where the file goes in the instance and the entry that holds it, in the order the pack file has them. A file below a later folder takes the place of the one at the same path below an earlier folder. A path that leaves the instance, or that Windows opens another file for, fails the walk as `UnsafePath`, and a file the launcher keeps for itself is left out.
 pub(crate) async fn override_entries(
     archive: &Path,
     folders: &[&str],
@@ -670,7 +678,7 @@ impl PackPlan {
         self.batch.size() + overrides
     }
 
-    /// Downloads into a folder of its own while the installed release stays as it is. Only once every file is verified is the record taken away, are the files swapped, is the pack's manifest put into the game folder and is the new record written, last, with the player's record when the install changed it. A swap that is interrupted leaves no record, and the next plan finishes it. `before_swap` is asked right before the record is taken away, and its error leaves the installed release as it is.
+    /// Downloads into a folder of its own while the installed release stays as it is. Only once every file is verified is the record taken away, are the files swapped, is the pack's manifest put into the game folder and is the new record written, last, with the player's record when the install changed it. A swap that is interrupted leaves no record, and the next plan finishes it. A path that is on the disk a file the launcher keeps for itself fails the install as `UnsafePath`, and `before_swap` is asked right before the record is taken away: either error leaves the installed release as it is.
     pub(crate) async fn install(
         self,
         downloader: &Downloader,
@@ -710,6 +718,8 @@ impl PackPlan {
             .await;
         moves.removals.extend(same_mods);
 
+        let touched = moves.paths().chain(overrides.iter().map(|file| &file.path));
+        refuse_launcher_files(instance, touched).await?;
         before_swap()?;
         marker::remove(&instance.join(RECORD_FILE))
             .await
@@ -752,6 +762,23 @@ impl PackPlan {
             instance_stays: None,
         })
     }
+}
+
+async fn refuse_launcher_files(
+    instance: &Path,
+    touched: impl Iterator<Item = &String>,
+) -> Result<(), InstallError> {
+    let mut asked = HashSet::new();
+    for path in touched {
+        let first = path.split('/').next().unwrap_or_default();
+        if asked.insert(key(first)) && is_launcher_file_on_disk(instance, first).await {
+            log::error!(
+                "{path} is on the disk a file the launcher keeps for itself, the pack is refused"
+            );
+            return Err(InstallError::UnsafePath);
+        }
+    }
+    Ok(())
 }
 
 async fn stage_overrides<'o>(

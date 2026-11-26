@@ -38,6 +38,17 @@ pub fn is_device_name(name: &str) -> bool {
         && matches!(number, (Some('0'..='9' | '¹' | '²' | '³'), None))
 }
 
+/// The name of the file Windows opens when it is asked for `name`: what follows a colon names a stream of the file before it, and the dots and spaces at the end are dropped.
+pub fn windows_name_of(name: &str) -> &str {
+    let file = name.split(':').next().unwrap_or_default();
+    file.trim_end_matches(['.', ' '])
+}
+
+/// Whether Windows opens something else than a file of exactly this name: the file of another name (`windows_name_of`), or a device.
+pub fn is_folded_by_windows(name: &str) -> bool {
+    windows_name_of(name) != name || is_device_name(name)
+}
+
 /// A file name without its ending that every system takes, made from `text`: a refused character becomes `_`, dots at the ends go, a device name gets a `_` in front, and `fallback` stands in when nothing is left.
 pub fn file_stem_from(text: &str, fallback: &str) -> String {
     let cleaned: String = text
@@ -119,6 +130,41 @@ mod tests {
             "_con", "icon",
         ] {
             assert!(!is_device_name(file), "{file:?}");
+        }
+    }
+
+    #[test]
+    fn a_name_windows_opens_another_file_for_is_folded() {
+        for (name, opened) in [
+            ("launcher.json.", "launcher.json"),
+            ("launcher.json ", "launcher.json"),
+            ("launcher.json..", "launcher.json"),
+            ("launcher.json. .", "launcher.json"),
+            ("launcher.json::$DATA", "launcher.json"),
+            ("launcher.json:notes", "launcher.json"),
+            ("launcher.json .:notes", "launcher.json"),
+            ("...", ""),
+            (" ", ""),
+        ] {
+            assert_eq!(windows_name_of(name), opened, "{name:?}");
+            assert!(is_folded_by_windows(name), "{name:?}");
+        }
+        for name in ["nul", "COM1", "con.txt"] {
+            assert_eq!(windows_name_of(name), name);
+            assert!(is_folded_by_windows(name), "{name:?}");
+        }
+        for name in [
+            "launcher.json",
+            " launcher.json",
+            ".hidden",
+            "a.b.c",
+            "New World (1)",
+            "v1.2",
+            "š 🚂",
+            "",
+        ] {
+            assert_eq!(windows_name_of(name), name);
+            assert!(!is_folded_by_windows(name), "{name:?}");
         }
     }
 

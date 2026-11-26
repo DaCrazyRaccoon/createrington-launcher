@@ -477,6 +477,11 @@ pub(crate) mod tests {
             "mods/../../a.jar",
             "mods\\..\\a.jar",
             "",
+            "launcher.json.",
+            "import.json ",
+            "added.json::$DATA",
+            "mods./a.jar",
+            "mods/a.jar.",
         ] {
             let unsafe_path = index_of_json(with_files(vec![listed(path, SHA1, vec![], None)]));
             assert!(

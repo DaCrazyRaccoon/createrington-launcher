@@ -12,7 +12,10 @@ use std::{
 use crate::time::seconds_at;
 
 pub use kept::{KeepError, Kept, Key};
-pub use name::{file_stem_from, is_device_name, is_plain_name, is_refused_in_names};
+pub use name::{
+    file_stem_from, is_device_name, is_folded_by_windows, is_plain_name, is_refused_in_names,
+    windows_name_of,
+};
 
 const MOST_SAME_NAMES: u32 = 1000;
 const MOVE_ATTEMPTS: u32 = 5;

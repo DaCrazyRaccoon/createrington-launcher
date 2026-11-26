@@ -45,9 +45,9 @@ impl<'a> ContentPath<'a> {
         Self::named(folder, name)
     }
 
-    /// The entry called `name` in `folder`, when `name` is one plain name. A colon is refused like a slash, on every system: Windows reads what follows it as a stream of the file named before it.
+    /// The entry called `name` in `folder`, when `name` is one plain name.
     pub(crate) fn named(folder: PackFolder, name: &'a str) -> Option<Self> {
-        let name = single_name(name).filter(|name| !name.contains(':'))?;
+        let name = single_name(name)?;
         Some(Self { folder, name })
     }
 
