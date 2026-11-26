@@ -443,6 +443,50 @@ async fn added_record_is_written_as_the_other_records_and_read_back() {
 }
 
 #[tokio::test]
+async fn added_file_that_is_not_one_name_in_a_content_folder_is_left_out_when_the_record_is_read() {
+    let instance = Scratch::new("content-added-paths");
+    let kept = vec![
+        modrinth("mods/sodium.jar", b"sodium"),
+        modrinth("mods/iris.jar.disabled", b"iris"),
+        curseforge("resourcepacks/faithful.zip", b"faithful"),
+        curseforge("shaderpacks/bsl.zip", b"bsl"),
+    ];
+    let mut written = kept.clone();
+    for path in [
+        "../outside.jar",
+        "mods/../../outside.jar",
+        "mods/../launcher.json",
+        "mods/deeper/a.jar",
+        "/outside.jar",
+        "C:/outside.jar",
+        "config/create.toml",
+        "launcher.json",
+        "mods",
+        "mods/",
+        "mods/a.jar.",
+        "mods/a.jar::$DATA",
+        "",
+    ] {
+        written.push(curseforge(path, b"forged"));
+    }
+    let choices = {
+        let mut added = Added::default();
+        added.choose(None, 11, |choice| choice.removed = true);
+        added.choices
+    };
+    let record = Added {
+        files: written,
+        choices: choices.clone(),
+    };
+    write_added(&instance, &record).await.unwrap();
+
+    let read = added(&instance).await.unwrap();
+
+    assert_eq!(read.files, kept);
+    assert_eq!(read.choices, choices);
+}
+
+#[tokio::test]
 async fn choices_are_kept_per_project_or_per_file_and_an_empty_one_is_dropped() {
     let instance = Scratch::new("content-choices");
     let create = ProjectKey::curseforge(1011);

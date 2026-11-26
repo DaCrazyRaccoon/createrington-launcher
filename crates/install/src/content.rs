@@ -485,10 +485,21 @@ fn recorded_one(claims: &[Claim], known: &Known) -> usize {
         .entry
 }
 
-/// The player's record of the instance's content: what was added through the launcher and what was chosen about the pack's files. An instance without the record has neither. A record a newer launcher wrote is an error.
+/// The player's record of the instance's content: what was added through the launcher and what was chosen about the pack's files. An instance without the record has neither. A record a newer launcher wrote is an error. An added file whose path is not one name in a content folder is left out: the launcher writes no other path there, and the record lies in the game folder, where a pack and the game write, while its paths are removed and moved on the disk.
 pub(crate) async fn added(instance: &Path) -> Result<Added, InstallError> {
     let record: Option<Added> = marker::read(&instance.join(ADDED_FILE)).await?;
-    Ok(record.unwrap_or_default())
+    let mut added = record.unwrap_or_default();
+    added.files.retain(|file| {
+        let placed = ContentPath::parse(&file.path).is_some();
+        if !placed {
+            log::warn!(
+                "{} in the record of added content is no file of a content folder, the launcher did not write it: left out",
+                file.path
+            );
+        }
+        placed
+    });
+    Ok(added)
 }
 
 /// Writes the record, or removes it when it says nothing.
