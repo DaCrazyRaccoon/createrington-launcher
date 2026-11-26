@@ -1,6 +1,11 @@
 name: Setup
 description: Set up Node and pnpm, restore a cached store, and install dependencies
 
+inputs:
+  shared-caches:
+    description: Restore the pnpm store from the action cache. Every job can save that cache, a pull request's among them, so a job whose output is signed or published turns this off and downloads the packages.
+    default: "true"
+
 runs:
   using: composite
   steps:
@@ -18,6 +23,7 @@ runs:
       run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
 
     - name: Cache pnpm store
+      if: inputs.shared-caches == 'true'
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: ${{ steps.pnpm-store.outputs.path }}

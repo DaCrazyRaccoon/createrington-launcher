@@ -8,6 +8,9 @@ inputs:
   version:
     description: The cargo-xwin release to install. Pinned here, once for every job.
     default: "0.23.1"
+  shared-caches:
+    description: Take a cargo-xwin another job installed. Off for a job whose output is signed or published, as in Setup Rust.
+    default: "true"
 
 runs:
   using: composite
@@ -19,7 +22,7 @@ runs:
       run: rustup target add "$WINDOWS_TARGET"
 
     - name: Cache cargo-xwin
-      if: env.CI_PERSISTENT_RUST != '1'
+      if: env.CI_PERSISTENT_RUST != '1' && inputs.shared-caches == 'true'
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: |
@@ -28,9 +31,23 @@ runs:
         key: ${{ runner.os }}-${{ runner.arch }}-cargo-xwin-${{ inputs.version }}
 
     - name: Install cargo-xwin
+      if: inputs.shared-caches == 'true'
       shell: bash
       env:
         CARGO_XWIN_VERSION: ${{ inputs.version }}
       run: |
         cargo-xwin --version 2> /dev/null | grep -qF "cargo-xwin $CARGO_XWIN_VERSION" \
           || cargo install --locked "cargo-xwin@$CARGO_XWIN_VERSION"
+
+    - name: Install a cargo-xwin of this job's own
+      if: inputs.shared-caches != 'true'
+      shell: bash
+      env:
+        CARGO_XWIN_VERSION: ${{ inputs.version }}
+      run: |
+        cargo install --locked "cargo-xwin@$CARGO_XWIN_VERSION"
+        FOUND=$(command -v cargo-xwin)
+        if [ "$FOUND" != "$HOME/.cargo/bin/cargo-xwin" ]; then
+          echo "::error::cargo-xwin is $FOUND, not the one this job installed in $HOME/.cargo/bin"
+          exit 1
+        fi

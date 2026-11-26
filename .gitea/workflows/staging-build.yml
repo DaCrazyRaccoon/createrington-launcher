@@ -54,6 +54,8 @@ jobs:
 
       - name: Setup
         uses: ./.gitea/actions/setup
+        with:
+          shared-caches: "false"
 
       - name: Login to Infisical
         uses: ./.gitea/actions/infisical-login
@@ -75,11 +77,14 @@ jobs:
 
       - name: Setup Rust
         uses: ./.gitea/actions/setup-rust
+        with:
+          shared-caches: "false"
 
       - name: Setup cargo-xwin
         uses: ./.gitea/actions/setup-xwin
         with:
           target: ${{ env.WINDOWS_TARGET }}
+          shared-caches: "false"
 
       - name: Check that the version can be announced
         if: env.PUBLISH == 'true'
@@ -92,15 +97,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: bash scripts/ci-sign-probe.sh staging "$VERSION"
 
-      - name: Remove installers left in the cached build folder
-        run: rm -rf "target/$WINDOWS_TARGET/release/bundle"
-
       - name: Build the Windows installer
         run: bash scripts/ci-build.sh staging --config src-tauri/tauri.staging.conf.json --runner cargo-xwin --target "$WINDOWS_TARGET" --bundles nsis
-
-      - name: Show the compile cache statistics
-        if: always() && env.RUSTC_WRAPPER == 'sccache'
-        run: sccache --show-stats
 
       - name: Collect the installer
         id: installer
@@ -198,6 +196,8 @@ jobs:
 
       - name: Setup
         uses: ./.gitea/actions/setup
+        with:
+          shared-caches: "false"
 
       - name: Login to Infisical
         uses: ./.gitea/actions/infisical-login
@@ -223,7 +223,7 @@ jobs:
       - name: Setup Rust
         uses: ./.gitea/actions/setup-rust
         with:
-          cache-name: -linux-release
+          shared-caches: "false"
 
       - name: Check that the version can be announced
         if: env.PUBLISH == 'true'
@@ -236,15 +236,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: bash scripts/ci-sign-probe.sh staging "$VERSION"
 
-      - name: Remove packages left in the cached build folder
-        run: rm -rf target/release/bundle
-
       - name: Build the Linux packages
         run: bash scripts/ci-build.sh staging --config src-tauri/tauri.staging.conf.json --bundles appimage,deb
-
-      - name: Show the compile cache statistics
-        if: always() && env.RUSTC_WRAPPER == 'sccache'
-        run: sccache --show-stats
 
       - name: Collect the packages
         env:
