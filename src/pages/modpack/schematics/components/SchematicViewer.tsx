@@ -184,7 +184,7 @@ export function SchematicViewer({
         meta={meta}
         position={position}
         count={count}
-        modified={swapCount > 0 ? editedLabel(swaps) : null}
+        edited={swapCount > 0 ? editedLabel(swaps) : null}
         swapping={swapping}
         busy={busy}
         onDiscard={() => askDiscard(null)}

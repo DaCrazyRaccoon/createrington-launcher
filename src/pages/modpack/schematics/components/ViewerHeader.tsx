@@ -7,7 +7,7 @@ interface ViewerHeaderProps {
   meta: string | null;
   position: number;
   count: number;
-  modified: string | null;
+  edited: string | null;
   swapping: boolean;
   busy: boolean;
   onDiscard: () => void;
@@ -22,7 +22,7 @@ export function ViewerHeader({
   meta,
   position,
   count,
-  modified,
+  edited,
   swapping,
   busy,
   onDiscard,
@@ -40,11 +40,11 @@ export function ViewerHeader({
           {position} of {count}
         </span>
       </div>
-      {modified !== null && (
+      {edited !== null && (
         <>
           <span className="text-muted-foreground flex items-center gap-1.5 text-xs tabular-nums">
             {swapping && <Spinner className="size-3.5" />}
-            {modified}
+            {edited}
           </span>
           <Button
             variant="outline"
