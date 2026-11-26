@@ -5,7 +5,10 @@ use std::{
 };
 
 use launcher_api::{Pack, PackFile, PackFileSource, PackFolder, PackSource};
-use launcher_core::{causes::with_causes, files::blocking_or_none};
+use launcher_core::{
+    causes::with_causes,
+    files::{blocking_or_none, windows_name_of},
+};
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
@@ -32,8 +35,7 @@ pub(crate) const MANIFEST_FILE: &str = "manifest.json";
 pub(crate) const DEFAULT_OVERRIDES: &str = "overrides";
 pub(crate) const APP_PROJECT_SOURCE: &str = "createrington";
 pub(crate) const DISABLED_SUFFIX: &str = ".disabled";
-/// The files of a pack's overrides that belong to the player once the game wrote them: a repair leaves them alone.
-pub(crate) const PLAYER_FILES: [&str; 2] = ["options.txt", "servers.dat"];
+const PLAYER_FILES: [&str; 2] = ["options.txt", "servers.dat"];
 /// The journal of a release being swapped in, written before the installed record goes and removed after the new one is written.
 pub(crate) const SWAP_FILE: &str = "pack.installing.json";
 /// Where a release's files are downloaded to before they are swapped in.
@@ -522,17 +524,38 @@ pub(crate) fn is_pack_file(path: &str) -> bool {
     safe_relative(path).is_some() && folder_of(path).is_some()
 }
 
-/// Whether a path of the instance is one the launcher keeps for itself, which no pack writes.
+/// Whether a path of the instance is one the launcher keeps for itself, which no pack writes. The name is compared as Windows opens it, on every system: without case, and `launcher.json.` is `launcher.json`.
 pub(crate) fn is_launcher_file(path: &str) -> bool {
-    let first = path.split('/').next().unwrap_or_default();
+    let first = windows_name_of(path.split('/').next().unwrap_or_default());
     LAUNCHER_FILES
         .iter()
         .any(|name| name.eq_ignore_ascii_case(first))
 }
 
+/// Whether the file a path of the instance names is on the disk one the launcher keeps for itself: the disk is asked for the name the file really has. A short name Windows made for the file (`LAUNCH~1.JSO`) is found this way, which no rule for names knows. A path nothing is at is none.
+pub(crate) async fn is_launcher_file_on_disk(instance: &Path, path: &str) -> bool {
+    let first = path.split('/').next().unwrap_or_default();
+    match fs::canonicalize(instance.join(first)).await {
+        Ok(real) => real
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(is_launcher_file),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) => {
+            log::warn!("could not ask what {first} of the instance really is: {error}");
+            false
+        }
+    }
+}
+
+/// Whether a path of the instance is a file of a pack's overrides that belongs to the player once the game wrote it, which an update and a repair leave alone. Compared as the plans compare paths.
+pub(crate) fn is_player_file(path: &str) -> bool {
+    PLAYER_FILES.contains(&key(path).as_str())
+}
+
 /// Whether a path of the instance is one a pack's overrides may put there and take away: not the launcher's, and not the player's.
 pub(crate) fn is_pack_override(path: &str) -> bool {
-    safe_relative(path).is_some() && !is_launcher_file(path) && !PLAYER_FILES.contains(&path)
+    safe_relative(path).is_some() && !is_launcher_file(path) && !is_player_file(path)
 }
 
 /// The path of a file switched the other way: the switched off name of an enabled file, the enabled name of a switched off one.
