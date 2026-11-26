@@ -13,6 +13,8 @@ const STEVE: Profile = {
   name: "Steve",
   uuid: "abc",
   skinUrl: null,
+  skinTexture: null,
+  skinVariant: "classic",
   membership: "member",
   appReachable: true,
   offline: false,
@@ -21,8 +23,18 @@ const STEVE: Profile = {
 const ALEX: Profile = { ...STEVE, name: "Alex", uuid: "def" };
 const OFFLINE: Profile = { ...STEVE, appReachable: false, offline: true };
 
-const LISTED: Account = { uuid: "abc", name: "Steve", skinUrl: null };
-const ALSO_LISTED: Account = { uuid: "def", name: "Alex", skinUrl: null };
+const LISTED: Account = {
+  uuid: "abc",
+  name: "Steve",
+  skinUrl: null,
+  skinVariant: "classic",
+};
+const ALSO_LISTED: Account = {
+  uuid: "def",
+  name: "Alex",
+  skinUrl: null,
+  skinVariant: "classic",
+};
 
 const NOT_OWNED: AuthFailure = { kind: "not-owned", message: "Not owned" };
 const CANCELLED: AuthFailure = { kind: "cancelled", message: "Cancelled" };

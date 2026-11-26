@@ -10,7 +10,8 @@ interface ViewerKeys {
   canvas?: RefObject<CanvasKeys | null>;
 }
 
-const FOCUSABLE = "button:not([disabled]), [role=slider]";
+const FOCUSABLE =
+  "button:not([disabled]), input:not([disabled]), [role=slider]";
 
 function keepTabInside(dialog: HTMLElement, event: KeyboardEvent) {
   const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));

@@ -4,7 +4,11 @@ use launcher_core::state::{self, Versioned};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{error::StoreError, minecraft::Profile, uuid::plain_uuid};
+use crate::{
+    error::StoreError,
+    minecraft::{Profile, SkinVariant},
+    uuid::plain_uuid,
+};
 
 /// One Minecraft account signed in on this machine, as the window lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,6 +18,8 @@ pub struct Account {
     pub uuid: String,
     pub name: String,
     pub skin_url: Option<String>,
+    #[serde(default)]
+    pub skin_variant: SkinVariant,
 }
 
 impl From<&Profile> for Account {
@@ -22,6 +28,7 @@ impl From<&Profile> for Account {
             uuid: plain_uuid(&profile.uuid),
             name: profile.name.clone(),
             skin_url: profile.skin_url.clone(),
+            skin_variant: profile.skin_variant,
         }
     }
 }
@@ -202,6 +209,7 @@ mod tests {
             uuid: uuid.into(),
             name: uuid.to_uppercase(),
             skin_url: None,
+            skin_variant: SkinVariant::Classic,
         }
     }
 
@@ -347,8 +355,8 @@ mod tests {
             serde_json::json!({
                 "active": "a",
                 "accounts": [
-                    {"uuid": "a", "name": "A", "skinUrl": null},
-                    {"uuid": "b", "name": "B", "skinUrl": null},
+                    {"uuid": "a", "name": "A", "skinUrl": null, "skinVariant": "classic"},
+                    {"uuid": "b", "name": "B", "skinUrl": null, "skinVariant": "classic"},
                 ],
             }),
             "the window gets what its types name and nothing else"
@@ -367,7 +375,7 @@ mod tests {
                 "format": 3,
                 "active": "a",
                 "lastSwitch": 1790000000,
-                "accounts": [{"uuid": "a", "name": "Renamed", "skinUrl": null, "cape": "migrator"}],
+                "accounts": [{"uuid": "a", "name": "Renamed", "skinUrl": null, "skinVariant": "classic", "cape": "migrator"}],
             })
         );
     }

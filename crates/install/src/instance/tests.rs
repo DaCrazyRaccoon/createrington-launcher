@@ -52,6 +52,7 @@ pub(crate) async fn first_instance(root: &Path) -> Instance {
         created_at: launcher_core::time::seconds_now(),
         project: None,
         unnamed_folder: false,
+        own_name: false,
     };
     marker::write(&folder.join(INSTANCE_FILE), &stored)
         .await
@@ -872,6 +873,7 @@ fn an_instance_is_told_to_the_ui_without_its_folder() {
         folder: PathBuf::from("instances").join("Createrington"),
         newer: false,
         unnamed_folder: true,
+        own_name: false,
     };
 
     assert_eq!(

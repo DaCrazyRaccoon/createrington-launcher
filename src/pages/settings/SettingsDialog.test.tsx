@@ -84,6 +84,8 @@ const PROFILE: Profile = {
   name: "Steve",
   uuid: "abc",
   skinUrl: null,
+  skinTexture: null,
+  skinVariant: "classic",
   membership: "member",
   appReachable: true,
   offline: false,
@@ -103,6 +105,7 @@ const SESSION: Session = {
   addAccount: () => undefined,
   cancelAdding: () => undefined,
   refuse: () => undefined,
+  worn: () => undefined,
 };
 
 const NO_OVERRIDES: Overrides = {

@@ -12,7 +12,7 @@ use crate::{
     download::Download,
     error::InstallError,
     history::{DownloadAction, DownloadItem, DownloadKind},
-    installer::{Installer, Step, Stop},
+    installer::{Installer, Step},
     instance::Origin,
     kept::{kept_pack_file, KeptPack},
     loader::{GameVersion, Loader, LoaderKind},
@@ -329,29 +329,24 @@ impl<'a> Versions<'a> {
         })
     }
 
-    /// Downloads the pack file of the modpack version `file` into the instance as the run that gives the instance its pack: listed among the downloads with its size and progress and cancellable until the file is in place. It stays out of the history, where the install of the pack that follows is the run worth keeping. The file is read afterwards, so one that is not a pack fails the run. A run that does not end with the file in place leaves nothing behind.
-    pub(crate) async fn fetch_pack_file(self, file: &ContentFile) -> Result<(), InstallError> {
+    /// Downloads the pack file of the modpack version `file` into the instance as part of the run that gives the instance its pack, which the caller claimed: listed among the downloads with its size and progress, and cancellable until the file is in place. It stays out of the history, where the install of the pack that follows is the run worth keeping. The file is read afterwards, so one that is not a pack fails the run. A run that does not end with the file in place leaves the pack file the instance kept before as it was.
+    pub(crate) async fn fetch_pack_file(
+        self,
+        file: &ContentFile,
+        progress: &Progress,
+    ) -> Result<(), InstallError> {
         let installer = self.installer;
-        let (running, progress) = installer.begin(Stop::Possible)?;
-        installer
-            .declare_shown(
-                vec![DownloadItem {
-                    kind: DownloadKind::Modpack,
-                    action: DownloadAction::Install,
-                    name: installer.instance.name.clone(),
-                    file: file.file_name.clone(),
-                    icon_url: installer.instance.icon_url(),
-                }],
-                false,
-            )
-            .await;
-        let fetched = async {
-            self.fetch_pack_file_within(file, &progress, Step::Pack)
-                .await?;
-            installer.pass_the_last_stop()
+        let item = DownloadItem {
+            kind: DownloadKind::Modpack,
+            action: DownloadAction::Install,
+            name: installer.instance.name.clone(),
+            file: file.file_name.clone(),
+            icon_url: installer.instance.icon_url(),
         };
-        let fetched = fetched.await;
-        installer.finish(running, fetched).await
+        installer.declare_shown(vec![item], false).await;
+        self.fetch_pack_file_within(file, progress, Step::Pack)
+            .await?;
+        installer.pass_the_last_stop()
     }
 
     async fn fetch_pack_file_within(

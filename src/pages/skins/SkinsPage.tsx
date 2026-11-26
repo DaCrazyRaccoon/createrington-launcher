@@ -1,0 +1,357 @@
+import { useState, type ReactNode } from "react";
+import { Button, DropdownMenuItem } from "@createrington/ui";
+import {
+  FolderOpen,
+  Pencil,
+  Plus,
+  TextCursorInput,
+  Trash2,
+  UserRound,
+} from "lucide-react";
+import { useFileDrop } from "@/hooks/use-file-drop";
+import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
+import { blankSheet } from "@/lib/skin-model/paint";
+import { loadSheet, pixelsOf } from "@/lib/skin-model/sheets";
+import {
+  NEW_SKIN_NAME,
+  PAINTED_SKIN_NAME,
+  paintedNameOf,
+  type PlayerSkin,
+  type SavedSkin,
+  type Skin,
+  type SkinVariant,
+} from "@/lib/skins";
+import { TitledPage } from "@/components/page-frame";
+import { showFailure } from "@/components/toasts/show";
+import { Caption } from "@/components/ui/caption";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { ContextMenu } from "@/components/ui/context-menu";
+import { ErrorState } from "@/components/ui/empty-state";
+import { PagePanel } from "@/components/ui/page-panel";
+import { PlayerSkinDialog } from "@/pages/skins/components/PlayerSkinDialog";
+import { SkinEditor } from "@/pages/skins/components/SkinEditor";
+import { SkinStage, UNNAMED_SKIN } from "@/pages/skins/components/SkinStage";
+import { SkinTile } from "@/pages/skins/components/SkinTile";
+import { useSkins, type Skins } from "@/pages/skins/hooks/use-skins";
+
+const TILES =
+  "grid grid-cols-[repeat(auto-fill,minmax(clamp(84px,7.5cqw,128px),1fr))] gap-3";
+
+interface SkinsPageProps {
+  notice: ReactNode;
+}
+
+interface Menu {
+  skin: Skin;
+  at: MenuPoint;
+  open: boolean;
+}
+
+interface Painting {
+  name: string;
+  start: Uint8ClampedArray;
+  variant: SkinVariant;
+  replaces: string | null;
+}
+
+interface GroupProps {
+  title: string;
+  skins: Skin[];
+  state: Skins;
+  captionOf: (skin: Skin) => string;
+  labelOf: (skin: Skin) => string;
+  onMenu?: (skin: Skin, at: MenuPoint) => void;
+  children?: ReactNode;
+}
+
+function Group({
+  title,
+  skins,
+  state,
+  captionOf,
+  labelOf,
+  onMenu,
+  children,
+}: GroupProps) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-2.5">
+      <Caption as="h2">{title}</Caption>
+      <div className={TILES}>
+        {skins.map((skin) => (
+          <SkinTile
+            key={skin.key}
+            skin={skin}
+            label={labelOf(skin)}
+            caption={captionOf(skin)}
+            picked={state.picked?.key === skin.key}
+            worn={state.isWorn(skin)}
+            onPick={() => state.pick(skin)}
+            onMenu={
+              onMenu && skin.saved
+                ? (event) => {
+                    event.preventDefault();
+                    onMenu(skin, menuPointOf(event));
+                  }
+                : undefined
+            }
+          />
+        ))}
+        {children}
+      </div>
+    </section>
+  );
+}
+
+function nameOf(skin: Skin): string {
+  return skin.name ?? UNNAMED_SKIN;
+}
+
+export function SkinsPage({ notice }: SkinsPageProps) {
+  const skins = useSkins();
+  const [spinning, setSpinning] = useState(true);
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const [removing, setRemoving] = useState<Skin | null>(null);
+  const [naming, setNaming] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [painting, setPainting] = useState<Painting | null>(null);
+  const dragging = useFileDrop(painting === null && !asking, skins.add);
+  const { picked, own } = skins;
+
+  function keptAs(kept: SavedSkin) {
+    setPainting((now) => now && { ...now, replaces: kept.id });
+  }
+
+  function paintNew() {
+    setPainting({
+      name: PAINTED_SKIN_NAME,
+      start: blankSheet("classic"),
+      variant: "classic",
+      replaces: null,
+    });
+  }
+
+  function paintPlayer(player: PlayerSkin): Promise<void> {
+    return loadSheet(player.url).then((sheet) =>
+      setPainting({
+        name: player.name,
+        start: pixelsOf(sheet),
+        variant: player.variant,
+        replaces: null,
+      }),
+    );
+  }
+
+  function paint(skin: Skin, variant: SkinVariant) {
+    loadSheet(skin.picture)
+      .then((sheet) =>
+        setPainting({
+          name: paintedNameOf(skin),
+          start: pixelsOf(sheet),
+          variant,
+          replaces: skin.saved,
+        }),
+      )
+      .catch(showFailure);
+  }
+
+  return (
+    <>
+      <TitledPage
+        header={
+          <>
+            <h1 className="flex-1 text-base font-semibold">Skins</h1>
+            <div className="flex items-center gap-3">
+              <Button variant="outline" size="sm" onClick={skins.choose}>
+                <FolderOpen />
+                Open a file
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setAsking(true)}
+              >
+                <UserRound />
+                From a player
+              </Button>
+              <Button variant="outline" size="sm" onClick={paintNew}>
+                <Plus />
+                New skin
+              </Button>
+            </div>
+          </>
+        }
+        notice={notice}
+      >
+        <PagePanel
+          label="Skins"
+          sunken
+          overlay={
+            dragging && (
+              <div className="border-primary bg-primary/5 text-foreground pointer-events-none absolute inset-2 flex items-center justify-center rounded-lg border border-dashed font-medium">
+                Drop a skin to keep it
+              </div>
+            )
+          }
+        >
+          {skins.failed ? (
+            <ErrorState error={skins.error} onRetry={skins.retry}>
+              Your skins could not be read.
+            </ErrorState>
+          ) : (
+            <div className="@container flex min-h-0 flex-1">
+              {picked && (
+                <SkinStage
+                  skin={picked}
+                  variant={skins.variant}
+                  worn={skins.isWorn(picked)}
+                  wearing={skins.wearing}
+                  blocked={skins.blocked}
+                  spinning={spinning}
+                  naming={naming === picked.key}
+                  onTouch={() => setSpinning(false)}
+                  onVariant={skins.setVariant}
+                  onWear={skins.wear}
+                  onEdit={() => paint(picked, skins.variant)}
+                  onRename={
+                    picked.saved
+                      ? (name) => skins.rename(picked, name)
+                      : undefined
+                  }
+                  onNamed={() => setNaming(null)}
+                  onRemove={
+                    picked.saved ? () => setRemoving(picked) : undefined
+                  }
+                />
+              )}
+              <div className="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-6 pt-4 pb-6">
+                <Group
+                  title="Your skins"
+                  skins={own ?? []}
+                  state={skins}
+                  captionOf={nameOf}
+                  labelOf={nameOf}
+                  onMenu={(skin, at) => setMenu({ skin, at, open: true })}
+                >
+                  {own !== null && (
+                    <button
+                      type="button"
+                      className="group focus-ring flex min-w-0 flex-col gap-1.5 rounded-lg text-left outline-none"
+                      onClick={paintNew}
+                    >
+                      <span className="border-border text-muted-foreground group-hover:text-foreground grid aspect-[3/4] place-items-center rounded-lg border border-dashed transition-colors group-hover:bg-hover">
+                        <Plus className="size-5" />
+                      </span>
+                      <span className="truncate text-[12.5px] leading-tight">
+                        {NEW_SKIN_NAME}
+                      </span>
+                    </button>
+                  )}
+                </Group>
+                {skins.defaults.length > 0 && (
+                  <Group
+                    title="Default"
+                    skins={skins.defaults}
+                    state={skins}
+                    captionOf={nameOf}
+                    labelOf={nameOf}
+                  />
+                )}
+                {skins.trending.length > 0 && (
+                  <Group
+                    title="Trending this week"
+                    skins={skins.trending}
+                    state={skins}
+                    captionOf={(skin) => skin.caption ?? nameOf(skin)}
+                    labelOf={(skin) => `${nameOf(skin)}, ${skin.note ?? ""}`}
+                  />
+                )}
+              </div>
+            </div>
+          )}
+        </PagePanel>
+      </TitledPage>
+      <ContextMenu
+        at={menu?.open ? menu.at : null}
+        label={menu ? nameOf(menu.skin) : "Skin"}
+        onClose={() => setMenu((shown) => shown && { ...shown, open: false })}
+      >
+        {menu && (
+          <>
+            <DropdownMenuItem
+              onSelect={() => paint(menu.skin, menu.skin.variant)}
+            >
+              <Pencil />
+              Edit
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
+                skins.pick(menu.skin);
+                setNaming(menu.skin.key);
+              }}
+            >
+              <TextCursorInput />
+              Rename
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() => setRemoving(menu.skin)}
+            >
+              <Trash2 />
+              Remove
+            </DropdownMenuItem>
+          </>
+        )}
+      </ContextMenu>
+      <ConfirmDialog
+        open={removing !== null}
+        title="Remove this skin?"
+        description={
+          removing &&
+          `${nameOf(removing)} leaves the launcher. The skin on your account stays as it is.`
+        }
+        confirmLabel="Remove"
+        tone="destructive"
+        onClose={() => setRemoving(null)}
+        onConfirm={() => {
+          if (removing) skins.remove(removing);
+          setRemoving(null);
+        }}
+      />
+      <PlayerSkinDialog
+        open={asking}
+        onFound={paintPlayer}
+        onClose={() => setAsking(false)}
+      />
+      {painting && (
+        <SkinEditor
+          name={painting.name}
+          start={painting.start}
+          variant={painting.variant}
+          blocked={skins.blocked}
+          busy={skins.wearing}
+          sources={[
+            { title: "Your skins", skins: own ?? [] },
+            { title: "Default", skins: skins.defaults },
+            { title: "Trending this week", skins: skins.trending },
+          ].filter((group) => group.skins.length > 0)}
+          onKeep={(painted, name) =>
+            skins.keepPainted(painted, name, painting.replaces).then((kept) => {
+              if (kept) keptAs(kept);
+              return kept?.name ?? null;
+            })
+          }
+          onWear={(painted, name) =>
+            skins
+              .wearPainted(painted, name, painting.replaces)
+              .then(({ kept, worn }) => {
+                if (kept) keptAs(kept);
+                return { kept: kept?.name ?? null, worn };
+              })
+          }
+          onExport={skins.exportPainted}
+          onClose={() => setPainting(null)}
+        />
+      )}
+    </>
+  );
+}

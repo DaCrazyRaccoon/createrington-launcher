@@ -11,6 +11,7 @@ import {
   Package,
   Server,
   Settings,
+  Shirt,
   SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
@@ -177,6 +178,13 @@ export function Sidebar({
           onClick={() => navigation.go("servers")}
         />
       )}
+      <SidebarItem
+        icon={<Shirt className="size-[18px]" />}
+        label="Skins"
+        current={navigation.page === "skins"}
+        collapsed={collapsed}
+        onClick={() => navigation.go("skins")}
+      />
       <SidebarItem
         icon={<Settings className="size-[18px]" />}
         label="Settings"

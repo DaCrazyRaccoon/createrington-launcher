@@ -518,7 +518,14 @@ async fn pack_swap_stops_before_the_rename_when_the_instance_file_cannot_be_read
     std::fs::remove_file(&instance_file).unwrap();
     std::fs::create_dir(&instance_file).unwrap();
 
-    let refused = installer.versions().fetch_pack_file(&file).await;
+    let (installer, file) = (&installer, &file);
+    let fetch = || {
+        installer.run(|progress| async move {
+            let versions = installer.versions();
+            versions.fetch_pack_file(file, &progress).await
+        })
+    };
+    let refused = fetch().await;
 
     assert!(matches!(refused, Err(InstallError::Disk(_))), "{refused:?}");
     assert_eq!(
@@ -533,7 +540,7 @@ async fn pack_swap_stops_before_the_rename_when_the_instance_file_cannot_be_read
 
     std::fs::remove_dir(&instance_file).unwrap();
     std::fs::write(&instance_file, &written).unwrap();
-    installer.versions().fetch_pack_file(&file).await.unwrap();
+    fetch().await.unwrap();
 
     assert_eq!(std::fs::read(&kept).unwrap(), newer);
     let found = installer

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { useDarkTheme } from "@/hooks/use-dark-theme";
 import { useInstance } from "@/hooks/use-instance";
 import type { Navigation } from "@/hooks/use-navigation";
@@ -7,12 +8,19 @@ import { pictureOf } from "@/lib/modpack";
 import { isSection } from "@/lib/sections";
 import type { FeaturedPack } from "@/lib/packs";
 import type { SettingsSection } from "@/lib/settingsSearch";
+import { loadChunk } from "@/lib/uiLog";
 import { PageFrame } from "@/components/page-frame";
 import { DownloadsPage } from "@/pages/downloads/DownloadsPage";
 import { LibraryPage } from "@/pages/library/LibraryPage";
 import { ModpackPage } from "@/pages/modpack/ModpackPage";
 import { ServersPage } from "@/pages/servers/ServersPage";
 import { MainNotice } from "@/screens/components/MainNotice";
+
+const SkinsPage = lazy(() =>
+  loadChunk(() => import("@/pages/skins/SkinsPage")).then((module) => ({
+    default: module.SkinsPage,
+  })),
+);
 
 interface MainPageProps {
   navigation: Navigation;
@@ -57,6 +65,10 @@ export function MainPage({
         />
       ) : page === "downloads" ? (
         <DownloadsPage notice={notice} />
+      ) : page === "skins" ? (
+        <Suspense fallback={null}>
+          <SkinsPage notice={notice} />
+        </Suspense>
       ) : page === "servers" ? (
         <ServersPage
           notice={notice}

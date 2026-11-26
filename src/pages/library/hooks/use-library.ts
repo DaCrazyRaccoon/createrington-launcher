@@ -112,8 +112,11 @@ export function useLibrary(
     reloadOn: [openId, shown, asked, profile, curseforge],
     onLoaded(listed) {
       const round = ++statesAsked.current;
+      const busy = working.split(" ");
       listed
-        .filter((instance) => instance.id !== openId)
+        .filter(
+          (instance) => instance.id !== openId && !busy.includes(instance.id),
+        )
         .forEach((instance) => {
           getPackState(
             instance.id,
@@ -129,6 +132,22 @@ export function useLibrary(
     },
   });
   const instances = list.value;
+  const unlisted =
+    instances !== null &&
+    working
+      .split(" ")
+      .some(
+        (id) =>
+          id !== "" &&
+          id !== openId &&
+          !instances.some((instance) => instance.id === id),
+      );
+  const [unlistedBefore, setUnlistedBefore] = useState(unlisted);
+
+  if (unlisted !== unlistedBefore) {
+    setUnlistedBefore(unlisted);
+    if (unlisted) setAsked((count) => count + 1);
+  }
 
   useEffect(() => {
     if (!shown || !offered) return;

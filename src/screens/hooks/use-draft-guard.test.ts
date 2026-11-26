@@ -7,8 +7,18 @@ import type { Account } from "@/lib/auth";
 import { renderHookWith } from "@/test/render";
 import { useDraftGuard } from "./use-draft-guard";
 
-const STEVE: Account = { uuid: "abc-def", name: "Steve", skinUrl: null };
-const ALEX: Account = { uuid: "123-456", name: "Alex", skinUrl: null };
+const STEVE: Account = {
+  uuid: "abc-def",
+  name: "Steve",
+  skinUrl: null,
+  skinVariant: "classic",
+};
+const ALEX: Account = {
+  uuid: "123-456",
+  name: "Alex",
+  skinUrl: null,
+  skinVariant: "classic",
+};
 
 interface Setup {
   page?: Page;

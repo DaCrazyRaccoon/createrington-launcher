@@ -12,6 +12,7 @@ mod content;
 mod content_import;
 mod disk;
 mod download;
+mod duplicate;
 mod error;
 mod fabric;
 mod files;
@@ -71,6 +72,7 @@ pub use content_import::{ContentImport, ImportFile, ImportVerdict};
 pub use download::{
     AppHost, ContentDownloadError, Download, DownloadError, Hosts, ParallelDownloads,
 };
+pub use duplicate::DuplicateOffer;
 pub use error::{InstallError, InstallFailure, InstallFailureKind, ManualFile};
 pub use hash::{InvalidSha1, Sha1};
 pub use history::{

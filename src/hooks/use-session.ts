@@ -36,6 +36,7 @@ export interface Session {
   switchTo: (account: string) => void;
   addAccount: () => void;
   cancelAdding: () => void;
+  worn: (profile: Profile) => void;
   refuse: (error: AuthFailure) => void;
 }
 
@@ -250,6 +251,15 @@ export function useSession(): Session {
     },
     cancelAdding() {
       cancelSignIn().catch(() => undefined);
+    },
+    worn(profile) {
+      setView((now) =>
+        now.status === "signed-in" &&
+        isSamePlayer(now.profile.uuid, profile.uuid)
+          ? { status: "signed-in", profile }
+          : now,
+      );
+      reloadAccounts();
     },
     refuse(error) {
       const asked = ++turn.current;

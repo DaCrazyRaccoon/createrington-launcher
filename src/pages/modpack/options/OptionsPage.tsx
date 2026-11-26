@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Switch } from "@createrington/ui";
-import { FolderOpen, Share2, Trash2, Wrench } from "lucide-react";
+import { Copy, FolderOpen, Share2, Trash2, Wrench } from "lucide-react";
 import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { BackupRows } from "@/pages/modpack/options/components/BackupRows";
 import { HooksRows } from "@/pages/modpack/options/components/HooksRows";
@@ -13,6 +13,7 @@ import { openInstanceFolder } from "@/lib/instances";
 import type { Modpack } from "@/lib/modpack";
 import { GAME_SETTINGS } from "@/lib/gameSettings";
 import { showFailure } from "@/components/toasts/show";
+import { DuplicateInstanceDialog } from "@/components/duplicate-instance-dialog";
 import { LogShareResult } from "@/components/log-share-result";
 import { SaveBar } from "@/components/save-bar";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -54,6 +55,7 @@ export function OptionsPage({
   const values = draft.values;
   const sharing = share.state.status === "sharing";
   const [confirmingRemoval, setConfirmingRemoval] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const chooseCustom = (customMb: number) => draft.change({ customMb });
 
   return (
@@ -153,6 +155,18 @@ export function OptionsPage({
               </SettingAction>
             </SettingRow>
             <SettingRow
+              name="Duplicate"
+              hint="Makes a second instance with everything this one holds"
+            >
+              <SettingAction
+                disabled={action.busy}
+                onClick={() => setDuplicating(true)}
+              >
+                <Copy />
+                Duplicate
+              </SettingAction>
+            </SettingRow>
+            <SettingRow
               name="Repair"
               hint="Checks every game file and downloads the damaged ones again"
             >
@@ -198,6 +212,10 @@ export function OptionsPage({
         className="left-6 w-[min(calc(100%-3rem),40.75rem)]"
       />
 
+      <DuplicateInstanceDialog
+        instance={duplicating ? { id: instance, name: modpack.name } : null}
+        onClose={() => setDuplicating(false)}
+      />
       <ConfirmDialog
         open={confirmingRemoval}
         title={`Remove ${modpack.name}?`}

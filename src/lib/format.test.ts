@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   counted,
+  countedGrouped,
   dayInSentence,
   dayLabel,
   dayOf,
@@ -64,6 +65,15 @@ describe("counted", () => {
     expect(counted(1, "world")).toBe("1 world");
     expect(counted(0, "world")).toBe("0 worlds");
     expect(counted(219, "mod")).toBe("219 mods");
+  });
+});
+
+describe("countedGrouped", () => {
+  test("sets the thousands of a large count apart", () => {
+    expect(countedGrouped(30559, "player")).toBe("30,559 players");
+    expect(countedGrouped(1234567, "player")).toBe("1,234,567 players");
+    expect(countedGrouped(1, "player")).toBe("1 player");
+    expect(countedGrouped(999, "player")).toBe("999 players");
   });
 });
 

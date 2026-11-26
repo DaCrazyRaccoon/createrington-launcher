@@ -27,7 +27,7 @@ use crate::{
 
 /// Notes, in the instance, the files of another launcher's instance that wait to be copied in.
 pub(crate) const CARRY_FILE: &str = "import.json";
-const SAVES: &str = "saves";
+pub(crate) const SAVES: &str = "saves";
 const STAGING_PREFIX: &str = ".";
 const STAGING_SUFFIX: &str = ".importing";
 
@@ -147,12 +147,42 @@ impl<'a> Carrying<'a> {
             return Err(InstallError::WorldOpen(carry.source.clone()));
         }
 
-        let planned = {
-            let carry = carry.clone();
-            let instance = instance.to_owned();
-            blocking(move || planned_of(&carry, &instance).map_err(InstallError::Disk)).await?
+        let planned = self.planned(&carry.from, &carry.entries).await?;
+        let planned = Planned {
+            copies: self.without_carried_mods(planned.copies).await?,
+            worlds: planned.worlds,
         };
-        let copies = self.without_carried_mods(planned.copies).await?;
+        self.place(&carry.from, planned, progress).await?;
+        Ok(carry.replaces)
+    }
+
+    /// Copies `entries` of the game folder `from` into the instance as they are, the launcher's own files among them, for an instance that is made as a copy of another. Each file and each world lands as `carry_pending` lands them. Part of a run that has the instance claimed.
+    pub(crate) async fn copy_all(
+        self,
+        from: &Path,
+        entries: &[String],
+        progress: &Progress,
+    ) -> Result<(), InstallError> {
+        let planned = self.planned(from, entries).await?;
+        self.place(from, planned, progress).await
+    }
+
+    async fn planned(self, from: &Path, entries: &[String]) -> Result<Planned, InstallError> {
+        let from = from.to_owned();
+        let entries = entries.to_vec();
+        let instance = self.installer.instance.folder().to_owned();
+        blocking(move || planned_of(&from, &entries, &instance).map_err(InstallError::Disk)).await
+    }
+
+    async fn place(
+        self,
+        from: &Path,
+        planned: Planned,
+        progress: &Progress,
+    ) -> Result<(), InstallError> {
+        let installer = self.installer;
+        let saves = installer.instance.folder().join(SAVES);
+        let copies = planned.copies;
         let total: u64 = copies.iter().map(|copy| copy.size).sum();
         installer.fits(total).await?;
         progress.expect(total);
@@ -188,9 +218,9 @@ impl<'a> Carrying<'a> {
         log::info!(
             "copied {} files ({total} bytes) from {}",
             copies.len(),
-            carry.from.display()
+            from.display()
         );
-        Ok(carry.replaces)
+        Ok(())
     }
 
     async fn without_carried_mods(self, copies: Vec<Copy>) -> Result<Vec<Copy>, InstallError> {
@@ -298,11 +328,11 @@ async fn is_any_world_open(from: &Path) -> bool {
     .unwrap_or(false)
 }
 
-fn planned_of(carry: &Carry, instance: &Path) -> io::Result<Planned> {
+fn planned_of(from: &Path, entries: &[String], instance: &Path) -> io::Result<Planned> {
     let mut planned = Planned::default();
     let mut worlds: HashSet<String> = HashSet::new();
-    for entry in &carry.entries {
-        let from = carry.from.join(entry);
+    for entry in entries {
+        let from = from.join(entry);
         let metadata = match std::fs::symlink_metadata(&from) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,

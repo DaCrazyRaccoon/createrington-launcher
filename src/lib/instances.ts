@@ -1,11 +1,12 @@
 import { hasKind, type Failure } from "./failure";
+import type { DuplicateOffer } from "./generated/DuplicateOffer";
 import type { Instance } from "./generated/Instance";
 import type { InstanceProject } from "./generated/InstanceProject";
 import type { Origin } from "./generated/Origin";
 import { invoke } from "./invoke";
 import { listenerSet } from "./listeners";
 
-export type { Instance, Origin };
+export type { DuplicateOffer, Instance, Origin };
 
 const goneListeners = listenerSet<string>();
 
@@ -92,6 +93,18 @@ export function invokeFor<T>(
 
 export function openInstanceFolder(instance: string): Promise<void> {
   return invokeFor<void>("instance_folder_open", instance);
+}
+
+export function getDuplicateOffer(instance: string): Promise<DuplicateOffer> {
+  return invokeFor<DuplicateOffer>("instance_duplicate_offer", instance);
+}
+
+export function duplicateInstance(
+  instance: string,
+  name: string,
+  worlds: boolean,
+): Promise<Instance> {
+  return invokeFor<Instance>("instance_duplicate", instance, { name, worlds });
 }
 
 const turns = new Map<string, Promise<void>>();

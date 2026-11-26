@@ -8,6 +8,8 @@ const STEVE: Profile = {
   name: "Steve",
   uuid: "0a1b2c3d-0000-4000-8000-000000000001",
   skinUrl: null,
+  skinTexture: null,
+  skinVariant: "classic",
   membership: "member",
   appReachable: true,
   offline: false,
@@ -17,8 +19,14 @@ const STEVE_LISTED: Account = {
   uuid: "0A1B2C3D000040008000000000000001",
   name: "Steve",
   skinUrl: null,
+  skinVariant: "classic",
 };
-const ALEX: Account = { uuid: "alex-uuid", name: "Alex", skinUrl: null };
+const ALEX: Account = {
+  uuid: "alex-uuid",
+  name: "Alex",
+  skinUrl: null,
+  skinVariant: "classic",
+};
 
 interface Setup {
   accounts?: Account[];
