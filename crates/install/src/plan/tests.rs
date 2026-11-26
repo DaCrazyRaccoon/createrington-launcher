@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::*;
 use crate::{
-    content::ADDED_FILE,
+    content::{AddedSource, ADDED_FILE},
     error::manual_names,
     instance::INSTANCE_FILE,
     pack::{

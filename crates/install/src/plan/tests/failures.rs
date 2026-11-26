@@ -248,3 +248,38 @@ async fn override_under_a_short_name_of_a_launcher_file_is_refused_and_the_relea
     assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.4");
     assert!(is_nothing_under_way(&instance));
 }
+
+#[tokio::test]
+async fn added_file_recorded_outside_the_instance_is_not_removed_when_the_pack_ships_its_project() {
+    let root = Scratch::new("pack-added-escape");
+    let instance = root.join("instance");
+    std::fs::create_dir(&instance).unwrap();
+    let site = Site::open().await;
+    let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+    install(&instance, &source, &Progress::new()).await.unwrap();
+    std::fs::write(root.join("outside.jar"), b"not the launcher's").unwrap();
+    std::fs::write(root.join("outside.jar.disabled"), b"not the launcher's").unwrap();
+    let forged = AddedFile {
+        source: AddedSource::Curseforge {
+            project_id: 1011,
+            file_id: 999,
+        },
+        path: "../outside.jar".into(),
+        size: 18,
+        sha1: Sha1::of(b"not the launcher's"),
+        added_at: 0,
+        dependencies: Vec::new(),
+    };
+    let record = Added {
+        files: vec![forged],
+        choices: Vec::new(),
+    };
+    content::write_added(&instance, &record).await.unwrap();
+
+    let source = next(&site, &MODS, OVERRIDES);
+    install(&instance, &source, &Progress::new()).await.unwrap();
+
+    assert!(root.join("outside.jar").is_file());
+    assert!(root.join("outside.jar.disabled").is_file());
+    assert!(is_nothing_under_way(&instance));
+}
