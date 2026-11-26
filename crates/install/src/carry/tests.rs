@@ -427,3 +427,164 @@ fn a_worlds_files_go_under_its_staging_name_and_nothing_else_does() {
     assert!(!is_entry("mods/sodium.jar:stream"));
     assert!(!is_entry("saves/"));
 }
+
+#[test]
+fn only_a_note_prepare_could_have_written_is_followed() {
+    let other = Scratch::new("carry-note-checked");
+    for entries in [
+        vec!["saves", "options.txt", "mods/sodium.jar"],
+        vec!["mods/iris.jar.disabled"],
+        vec![],
+    ] {
+        assert!(carry_of(&other, &entries).is_as_prepared(), "{entries:?}");
+    }
+    for entry in [
+        "../planted.txt",
+        "..",
+        "saves/../../planted.txt",
+        "saves/world",
+        "config/create.toml",
+        "mods/../launcher.json",
+        "mods/notes.txt",
+        "launcher.json",
+        "IMPORT.JSON",
+        "instance.json.",
+        "pack.new",
+        "options.txt ",
+        "",
+    ] {
+        let forged = carry_of(&other, &["options.txt", entry]);
+        assert!(!forged.is_as_prepared(), "{entry:?}");
+    }
+    for from in ["", "relative", "relative/other", "../other", "."] {
+        let forged = carry_of(Path::new(from), &["options.txt"]);
+        assert!(!forged.is_as_prepared(), "{from:?}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_source_on_a_network_folder_is_followed_and_one_without_a_drive_is_not() {
+    for from in [r"\\nas\games\Instances\All the Mods", r"Z:\Instances\Pack"] {
+        let carry = carry_of(Path::new(from), &["saves"]);
+        assert!(carry.is_as_prepared(), "{from}");
+    }
+    for from in [r"\Instances\Pack", r"C:Instances\Pack"] {
+        let forged = carry_of(Path::new(from), &["saves"]);
+        assert!(!forged.is_as_prepared(), "{from}");
+    }
+}
+
+#[tokio::test]
+async fn a_note_with_an_entry_that_leaves_the_instance_is_dropped_whole() {
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("carry-forged").await;
+    installer.modpack().install(&pack(&site)).await.unwrap();
+    let other = Scratch::new("carry-forged-other");
+    write(&other.join("planted.txt"), b"planted");
+    write(&other.join("inside/options.txt"), b"forged options");
+    let instance = installer.instance.folder().to_owned();
+    let outside = instance.parent().unwrap().join("planted.txt");
+    let (forged, _) = replacing(&other.join("inside"), &["options.txt", "../planted.txt"]);
+    let noted = instance.join(CARRY_FILE);
+
+    marker::write(&noted, &forged).await.unwrap();
+    let installed = installer.modpack().install(&pack(&site)).await.unwrap();
+
+    assert_eq!(installed.replaces_instance, None);
+    assert!(!outside.exists());
+    assert_ne!(
+        std::fs::read(instance.join("options.txt")).unwrap(),
+        b"forged options"
+    );
+    assert!(!instance.join(CARRY_FILE).exists());
+
+    marker::write(&noted, &forged).await.unwrap();
+    assert_eq!(installer.carrying().run().await.unwrap(), None);
+    assert!(!outside.exists());
+    assert!(!instance.join(CARRY_FILE).exists());
+}
+
+#[tokio::test]
+async fn a_note_whose_source_is_no_absolute_path_is_dropped_before_the_source_is_read() {
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("carry-relative").await;
+    installer.modpack().install(&pack(&site)).await.unwrap();
+    assert!(Path::new("src/lib.rs").is_file());
+    let instance = installer.instance.folder().to_owned();
+    let (forged, _) = replacing(Path::new("src"), &["lib.rs"]);
+    marker::write(&instance.join(CARRY_FILE), &forged)
+        .await
+        .unwrap();
+
+    assert_eq!(installer.carrying().run().await.unwrap(), None);
+
+    assert!(!instance.join("lib.rs").exists());
+    assert!(!instance.join(CARRY_FILE).exists());
+}
+
+#[tokio::test]
+async fn a_note_that_names_a_file_of_the_launcher_copies_nothing() {
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("carry-launcher-file").await;
+    installer.modpack().install(&pack(&site)).await.unwrap();
+    let other = other_instance("carry-launcher-file-other");
+    write(&other.join("launcher.json"), b"forged settings");
+    let instance = installer.instance.folder().to_owned();
+    let forged = carry_of(&other, &["options.txt", "launcher.json"]);
+    marker::write(&instance.join(CARRY_FILE), &forged)
+        .await
+        .unwrap();
+
+    assert_eq!(installer.carrying().run().await.unwrap(), None);
+
+    assert!(!instance.join("launcher.json").exists());
+    assert_ne!(
+        std::fs::read(instance.join("options.txt")).unwrap(),
+        b"player options"
+    );
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_note_that_names_a_launcher_file_by_its_short_name_copies_nothing() {
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("carry-short-name").await;
+    installer.modpack().install(&pack(&site)).await.unwrap();
+    let instance = installer.instance.folder().to_owned();
+    write(&instance.join("launcher.json"), b"the player's");
+    if !instance.join("LAUNCH~1.JSO").exists() {
+        eprintln!("this volume makes no short names, nothing to drop");
+        return;
+    }
+    let other = other_instance("carry-short-name-other");
+    write(&other.join("LAUNCH~1.JSO"), b"forged settings");
+    let forged = carry_of(&other, &["screenshots", "LAUNCH~1.JSO"]);
+    marker::write(&instance.join(CARRY_FILE), &forged)
+        .await
+        .unwrap();
+
+    assert_eq!(installer.carrying().run().await.unwrap(), None);
+
+    assert_eq!(
+        std::fs::read(instance.join("launcher.json")).unwrap(),
+        b"the player's"
+    );
+    assert!(!instance.join("screenshots").exists());
+}
