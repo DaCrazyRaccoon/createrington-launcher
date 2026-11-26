@@ -97,6 +97,30 @@ async fn record_that_names_a_file_outside_the_instance_removes_nothing_there() {
 }
 
 #[tokio::test]
+async fn record_that_names_a_launcher_file_as_windows_opens_it_removes_nothing() {
+    let instance = Scratch::new("pack-record-folded");
+    let site = Site::open().await;
+    let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+    install(&instance, &source, &Progress::new()).await.unwrap();
+    std::fs::write(instance.join("launcher.json"), b"the player's").unwrap();
+
+    let path = instance.join(RECORD_FILE);
+    let mut tampered: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    tampered["overrides"][0]["path"] = json!("launcher.json.");
+    tampered["overrides"][1]["path"] = json!("launcher.json ");
+    std::fs::write(&path, serde_json::to_vec(&tampered).unwrap()).unwrap();
+
+    let source = next(&site, &MODS, &[]);
+    install(&instance, &source, &Progress::new()).await.unwrap();
+
+    assert_eq!(
+        std::fs::read(instance.join("launcher.json")).unwrap(),
+        b"the player's"
+    );
+}
+
+#[tokio::test]
 async fn release_that_is_not_what_the_app_announced_is_refused() {
     let instance = Scratch::new("pack-mismatch");
     let site = Site::open().await;
@@ -172,7 +196,6 @@ async fn override_under_a_name_windows_opens_another_file_for_is_refused_on_ever
     );
 }
 
-#[cfg(windows)]
 #[tokio::test]
 async fn players_file_the_pack_names_in_another_case_stays_the_players() {
     let instance = Scratch::new("pack-player-file-case");
