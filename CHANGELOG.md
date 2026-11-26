@@ -1,3 +1,19 @@
+## v0.5.6 (2026-11-26)
+
+### skins
+
+- [add] Add a Skins page, opened from the sidebar, with a turning model of the worn skin, the player's kept skins, the default skins and the skins trending this week: wear any of them with classic or slim arms, add a skin from a file, name, rename and remove a kept skin, and look up any player's skin by name; changing the skin waits until the game is closed, the game shows the new skin at its next start, and the trending list is kept on disk between starts
+- [add] Add a skin editor that paints on the flat sheet or on the model, with pencil, eraser, fill, colour pick, replace a colour everywhere, lighten and darken, mirror, zoom, pixel grid and undo and redo; it shows parts alone or the player taken apart, picks the layer, paints only what is shown, takes parts from another kept or player's skin, lists the skin's most used colours and the ones painted with, keeps the painted skin in place of the one it came from or saves it as a file, and asks before leaving with unsaved paint
+- [add] Show "Picking a skin" as the Discord activity while the Skins page is open
+
+### instances
+
+- [add] Duplicate an instance from the Library and its Options page into a new instance with its mods, config and options and, when picked, its worlds with their backups, without downloading anything again, shown as Copying while the copy runs; it is refused while a world of the instance is being changed, and a cancelled or failed copy leaves no instance behind
+
+### install
+
+- [fix] Take a modpack added from a site away inside its run when its download fails or is cancelled, so whatever lists the instances when the run ends no longer finds it
+
 ## v0.5.5 (2026-11-25)
 
 ### import

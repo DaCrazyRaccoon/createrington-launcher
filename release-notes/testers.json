@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.5.6",
+    "date": "2026-11-26",
+    "summary": "A new Skins page with a skin editor, and instances can now be duplicated.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Skins page",
+        "description": "Open Skins from the sidebar to see your skin on a turning model and switch to one of your own skins, a default skin or one trending this week, with classic or slim arms. You can add skins from a file, name and rename them, and look up any player's skin by their name. The game shows your new skin the next time you start it."
+      },
+      {
+        "type": "added",
+        "title": "Skin editor",
+        "description": "Paint a skin on the flat picture or right on the model with a pencil, eraser, fill, colour picker, mirror, zoom and undo. You can replace a colour everywhere, lighten or darken, show parts on their own or take the player apart, borrow parts from another skin, and save the result to your skins or as a file."
+      },
+      {
+        "type": "added",
+        "title": "Duplicate an instance",
+        "description": "Make a copy of an instance from the Library or its Options page, with its mods, config and options, and its worlds and their backups if you want them. Nothing is downloaded again, and a copy that is cancelled or fails leaves nothing behind."
+      }
+    ]
+  },
+  {
     "version": "0.5.5",
     "date": "2026-11-25",
     "summary": "Imports can now replace an instance you already have, with clearer messages when something could not be read and a round of fixes.",
