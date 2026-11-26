@@ -97,6 +97,68 @@ describe("editing a skin", () => {
     expect(editing.revisionNow()).toBe(0);
   });
 
+  it("replaces a colour everywhere as one step", () => {
+    const editing = blank();
+    editing.stroke(brush("pencil"), null, [8, 8]);
+    editing.stroke(brush("pencil"), null, [20, 20]);
+    editing.endStroke();
+
+    editing.stroke(brush("replace", BLUE), null, [8, 8]);
+    editing.endStroke();
+
+    expect(colourAt(editing.pixels, 20, 20)).toBe(BLUE);
+    editing.undo();
+    expect(colourAt(editing.pixels, 8, 8)).toBe(RED);
+    expect(colourAt(editing.pixels, 20, 20)).toBe(RED);
+  });
+
+  it("shades a pixel once in a stroke and again in the next one", () => {
+    const editing = blank();
+    editing.stroke(brush("pencil", hexOf(100, 100, 100)), null, [8, 8]);
+    editing.endStroke();
+
+    editing.stroke(brush("lighten"), null, [8, 8]);
+    editing.stroke(brush("lighten"), [8, 8], [8, 8]);
+    const once = colourAt(editing.pixels, 8, 8);
+    editing.endStroke();
+    editing.stroke(brush("lighten"), null, [8, 8]);
+    editing.endStroke();
+    editing.stroke(brush("darken"), null, [8, 8]);
+    editing.endStroke();
+
+    expect(once).toBe(hexOf(113, 113, 113));
+    expect(colourAt(editing.pixels, 8, 8)).toBe(once);
+  });
+
+  it("paints only what is shown", () => {
+    const editing = blank();
+    const headOnly = { shown: new Set([0]), layer: "both" as const };
+
+    editing.stroke({ ...brush("pencil"), focus: headOnly }, null, [20, 20]);
+    editing.stroke({ ...brush("pencil"), focus: headOnly }, null, [8, 8]);
+    editing.endStroke();
+
+    expect(colourAt(editing.pixels, 20, 20)).toBeNull();
+    expect(colourAt(editing.pixels, 8, 8)).toBe(RED);
+  });
+
+  it("takes a whole picture as one step", () => {
+    const editing = blank();
+    const next = new Uint8ClampedArray(64 * 64 * 4);
+    next.set([255, 0, 0, 255], (8 * 64 + 8) * 4);
+    const told = vi.fn();
+    editing.onChange(told);
+
+    editing.take(next);
+
+    expect(colourAt(editing.pixels, 8, 8)).toBe(RED);
+    expect(editing.isDirty()).toBe(true);
+    expect(told).toHaveBeenCalled();
+    editing.undo();
+    expect(colourAt(editing.pixels, 8, 8)).toBeNull();
+    expect(editing.canUndo()).toBe(false);
+  });
+
   it("keeps the last hundred steps", () => {
     const editing = blank();
     for (let step = 0; step < 130; step++) {

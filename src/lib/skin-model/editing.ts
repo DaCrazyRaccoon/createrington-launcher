@@ -14,6 +14,11 @@ import {
   fillAt,
   lineBetween,
   paintAt,
+  replaceAt,
+  SHADE_STEP,
+  shadeAt,
+  WHOLE_SKIN,
+  type Focus,
   type Point,
   type Region,
   type Tool,
@@ -26,6 +31,7 @@ export interface Brush {
   colour: string;
   mirror: boolean;
   regions: Region[];
+  focus?: Focus;
 }
 
 export interface Editing {
@@ -35,7 +41,8 @@ export interface Editing {
   canRedo: () => boolean;
   isDirty: () => boolean;
   stroke: (brush: Brush, from: Point | null, to: Point) => string | null;
-  endStroke: () => void;
+  endStroke: () => boolean;
+  take: (next: Uint8ClampedArray) => void;
   undo: () => void;
   redo: () => void;
   markSaved: () => void;
@@ -55,6 +62,7 @@ export function createEditing(start: Uint8ClampedArray): Editing {
   let saved = current(history);
   let revision = 0;
   let touched = false;
+  const shaded = new Set<number>();
 
   const changed = () => {
     revision += 1;
@@ -67,6 +75,20 @@ export function createEditing(start: Uint8ClampedArray): Editing {
     changed();
   };
 
+  const recorded = () => {
+    shaded.clear();
+    if (!touched) return false;
+    touched = false;
+    const next = visited(history, new Uint8ClampedArray(pixels), isSame);
+    const over = next.entries.length - MOST_STEPS;
+    history =
+      over > 0
+        ? { entries: next.entries.slice(over), index: next.index - over }
+        : next;
+    changed();
+    return true;
+  };
+
   return {
     pixels,
     revisionNow: () => revision,
@@ -74,15 +96,22 @@ export function createEditing(start: Uint8ClampedArray): Editing {
     canRedo: () => canGoForward(history),
     isDirty: () => current(history) !== saved,
     stroke(brush, from, to) {
-      const { tool, colour, mirror, regions } = brush;
+      const { tool, colour, mirror, regions, focus = WHOLE_SKIN } = brush;
       if (tool === "pick") return colourAt(pixels, ...to);
       let painted = false;
       if (tool === "fill") {
-        painted = fillAt(pixels, regions, to, colour, mirror);
+        painted = fillAt(pixels, regions, to, colour, mirror, focus);
+      } else if (tool === "replace") {
+        painted = replaceAt(pixels, regions, to, colour, focus);
       } else {
+        const by = tool === "lighten" ? SHADE_STEP : -SHADE_STEP;
         const ink = tool === "eraser" ? null : colour;
         for (const point of lineBetween(from ?? to, to)) {
-          painted = paintAt(pixels, regions, point, ink, mirror) || painted;
+          const changed =
+            tool === "lighten" || tool === "darken"
+              ? shadeAt(pixels, regions, point, by, mirror, shaded, focus)
+              : paintAt(pixels, regions, point, ink, mirror, focus);
+          painted = changed || painted;
         }
       }
       if (painted) {
@@ -91,16 +120,11 @@ export function createEditing(start: Uint8ClampedArray): Editing {
       }
       return null;
     },
-    endStroke() {
-      if (!touched) return;
-      touched = false;
-      const next = visited(history, new Uint8ClampedArray(pixels), isSame);
-      const over = next.entries.length - MOST_STEPS;
-      history =
-        over > 0
-          ? { entries: next.entries.slice(over), index: next.index - over }
-          : next;
-      changed();
+    endStroke: recorded,
+    take(next) {
+      pixels.set(next);
+      touched = true;
+      recorded();
     },
     undo: () => restored(wentBack(history)),
     redo: () => restored(wentForward(history)),

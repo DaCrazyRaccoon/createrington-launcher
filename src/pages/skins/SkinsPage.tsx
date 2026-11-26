@@ -329,6 +329,11 @@ export function SkinsPage({ notice }: SkinsPageProps) {
           variant={painting.variant}
           blocked={skins.blocked}
           busy={skins.wearing}
+          sources={[
+            { title: "Your skins", skins: own ?? [] },
+            { title: "Default", skins: skins.defaults },
+            { title: "Trending this week", skins: skins.trending },
+          ].filter((group) => group.skins.length > 0)}
           onKeep={(painted, name) =>
             skins.keepPainted(painted, name, painting.replaces).then((kept) => {
               if (kept) keptAs(kept);

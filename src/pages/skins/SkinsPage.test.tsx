@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { showFailure, showSaved } from "@/components/toasts/show";
 import { InstanceContext, type InstanceState } from "@/hooks/use-instance";
 import type { Profile } from "@/lib/auth";
-import type { OfferedSkins, SavedSkin } from "@/lib/skins";
+import { hexOf } from "@/lib/skin-model/paint";
+import type { OfferedSkins, PlayerSkin, SavedSkin } from "@/lib/skins";
 import { deferred, fails } from "@/test/backend";
 import { renderWith } from "@/test/render";
+import { sizeEveryElement } from "@/test/sized";
 import { SkinsPage } from "./SkinsPage";
 
 vi.mock("@/components/toasts/show", () => ({
@@ -376,7 +378,7 @@ describe("SkinsPage", () => {
       (await screen.findAllByRole("button", { name: "New skin" }))[0],
     );
     expect(
-      within(editor())
+      within(within(editor()).getByRole("toolbar", { name: "Tools" }))
         .getAllByRole("button", { pressed: true })
         .map((tool) => tool.getAttribute("aria-label")),
     ).toEqual(["Pencil", "Pixel grid"]);
@@ -671,5 +673,294 @@ describe("SkinsPage", () => {
         { path: "C:\\skins\\New skin.png", image: PAINTED },
       ]),
     );
+  });
+});
+
+describe("the sheet of the skin editor", () => {
+  sizeEveryElement(600, 600);
+
+  test("keeps naming the pixel under the pointer while the right button is held", async () => {
+    const { user } = renderPage();
+
+    await user.click(
+      (await screen.findAllByRole("button", { name: "New skin" }))[0],
+    );
+    const sheet = within(editor()).getByRole("img", {
+      name: "The skin as a flat picture, to paint on",
+    });
+    await user.pointer([
+      { target: sheet, coords: { clientX: 198, clientY: 198 } },
+      { keys: "[MouseRight>]", target: sheet },
+    ]);
+    expect(within(editor()).getByText("Body, front")).toBeDefined();
+    expect(sheet.parentElement?.style.cursor).toBe("grabbing");
+    await user.pointer([
+      { target: sheet, coords: { clientX: 109, clientY: 109 } },
+      { keys: "[/MouseRight]", target: sheet },
+    ]);
+
+    expect(within(editor()).getByText("Head, front")).toBeDefined();
+    expect(sheet.parentElement?.style.cursor).toBe("");
+  });
+});
+
+describe("the skin editor", () => {
+  sizeEveryElement(600, 600);
+
+  const FIT = (600 - 32) / 64;
+  const GREY = hexOf(200, 200, 200);
+  const BLUE = hexOf(58, 123, 213);
+  const MINT = hexOf(0, 255, 136);
+
+  function at(x: number, y: number) {
+    return {
+      clientX: Math.round(16 + (x + 0.5) * FIT),
+      clientY: Math.round(16 + (y + 0.5) * FIT),
+    };
+  }
+
+  function sheet(): HTMLElement {
+    return within(editor()).getByRole("img", {
+      name: "The skin as a flat picture, to paint on",
+    });
+  }
+
+  function button(name: string): HTMLButtonElement {
+    return within(editor()).getByRole("button", { name });
+  }
+
+  function says(text: string) {
+    expect(within(editor()).getByText(text)).toBeDefined();
+  }
+
+  async function open(user: ReturnType<typeof renderPage>["user"]) {
+    await user.click(
+      (await screen.findAllByRole("button", { name: "New skin" }))[0],
+    );
+  }
+
+  test("paints a pixel, lets it be undone and remembers the colour used", async () => {
+    const { user } = renderPage();
+    await open(user);
+    expect(button("Undo").disabled).toBe(true);
+
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: sheet(), coords: at(10, 10) },
+      { keys: "[/MouseLeft]", target: sheet() },
+    ]);
+
+    expect(button("Undo").disabled).toBe(false);
+    const used = within(editor()).getByRole("group", {
+      name: "Colours you used",
+    });
+    expect(within(used).getAllByRole("button")).toHaveLength(1);
+    await user.click(button("Undo"));
+    expect(button("Undo").disabled).toBe(true);
+  });
+
+  test("hides a part, says why nothing paints on it and shows it again", async () => {
+    const { user } = renderPage();
+    await open(user);
+
+    await user.click(button("Show only the head"));
+    await user.pointer({ target: sheet(), coords: at(20, 20) });
+    says("Body is hidden. Show it to paint on it.");
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: sheet(), coords: at(20, 20) },
+      { keys: "[/MouseLeft]", target: sheet() },
+    ]);
+    expect(button("Undo").disabled).toBe(true);
+
+    expect(button("Show the whole player")).toBeDefined();
+    await user.click(button("Show all"));
+    await user.pointer({ target: sheet(), coords: at(20, 20) });
+    says("Body, front");
+    expect(
+      within(editor()).queryByRole("button", { name: "Show all" }),
+    ).toBeNull();
+  });
+
+  test("paints on the layer that is picked and says so on the other", async () => {
+    const { user } = renderPage();
+    await open(user);
+
+    await user.click(within(editor()).getByRole("radio", { name: "Outer" }));
+    await user.pointer({ target: sheet(), coords: at(10, 10) });
+    says("The base layer is hidden. Pick it to paint on it.");
+    await user.click(within(editor()).getByRole("radio", { name: "Base" }));
+    await user.pointer({ target: sheet(), coords: at(42, 10) });
+    says("The outer layer is hidden. Pick it to paint on it.");
+  });
+
+  test("says that the eraser only works on the outer layer", async () => {
+    const { user } = renderPage();
+    await open(user);
+
+    await user.click(button("Eraser"));
+    await user.pointer({ target: sheet(), coords: at(10, 10) });
+    says("Only the outer layer can be erased");
+    await user.pointer({ target: sheet(), coords: at(42, 10) });
+    says("Head, front, outer layer");
+  });
+
+  test("counts what Replace changes and changes it in one step", async () => {
+    const { user } = renderPage();
+    await open(user);
+
+    await user.click(button("Replace a colour everywhere"));
+    await user.pointer({ target: sheet(), coords: at(10, 10) });
+    says(`Replace ${GREY} on 384 pixels`);
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: sheet(), coords: at(10, 10) },
+      { keys: "[/MouseLeft]", target: sheet() },
+    ]);
+
+    says(`Replace ${BLUE} on 384 pixels`);
+    await user.click(button("Undo"));
+    expect(button("Undo").disabled).toBe(true);
+    await user.pointer({ target: sheet(), coords: at(10, 10) });
+    says(`Replace ${GREY} on 384 pixels`);
+  });
+
+  test("picks a colour with Alt and keeps the tool", async () => {
+    const { user } = renderPage();
+    await open(user);
+
+    await user.keyboard("{Alt>}");
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: sheet(), coords: at(10, 10) },
+      { keys: "[/MouseLeft]", target: sheet() },
+    ]);
+    await user.keyboard("{/Alt}");
+
+    const code = within(editor()).getByRole<HTMLInputElement>("textbox", {
+      name: "Colour code",
+    });
+    expect(code.value).toBe(GREY);
+    expect(button("Pencil").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Undo").disabled).toBe(true);
+  });
+
+  test("takes a typed colour code and gives a wrong one up", async () => {
+    const { user } = renderPage();
+    await open(user);
+    const code = within(editor()).getByRole<HTMLInputElement>("textbox", {
+      name: "Colour code",
+    });
+
+    await user.clear(code);
+    await user.type(code, "0f8{Enter}");
+    expect(code.value).toBe(MINT);
+    await user.clear(code);
+    await user.type(code, "green{Enter}");
+    expect(code.value).toBe(MINT);
+  });
+
+  test("moves with Space instead of painting, also after a button was clicked", async () => {
+    const { user } = renderPage();
+    await open(user);
+
+    await user.click(button("Mirror left and right"));
+    await user.pointer({ target: sheet(), coords: at(10, 10) });
+    await user.keyboard("[Space>]");
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: sheet(), coords: at(10, 10) },
+      { target: sheet(), coords: at(14, 12) },
+      { keys: "[/MouseLeft]", target: sheet() },
+    ]);
+    await user.keyboard("[/Space]");
+
+    expect(button("Undo").disabled).toBe(true);
+    expect(button("Mirror left and right").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+  });
+
+  test("swaps the sheet and the model and speaks for the large one", async () => {
+    const { user } = renderPage();
+    await open(user);
+    says("Scroll to zoom, hold Space and drag to move");
+
+    await user.click(button("Swap the sheet and the model"));
+    says("Drag beside the player to turn, scroll to zoom");
+    await user.keyboard("v");
+    says("Scroll to zoom, hold Space and drag to move");
+  });
+
+  test("keeps the skin that was picked while a player was looked for", async () => {
+    const looking = deferred<PlayerSkin>();
+    const { user } = renderPage({
+      commands: { skin_of_player: looking.promise },
+    });
+    await open(user);
+    await user.click(button("Take a part from a skin"));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Take a part from a skin",
+    });
+
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Player name" }),
+      "Notch",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Find" }));
+    await user.click(within(dialog).getByRole("button", { name: "Alex" }));
+    looking.resolve({
+      name: "Notch",
+      texture: "dddd",
+      url: `${TEXTURES}/dddd`,
+      variant: "slim",
+    });
+
+    await within(dialog).findByRole("button", { name: "Find" });
+    expect(
+      within(dialog)
+        .getByRole("button", { name: "Alex" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
+  test("takes a part from another skin as one step and asks before it is lost", async () => {
+    const { user } = renderPage();
+    await open(user);
+
+    await user.click(button("Take a part from a skin"));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Take a part from a skin",
+    });
+    const take = await within(dialog).findByRole<HTMLButtonElement>("button", {
+      name: "Take the head",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Take the body" }),
+    );
+    expect(take.textContent).toBe("Take 2 parts");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Leave the body" }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Leave the head" }),
+    );
+    expect(take.textContent).toBe("Take a part");
+    expect(take.disabled).toBe(true);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Take the head" }),
+    );
+    await waitFor(() => expect(take.disabled).toBe(false));
+    await user.click(take);
+
+    await waitFor(() => expect(button("Undo").disabled).toBe(false));
+    await user.click(button("Close the editor"));
+    expect(
+      within(screen.getByRole("alertdialog")).getByText(
+        "Leave without saving?",
+      ),
+    ).toBeDefined();
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Keep painting",
+      }),
+    );
+    await user.click(button("Undo"));
+    expect(button("Undo").disabled).toBe(true);
   });
 });

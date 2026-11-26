@@ -1,6 +1,13 @@
 import type { SkinVariant } from "../generated/SkinVariant";
 import { loadChunk } from "../uiLog";
-import { frontOf, SHEET_SIDE, VIEW } from "./parts";
+import {
+  FIGURE,
+  frontOf,
+  partsOf,
+  SHEET_SIDE,
+  standingOf,
+  VIEW,
+} from "./parts";
 import type { SkinRenderer } from "./renderer";
 import { isSheetSize, wholeSheetOf } from "./sheet";
 
@@ -56,6 +63,18 @@ export function pixelsOf(sheet: HTMLCanvasElement): Uint8ClampedArray {
   return new Uint8ClampedArray(data);
 }
 
+export function sheetOf(pixels: Uint8ClampedArray): HTMLCanvasElement {
+  const sheet = document.createElement("canvas");
+  sheet.width = SHEET_SIDE;
+  sheet.height = SHEET_SIDE;
+  const context = sheet.getContext("2d");
+  if (!context) return sheet;
+  const image = context.createImageData(SHEET_SIDE, SHEET_SIDE);
+  image.data.set(pixels);
+  context.putImageData(image, 0, 0);
+  return sheet;
+}
+
 export function drawFront(
   canvas: HTMLCanvasElement,
   sheet: HTMLCanvasElement,
@@ -76,6 +95,38 @@ export function drawFront(
       to[3] * scale,
     );
   }
+}
+
+export function drawParts(
+  canvas: HTMLCanvasElement,
+  sheet: HTMLCanvasElement,
+  variant: SkinVariant,
+  lit: ReadonlySet<number>,
+  dimmed: number,
+): void {
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  const parts = partsOf(variant);
+  context.clearRect(0, 0, FIGURE.width, FIGURE.height);
+  context.imageSmoothingEnabled = false;
+  standingOf(variant).forEach(([x, y, width, height], index) => {
+    const part = parts[index];
+    context.globalAlpha = lit.has(index) ? 1 : dimmed;
+    for (const outer of [false, true]) {
+      context.drawImage(
+        sheet,
+        (outer ? part.outerU : part.u) + part.d,
+        (outer ? part.outerV : part.v) + part.d,
+        width,
+        height,
+        x,
+        y,
+        width,
+        height,
+      );
+    }
+  });
+  context.globalAlpha = 1;
 }
 
 export function turnerNow(): Promise<SkinRenderer | null> {
