@@ -123,8 +123,8 @@ export function ModpacksTab({
         <SearchField
           autoFocus
           value={add.text}
-          label={`Search modpacks on ${label}`}
-          placeholder={`Search modpacks on ${label}`}
+          label={`Search the modpacks on ${label}`}
+          placeholder={`Search the modpacks on ${label}`}
           disabled={unavailable}
           onChange={add.setText}
           onSubmit={add.submit}
