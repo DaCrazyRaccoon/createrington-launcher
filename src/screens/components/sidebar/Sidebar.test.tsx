@@ -132,14 +132,18 @@ describe("Sidebar, the tooltip of a section", () => {
 });
 
 describe("the Skins entry of the sidebar", () => {
-  test.each([
-    ["an instance", false],
-    ["the library", true],
-  ])("opens the skins from the sidebar of %s", async (_, inLibrary) => {
-    const { user, go } = renderSidebar({ inLibrary });
+  test("opens the skins from the sidebar of the library", async () => {
+    const { user, go } = renderSidebar({ inLibrary: true });
 
     await user.click(screen.getByRole("button", { name: "Skins" }));
 
     expect(go).toHaveBeenCalledExactlyOnceWith("skins");
+  });
+
+  test("is not in the sidebar of an instance", () => {
+    renderSidebar({ inLibrary: false });
+
+    expect(screen.queryByRole("button", { name: "Skins" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Servers" })).toBeTruthy();
   });
 });
