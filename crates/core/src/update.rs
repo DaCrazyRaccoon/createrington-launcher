@@ -94,6 +94,8 @@ pub enum SignatureError {
     NoPackage,
     #[error("the signature of the package did not arrive")]
     Http(#[from] reqwest::Error),
+    #[error("the request for the signature of the package was answered with status {0}")]
+    Refused(u16),
     #[error("what is published as the signature of the package is longer than a signature")]
     TooLong,
     #[error("what is published as the signature of the package is not text")]
@@ -118,8 +120,10 @@ pub async fn published_deb_next_to(appimage_url: &str) -> Result<Published, Sign
     let mut response = client
         .get(format!("{url}{SIGNATURE_SUFFIX}"))
         .send()
-        .await?
-        .error_for_status()?;
+        .await?;
+    if !response.status().is_success() {
+        return Err(SignatureError::Refused(response.status().as_u16()));
+    }
     let mut text = Vec::new();
     while let Some(chunk) = response.chunk().await? {
         if text.len() + chunk.len() > SIGNATURE_LIMIT {
@@ -241,7 +245,7 @@ mod tests {
 
 #[cfg(all(test, feature = "http"))]
 mod published_tests {
-    use launcher_testing::Site;
+    use launcher_testing::{unreachable_url, Site};
 
     use super::*;
 
@@ -287,8 +291,25 @@ mod published_tests {
         let missing = published_deb_next_to(&site.url(APPIMAGE)).await;
 
         assert!(
-            matches!(missing, Err(SignatureError::Http(_))),
+            matches!(missing, Err(SignatureError::Refused(404))),
             "{missing:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_signature_that_is_refused_is_told_apart_from_a_host_that_is_not_reached() {
+        let site = Site::open().await;
+        site.answer(DEB_SIGNATURE, 403, "", "no");
+        let refused = published_deb_next_to(&site.url(APPIMAGE)).await;
+        let unreached = published_deb_next_to(&format!("{}{APPIMAGE}", unreachable_url())).await;
+
+        assert!(
+            matches!(refused, Err(SignatureError::Refused(403))),
+            "{refused:?}"
+        );
+        assert!(
+            matches!(unreached, Err(SignatureError::Http(_))),
+            "{unreached:?}"
         );
     }
 

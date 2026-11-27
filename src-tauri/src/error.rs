@@ -92,7 +92,7 @@ impl From<tauri_plugin_updater::Error> for ShellError {
 impl From<SignatureError> for ShellError {
     fn from(error: SignatureError) -> Self {
         let wrap: fn(Cause) -> Self = match &error {
-            SignatureError::NoPackage => Self::Update,
+            SignatureError::NoPackage | SignatureError::Refused(_) => Self::Update,
             SignatureError::Http(_) => Self::UpdateNetwork,
             SignatureError::TooLong | SignatureError::NotText => Self::UpdateSignature,
         };
@@ -310,6 +310,7 @@ mod tests {
         let kind = |error: SignatureError| ShellError::from(error).kind();
 
         assert_eq!(kind(SignatureError::NoPackage), ShellFailureKind::Update);
+        assert_eq!(kind(SignatureError::Refused(404)), ShellFailureKind::Update);
         assert_eq!(
             kind(SignatureError::TooLong),
             ShellFailureKind::UpdateSignature
