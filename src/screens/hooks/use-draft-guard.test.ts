@@ -1,9 +1,10 @@
 import { emit } from "@tauri-apps/api/event";
 import { act, waitFor } from "@testing-library/react";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { InstanceState } from "@/hooks/use-instance";
 import type { Navigation, Page } from "@/hooks/use-navigation";
 import type { Account } from "@/lib/auth";
+import { followCloseRequests } from "@/lib/window";
 import { renderHookWith } from "@/test/render";
 import { useDraftGuard } from "./use-draft-guard";
 
@@ -19,6 +20,10 @@ const ALEX: Account = {
   skinUrl: null,
   skinVariant: "classic",
 };
+
+let stopFollowing: () => void = () => undefined;
+
+afterEach(() => stopFollowing());
 
 interface Setup {
   page?: Page;
@@ -57,8 +62,9 @@ function start(setup: Setup = {}) {
         state,
         settingsOpen: setup.settingsOpen ?? false,
       }),
-    { "plugin:window|destroy": null },
+    { "plugin:window|destroy": null, window_hide_for_game: false },
   );
+  stopFollowing = followCloseRequests();
   return {
     guard: result.current,
     backend,

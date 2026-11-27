@@ -114,6 +114,8 @@ pub struct RunOver {
     pub quiet: bool,
     /// `DuringGame::back_after_game` as it is stored now.
     pub back_after_game: bool,
+    /// The player closed the launcher's window while the game ran, which only hid it: the run still needed the launcher.
+    pub closed_by_player: bool,
     /// Nothing brought a hidden window back while the game ran.
     pub still_hidden: bool,
 }
@@ -130,8 +132,15 @@ pub enum AfterGame {
 }
 
 impl AfterGame {
+    /// A launcher the player closed while the game ran ends with the game, as one hidden for it does, unless the game crashed or the window was brought back.
     pub fn of(run: RunOver) -> Self {
         let stays_minimised = run.ended_well && (run.quiet || !run.back_after_game);
+        if run.closed_by_player && run.still_hidden {
+            return match run.ended_well {
+                true => Self::Quit,
+                false => Self::Show,
+            };
+        }
         match run.put_away {
             WhilePlaying::Open => Self::Stay,
             WhilePlaying::Closed if run.ended_well && run.still_hidden => Self::Quit,
@@ -234,6 +243,7 @@ mod tests {
         ended_well: true,
         quiet: false,
         back_after_game: true,
+        closed_by_player: false,
         still_hidden: false,
     };
 
@@ -294,6 +304,60 @@ mod tests {
             ..hidden
         };
         assert_eq!(AfterGame::of(brought_back), AfterGame::Show);
+    }
+
+    #[test]
+    fn a_launcher_the_player_closed_ends_with_the_game_however_it_was_put_away() {
+        for put_away in [
+            WhilePlaying::Open,
+            WhilePlaying::Minimised,
+            WhilePlaying::Closed,
+        ] {
+            let closed = RunOver {
+                put_away,
+                closed_by_player: true,
+                still_hidden: true,
+                ..RUN
+            };
+            assert_eq!(AfterGame::of(closed), AfterGame::Quit, "{put_away:?}");
+            let quiet = RunOver {
+                quiet: true,
+                back_after_game: false,
+                ..closed
+            };
+            assert_eq!(AfterGame::of(quiet), AfterGame::Quit, "{put_away:?}");
+            let crashed = RunOver {
+                ended_well: false,
+                ..closed
+            };
+            assert_eq!(AfterGame::of(crashed), AfterGame::Show, "{put_away:?}");
+        }
+    }
+
+    #[test]
+    fn a_closed_launcher_that_was_brought_back_is_treated_as_one_that_was_never_closed() {
+        for put_away in [
+            WhilePlaying::Open,
+            WhilePlaying::Minimised,
+            WhilePlaying::Closed,
+        ] {
+            for ended_well in [true, false] {
+                let never_closed = RunOver {
+                    put_away,
+                    ended_well,
+                    ..RUN
+                };
+                let brought_back = RunOver {
+                    closed_by_player: true,
+                    ..never_closed
+                };
+                assert_eq!(
+                    AfterGame::of(brought_back),
+                    AfterGame::of(never_closed),
+                    "{put_away:?} {ended_well}"
+                );
+            }
+        }
     }
 
     fn launcher(size: Option<(u32, u32)>, on: bool, fullscreen: bool) -> LauncherSettings {
