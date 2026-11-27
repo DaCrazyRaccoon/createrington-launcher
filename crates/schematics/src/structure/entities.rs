@@ -1,8 +1,7 @@
 use launcher_nbt::{COMPOUND, DOUBLE, FLOAT, INT, INT_ARRAY, LIST, LONG, STRING};
 
-use super::{Block, Data, NbtError, Reader, State, StructureError, Template, MAX_SIDE};
+use super::{Block, NbtError, Reader, State, StructureError, Template, MAX_SIDE};
 
-const MAX_KEPT_AHEAD: usize = 4096;
 const REACH: f64 = MAX_SIDE as f64;
 
 const STATIONARY: &str = "create:stationary_contraption";
@@ -218,7 +217,7 @@ fn unpacked(pos: i64) -> [i32; 3] {
 impl Reader<'_> {
     pub(super) fn entities(&mut self, with_data: bool) -> Result<Vec<Found>, StructureError> {
         let (item, count) = self.list_header()?;
-        let mut found = Vec::with_capacity(count.min(MAX_KEPT_AHEAD));
+        let mut found = self.records(item, count)?;
         self.items(count, |reader, _| {
             if item != COMPOUND {
                 return reader.pass(item);
@@ -290,23 +289,19 @@ impl Reader<'_> {
 
     fn carried_blocks(&mut self, with_data: bool) -> Result<Vec<Block>, StructureError> {
         let (item, count) = self.list_header()?;
-        let mut blocks = Vec::with_capacity(count.min(MAX_KEPT_AHEAD));
+        let mut blocks = self.records(item, count)?;
         self.items(count, |reader, _| {
             if item != COMPOUND {
                 return reader.pass(item);
             }
             let mut pos = None;
             let mut state = None;
-            let mut data = Data::default();
-            let mut entity = false;
+            let mut data = None;
             reader.entries(|reader, kind, name| {
                 match (kind, name.as_str()) {
                     (LONG, "Pos") => pos = Some(reader.i64()?),
                     (INT, "State") => state = Some(reader.i32()?),
-                    (COMPOUND, "Data") if with_data => {
-                        entity = true;
-                        data = reader.data()?;
-                    }
+                    (COMPOUND, "Data") if with_data => data = Some(reader.data()?),
                     _ => reader.pass(kind)?,
                 }
                 Ok(())
@@ -316,7 +311,6 @@ impl Reader<'_> {
                 blocks.push(Block {
                     at: [x, y, z, state],
                     data,
-                    entity,
                 });
             }
             Ok(())
