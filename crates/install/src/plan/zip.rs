@@ -96,6 +96,7 @@ pub(crate) async fn plan_zip(
             renames: placed.renames,
             removals,
             worlds,
+            listed_in_worlds: Vec::new(),
         },
         overrides,
         manifest: Some(shipped_manifest),

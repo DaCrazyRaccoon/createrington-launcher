@@ -43,9 +43,17 @@ pub(crate) async fn plan_listed(
         .into_iter()
         .partition(|file| world_of(&file.file.path).is_some());
     let mut placed = place_files(instance, wanted, &before, repair, &mut paths).await;
+    let in_new_worlds: Vec<ListedFile> = in_worlds
+        .into_iter()
+        .filter(|file| world_of(&file.file.path).is_some_and(|world| is_new_world(world, &worlds)))
+        .collect();
+    let listed_in_worlds = in_new_worlds
+        .iter()
+        .map(|file| file.file.path.clone())
+        .collect();
     placed
         .downloads
-        .extend(world_downloads(instance, in_worlds, &worlds));
+        .extend(staged_downloads(instance, in_new_worlds));
     record.files.extend(placed.files);
 
     let shipped = unlisted(overrides, |file| file.path.as_str(), &mut paths);
@@ -68,6 +76,7 @@ pub(crate) async fn plan_listed(
             renames: placed.renames,
             removals,
             worlds,
+            listed_in_worlds,
         },
         overrides,
         manifest: None,
@@ -115,18 +124,10 @@ fn wanted_files(
     wanted
 }
 
-fn world_downloads(
-    instance: &Path,
-    in_worlds: Vec<ListedFile>,
-    new_worlds: &[String],
-) -> Vec<Download> {
+fn staged_downloads(instance: &Path, files: Vec<ListedFile>) -> Vec<Download> {
     let staging = instance.join(STAGING_DIR);
-    let is_new = |file: &ListedFile| {
-        world_of(&file.file.path).is_some_and(|world| is_new_world(world, new_worlds))
-    };
-    in_worlds
+    files
         .into_iter()
-        .filter(is_new)
         .map(|ListedFile { file, url, hosts }| Download {
             url,
             hosts,

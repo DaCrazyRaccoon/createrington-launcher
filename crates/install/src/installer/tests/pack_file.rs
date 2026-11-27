@@ -479,3 +479,40 @@ async fn pack_file_brings_a_world_in_whole_and_then_leaves_it_to_the_player() {
         b"newer pack world"
     );
 }
+
+#[tokio::test]
+async fn interrupted_pack_file_install_keeps_the_download_of_a_file_inside_a_world() {
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = pack_file_installer("installer-pack-file-world-resumed", "1.0.0").await;
+    let source = pack(&site);
+    let instance = installer.instance.folder().to_owned();
+    let first = pack_file_with_a_world(&site, "1.0.0", b"pack world");
+    std::fs::write(instance.join("pack.mrpack"), first).unwrap();
+    std::fs::create_dir_all(instance.join("mods/sodium.jar/in-the-way")).unwrap();
+
+    let failed = installer.modpack().install(&source).await;
+
+    assert!(matches!(failed, Err(InstallError::Disk(_))), "{failed:?}");
+    assert!(!instance.join("saves/Starter").exists());
+    assert!(instance
+        .join("pack.new/saves/Starter/datapacks/terrain.zip")
+        .is_file());
+
+    std::fs::remove_dir_all(instance.join("mods/sodium.jar")).unwrap();
+    let requests = site.targets().len();
+    installer.modpack().install(&source).await.unwrap();
+
+    assert!(
+        site.targets().split_off(requests).is_empty(),
+        "what was downloaded before the interruption is not asked for again"
+    );
+    let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
+    assert_eq!(read("saves/Starter/datapacks/terrain.zip"), b"pack world");
+    assert_eq!(read("saves/Starter/level.dat"), b"pack world");
+    assert_eq!(read("mods/sodium.jar"), b"sodium mod");
+    assert!(!instance.join("pack.new").exists());
+}

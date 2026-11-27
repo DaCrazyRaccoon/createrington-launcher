@@ -118,6 +118,7 @@ struct Moves {
     renames: Vec<Rename>,
     removals: Vec<String>,
     worlds: Vec<String>,
+    listed_in_worlds: Vec<String>,
 }
 
 impl Moves {
@@ -739,8 +740,8 @@ impl PackPlan {
         marker::write(&instance.join(SWAP_FILE), &swap)
             .await
             .map_err(InstallError::Disk)?;
-        let incoming = moves.incoming.iter().map(|path| key(path)).collect();
-        clear_staging(&staging, incoming)
+        let staged = moves.incoming.iter().chain(&moves.listed_in_worlds);
+        clear_staging(&staging, staged.map(|path| key(path)).collect())
             .await
             .map_err(InstallError::Disk)?;
 
