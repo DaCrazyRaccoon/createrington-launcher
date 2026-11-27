@@ -373,7 +373,7 @@ async fn fabric_that_lost_a_file_is_installed_again() {
             .unwrap()
             .is_none()
     );
-    assert!(!setup.marker().exists());
+    assert!(setup.marker().is_file(), "a look changes nothing");
 
     setup.install(&Progress::new()).await.unwrap();
     assert!(setup.shared.join(LOADER_PATH).is_file());

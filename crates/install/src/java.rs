@@ -141,8 +141,7 @@ pub(crate) async fn installed(
     };
     if !are_executables_in_place(&folder, record.executables.as_deref()).await {
         log::warn!("Java ({component}) has a program without the executable bit");
-        marker::discard(&marker, newer).await?;
-        return Ok(None);
+        return marker::unusable(newer);
     }
     Ok(Some(JavaRuntime {
         component: component.to_owned(),
@@ -447,10 +446,13 @@ pub(crate) mod tests {
 
         std::fs::remove_file(runtime.home.join("lib/modules")).unwrap();
         assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
-        assert!(!shared
-            .join("java")
-            .join(format!("{COMPONENT}.json"))
-            .exists());
+        assert!(
+            shared
+                .join("java")
+                .join(format!("{COMPONENT}.json"))
+                .is_file(),
+            "a look changes nothing"
+        );
 
         install(&shared, &downloader, &mojang, COMPONENT, &Progress::new())
             .await
@@ -510,10 +512,13 @@ pub(crate) mod tests {
 
         set_mode(&runtime.executable(), 0o644);
         assert_eq!(installed(&shared, COMPONENT).await.unwrap(), None);
-        assert!(!shared
-            .join("java")
-            .join(format!("{COMPONENT}.json"))
-            .exists());
+        assert!(
+            shared
+                .join("java")
+                .join(format!("{COMPONENT}.json"))
+                .is_file(),
+            "a look changes nothing"
+        );
 
         install(&shared, &downloader, &mojang, COMPONENT, &Progress::new())
             .await

@@ -6,6 +6,7 @@ use std::{
 };
 
 use async_trait::async_trait;
+use launcher_core::files::missing_is_fine;
 use tokio::fs;
 
 use crate::{
@@ -471,7 +472,7 @@ async fn plan_from(
         work,
     };
     let mappings = minecraft.downloads.client_mappings.as_ref();
-    let prepared = processors::prepare(&profile, &places, mappings)?;
+    let prepared = processors::prepare(&profile, &places, mappings, |path| files.lists(path))?;
     for download in prepared.downloads {
         let source = download.source;
         files.add(download.path, source.url, source.size, source.sha1)?;
@@ -486,8 +487,7 @@ async fn plan_from(
         );
         return Err(InstallError::Profile);
     }
-    let mut outputs = prepared.outputs;
-    outputs.retain(|path| !files.lists(path));
+    let outputs = prepared.outputs;
 
     files.installed.push(place.metadata_file(&stored));
     Ok(Some(ForgePlan {
@@ -541,12 +541,13 @@ impl ForgePlan {
         } = self.processing;
         downloader.run(self.batch, progress).await?;
         archive::extract(&installer, extracts, |_| {}).await?;
+        let made = processors::made_dir(&work);
+        missing_is_fine(fs::remove_dir_all(&made).await).map_err(InstallError::Disk)?;
         for path in &outputs {
-            match fs::remove_file(self.shared.join(path)).await {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                    return Err(InstallError::Disk(error));
-                }
-                _ => {}
+            if let Some(folder) = made.join(path).parent() {
+                fs::create_dir_all(folder)
+                    .await
+                    .map_err(InstallError::Disk)?;
             }
         }
         progress.restart_files();
@@ -556,9 +557,9 @@ impl ForgePlan {
             progress.advance_file();
         }
 
-        let mut record = self.record;
+        let mut written = Vec::new();
         for path in outputs {
-            let file = self.shared.join(&path);
+            let file = made.join(&path);
             let size = fs::metadata(&file)
                 .await
                 .ok()
@@ -571,13 +572,37 @@ impl ForgePlan {
                 )));
             };
             let sha1 = Sha1::of_file(&file).await.map_err(InstallError::Disk)?;
-            record.files.push(InstalledFile { path, size, sha1 });
+            written.push(InstalledFile { path, size, sha1 });
+        }
+        let mut record = self.record;
+        for output in written {
+            let file = self.shared.join(&output.path);
+            if !is_in_place(&file, &output).await {
+                move_in(&made.join(&output.path), &file).await?;
+            }
+            record.files.push(output);
         }
 
         part::finish(&self.name, &self.place, &self.metadata, &record).await?;
         remove_work(&work, &self.name).await;
         Ok(())
     }
+}
+
+async fn is_in_place(file: &Path, made: &InstalledFile) -> bool {
+    let sized = fs::metadata(file)
+        .await
+        .is_ok_and(|found| found.is_file() && found.len() == made.size);
+    sized && matches!(Sha1::of_file(file).await, Ok(found) if found == made.sha1)
+}
+
+async fn move_in(made: &Path, file: &Path) -> Result<(), InstallError> {
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder)
+            .await
+            .map_err(InstallError::Disk)?;
+    }
+    fs::rename(made, file).await.map_err(InstallError::Disk)
 }
 
 #[cfg(test)]

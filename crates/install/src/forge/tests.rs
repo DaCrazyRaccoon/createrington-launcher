@@ -394,6 +394,12 @@ impl Setup {
         plan.install(&self.downloader, &self.java, progress).await
     }
 
+    async fn install_of(&self, version: &str) -> Result<(), InstallError> {
+        let plan = self.plan(version).await?.unwrap();
+        plan.install(&self.downloader, &self.java, &Progress::new())
+            .await
+    }
+
     fn calls(&self) -> Vec<String> {
         calls(&self.shared.join("neoforge").join(VERSION))
     }
@@ -438,7 +444,9 @@ async fn neoforge_is_installed_with_libraries_processor_outputs_and_a_record() {
     let text = |path: &str| setup.shared.join(path).to_string_lossy().into_owned();
     assert!(calls[0].contains(TOOL_CLASS));
     assert!(calls[0].contains(&format!("--clean {}", text(MAPPINGS))));
-    assert!(calls[0].contains(&format!("--output {}", text(PATCHED))));
+    let made = processors::made_dir(&setup.shared.join("neoforge").join(VERSION).join(WORK_DIR));
+    let made = made.join(PATCHED).to_string_lossy().into_owned();
+    assert!(calls[0].contains(&format!("--output {made}")), "{calls:?}");
     assert!(calls[0].contains("client.lzma"));
 
     let snapshot = progress.snapshot();
@@ -612,15 +620,131 @@ async fn processor_that_leaves_its_output_unwritten_fails_the_install() {
 async fn output_left_by_an_earlier_run_does_not_count_for_this_one() {
     let silent = json!([{"jar": TOOL, "args": ["--clean", "{PATCHED}"]}]);
     let setup = Setup::new("neoforge-stale-output", silent).await;
-    let stale = setup.shared.join(PATCHED);
-    std::fs::create_dir_all(stale.parent().unwrap()).unwrap();
-    std::fs::write(&stale, b"half written by a run that was stopped").unwrap();
+    let work = setup.shared.join("neoforge").join(VERSION).join(WORK_DIR);
+    let in_place = setup.shared.join(PATCHED);
+    let stale = processors::made_dir(&work).join(PATCHED);
+    for left in [&in_place, &stale] {
+        std::fs::create_dir_all(left.parent().unwrap()).unwrap();
+        std::fs::write(left, b"half written by a run that was stopped").unwrap();
+    }
 
     let result = setup.install(&Progress::new()).await;
 
     assert!(matches!(result, Err(InstallError::Processor(_))));
     assert!(!stale.exists());
+    assert!(
+        in_place.is_file(),
+        "nothing in the shared folder is touched"
+    );
     assert!(!setup.marker().exists());
+}
+
+const SRG: &str = "libraries/net/minecraft/client/1.21.1-1/client-1.21.1-1-srg.jar";
+const OLDER: &str = "21.1.100";
+const NEWER: &str = "21.1.265";
+
+fn publish_sharing_an_output(site: &Site, version: &str) {
+    let profile = json!({
+        "minecraft": "1.21.1",
+        "data": {
+            "MC_SRG": {"client": "[net.minecraft:client:1.21.1-1:srg]"},
+            "PATCHED": {"client": format!("[net.neoforged:neoforge:{version}:client]")},
+        },
+        "processors": [
+            {"jar": TOOL, "classpath": [TOOL], "args": [
+                "--wait-for", "{ROOT}/go", "--output", "{MC_SRG}",
+            ]},
+            {"jar": TOOL, "classpath": [TOOL], "args": ["--clean", "{MC_SRG}", "--output", "{PATCHED}"]},
+        ],
+        "libraries": [library(site, TOOL, &tool_jar())],
+    });
+    let metadata = json!({
+        "id": format!("neoforge-{version}"),
+        "inheritsFrom": "1.21.1",
+        "mainClass": "cpw.mods.bootstraplauncher.BootstrapLauncher",
+        "arguments": {"jvm": [], "game": []},
+        "libraries": [],
+    });
+    publish_installer(site, version, &profile, &metadata);
+}
+
+fn modified(path: &Path) -> std::time::SystemTime {
+    std::fs::metadata(path).unwrap().modified().unwrap()
+}
+
+#[tokio::test]
+async fn output_another_build_runs_on_stays_as_it_is_while_and_after_the_processors_run() {
+    let setup = Setup::new("neoforge-shared-output", processors()).await;
+    for version in [OLDER, NEWER] {
+        publish_sharing_an_output(&setup.site, version);
+    }
+    let go = setup.shared.join("go");
+    std::fs::write(&go, b"").unwrap();
+    setup.install_of(OLDER).await.unwrap();
+    let srg = setup.shared.join(SRG);
+    let made_at = modified(&srg);
+    std::fs::remove_file(&go).unwrap();
+
+    let folder = setup.shared.join("neoforge").join(NEWER);
+    let mut install = Box::pin(setup.install_of(NEWER));
+    let started = tokio::time::timeout(PROCESSOR_STARTS_WITHIN, async {
+        while calls(&folder).is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    });
+    tokio::select! {
+        result = &mut install => panic!("the processor must wait: {result:?}"),
+        started = started => started.expect("the processor must start"),
+    }
+    assert!(srg.is_file(), "the output of the older build is in place");
+    assert!(installed(&setup.shared, &neoforge(OLDER))
+        .await
+        .unwrap()
+        .is_some());
+    let call = &calls(&folder)[0];
+    assert!(
+        !call.contains(&srg.to_string_lossy().into_owned()),
+        "{call}"
+    );
+    std::fs::write(&go, b"").unwrap();
+    install.await.unwrap();
+
+    assert_eq!(
+        modified(&srg),
+        made_at,
+        "an output made the same again is not written"
+    );
+    for version in [OLDER, NEWER] {
+        assert!(installed(&setup.shared, &neoforge(version))
+            .await
+            .unwrap()
+            .is_some());
+        let marker = setup.shared.join(format!("neoforge/{version}.json"));
+        let record: FilesRecord = serde_json::from_slice(&std::fs::read(marker).unwrap()).unwrap();
+        let listed = record.files.iter().find(|file| file.path == SRG).unwrap();
+        let on_disk = std::fs::read(&srg).unwrap();
+        assert_eq!(listed.size, on_disk.len() as u64);
+        assert_eq!(listed.sha1, Sha1::of(&on_disk));
+    }
+    assert!(!folder.join(WORK_DIR).exists());
+}
+
+#[tokio::test]
+async fn output_that_is_another_file_than_the_processors_made_is_replaced() {
+    let setup = Setup::new("neoforge-other-output", processors()).await;
+    publish_sharing_an_output(&setup.site, NEWER);
+    std::fs::write(setup.shared.join("go"), b"").unwrap();
+    let srg = setup.shared.join(SRG);
+    std::fs::create_dir_all(srg.parent().unwrap()).unwrap();
+    std::fs::write(&srg, b"what another tool wrote there").unwrap();
+
+    setup.install_of(NEWER).await.unwrap();
+
+    assert!(std::fs::read(&srg).unwrap().starts_with(b"made"));
+    assert!(installed(&setup.shared, &neoforge(NEWER))
+        .await
+        .unwrap()
+        .is_some());
 }
 
 #[tokio::test]
@@ -633,7 +757,7 @@ async fn neoforge_that_lost_a_file_is_installed_again() {
         .await
         .unwrap()
         .is_none());
-    assert!(!setup.marker().exists());
+    assert!(setup.marker().is_file(), "a look changes nothing");
 
     setup.install(&Progress::new()).await.unwrap();
     assert!(setup.shared.join(PATCHED).is_file());

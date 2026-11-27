@@ -549,7 +549,10 @@ pub(crate) mod tests {
 
         std::fs::remove_file(shared.join("libraries").join(LWJGL)).unwrap();
         assert!(installed(&shared, "1.21.1").await.unwrap().is_none());
-        assert!(!shared.join("minecraft/1.21.1.json").exists());
+        assert!(
+            shared.join("minecraft/1.21.1.json").is_file(),
+            "a look changes nothing"
+        );
 
         install(&shared, &downloader, &mojang, "1.21.1", &Progress::new())
             .await

@@ -28,6 +28,12 @@ const SIDE_FLAG: &str = "--side";
 const VERSION_FLAG: &str = "--version";
 const MAPPINGS_TASK: &str = "DOWNLOAD_MOJMAPS";
 const MAPPINGS_FLAGS: [&str; 4] = [TASK_FLAG, VERSION_FLAG, SIDE_FLAG, OUTPUT_FLAG];
+const MADE_DIR: &str = "made";
+
+/// Where the processors of an install write their outputs: a folder of its own below the work folder, each output at the path it has in the shared folder. Nothing in the shared folder, where other builds run on files of the same name, is written before every processor has run.
+pub(crate) fn made_dir(work: &Path) -> PathBuf {
+    work.join(MADE_DIR)
+}
 
 /// The part of a loader installer's `install_profile.json` a client install reads.
 #[derive(Debug, Deserialize)]
@@ -91,7 +97,7 @@ pub(crate) struct Prepared {
     pub runs: Vec<Run>,
     pub extracts: Vec<Extract>,
     pub downloads: Vec<OwnDownload>,
-    /// Files the processors are told about through the profile's data. All of them have to exist once the last one has run. Relative to the shared folder, with forward slashes.
+    /// Files the processors write: the ones they are told about through the profile's data and that the launcher does not download. Relative to the shared folder, with forward slashes, and the processors are pointed at the same path below `made_dir`, where all of them have to exist once the last one has run.
     pub outputs: Vec<String>,
 }
 
@@ -102,6 +108,8 @@ enum Value {
 
 struct Tokens<'a> {
     shared: &'a Path,
+    made: PathBuf,
+    written: BTreeSet<String>,
     values: BTreeMap<String, Value>,
 }
 
@@ -109,6 +117,7 @@ impl Tokens<'_> {
     fn text(&self, name: &str) -> Option<String> {
         Some(match self.values.get(name)? {
             Value::Text(text) => text.clone(),
+            Value::Library(path) if self.written.contains(path) => absolute(&self.made, path),
             Value::Library(path) => absolute(self.shared, path),
         })
     }
@@ -163,15 +172,18 @@ fn fill(argument: &str, tokens: &Tokens) -> Result<String, InstallError> {
     Ok(filled)
 }
 
-/// Works out what the client processors of a profile run with. `mappings` is what Mojang publishes as the client mappings of the Minecraft version: with it, the launcher downloads them itself and the processor that would is left out, unless the processor is asked to change them on the way (Forge's `--sanitize`).
+/// Works out what the client processors of a profile run with. `mappings` is what Mojang publishes as the client mappings of the Minecraft version: with it, the launcher downloads them itself and the processor that would is left out, unless the processor is asked to change them on the way (Forge's `--sanitize`). `is_downloaded` says whether the launcher downloads the file at a path of the shared folder: such a file is read where it lies, every other file the processors are told about is one they write, below `made_dir`.
 pub(crate) fn prepare(
     profile: &InstallProfile,
     places: &Places,
     mappings: Option<&Published>,
+    is_downloaded: impl Fn(&str) -> bool,
 ) -> Result<Prepared, InstallError> {
     let mut prepared = Prepared::default();
     let mut tokens = Tokens {
         shared: places.shared,
+        made: made_dir(places.work),
+        written: BTreeSet::new(),
         values: BTreeMap::new(),
     };
     let text = |path: &Path| Value::Text(path.to_string_lossy().into_owned());
@@ -214,26 +226,32 @@ pub(crate) fn prepare(
         ),
     ]);
 
-    let mut outputs = BTreeSet::new();
-    for processor in &profile.processors {
-        let on_this_side = processor
+    let on_this_side = |processor: &&Processor| {
+        processor
             .sides
             .as_ref()
-            .is_none_or(|sides| sides.iter().any(|side| side == SIDE));
-        if !on_this_side {
-            continue;
-        }
-        let named = processor
+            .is_none_or(|sides| sides.iter().any(|side| side == SIDE))
+    };
+    let mut named = BTreeSet::new();
+    let mut running = Vec::new();
+    for processor in profile.processors.iter().filter(on_this_side) {
+        let libraries = processor
             .args
             .iter()
             .filter_map(|argument| tokens.library(argument));
-        outputs.extend(named.map(str::to_owned));
-
-        if let Some(download) = own_download(processor, &tokens, places, mappings)? {
-            prepared.downloads.push(download);
-            continue;
+        named.extend(libraries.map(str::to_owned));
+        match own_download(processor, &tokens, places, mappings)? {
+            Some(download) => prepared.downloads.push(download),
+            None => running.push(processor),
         }
+    }
+    let downloads = &prepared.downloads;
+    named.retain(|path| {
+        !is_downloaded(path) && !downloads.iter().any(|download| download.path == *path)
+    });
+    tokens.written = named;
 
+    for processor in running {
         let mut class_path = Vec::new();
         for name in std::iter::once(&processor.jar).chain(&processor.classpath) {
             let path = places.shared.join(library_path(name)?);
@@ -256,7 +274,7 @@ pub(crate) fn prepare(
             arguments,
         });
     }
-    prepared.outputs = outputs.into_iter().collect();
+    prepared.outputs = tokens.written.into_iter().collect();
     Ok(prepared)
 }
 
@@ -427,7 +445,7 @@ pub(crate) mod tests {
             installer: &installer,
             work: &work,
         };
-        prepare(profile, &places, mappings)
+        prepare(profile, &places, mappings, |_| false)
     }
 
     fn mappings() -> Published {
@@ -502,7 +520,7 @@ pub(crate) mod tests {
                     "libraries/net/neoforged/neoform/1.21.1-20240808/neoform-1.21.1-20240808.zip"
                 )),
                 "--output",
-                &text(&shared.join(PATCHED)),
+                &text(&made_dir(&work).join(PATCHED)),
                 "--apply",
                 &text(&work.join("data/client.lzma")),
             ]
@@ -531,11 +549,54 @@ pub(crate) mod tests {
         assert_eq!(prepared.downloads.len(), 1);
         assert_eq!(prepared.downloads[0].path, MOJMAPS);
         assert_eq!(prepared.downloads[0].source.sha1, Sha1::of(b"mappings"));
-        assert_eq!(prepared.outputs, [MOJMAPS]);
+        assert!(prepared.outputs.is_empty());
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        assert_eq!(
+            prepared.runs[0].arguments[3],
+            text(&shared.join(MOJMAPS)),
+            "what the launcher downloads is read where it lies"
+        );
 
         let left_to_the_processor = prepare_in(shared, &profile, None).unwrap();
         assert_eq!(left_to_the_processor.runs.len(), 2);
         assert!(left_to_the_processor.downloads.is_empty());
+        assert_eq!(left_to_the_processor.outputs, [MOJMAPS]);
+        let made = text(&made_dir(&places(shared).2).join(MOJMAPS));
+        assert_eq!(left_to_the_processor.runs[0].arguments[7], made);
+        assert_eq!(
+            left_to_the_processor.runs[1].arguments[3], made,
+            "a later processor reads an output where the earlier one wrote it"
+        );
+    }
+
+    #[test]
+    fn file_the_launcher_downloads_as_a_library_is_no_output() {
+        let shared = Path::new("shared");
+        let profile = profile(json!([{"jar": TOOL, "args": [
+            "--clean", "{MOJMAPS}", "--output", "{PATCHED}",
+        ]}]));
+        let (client_jar, installer, work) = places(shared);
+        let places = Places {
+            shared,
+            minecraft_version: "1.21.1",
+            client_jar: &client_jar,
+            installer: &installer,
+            work: &work,
+        };
+
+        let prepared = prepare(&profile, &places, None, |path| path == MOJMAPS).unwrap();
+
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        assert_eq!(prepared.outputs, [PATCHED]);
+        assert_eq!(
+            prepared.runs[0].arguments,
+            [
+                "--clean",
+                &text(&shared.join(MOJMAPS)),
+                "--output",
+                &text(&made_dir(&work).join(PATCHED)),
+            ]
+        );
     }
 
     #[test]
@@ -601,15 +662,25 @@ pub(crate) mod tests {
     fn arguments_are_filled_the_way_the_installer_does() {
         let tokens = Tokens {
             shared: Path::new("shared"),
+            made: PathBuf::from("made"),
+            written: BTreeSet::from(["libraries/b.jar".to_owned()]),
             values: BTreeMap::from([
                 ("SIDE".to_owned(), Value::Text("client".to_owned())),
                 (
                     "PATCHED".to_owned(),
                     Value::Library("libraries/a.jar".to_owned()),
                 ),
+                (
+                    "MC_SRG".to_owned(),
+                    Value::Library("libraries/b.jar".to_owned()),
+                ),
             ]),
         };
         let patched = absolute(Path::new("shared"), "libraries/a.jar");
+        assert_eq!(
+            fill("{MC_SRG}", &tokens).unwrap(),
+            absolute(Path::new("made"), "libraries/b.jar")
+        );
 
         assert_eq!(fill("--task", &tokens).unwrap(), "--task");
         assert_eq!(fill("{SIDE}", &tokens).unwrap(), "client");
