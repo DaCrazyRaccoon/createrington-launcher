@@ -124,9 +124,12 @@ export function useSaves(
         backUpWorld(instance, folder),
       ),
     restore: (file, how) =>
-      change(backupKey(file), "restoring", () =>
-        restoreBackup(instance, file, how),
-      ),
+      change(backupKey(file), "restoring", async () => {
+        const restored = await restoreBackup(instance, file, how);
+        if (restored.replacedStays !== undefined) {
+          showFailure(restored.replacedStays);
+        }
+      }),
     duplicate: (folder) =>
       change(worldKey(folder), "duplicating", () =>
         duplicateWorld(instance, folder),

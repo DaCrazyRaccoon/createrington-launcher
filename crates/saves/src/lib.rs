@@ -138,6 +138,19 @@ pub enum Restore {
     Replace,
 }
 
+/// What restoring a backup came to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Restored {
+    /// The folder the world of the backup is in now.
+    pub folder: String,
+    /// Why the world the backup took the place of is still there and where, in words for the player: the restore itself went through, and the recycle bin did not take the world.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "bindings", ts(optional))]
+    pub replaced_stays: Option<String>,
+}
+
 /// The worlds and the world backups of every instance, with at most one change at a time per instance.
 #[derive(Debug)]
 pub struct Saves {
@@ -380,14 +393,14 @@ impl Saves {
         .await
     }
 
-    /// Brings the world of a backup back and answers its folder. A copy goes next to the world as `<folder> (1)`. A replacement sets the world there now aside, puts the backup in its place and only then sends the old one to the recycle bin; when the backup cannot be put in place, the world goes back.
+    /// Brings the world of a backup back and answers its folder. A copy goes next to the world as `<folder> (1)`. A replacement sets the world there now aside, puts the backup in its place and only then sends the old one to the recycle bin; when the backup cannot be put in place, the world goes back. The world that is replaced is never deleted: one the recycle bin does not take stays as a world of its own, `<folder> (1)` named `<name> (replaced)`, and the answer says so. One that could not go back either fails the restore as `SetAside`, which names the folder it is in.
     pub async fn restore(
         &self,
         instance: &Instance,
         file: &str,
         how: Restore,
         game_running: impl FnOnce() -> bool,
-    ) -> Result<String, SavesError> {
+    ) -> Result<Restored, SavesError> {
         let zip = self.backup_file(instance, file).await?;
         let _changing = self.change(instance, game_running)?;
         let saves = Self::folder(instance);
@@ -420,29 +433,35 @@ impl Saves {
                 let _ = fs::remove_dir_all(&staging);
                 return Err(error);
             }
-            let aside = files::hidden_next_to(&target, "replaced");
+            let aside = files::free_hidden_next_to(&target, "replaced");
             let set_aside = target.exists();
             if set_aside {
-                let _ = fs::remove_dir_all(&aside);
                 if let Err(error) = fs::rename(&target, &aside) {
                     let _ = fs::remove_dir_all(&staging);
                     return Err(SavesError::Restore(error));
                 }
             }
             if let Err(error) = fs::rename(&staging, &target) {
-                if set_aside {
-                    if let Err(back) = fs::rename(&aside, &target) {
-                        log::error!("the world {wanted} waits in {}: {back}", aside.display());
-                    }
-                }
                 let _ = fs::remove_dir_all(&staging);
-                return Err(SavesError::Restore(error));
+                let back = match set_aside {
+                    true => fs::rename(&aside, &target).err(),
+                    false => None,
+                };
+                return Err(match back {
+                    None => SavesError::Restore(error),
+                    Some(back) => {
+                        log::error!("the world {wanted} waits in {}: {back}", aside.display());
+                        SavesError::SetAside {
+                            folder: name_of(&aside),
+                            source: error,
+                        }
+                    }
+                });
             }
-            if set_aside {
-                if let Err(error) = discard(&aside) {
-                    log::warn!("the replaced world stays in {}: {error}", aside.display());
-                }
-            }
+            let replaced_stays = match set_aside {
+                true => kept_when_refused(discard, &aside, &saves, &wanted),
+                false => None,
+            };
             let restored = name_of(&target);
             if how == Restore::Copy && target != existing {
                 if let Some(name) = layout.level.name.as_deref() {
@@ -450,7 +469,10 @@ impl Saves {
                 }
             }
             log::info!("restored {} into the world {restored}", zip.display());
-            Ok(restored)
+            Ok(Restored {
+                folder: restored,
+                replaced_stays,
+            })
         })
         .await
     }
@@ -529,6 +551,36 @@ fn suffixed(name: &str, suffix: &str) -> String {
     let room = level::MAX_NAME_CHARS.saturating_sub(suffix.chars().count());
     let kept: String = name.chars().take(room).collect();
     format!("{}{suffix}", kept.trim_end())
+}
+
+fn kept_when_refused(
+    discard: fn(&Path) -> io::Result<()>,
+    aside: &Path,
+    saves: &Path,
+    folder: &str,
+) -> Option<String> {
+    let refused = discard(aside).err()?;
+    let kept = saves.join(files::free_name(saves, folder, ""));
+    let stays = match fs::rename(aside, &kept) {
+        Ok(()) => {
+            let name = read_world(&kept).ok().and_then(|level| level.name);
+            let name = name.unwrap_or_else(|| folder.to_owned());
+            rename_quietly(&kept, &suffixed(&name, " (replaced)"));
+            kept
+        }
+        Err(error) => {
+            log::warn!("the replaced world keeps its hidden folder: {error}");
+            aside.to_owned()
+        }
+    };
+    log::warn!(
+        "the recycle bin did not take the replaced world, it stays in {}: {refused}",
+        stays.display()
+    );
+    Some(format!(
+        "The world that was replaced could not be moved to the recycle bin. It is kept in the saves folder as {}.",
+        name_of(&stays)
+    ))
 }
 
 fn rename_quietly(world: &Path, name: &str) {
