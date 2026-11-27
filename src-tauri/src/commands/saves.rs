@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use launcher_game::Game;
 use launcher_install::{InstanceId, Instances};
-use launcher_saves::{Backup, Restore, Saves, SavesFailure, World};
+use launcher_saves::{Backup, Restore, Restored, Saves, SavesFailure, World};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
@@ -79,7 +79,7 @@ pub(crate) async fn save_restore(
     instances: State<'_, Instances>,
     saves: State<'_, Saves>,
     game: State<'_, Game>,
-) -> Result<String, SavesFailure> {
+) -> Result<Restored, SavesFailure> {
     let found = instances.find(&instance).await?;
     Ok(saves
         .restore(&found, &file, how, || game.is_running(&instance))

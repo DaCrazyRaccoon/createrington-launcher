@@ -184,13 +184,25 @@ pub(crate) fn staging_next_to(target: &Path) -> PathBuf {
     hidden_next_to(target, "restoring")
 }
 
-/// A folder next to `target` that no list shows, as `.<name>.<purpose>`.
-pub(crate) fn hidden_next_to(target: &Path, purpose: &str) -> PathBuf {
+fn hidden_next_to(target: &Path, purpose: &str) -> PathBuf {
     let name = target
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     target.with_file_name(format!(".{name}.{purpose}"))
+}
+
+/// A folder next to `target` that no list of worlds shows and that nothing has yet: `.<name>.<purpose>`, else numbered as `free_name` numbers. What already has that name is left as it is.
+pub(crate) fn free_hidden_next_to(target: &Path, purpose: &str) -> PathBuf {
+    let hidden = hidden_next_to(target, purpose);
+    let name = hidden
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match hidden.parent() {
+        Some(parent) => parent.join(free_name(parent, &name, "")),
+        None => hidden,
+    }
 }
 
 fn bad(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Error {

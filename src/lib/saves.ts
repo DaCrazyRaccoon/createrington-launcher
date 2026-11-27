@@ -2,11 +2,12 @@ import { dayInSentence, textMatches } from "./format";
 import type { Backup } from "./generated/Backup";
 import type { GameMode } from "./generated/GameMode";
 import type { Restore } from "./generated/Restore";
+import type { Restored } from "./generated/Restored";
 import type { WorldRow } from "./generated/WorldRow";
 import { invokeFor } from "./instances";
 import { playedLabel } from "./overview";
 
-export type { Backup, GameMode, Restore, WorldRow };
+export type { Backup, GameMode, Restore, Restored, WorldRow };
 
 export const MAX_WORLD_NAME = 32;
 
@@ -43,8 +44,8 @@ export function restoreBackup(
   instance: string,
   file: string,
   how: Restore,
-): Promise<string> {
-  return invokeFor<string>("save_restore", instance, { file, how });
+): Promise<Restored> {
+  return invokeFor<Restored>("save_restore", instance, { file, how });
 }
 
 export function duplicateWorld(

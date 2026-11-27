@@ -22,6 +22,22 @@ fn idle() -> bool {
     false
 }
 
+fn hidden_in(instance: &Instance) -> Vec<String> {
+    let mut hidden: Vec<String> = fs::read_dir(Saves::folder(instance))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with('.'))
+        .collect();
+    hidden.sort();
+    hidden
+}
+
+fn region_of(instance: &Instance, folder: &str) -> Vec<u8> {
+    let world = Saves::folder(instance).join(folder);
+    fs::read(world.join("region").join("r.0.0.mca")).unwrap()
+}
+
 #[test]
 fn a_name_with_a_suffix_stays_within_the_limit() {
     assert_eq!(suffixed("Base", " (copy)"), "Base (copy)");
@@ -174,6 +190,8 @@ async fn a_backup_comes_back_as_a_copy_and_in_place() {
         .restore(&instance, &backup.file, Restore::Copy, idle)
         .await
         .unwrap();
+    assert_eq!(copy.replaced_stays, None);
+    let copy = copy.folder;
     assert_eq!(copy, "New World (1)");
     let copied = Saves::folder(&instance).join(&copy);
     assert_eq!(
@@ -190,18 +208,13 @@ async fn a_backup_comes_back_as_a_copy_and_in_place() {
         .restore(&instance, &backup.file, Restore::Replace, idle)
         .await
         .unwrap();
-    assert_eq!(back, "New World");
+    assert_eq!(back.folder, "New World");
+    assert_eq!(back.replaced_stays, None);
     assert_eq!(
         fs::read(base.join("region").join("r.0.0.mca")).unwrap(),
         vec![7u8; 4096]
     );
-    let hidden: Vec<String> = fs::read_dir(Saves::folder(&instance))
-        .unwrap()
-        .flatten()
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.starts_with('.'))
-        .collect();
-    assert!(hidden.is_empty(), "{hidden:?}");
+    assert_eq!(hidden_in(&instance), [""; 0]);
     let names: Vec<String> = saves
         .list(&instance, false)
         .await
@@ -210,6 +223,99 @@ async fn a_backup_comes_back_as_a_copy_and_in_place() {
         .map(|world| world.folder)
         .collect();
     assert_eq!(names.len(), 2, "{names:?}");
+}
+
+#[tokio::test]
+async fn a_replaced_world_the_recycle_bin_refuses_stays_a_world_of_its_own() {
+    let dir = Scratch::new("replaced-stays");
+    let instance = instance_in(&dir).await;
+    let base = world(&instance, "New World", "Base");
+    let saves = Saves::new(remove_nothing);
+    let backup = saves.back_up(&instance, "New World", idle).await.unwrap();
+
+    for (played, kept) in [
+        (b"first since", "New World (1)"),
+        (b"other since", "New World (2)"),
+    ] {
+        fs::write(base.join("region").join("r.0.0.mca"), played).unwrap();
+        let restored = saves
+            .restore(&instance, &backup.file, Restore::Replace, idle)
+            .await
+            .unwrap();
+        assert_eq!(restored.folder, "New World");
+        assert_eq!(
+            restored.replaced_stays,
+            Some(format!(
+                "The world that was replaced could not be moved to the recycle bin. It is kept in the saves folder as {kept}."
+            ))
+        );
+        assert_eq!(region_of(&instance, "New World"), vec![7u8; 4096]);
+        assert_eq!(region_of(&instance, kept), played);
+    }
+
+    assert_eq!(region_of(&instance, "New World (1)"), b"first since");
+    assert_eq!(hidden_in(&instance), [""; 0]);
+    let mut worlds: Vec<(String, String)> = saves
+        .list(&instance, false)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|world| (world.folder, world.name))
+        .collect();
+    worlds.sort();
+    let named = |folder: &str, name: &str| (folder.to_owned(), name.to_owned());
+    assert_eq!(
+        worlds,
+        [
+            named("New World", "Base"),
+            named("New World (1)", "Base (replaced)"),
+            named("New World (2)", "Base (replaced)"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_world_an_earlier_replacement_left_hidden_is_never_removed() {
+    let dir = Scratch::new("replaced-left-hidden");
+    let instance = instance_in(&dir).await;
+    let base = world(&instance, "New World", "Base");
+    let saves = Saves::new(remove);
+    let backup = saves.back_up(&instance, "New World", idle).await.unwrap();
+    let left = Saves::folder(&instance).join(".New World.replaced");
+    files::copy_world(&base, &left).unwrap();
+    fs::write(
+        left.join("region").join("r.0.0.mca"),
+        b"left by an earlier one",
+    )
+    .unwrap();
+
+    for how in [Restore::Replace, Restore::Replace, Restore::Copy] {
+        let restored = saves
+            .restore(&instance, &backup.file, how, idle)
+            .await
+            .unwrap();
+        assert_eq!(restored.replaced_stays, None);
+    }
+
+    assert_eq!(hidden_in(&instance), [".New World.replaced"]);
+    assert_eq!(
+        region_of(&instance, ".New World.replaced"),
+        b"left by an earlier one"
+    );
+}
+
+#[test]
+fn a_hidden_folder_takes_a_name_nothing_has_yet() {
+    let dir = Scratch::new("free-hidden");
+    let target = dir.join("New World");
+    let hidden = |purpose: &str| name_of(&files::free_hidden_next_to(&target, purpose));
+
+    assert_eq!(hidden("replaced"), ".New World.replaced");
+    fs::create_dir(dir.join(".New World.replaced")).unwrap();
+    assert_eq!(hidden("replaced"), ".New World.replaced (1)");
+    fs::write(dir.join(".New World.replaced (1)"), b"a file").unwrap();
+    assert_eq!(hidden("replaced"), ".New World.replaced (2)");
+    assert_eq!(hidden("other"), ".New World.other");
 }
 
 #[tokio::test]
@@ -259,7 +365,7 @@ async fn the_games_own_backup_is_listed_and_a_zip_without_a_world_is_not_restore
         .restore(&instance, &games.file, Restore::Copy, idle)
         .await
         .unwrap();
-    assert_eq!(restored, "Hardcore");
+    assert_eq!(restored.folder, "Hardcore");
     assert_eq!(
         fs::read(Saves::folder(&instance).join("Hardcore/data/raids.dat")).unwrap(),
         b"raids"

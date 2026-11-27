@@ -32,6 +32,12 @@ pub enum SavesError {
     BadBackup(#[source] io::Error),
     #[error("The backup could not be restored. Check that the disk is not full.")]
     Restore(#[source] io::Error),
+    #[error("The backup could not be restored, and the world it was to replace could not be put back. That world is in the saves folder as {folder}.")]
+    SetAside {
+        folder: String,
+        #[source]
+        source: io::Error,
+    },
     #[error("The world could not be duplicated. Check that the disk is not full.")]
     Copy(#[source] io::Error),
     #[error("The world could not be renamed.")]
@@ -81,7 +87,7 @@ impl SavesError {
             Self::Name => SavesFailureKind::Name,
             Self::BackUp(_) => SavesFailureKind::BackUp,
             Self::BadBackup(_) => SavesFailureKind::BadBackup,
-            Self::Restore(_) => SavesFailureKind::Restore,
+            Self::Restore(_) | Self::SetAside { .. } => SavesFailureKind::Restore,
             Self::Copy(_) => SavesFailureKind::Copy,
             Self::Write(_) => SavesFailureKind::Write,
             Self::Delete(_) => SavesFailureKind::Delete,
@@ -143,6 +149,16 @@ mod tests {
         assert_eq!(
             SavesError::Name.to_string(),
             "A world name needs 1 to 32 characters."
+        );
+
+        let waiting = SavesFailure::from(SavesError::SetAside {
+            folder: ".New World.replaced".into(),
+            source: io::ErrorKind::PermissionDenied.into(),
+        });
+        assert_eq!(waiting.kind, SavesFailureKind::Restore);
+        assert_eq!(
+            waiting.message,
+            "The backup could not be restored, and the world it was to replace could not be put back. That world is in the saves folder as .New World.replaced."
         );
     }
 
