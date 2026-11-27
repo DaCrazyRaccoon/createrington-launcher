@@ -17,7 +17,7 @@ use launcher_saves::Saves;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
-use super::{presence::shown_modpack, usable_instance};
+use super::{presence::shown_modpack, update, usable_instance};
 use crate::{
     events::{self, EventName},
     notify, window,
@@ -108,17 +108,26 @@ pub(crate) async fn game_start(
     drop(shown);
     let was_in_front = notify::is_in_front(&app);
     let back_after_game = settings.during_game().await.back_after_game;
+    let ended_well = matches!(&exit, Ok(exit) if !exit.has_crashed());
     window::settle_after_game(&app, |window| {
+        let still_busy =
+            installers.is_any_run_on() || saves.is_any_changing() || update::is_downloading(&app);
+        if still_busy && ended_well && window.still_hidden {
+            log::info!(
+                "the launcher stays after the game: a run of an instance, a change of a world or the download of an update is still on"
+            );
+        }
         AfterGame::of(RunOver {
             put_away: match put_away.load(Ordering::Relaxed) {
                 true => during.while_playing,
                 false => WhilePlaying::Open,
             },
-            ended_well: matches!(&exit, Ok(exit) if !exit.has_crashed()),
+            ended_well,
             quiet: quiet.unwrap_or(false),
             back_after_game,
             closed_by_player: window.closed_by_player,
             still_hidden: window.still_hidden,
+            still_busy,
         })
     });
     if matches!(&exit, Ok(exit) if exit.has_crashed()) {

@@ -226,6 +226,12 @@ impl Installers {
         running
     }
 
+    /// Whether a run of any instance is on that ending the launcher would cut off: an install, an update, a repair, a removal, a download of content, a copy. A quick change that only claims its instance is none, so what a list does as it is read never counts.
+    pub fn is_any_run_on(&self) -> bool {
+        let installers: Vec<Arc<Installer>> = self.installers().values().cloned().collect();
+        installers.iter().any(|installer| installer.is_in_a_run())
+    }
+
     /// The installer of this instance: the same one for as long as the instance stays in its folder, so what it is doing can be asked and stopped at any time. An instance whose folder was renamed gets a new one, for where it is now.
     pub fn of(&self, instance: &Instance) -> Arc<Installer> {
         let mut installers = self.installers();
