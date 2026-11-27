@@ -12,7 +12,6 @@ mod girders;
 mod ids;
 mod mesh;
 mod mimic;
-mod nbt;
 mod obj;
 mod pose;
 mod structure;
