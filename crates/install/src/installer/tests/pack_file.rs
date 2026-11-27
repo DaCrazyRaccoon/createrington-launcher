@@ -388,3 +388,88 @@ async fn pack_file_instance_lists_its_files_as_the_packs_and_switches_them_witho
         .unwrap();
     assert!(!instance.join("mods/own.jar").exists());
 }
+
+fn pack_file_with_a_world(site: &Site, version: &str, level: &'static [u8]) -> Vec<u8> {
+    let datapack = mrpack::tests::Shipped {
+        path: "saves/Starter/datapacks/terrain.zip",
+        contents: level,
+        page: "/pack/terrain.zip",
+    };
+    let files = vec![
+        mrpack::tests::file_entry(site, &mrpack::tests::FILES[0], None),
+        mrpack::tests::file_entry(site, &datapack, None),
+    ];
+    let dependencies = mrpack::tests::dependencies("1.21.1", Some(("neoforge", "21.1.249")));
+    mrpack::tests::pack_file(
+        &mrpack::tests::index_json(version, dependencies, files),
+        &[("overrides/saves/Starter/level.dat", level)],
+    )
+}
+
+#[tokio::test]
+async fn pack_file_brings_a_world_in_whole_and_then_leaves_it_to_the_player() {
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = pack_file_installer("installer-pack-file-world", "1.0.0").await;
+    let source = pack(&site);
+    let instance = installer.instance.folder().to_owned();
+    let first = pack_file_with_a_world(&site, "1.0.0", b"pack world");
+    std::fs::write(instance.join("pack.mrpack"), first).unwrap();
+
+    installer.modpack().install(&source).await.unwrap();
+
+    let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
+    assert_eq!(read("saves/Starter/level.dat"), b"pack world");
+    assert_eq!(read("saves/Starter/datapacks/terrain.zip"), b"pack world");
+    let record = pack::record(&instance).await.unwrap().unwrap();
+    let paths: Vec<_> = record
+        .files
+        .iter()
+        .map(|file| file.file.path.as_str())
+        .collect();
+    assert_eq!(paths, ["mods/sodium.jar"]);
+
+    std::fs::write(instance.join("saves/Starter/level.dat"), b"my world").unwrap();
+    std::fs::remove_file(instance.join("saves/Starter/datapacks/terrain.zip")).unwrap();
+    assert_eq!(
+        installer.versions().installed_state().await.unwrap(),
+        pack_file_state(PackAction::Play, Some("1.0.0"), Some("1.0.0"))
+    );
+    let requests = site.targets().len();
+    installer.modpack().repair(&source).await.unwrap();
+
+    assert_eq!(read("saves/Starter/level.dat"), b"my world");
+    assert!(!instance
+        .join("saves/Starter/datapacks/terrain.zip")
+        .exists());
+    assert!(!site
+        .targets()
+        .split_off(requests)
+        .contains(&"/pack/terrain.zip".to_owned()));
+
+    let newer = pack_file_with_a_world(&site, "1.1.0", b"newer pack world");
+    std::fs::write(instance.join("pack.mrpack"), newer).unwrap();
+    installer.modpack().install(&source).await.unwrap();
+
+    assert_eq!(read("saves/Starter/level.dat"), b"my world");
+    assert!(!instance
+        .join("saves/Starter/datapacks/terrain.zip")
+        .exists());
+    assert_eq!(
+        installer.versions().installed_state().await.unwrap(),
+        pack_file_state(PackAction::Play, Some("1.1.0"), Some("1.1.0"))
+    );
+    assert!(!instance.join("pack.new").exists());
+
+    std::fs::remove_dir_all(instance.join("saves/Starter")).unwrap();
+    installer.modpack().repair(&source).await.unwrap();
+
+    assert_eq!(read("saves/Starter/level.dat"), b"newer pack world");
+    assert_eq!(
+        read("saves/Starter/datapacks/terrain.zip"),
+        b"newer pack world"
+    );
+}

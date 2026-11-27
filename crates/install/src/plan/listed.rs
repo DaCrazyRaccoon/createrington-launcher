@@ -4,16 +4,18 @@ use crate::{
     content::AddedFile,
     download::{is_in_place, Batch, Download},
     error::InstallError,
-    pack::{file_name, is_pack_override, key, toggled, PackFileRecord, Swap, STAGING_DIR},
+    pack::{
+        file_name, is_pack_override, key, toggled, world_of, PackFileRecord, Swap, STAGING_DIR,
+    },
     progress::Progress,
 };
 
 use super::{
-    before, expect_checks, has_size, is_placed, overrides_of, placed_at, removals_of, unlisted,
-    Before, Custom, ListedFile, Listing, Moves, PackPlan, Placed, Rename,
+    before, expect_checks, has_size, is_new_world, is_placed, new_worlds, overrides_of, placed_at,
+    removals_of, unlisted, Before, Custom, ListedFile, Listing, Moves, PackPlan, Placed, Rename,
 };
 
-/// Compares a release that names its files by path and hash with what the launcher put into the instance before, as `plan_release` does for a release the app announces: a file in place with its hash stays, a new one is downloaded, and one that is gone is removed. Nothing in the instance changes yet. A file the player switched off stays off, also when the release changes it, unless `repair` is set, which also hashes every file and counts it into the progress and puts every override back. A file of the player's at a listed path makes way for the pack's and is told in the outcome.
+/// Compares a release that names its files by path and hash with what the launcher put into the instance before, as `plan_release` does for a release the app announces: a file in place with its hash stays, a new one is downloaded, and one that is gone is removed. Nothing in the instance changes yet. A file the player switched off stays off, also when the release changes it, unless `repair` is set, which also hashes every file and counts it into the progress and puts every override back. A listed file or an override inside a world (`world_of`) comes in with the world when the instance has none by that name, and is left out when it has one: such a listed file is not in the record. A file of the player's at a listed path makes way for the pack's and is told in the outcome.
 pub(crate) async fn plan_listed(
     instance: &Path,
     listing: Listing,
@@ -34,7 +36,16 @@ pub(crate) async fn plan_listed(
         installed.version == version && installed.zip_file_id.is_none()
     })
     .await?;
-    let placed = place_files(instance, wanted, &before, repair, &mut paths).await;
+    let shipped_paths = overrides.iter().map(|file| file.path.as_str());
+    let listed_paths = wanted.iter().map(|file| file.file.path.as_str());
+    let worlds = new_worlds(instance, listed_paths.chain(shipped_paths)).await;
+    let (in_worlds, wanted): (Vec<_>, Vec<_>) = wanted
+        .into_iter()
+        .partition(|file| world_of(&file.file.path).is_some());
+    let mut placed = place_files(instance, wanted, &before, repair, &mut paths).await;
+    placed
+        .downloads
+        .extend(world_downloads(instance, in_worlds, &worlds));
     record.files.extend(placed.files);
 
     let shipped = unlisted(overrides, |file| file.path.as_str(), &mut paths);
@@ -56,6 +67,7 @@ pub(crate) async fn plan_listed(
             incoming: placed.incoming,
             renames: placed.renames,
             removals,
+            worlds,
         },
         overrides,
         manifest: None,
@@ -101,6 +113,26 @@ fn wanted_files(
         wanted.push(file);
     }
     wanted
+}
+
+fn world_downloads(
+    instance: &Path,
+    in_worlds: Vec<ListedFile>,
+    new_worlds: &[String],
+) -> Vec<Download> {
+    let staging = instance.join(STAGING_DIR);
+    let is_new = |file: &ListedFile| {
+        world_of(&file.file.path).is_some_and(|world| is_new_world(world, new_worlds))
+    };
+    in_worlds
+        .into_iter()
+        .filter(is_new)
+        .map(|ListedFile { file, url, hosts }| Download {
+            url,
+            hosts,
+            ..placed_at(&staging, &file.path, &file)
+        })
+        .collect()
 }
 
 async fn place_files(

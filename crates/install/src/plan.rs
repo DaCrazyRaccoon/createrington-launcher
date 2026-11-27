@@ -19,7 +19,7 @@ use crate::{
     marker::{self, InstalledFile},
     pack::{
         is_launcher_file, is_launcher_file_on_disk, is_player_file, key, mod_id_of, record,
-        toggled, InstallOutcome, Manifest, PackFileRecord, PackRecord, Replaced, Swap,
+        toggled, world_of, InstallOutcome, Manifest, PackFileRecord, PackRecord, Replaced, Swap,
         APP_PROJECT_SOURCE, MANIFEST_FILE, RECORD_FILE, STAGING_DIR, SWAP_FILE, ZIP_FILE,
     },
     progress::Progress,
@@ -91,7 +91,10 @@ struct Override {
 }
 
 impl Override {
-    async fn is_kept(&self, instance: &Path) -> bool {
+    async fn is_kept(&self, instance: &Path, new_worlds: &[String]) -> bool {
+        if let Some(world) = world_of(&self.path) {
+            return !is_new_world(world, new_worlds);
+        }
         let there = fs::try_exists(instance.join(&self.path))
             .await
             .unwrap_or(false);
@@ -114,6 +117,7 @@ struct Moves {
     incoming: Vec<String>,
     renames: Vec<Rename>,
     removals: Vec<String>,
+    worlds: Vec<String>,
 }
 
 impl Moves {
@@ -134,6 +138,15 @@ impl Moves {
         for path in &self.incoming {
             move_staged(staging, instance, path).await?;
         }
+        for world in &self.worlds {
+            if fs::try_exists(instance.join(world)).await.unwrap_or(false) {
+                log::warn!(
+                    "{world} came to be while the release was installed, the pack's world stays out"
+                );
+                continue;
+            }
+            move_staged(staging, instance, world).await?;
+        }
         Ok(removed)
     }
 
@@ -142,7 +155,11 @@ impl Moves {
             .renames
             .iter()
             .flat_map(|rename| [&rename.from, &rename.to]);
-        self.incoming.iter().chain(renamed).chain(&self.removals)
+        self.incoming
+            .iter()
+            .chain(renamed)
+            .chain(&self.removals)
+            .chain(&self.worlds)
     }
 }
 
@@ -422,6 +439,26 @@ fn overrides_of(
     (overrides, recorded)
 }
 
+fn is_new_world(world: &str, new_worlds: &[String]) -> bool {
+    new_worlds.iter().any(|new| key(new) == key(world))
+}
+
+async fn new_worlds<'a>(instance: &Path, paths: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut asked = HashSet::new();
+    let mut new = Vec::new();
+    for world in paths.filter_map(world_of) {
+        if !asked.insert(key(world)) {
+            continue;
+        }
+        if fs::try_exists(instance.join(world)).await.unwrap_or(false) {
+            log::info!("{world} is in the instance already, the release leaves it as it is");
+        } else {
+            new.push(world.to_owned());
+        }
+    }
+    new
+}
+
 fn unlisted<T>(
     overrides: Vec<T>,
     path_of: impl Fn(&T) -> &str,
@@ -678,7 +715,7 @@ impl PackPlan {
         self.batch.size() + overrides
     }
 
-    /// Downloads into a folder of its own while the installed release stays as it is. Only once every file is verified is the record taken away, are the files swapped, is the pack's manifest put into the game folder and is the new record written, last, with the player's record when the install changed it. A swap that is interrupted leaves no record, and the next plan finishes it. A path that is on the disk a file the launcher keeps for itself fails the install as `UnsafePath`, and `before_swap` is asked right before the record is taken away: either error leaves the installed release as it is.
+    /// Downloads into a folder of its own while the installed release stays as it is. Only once every file is verified is the record taken away, are the files swapped, is the pack's manifest put into the game folder and is the new record written, last, with the player's record when the install changed it. A world the release brings in is moved in as one folder, so the instance has it whole or not at all. A swap that is interrupted leaves no record, and the next plan finishes it. A path that is on the disk a file the launcher keeps for itself fails the install as `UnsafePath`, and `before_swap` is asked right before the record is taken away: either error leaves the installed release as it is.
     pub(crate) async fn install(
         self,
         downloader: &Downloader,
@@ -712,7 +749,7 @@ impl PackPlan {
         if !manual.is_empty() {
             return Err(InstallError::ManualFiles(manual));
         }
-        let kept = stage_overrides(&archive, &overrides, instance, progress).await?;
+        let kept = stage_overrides(&archive, &overrides, &moves.worlds, instance, progress).await?;
         let same_mods = custom
             .settle_suspects(instance, &staging, &record.version)
             .await;
@@ -784,6 +821,7 @@ async fn refuse_launcher_files(
 async fn stage_overrides<'o>(
     archive: &Path,
     overrides: &'o [Override],
+    new_worlds: &[String],
     instance: &Path,
     progress: &Progress,
 ) -> Result<HashSet<&'o str>, InstallError> {
@@ -791,7 +829,7 @@ async fn stage_overrides<'o>(
     let mut kept = HashSet::new();
     let mut extracts = Vec::new();
     for file in overrides {
-        if file.is_kept(instance).await {
+        if file.is_kept(instance, new_worlds).await {
             kept.insert(file.path.as_str());
             progress.advance(file.size);
         } else {
@@ -814,6 +852,9 @@ async fn place_overrides(
 ) -> Result<(), InstallError> {
     let staging = instance.join(STAGING_DIR);
     for file in overrides {
+        if world_of(&file.path).is_some() {
+            continue;
+        }
         if kept.contains(file.path.as_str()) {
             let there = fs::try_exists(instance.join(&file.path)).await;
             if there.unwrap_or(false) {

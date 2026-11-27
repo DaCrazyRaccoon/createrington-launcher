@@ -48,6 +48,33 @@ fn players_file_is_known_in_every_case_on_every_system() {
     }
 }
 
+#[test]
+fn world_is_the_folder_below_the_saves_that_a_file_lies_in() {
+    for (path, world) in [
+        ("saves/Starter/level.dat", "saves/Starter"),
+        ("saves/Starter/region/r.0.0.mca", "saves/Starter"),
+        ("SAVES/My World/level.dat", "SAVES/My World"),
+        ("Saves/a/b", "Saves/a"),
+    ] {
+        assert_eq!(world_of(path), Some(world), "{path}");
+        assert!(!is_pack_override(path), "{path}");
+    }
+    for path in [
+        "saves/readme.txt",
+        "saves/Starter",
+        "saves/Starter/",
+        "saves//level.dat",
+        "saves",
+        "config/saves/Starter/level.dat",
+        "saves.bak/Starter/level.dat",
+        "backups/Starter/level.dat",
+    ] {
+        assert_eq!(world_of(path), None, "{path}");
+    }
+    assert!(is_pack_override("saves/readme.txt"));
+    assert!(is_pack_override("config/saves/Starter/level.dat"));
+}
+
 #[cfg(windows)]
 fn short_names_of(name: &str) -> Vec<String> {
     let (base, ending) = name.rsplit_once('.').unwrap_or((name, ""));

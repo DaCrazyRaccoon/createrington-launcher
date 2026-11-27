@@ -15,7 +15,7 @@ use tokio::fs;
 use crate::{
     archive,
     cache::ProjectCache,
-    carry::CARRY_FILE,
+    carry::{CARRY_FILE, SAVES},
     content::{folder_of, ContentPath, EntryKind, ADDED_FILE, CONTENT_STAGING_DIR},
     download::write_in_place,
     error::InstallError,
@@ -556,9 +556,20 @@ pub(crate) fn is_player_file(path: &str) -> bool {
         .any(|kept| kept.eq_ignore_ascii_case(name))
 }
 
-/// Whether a path of the instance is one a pack's overrides may put there and take away: not the launcher's, and not the player's.
+/// The world a path of the instance lies in, as `saves/<world>` in the path's own spelling. `None` for a path that is no file inside a world, like `saves/readme.txt`. A world is the player's once it is in the instance: a release brings in a world that is missing, whole, and neither writes into one that is there nor takes anything out of it. `saves` is known in every case on every system, as `is_player_file` knows its names.
+pub(crate) fn world_of(path: &str) -> Option<&str> {
+    let mut parts = path.splitn(3, '/');
+    let (saves, world, inside) = (parts.next()?, parts.next()?, parts.next()?);
+    let named = saves.eq_ignore_ascii_case(SAVES) && !world.is_empty() && !inside.is_empty();
+    named.then(|| &path[..saves.len() + 1 + world.len()])
+}
+
+/// Whether a path of the instance is one a pack's overrides may write over and take away: not the launcher's, not the player's, and not inside a world.
 pub(crate) fn is_pack_override(path: &str) -> bool {
-    safe_relative(path).is_some() && !is_launcher_file(path) && !is_player_file(path)
+    safe_relative(path).is_some()
+        && !is_launcher_file(path)
+        && !is_player_file(path)
+        && world_of(path).is_none()
 }
 
 /// The path of a file switched the other way: the switched off name of an enabled file, the enabled name of a switched off one.
