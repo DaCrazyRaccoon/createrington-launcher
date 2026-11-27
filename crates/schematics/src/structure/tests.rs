@@ -6,13 +6,13 @@ use launcher_nbt::{BYTE, COMPOUND, DOUBLE, END, FLOAT, INT, INT_ARRAY, LIST, STR
 use super::*;
 use crate::{facing::Facing, struts::Peer};
 
-fn string(text: &str) -> Vec<u8> {
+pub(crate) fn string(text: &str) -> Vec<u8> {
     let mut bytes = (text.len() as u16).to_be_bytes().to_vec();
     bytes.extend_from_slice(text.as_bytes());
     bytes
 }
 
-fn entry(kind: u8, name: &str, payload: &[u8]) -> Vec<u8> {
+pub(crate) fn entry(kind: u8, name: &str, payload: &[u8]) -> Vec<u8> {
     let mut bytes = vec![kind];
     bytes.extend(string(name));
     bytes.extend_from_slice(payload);
@@ -42,7 +42,7 @@ fn state(name: &str, properties: &[(&str, &str)]) -> Vec<u8> {
     bytes
 }
 
-fn list_of_compounds(items: &[Vec<u8>]) -> Vec<u8> {
+pub(crate) fn list_of_compounds(items: &[Vec<u8>]) -> Vec<u8> {
     let mut bytes = vec![COMPOUND];
     bytes.extend((items.len() as i32).to_be_bytes());
     for item in items {
@@ -391,7 +391,7 @@ fn a_structure_is_read_without_its_air() {
     assert_eq!(measure(&bytes).unwrap(), ([2, 2, 1], 2));
 }
 
-fn compound(entries: &[Vec<u8>]) -> Vec<u8> {
+pub(crate) fn compound(entries: &[Vec<u8>]) -> Vec<u8> {
     let mut bytes: Vec<u8> = entries.concat();
     bytes.push(END);
     bytes
@@ -849,6 +849,177 @@ fn a_block_outside_the_structure_or_the_palette_is_refused() {
             "{pos:?} {index}"
         );
     }
+}
+
+#[test]
+fn what_a_file_builds_is_held_to_its_room_whatever_it_is_built_of() {
+    const ITEMS: usize = 1000;
+    let empties = list_of_compounds(&vec![vec![END]; ITEMS]);
+    let names: Vec<String> = (0..ITEMS).map(|number| number.to_string()).collect();
+    let stone = || list_of_compounds(&[state("minecraft:stone", &[])]);
+    let structure = |palette: &[u8], blocks: &[Vec<u8>], more: &[u8]| {
+        let mut bytes = vec![COMPOUND, 0, 0];
+        bytes.extend(entry(LIST, "size", &ints(&[ITEMS as i32, 1, 1])));
+        bytes.extend(entry(LIST, "palette", palette));
+        bytes.extend(entry(LIST, "blocks", &list_of_compounds(blocks)));
+        bytes.extend_from_slice(more);
+        bytes.push(END);
+        bytes
+    };
+    let listing = |list: &str, items: &[u8]| structure(&stone(), &[], &entry(LIST, list, items));
+    let with_data = |tag: Vec<u8>| {
+        let block = copycat([0, 0, 0], 0, &compound(&[tag]));
+        structure(&stone(), &[block], &[])
+    };
+    let with_parts = |tag: &str| {
+        let parts: Vec<Vec<u8>> = names
+            .iter()
+            .map(|part| entry(COMPOUND, part, &compound(&[entry(COMPOUND, tag, &[END])])))
+            .collect();
+        with_data(entry(COMPOUND, "material_data", &compound(&parts)))
+    };
+    let row = |with_nbt: bool| -> Vec<Vec<u8>> {
+        (0..ITEMS as i32)
+            .map(|x| match with_nbt {
+                true => copycat([x, 0, 0], 0, &[END]),
+                false => block([x, 0, 0], 0, false),
+            })
+            .collect()
+    };
+    let properties: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "x")).collect();
+    let holding = entity(
+        [0.0; 3],
+        1,
+        "minecraft:armor_stand",
+        entry(LIST, "HandItems", &empties),
+    );
+    let carried: Vec<([i32; 3], i32)> = (0..ITEMS as i32).map(|x| ([x, 0, 0], 0)).collect();
+    let carrier = entity([0.0; 3], 1, STATIONARY, carrying(&carried));
+
+    let cases: [(&str, bool, Vec<u8>, usize); 11] = [
+        (
+            "the states of a palette",
+            false,
+            structure(&empties, &[], &[]),
+            size_of::<State>(),
+        ),
+        (
+            "the properties of a state",
+            false,
+            structure(
+                &list_of_compounds(&[state("minecraft:stone", &properties)]),
+                &[],
+                &[],
+            ),
+            size_of::<(String, String)>(),
+        ),
+        (
+            "the entities",
+            false,
+            listing("entities", &empties),
+            size_of::<Found>(),
+        ),
+        (
+            "the stacks an entity holds",
+            false,
+            listing("entities", &entity_list(&[holding])),
+            size_of::<(String, u32)>(),
+        ),
+        (
+            "the sub-levels",
+            false,
+            listing("sub_levels", &empties),
+            size_of::<Template>(),
+        ),
+        (
+            "the blocks",
+            false,
+            structure(&stone(), &row(false), &[]),
+            size_of::<Block>(),
+        ),
+        (
+            "the blocks a contraption carries",
+            false,
+            listing("entities", &entity_list(&[carrier])),
+            size_of::<Block>(),
+        ),
+        (
+            "the data of the blocks",
+            true,
+            structure(&stone(), &row(true), &[]),
+            size_of::<Block>() + size_of::<Data>(),
+        ),
+        (
+            "the beams of a strut",
+            true,
+            with_data(entry(LIST, "Connections", &empties)),
+            size_of::<crate::struts::Beam>(),
+        ),
+        (
+            "the materials of a copycat's parts",
+            true,
+            with_parts("material"),
+            size_of::<(String, Material)>(),
+        ),
+        (
+            "the items a copycat's parts used up",
+            true,
+            with_parts("consumedItem"),
+            size_of::<(String, u32)>(),
+        ),
+    ];
+    for (what, keep_blocks, file, record) in cases {
+        let within = |room: usize| read_within(&file, keep_blocks, room).map(drop);
+        assert_eq!(
+            within(ITEMS * record - 1),
+            Err(StructureError::TooLarge),
+            "{what}"
+        );
+        assert_eq!(within(MAX_BUILT), Ok(()), "{what}");
+    }
+}
+
+#[test]
+fn a_list_of_three_numbers_is_read_and_one_of_any_other_length_is_passed_over() {
+    let frogport = |target: Vec<u8>| {
+        let nbt = compound(&[
+            entry(STRING, "id", &string("create:package_frogport")),
+            entry(COMPOUND, "Target", &compound(&[target])),
+            entry(BYTE, "Goggles", &[1]),
+        ]);
+        let mut root = vec![COMPOUND, 0, 0];
+        root.extend(entry(LIST, "size", &ints(&[1, 1, 1])));
+        root.extend(entry(
+            LIST,
+            "palette",
+            &list_of_compounds(&[state("create:package_frogport", &[])]),
+        ));
+        root.extend(entry(
+            LIST,
+            "blocks",
+            &list_of_compounds(&[copycat([0, 0, 0], 0, &nbt)]),
+        ));
+        root.push(END);
+        read(&root).map(|structure| structure.palette.len())
+    };
+    let array = |values: &[i32]| entry(INT_ARRAY, "relative_pos", &ints(values)[1..]);
+    assert_eq!(frogport(array(&[0, 1, 0])), Ok(2));
+    assert_eq!(
+        frogport(entry(LIST, "relative_pos", &ints(&[0, 1, 0]))),
+        Ok(2)
+    );
+    for other in [&[][..], &[1, 2], &[1, 2, 3, 4], &[7; 600]] {
+        assert_eq!(frogport(array(other)), Ok(2), "{}", other.len());
+        assert_eq!(
+            frogport(entry(LIST, "relative_pos", &ints(other))),
+            Ok(2),
+            "{}",
+            other.len()
+        );
+    }
+    let mut cut = array(&[0, 1, 0, 2]);
+    cut.truncate(cut.len() - 4);
+    assert_eq!(frogport(cut), Err(NbtError::Truncated.into()));
 }
 
 fn entity(pos: [f64; 3], uuid: i32, id: &str, mut nbt: Vec<u8>) -> Vec<u8> {

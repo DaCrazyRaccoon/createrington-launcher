@@ -66,11 +66,14 @@ impl<'a> Reader<'a> {
         self.array().map(f64::from_be_bytes)
     }
 
-    /// The length of a list or an array. A negative one and one over `MAX_LENGTH` are refused.
+    /// The length of a list or an array. A negative one and one over `MAX_LENGTH` are refused, and so is one over the bytes the file has left: every item takes a byte or more.
     pub fn length(&mut self) -> Result<usize, NbtError> {
         let length = usize::try_from(self.i32()?).map_err(|_| NbtError::BadLength)?;
         if length > MAX_LENGTH {
             return Err(NbtError::BadLength);
+        }
+        if length > self.bytes.len() - self.at {
+            return Err(NbtError::Truncated);
         }
         Ok(length)
     }
@@ -270,7 +273,7 @@ mod tests {
         assert_eq!(last_of(&unknown), Err(NbtError::UnknownTag(13)));
 
         let mut unknown_items = vec![COMPOUND, 0, 0];
-        unknown_items.extend(entry(LIST, "x", &[13, 0, 0, 0, 1]));
+        unknown_items.extend(entry(LIST, "x", &[13, 0, 0, 0, 1, 0]));
         assert_eq!(last_of(&unknown_items), Err(NbtError::UnknownTag(13)));
     }
 
@@ -294,6 +297,32 @@ mod tests {
         let mut file = vec![COMPOUND, 0, 0];
         file.extend(entry(BYTE_ARRAY, "x", &at_the_limit));
         assert_eq!(last_of(&file), Err(NbtError::Truncated));
+    }
+
+    #[test]
+    fn a_list_that_announces_more_items_than_the_file_has_bytes_left_is_refused_at_its_header() {
+        let announcing = |count: i32, items: &[u8]| {
+            let mut file = vec![COMPOUND, 0, 0, LIST, 0, 0, COMPOUND];
+            file.extend(count.to_be_bytes());
+            file.extend_from_slice(items);
+            file
+        };
+        let header_of = |file: &[u8]| {
+            let mut reader = Reader::at_root(file)?;
+            reader.skip_string()?;
+            reader.entry()?;
+            reader.list_header()
+        };
+        assert_eq!(header_of(&announcing(4, &[END; 4])), Ok((COMPOUND, 4)));
+        assert_eq!(
+            header_of(&announcing(5, &[END; 4])),
+            Err(NbtError::Truncated)
+        );
+        assert_eq!(
+            header_of(&announcing(MAX_LENGTH as i32, &[END; 4])),
+            Err(NbtError::Truncated)
+        );
+        assert_eq!(last_of(&announcing(5, &[END; 6])), Ok(None));
     }
 
     #[test]

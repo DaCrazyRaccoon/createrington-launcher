@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use launcher_nbt::{BYTE, COMPOUND, DOUBLE, FLOAT, INT, INT_ARRAY, LIST, STRING};
+use launcher_nbt::{NbtError, BYTE, COMPOUND, DOUBLE, FLOAT, INT, INT_ARRAY, LIST, STRING};
 
 use super::{
     Belt, Block, Bogey, Casing, Data, Frogport, Material, State, StructureError, Target, Template,
-    AIR, BRACKET_MATERIAL, MATERIAL, MAX_BLOCKS,
+    AIR, BRACKET_MATERIAL, MATERIAL,
 };
 use crate::{
     facing::Facing,
@@ -19,10 +19,11 @@ const GAUGE_SLOTS: [&str; 4] = ["top_left", "top_right", "bottom_left", "bottom_
 const NO_MATERIAL: &str = "create:copycat_base";
 const COPYCAT_BRACKET: &str = "createmoregirder:copycat_bracket";
 
-/// A cursor over a structure's tags that counts how many lists and compounds deep it stands, so a tag it passes over is held to the nesting limit wherever it lies. A compound is read through `entries` and a list through `items`: nothing else moves the count.
+/// A cursor over a structure's tags that counts how many lists and compounds deep it stands, so a tag it passes over is held to the nesting limit wherever it lies. A compound is read through `entries` and a list through `items`: nothing else moves the count. It also counts what is built from the file: a record kept for a tag takes its room first, through `take_room`, and a list of them through `records`.
 pub(super) struct Reader<'a> {
     nbt: launcher_nbt::Reader<'a>,
     depth: usize,
+    room: usize,
 }
 
 macro_rules! numbers {
@@ -34,11 +35,35 @@ macro_rules! numbers {
 }
 
 impl<'a> Reader<'a> {
-    /// A reader that stands in the root compound, before its first tag.
-    pub(super) fn at_root(bytes: &'a [u8]) -> Result<Self, StructureError> {
+    /// A reader that stands in the root compound, before its first tag, with `room` bytes for what is built from the file.
+    pub(super) fn at_root(bytes: &'a [u8], room: usize) -> Result<Self, StructureError> {
         let mut nbt = launcher_nbt::Reader::at_root(bytes)?;
         nbt.skip_string()?;
-        Ok(Self { nbt, depth: 0 })
+        Ok(Self {
+            nbt,
+            depth: 0,
+            room,
+        })
+    }
+
+    /// Takes the room of one `T` out of what the file may still have built from it, and refuses the file when that much is not left. Without it a tag of one byte becomes a record of hundreds.
+    pub(super) fn take_room<T>(&mut self) -> Result<(), StructureError> {
+        self.take_room_of::<T>(1)
+    }
+
+    /// An empty list with the room for every record a list of `count` compounds becomes, taken as `take_room` takes it: a list that announces more than the file may build is refused at its header, and none grows past what was taken. A list of anything else becomes no record and takes no room.
+    pub(super) fn records<T>(&mut self, item: u8, count: usize) -> Result<Vec<T>, StructureError> {
+        let count = if item == COMPOUND { count } else { 0 };
+        self.take_room_of::<T>(count)?;
+        Ok(Vec::with_capacity(count))
+    }
+
+    fn take_room_of<T>(&mut self, count: usize) -> Result<(), StructureError> {
+        self.room = count
+            .checked_mul(size_of::<T>())
+            .and_then(|size| self.room.checked_sub(size))
+            .ok_or(StructureError::TooLarge)?;
+        Ok(())
     }
 
     numbers!(u8: u8, i32: i32, i64: i64, f32: f32, f64: f64, string: String, length: usize);
@@ -113,15 +138,15 @@ impl<'a> Reader<'a> {
                 (LIST, "entities") => template.entities = reader.entities(keep_blocks)?,
                 (LIST, "sub_levels") if !nested => {
                     let (item, count) = reader.list_header()?;
+                    let mut parts = reader.records(item, count)?;
                     reader.items(count, |reader, _| {
                         match item {
-                            COMPOUND => template
-                                .sub_levels
-                                .push(reader.template(keep_blocks, true)?),
+                            COMPOUND => parts.push(reader.template(keep_blocks, true)?),
                             _ => reader.pass(item)?,
                         }
                         Ok(())
                     })?;
+                    template.sub_levels = parts;
                 }
                 (COMPOUND, "position") if nested => {
                     template.position = reader.doubles(["x", "y", "z"])?;
@@ -174,7 +199,7 @@ impl<'a> Reader<'a> {
         if item != COMPOUND {
             return Err(StructureError::NotAStructure);
         }
-        let mut palette = Vec::with_capacity(count.min(4096));
+        let mut palette = self.records(item, count)?;
         self.items(count, |reader, _| {
             let material = reader.material()?;
             palette.push(State {
@@ -195,6 +220,7 @@ impl<'a> Reader<'a> {
                 (COMPOUND, "Properties") => reader.entries(|reader, kind, key| {
                     match kind {
                         STRING => {
+                            reader.take_room::<(String, String)>()?;
                             let value = reader.string()?;
                             material.properties.insert(key, value);
                         }
@@ -210,6 +236,7 @@ impl<'a> Reader<'a> {
     }
 
     pub(super) fn stack(&mut self) -> Result<Option<(String, u32)>, StructureError> {
+        self.take_room::<(String, u32)>()?;
         let mut id = None;
         let mut count = 1;
         self.entries(|reader, kind, name| {
@@ -228,10 +255,11 @@ impl<'a> Reader<'a> {
             .map(|id| (id, count)))
     }
 
-    pub(super) fn data(&mut self) -> Result<Data, StructureError> {
+    pub(super) fn data(&mut self) -> Result<Box<Data>, StructureError> {
+        self.take_room::<Data>()?;
         let mut tags = BlockTags::default();
         self.entries(|reader, kind, name| reader.block_tag(&mut tags, kind, &name))?;
-        Ok(tags.settled())
+        Ok(Box::new(tags.settled()))
     }
 
     fn block_tag(
@@ -303,6 +331,7 @@ impl<'a> Reader<'a> {
             reader.entries(|reader, kind, key| {
                 match (kind, key.as_str()) {
                     (COMPOUND, "material") => {
+                        reader.take_room::<(String, Material)>()?;
                         let copied = reader.material()?;
                         tags.materials.insert(part.clone(), copied);
                     }
@@ -320,7 +349,7 @@ impl<'a> Reader<'a> {
 
     fn beams(&mut self) -> Result<Vec<Beam>, StructureError> {
         let (item, count) = self.list_header()?;
-        let mut beams = Vec::new();
+        let mut beams = self.records(item, count)?;
         self.items(count, |reader, _| {
             if item != COMPOUND {
                 return reader.pass(item);
@@ -394,11 +423,12 @@ impl<'a> Reader<'a> {
             }
             count
         };
-        let mut values = Vec::with_capacity(count.min(3));
-        for _ in 0..count {
-            values.push(self.i32()?);
+        if count != 3 {
+            let size = count.checked_mul(4).ok_or(NbtError::BadLength)?;
+            self.pass_bytes(size)?;
+            return Ok(None);
         }
-        Ok(<[i32; 3]>::try_from(values).ok())
+        Ok(Some([self.i32()?, self.i32()?, self.i32()?]))
     }
 
     fn bogey(&mut self) -> Result<Bogey, StructureError> {
@@ -426,20 +456,16 @@ impl<'a> Reader<'a> {
         if item != COMPOUND {
             return Err(StructureError::NotAStructure);
         }
-        let mut blocks = Vec::with_capacity(count.min(MAX_BLOCKS));
+        let mut blocks = self.records(item, count)?;
         self.items(count, |reader, _| {
             let mut pos = None;
             let mut state = None;
-            let mut data = Data::default();
-            let mut entity = false;
+            let mut data = None;
             reader.entries(|reader, kind, name| {
                 match (kind, name.as_str()) {
                     (LIST, "pos") => pos = Some(reader.position()?),
                     (INT, "state") => state = Some(reader.i32()?),
-                    (COMPOUND, "nbt") if with_data => {
-                        entity = true;
-                        data = reader.data()?;
-                    }
+                    (COMPOUND, "nbt") if with_data => data = Some(reader.data()?),
                     _ => reader.pass(kind)?,
                 }
                 Ok(())
@@ -450,7 +476,6 @@ impl<'a> Reader<'a> {
             blocks.push(Block {
                 at: [x, y, z, state],
                 data,
-                entity,
             });
             Ok(())
         })?;

@@ -22,6 +22,8 @@ use reader::Reader;
 const MAX_UNPACKED: u64 = 256 * 1024 * 1024;
 /// The most blocks the viewer is given. Larger builds are listed but not shown.
 pub(crate) const MAX_BLOCKS: usize = 1_000_000;
+const MAX_BUILT: usize = MAX_UNPACKED as usize;
+const _: () = assert!(MAX_BLOCKS * (size_of::<Block>() + size_of::<Data>()) <= MAX_BUILT);
 const MAX_SIDE: i32 = 4096;
 const MAX_REACH: f64 = 30_000_000.0;
 
@@ -47,7 +49,7 @@ pub enum StructureError {
     NotAStructure,
     #[error("a block lies outside the structure or names no palette entry")]
     BadBlock,
-    #[error("the structure has more than {MAX_BLOCKS} blocks")]
+    #[error("the structure has more than {MAX_BLOCKS} blocks, or more to build than one file may")]
     TooLarge,
 }
 
@@ -218,21 +220,25 @@ pub(crate) fn unpack(packed: &[u8]) -> io::Result<Vec<u8>> {
 
 /// Reads the size of the main structure and the number of blocks that are not air, those of the sub-levels and the contraptions among them, skipping the rest, for the list.
 pub(crate) fn measure(bytes: &[u8]) -> Result<([i32; 3], u64), StructureError> {
-    let (structure, counted) = read_with(bytes, false)?;
+    let (structure, counted) = read_within(bytes, false, MAX_BUILT)?;
     Ok((structure.size, counted as u64))
 }
 
 /// Reads the whole structure for the viewer, with its sub-levels, its entities and the blocks its contraptions carry. A sub-level the file gives no size, palette, blocks or usable place is left out, and so is a contraption of a kind whose place and turn are not known, one that lies far outside the box it is listed in, and one a sub-level lists too.
 pub(crate) fn read(bytes: &[u8]) -> Result<Structure, StructureError> {
-    let (structure, counted) = read_with(bytes, true)?;
+    let (structure, counted) = read_within(bytes, true, MAX_BUILT)?;
     if counted > MAX_BLOCKS {
         return Err(StructureError::TooLarge);
     }
     Ok(structure)
 }
 
-fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), StructureError> {
-    let mut root = Reader::at_root(bytes)?.template(keep_blocks, false)?;
+fn read_within(
+    bytes: &[u8],
+    keep_blocks: bool,
+    room: usize,
+) -> Result<(Structure, usize), StructureError> {
+    let mut root = Reader::at_root(bytes, room)?.template(keep_blocks, false)?;
     let moving = std::mem::take(&mut root.sub_levels);
     let listed = std::mem::take(&mut root.entities);
     let mut placing = Placing {
@@ -311,8 +317,7 @@ fn read_with(bytes: &[u8], keep_blocks: bool) -> Result<(Structure, usize), Stru
 
 struct Block {
     at: [i32; 4],
-    data: Data,
-    entity: bool,
+    data: Option<Box<Data>>,
 }
 
 #[derive(Default)]
@@ -366,7 +371,9 @@ impl Placing {
             .collect();
         let first = self.palette.len();
         self.palette.extend(states);
-        let has_struts = raw_blocks.iter().any(|block| block.data.strut.is_some());
+        let has_struts = raw_blocks
+            .iter()
+            .any(|block| block.data.as_ref().is_some_and(|data| data.strut.is_some()));
         let around: HashMap<[i32; 3], usize> = raw_blocks
             .iter()
             .filter(|_| has_struts)
@@ -397,10 +404,10 @@ impl Placing {
                 continue;
             }
             let mut index = first + own;
-            if block.entity && !self.block_entities.contains(&self.palette[index].name) {
+            if block.data.is_some() && !self.block_entities.contains(&self.palette[index].name) {
                 self.block_entities.insert(self.palette[index].name.clone());
             }
-            let mut data = block.data;
+            let mut data = block.data.map(|data| *data).unwrap_or_default();
             if let Some(read) = data.strut.take() {
                 let state = &self.palette[index];
                 let block_at = |at: [i32; 3]| {
