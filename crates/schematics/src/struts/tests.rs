@@ -65,6 +65,17 @@ fn models() -> BTreeMap<String, Value> {
     .collect()
 }
 
+fn mesh(
+    name: &str,
+    properties: &BTreeMap<String, String>,
+    strut: &Strut,
+    models: &BTreeMap<String, Value>,
+    paint: Option<&[String; 6]>,
+) -> Vec<obj::Group> {
+    let mut room = usize::MAX;
+    super::mesh(name, properties, strut, models, paint, &mut room)
+}
+
 fn corners(groups: &[obj::Group], texture: &str) -> Vec<[f32; 5]> {
     groups
         .iter()
@@ -287,6 +298,84 @@ fn a_bits_n_bobs_strut_keeps_the_facing_its_data_names() {
     assert_eq!(Facing::numbered(3), Facing::South);
     assert_eq!(Facing::numbered(-4), Facing::West);
     assert_eq!(Facing::numbered(11), Facing::East);
+}
+
+#[test]
+fn a_beam_toward_a_place_farther_than_the_mods_tie_two_struts_is_not_drawn() {
+    for near in [
+        [0, 0, 0],
+        [30, 0, 0],
+        [0, -30, 0],
+        [-18, 0, 24],
+        [17, 17, 17],
+    ] {
+        assert!(can_reach(near), "{near:?}");
+    }
+    for far in [
+        [31, 0, 0],
+        [18, 1, 24],
+        [-18, -18, -18],
+        [i32::MAX, 0, 0],
+        [i32::MIN, i32::MIN, i32::MIN],
+    ] {
+        assert!(!can_reach(far), "{far:?}");
+    }
+    let up = properties(&[("facing", "up")]);
+    let down = properties(&[("facing", "down")]);
+    let read = strut(vec![
+        beam([0, 30, 0], 2, Some(Facing::Down)),
+        beam([0, 31, 0], 2, Some(Facing::Down)),
+        beam([i32::MAX, 0, 0], 2, Some(Facing::West)),
+    ]);
+    let drawn = |settled: Strut| -> Vec<bool> {
+        assert_eq!(settled.beams.len(), 3, "a beam that is not drawn is kept");
+        settled
+            .beams
+            .iter()
+            .map(|beam| beam.peer.is_some())
+            .collect()
+    };
+    let of_bits_n_bobs = settled(
+        read.clone(),
+        "bits_n_bobs:girder_strut",
+        &up,
+        [0, 0, 0],
+        &|_| None,
+    );
+    assert_eq!(drawn(of_bits_n_bobs.unwrap()), [true, false, false]);
+    let struts_everywhere = |_| Some((TRUSS_STRUT, &down));
+    let of_more_girder = settled(read, TRUSS_STRUT, &up, [0, 0, 0], &struts_everywhere);
+    assert_eq!(drawn(of_more_girder.unwrap()), [true, false, false]);
+}
+
+#[test]
+fn a_strut_draws_no_further_beam_once_the_room_for_meshes_is_spent() {
+    let up = properties(&[("facing", "up")]);
+    let two = strut(vec![
+        beam([0, 4, 0], 4, Some(Facing::Down)),
+        beam([4, 4, 0], 4, Some(Facing::Down)),
+    ]);
+    let first = strut(vec![two.beams[0].clone()]);
+    let both = mesh(TRUSS_STRUT, &up, &two, &models(), None);
+    let only_the_first = mesh(TRUSS_STRUT, &up, &first, &models(), None);
+    assert!(corners(&both, WEB).len() > corners(&only_the_first, WEB).len());
+
+    let mut room = 10_000;
+    let roomy = super::mesh(TRUSS_STRUT, &up, &first, &models(), None, &mut room);
+    assert_eq!(roomy, only_the_first);
+    assert_eq!(
+        room,
+        10_000 - 18 * 30,
+        "two whole segments and a cut one of six quads each, thirty numbers a quad"
+    );
+
+    let mut room = 1;
+    let cut_short = super::mesh(TRUSS_STRUT, &up, &two, &models(), None, &mut room);
+    assert_eq!(room, 0);
+    assert_eq!(cut_short, only_the_first);
+
+    let mut room = 0;
+    assert!(super::mesh(TRUSS_STRUT, &up, &two, &models(), None, &mut room).is_empty());
 }
 
 #[test]

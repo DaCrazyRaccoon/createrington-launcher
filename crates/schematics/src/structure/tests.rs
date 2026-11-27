@@ -165,6 +165,28 @@ pub(crate) fn code_drawn_structure_nbt() -> Vec<u8> {
     packed(root)
 }
 
+/// A lone strut of Bits 'n Bobs that faces up, packed, with a beam toward each of the offsets whose data says the strut there faces down.
+pub(crate) fn strut_structure_nbt(toward: &[[i32; 3]]) -> Vec<u8> {
+    let beams: Vec<_> = toward
+        .iter()
+        .map(|offset| (*offset, None, Some(0)))
+        .collect();
+    let strut = compound(&[
+        entry(STRING, "id", &string("bits_n_bobs:girder_strut")),
+        entry(LIST, "Connections", &connections(&beams)),
+    ]);
+    let palette = list_of_compounds(&[state("bits_n_bobs:girder_strut", &[("facing", "up")])]);
+    let mut root = vec![COMPOUND, 0, 0];
+    root.extend(entry(LIST, "size", &ints(&[1, 1, 1])));
+    root.extend(entry(LIST, "palette", &palette));
+    root.extend(entry(
+        LIST,
+        "blocks",
+        &list_of_compounds(&[copycat([0, 0, 0], 0, &strut)]),
+    ));
+    packed(root)
+}
+
 fn doubles(values: &[(&str, f64)]) -> Vec<u8> {
     let mut bytes = Vec::new();
     for (name, value) in values {
@@ -896,7 +918,7 @@ fn what_a_file_builds_is_held_to_its_room_whatever_it_is_built_of() {
     let carried: Vec<([i32; 3], i32)> = (0..ITEMS as i32).map(|x| ([x, 0, 0], 0)).collect();
     let carrier = entity([0.0; 3], 1, STATIONARY, carrying(&carried));
 
-    let cases: [(&str, bool, Vec<u8>, usize); 11] = [
+    let cases: [(&str, bool, Vec<u8>, usize); 10] = [
         (
             "the states of a palette",
             false,
@@ -948,12 +970,6 @@ fn what_a_file_builds_is_held_to_its_room_whatever_it_is_built_of() {
             true,
             structure(&stone(), &row(true), &[]),
             size_of::<Block>() + size_of::<Data>(),
-        ),
-        (
-            "the beams of a strut",
-            true,
-            with_data(entry(LIST, "Connections", &empties)),
-            size_of::<crate::struts::Beam>(),
         ),
         (
             "the materials of a copycat's parts",
@@ -1389,6 +1405,26 @@ fn connections(beams: &[([i32; 3], Option<i32>, Option<i32>)]) -> Vec<u8> {
         })
         .collect();
     list_of_compounds(&beams)
+}
+
+#[test]
+fn a_strut_keeps_the_first_beams_of_a_list_longer_than_a_strut_holds() {
+    let toward: Vec<[i32; 3]> = (0..MAX_BEAMS as i32 + 40).map(|x| [x, 0, 0]).collect();
+    let file = unpack(&strut_structure_nbt(&toward)).unwrap();
+    let structure = read(&file).unwrap();
+    let strut = structure.palette[1].data.strut.as_ref().unwrap();
+    assert_eq!(strut.beams.len(), MAX_BEAMS);
+    assert_eq!(strut.beams[0].offset, [0, 0, 0]);
+    assert_eq!(
+        strut.beams[MAX_BEAMS - 1].offset,
+        [MAX_BEAMS as i32 - 1, 0, 0]
+    );
+    let kept = MAX_BEAMS * size_of::<crate::struts::Beam>();
+    assert_eq!(
+        read_within(&file, true, kept - 1).map(drop),
+        Err(StructureError::TooLarge),
+        "the beams it keeps take their room"
+    );
 }
 
 #[test]

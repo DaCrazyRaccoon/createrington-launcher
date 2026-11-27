@@ -25,6 +25,7 @@ pub(crate) const MAX_BLOCKS: usize = 1_000_000;
 const MAX_BUILT: usize = MAX_UNPACKED as usize;
 const _: () = assert!(MAX_BLOCKS * (size_of::<Block>() + size_of::<Data>()) <= MAX_BUILT);
 const MAX_SIDE: i32 = 4096;
+const MAX_BEAMS: usize = 256;
 const MAX_REACH: f64 = 30_000_000.0;
 
 pub(crate) const AIR: &str = "minecraft:air";

@@ -25,6 +25,8 @@ const CABLE_SAG: f64 = 0.05;
 const CABLE_STEP: f64 = 0.5;
 const CABLE_PIECES: f64 = 64.0;
 const SHORTEST_PIECE: f64 = 9.999_999e-9;
+const LONGEST_SPAN: u64 = 30;
+const NUMBERS_OF_A_QUAD: usize = 30;
 
 /// What a strut's block data says of the beams it holds and, once the blocks around it are known, how each is drawn.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
@@ -41,7 +43,7 @@ pub(crate) struct Beam {
     pub(crate) offset: [i32; 3],
     /// The strut items More Girder says the whole beam takes, nothing when the data names none.
     pub(crate) cost: u32,
-    /// How the other strut sits, or `None` for a beam that is not drawn: one of More Girder with no strut of the mod at its other end, one of Bits 'n Bobs whose data does not say how the other end faces.
+    /// How the other strut sits, or `None` for a beam that is not drawn: one toward a place farther than either mod ties two struts, one of More Girder with no strut of the mod at its other end, one of Bits 'n Bobs whose data does not say how the other end faces.
     pub(crate) peer: Option<Peer>,
     /// Whether a cable is pulled tight, so it does not sag.
     pub(crate) taut: bool,
@@ -149,7 +151,7 @@ pub(crate) fn look_of(name: &str) -> Option<Look> {
     }
 }
 
-/// A strut's data with what the blocks around it add, or `None` when the block is not a strut. More Girder reads from the blocks themselves how the other end of a beam faces and which ends sit deeper, and draws no beam toward a place without a strut of the mod; a strut of Bits 'n Bobs keeps the facing its data names. `block_at` answers the name and properties of the block at a place of the same structure.
+/// A strut's data with what the blocks around it add, or `None` when the block is not a strut. A beam toward a place more than 30 blocks away is one neither mod ties, so it is not drawn. More Girder reads from the blocks themselves how the other end of a beam faces and which ends sit deeper, and draws no beam toward a place without a strut of the mod; a strut of Bits 'n Bobs keeps the facing its data names. `block_at` answers the name and properties of the block at a place of the same structure.
 pub(crate) fn settled<'a>(
     mut strut: Strut,
     name: &str,
@@ -160,6 +162,9 @@ pub(crate) fn settled<'a>(
     let maker = maker_of(name)?;
     strut.beams.sort_by_key(|beam| beam.offset);
     strut.beams.dedup_by_key(|beam| beam.offset);
+    for beam in &mut strut.beams {
+        beam.peer = beam.peer.filter(|_| can_reach(beam.offset));
+    }
     if maker == Maker::BitsNBobs {
         return Some(strut);
     }
@@ -177,7 +182,8 @@ pub(crate) fn settled<'a>(
     strut.sunk = facing_of(properties).is_some_and(|facing| sinks(at, facing));
     for beam in &mut strut.beams {
         beam.taut = false;
-        beam.peer = stepped(at, beam.offset).and_then(|other| {
+        let other = stepped(at, beam.offset).filter(|_| can_reach(beam.offset));
+        beam.peer = other.and_then(|other| {
             let (name, properties) = block_at(other)?;
             let facing = facing_of(properties).filter(|_| maker_of(name) == Some(maker))?;
             Some(Peer {
@@ -187,6 +193,14 @@ pub(crate) fn settled<'a>(
         });
     }
     Some(strut)
+}
+
+fn can_reach(offset: [i32; 3]) -> bool {
+    let apart: u64 = offset
+        .iter()
+        .map(|part| u64::from(part.unsigned_abs()).pow(2))
+        .sum();
+    apart <= LONGEST_SPAN * LONGEST_SPAN
 }
 
 fn stepped(at: [i32; 3], by: [i32; 3]) -> Option<[i32; 3]> {
@@ -228,13 +242,14 @@ pub(crate) fn items(strut: &Strut) -> u32 {
     share.max(1)
 }
 
-/// The triangles of every beam a strut draws, by texture, in the block's own space with the block filling 0 to 1. A beam starts on the strut's surface, runs toward the surface of the strut at its other end and stops halfway, the segment model repeated every block and the last one cut to what is left; whatever reaches behind the face the strut hangs on is cut off there and the cut closed with the cap texture. A cable of Bits 'n Bobs sags by a twentieth of its span unless it is pulled tight. With `paint`, the faces of the block a copycat strut copies, each face of a segment takes the texture of the side it looks toward in the segment's own space and the cut is closed with the bottom one. Nothing when the block is not a strut or its segment model is not among `models`.
+/// The triangles of every beam a strut draws, by texture, in the block's own space with the block filling 0 to 1. A beam starts on the strut's surface, runs toward the surface of the strut at its other end and stops halfway, the segment model repeated every block and the last one cut to what is left; whatever reaches behind the face the strut hangs on is cut off there and the cut closed with the cap texture. A cable of Bits 'n Bobs sags by a twentieth of its span unless it is pulled tight. With `paint`, the faces of the block a copycat strut copies, each face of a segment takes the texture of the side it looks toward in the segment's own space and the cut is closed with the bottom one. `room` is how many numbers the meshes of a view may still take: every quad laid along a beam takes its thirty out of it, whether or not the cut leaves it, and once it is spent no further beam is drawn. Nothing when the block is not a strut or its segment model is not among `models`.
 pub(crate) fn mesh(
     name: &str,
     properties: &BTreeMap<String, String>,
     strut: &Strut,
     models: &BTreeMap<String, Value>,
     paint: Option<&[String; 6]>,
+    room: &mut usize,
 ) -> Vec<obj::Group> {
     let (Some(look), Some(facing)) = (
         look_of(name),
@@ -299,6 +314,9 @@ pub(crate) fn mesh(
         let Some(peer) = beam.peer else {
             continue;
         };
+        if *room == 0 {
+            break;
+        }
         let toward = behind(
             peer.facing.normal().map(f64::from),
             SURFACE + depth(peer.sunk),
@@ -312,6 +330,7 @@ pub(crate) fn mesh(
         let half = length / 2.0;
         let mut caps = Caps::default();
         let mut draw = |lay: &Lay, quads: Vec<mesh::Quad>| {
+            *room = room.saturating_sub(quads.len() * NUMBERS_OF_A_QUAD);
             for quad in quads {
                 let moved: Vec<Corner> = quad
                     .corners
