@@ -34,7 +34,7 @@ const DEPENDENCY_LIMIT: usize = 64;
 
 const ELSEWHERE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// What installing one file brings along: the file, and every dependency its site names, down the required ones. For the player to confirm; `content_install` plans again from the IDs, so nothing of this comes back from the window.
+/// What installing one file brings along: the file, and every dependency its site names, down the required ones. For the player to confirm; `content_install` plans again from the IDs and the SHA-1 of `file`, so nothing else of this comes back from the window.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
@@ -207,13 +207,20 @@ impl<'a> ContentAdding<'a> {
         self.plan_of(source, file, project).await
     }
 
-    /// What installing the file with this ID from `source` brings along, for the player to confirm. A file of a project the pack ships, or the player added, from the other site is refused; the same project on the same site is replaced instead and named in `replaces`.
+    /// What installing the file with this ID from `source` brings along, for the player to confirm. A file of a project the pack ships, or the player added, from the other site is refused; the same project on the same site is replaced instead and named in `replaces`. With `sha1`, for a file that was offered or planned by its hash, the file is the one of that ID that carries it: `ContentNotAsOffered` when the site has none.
     pub async fn content_plan(
         self,
         source: &impl ContentSource,
         file_id: &str,
+        sha1: Option<&str>,
     ) -> Result<ContentPlan, InstallError> {
-        let file = source.file(file_id).await?;
+        let file = match sha1 {
+            None => source.file(file_id).await?,
+            Some(sha1) => source
+                .file_carrying(file_id, sha1)
+                .await?
+                .ok_or_else(|| InstallError::ContentNotAsOffered(source.site()))?,
+        };
         let project = source
             .projects(&[&file.project_id])
             .await?
@@ -255,15 +262,16 @@ impl<'a> ContentAdding<'a> {
         })
     }
 
-    /// Installs the file with this ID from `source` and the dependencies among `chosen` (by project ID), planning again from the IDs: downloads them into a folder of their own, verifies them, and moves them into place once every target is checked. A jar whose mod an installed jar already carries is left out. The record is written after the files, also when a later file fails. Progress shows as a run of this instance, and it can be cancelled until the files move.
+    /// Installs the file with this ID from `source` and the dependencies among `chosen` (by project ID), planning again from the IDs, and from `sha1` as `content_plan` does, so the file is the one the player was shown: downloads them into a folder of their own, verifies them, and moves them into place once every target is checked. A jar whose mod an installed jar already carries is left out. The record is written after the files, also when a later file fails. Progress shows as a run of this instance, and it can be cancelled until the files move.
     pub async fn content_install(
         self,
         source: &impl ContentSource,
         file_id: &str,
+        sha1: Option<&str>,
         chosen: &[String],
     ) -> Result<ContentInstalled, InstallError> {
         let run = |progress| async move {
-            let plan = self.content_plan(source, file_id).await?;
+            let plan = self.content_plan(source, file_id, sha1).await?;
             self.install_planned(source, plan, chosen, &progress).await
         };
         self.installer.run(run).await
@@ -276,7 +284,7 @@ impl<'a> ContentAdding<'a> {
         file_id: &str,
     ) -> Result<ContentInstalled, InstallError> {
         let run = |progress| async move {
-            let plan = self.content_plan(source, file_id).await?;
+            let plan = self.content_plan(source, file_id, None).await?;
             let required: Vec<String> = plan
                 .dependencies
                 .iter()

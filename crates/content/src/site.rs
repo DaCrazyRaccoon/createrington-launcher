@@ -85,6 +85,17 @@ impl<A: AppContent> ContentSource for Site<'_, A> {
         }
     }
 
+    async fn file_carrying(
+        &self,
+        id: &str,
+        sha1: &str,
+    ) -> Result<Option<ContentFile>, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.file_carrying(id, sha1).await,
+            Self::Modrinth(site) => site.file_carrying(id, sha1).await,
+        }
+    }
+
     async fn files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
         match self {
             Self::Curseforge(site) => site.files_by_id(ids).await,
@@ -158,11 +169,24 @@ mod tests {
             assert_eq!(found.projects[0].project.source, site.site());
         }
         let file = sites[1].file("7064120").await.unwrap();
+        let same = sites[1]
+            .file_carrying("7064120", &file.sha1.to_ascii_uppercase())
+            .await
+            .unwrap();
+        let another = sites[1]
+            .file_carrying("7064120", "0000000000000000000000000000000000000000")
+            .await
+            .unwrap();
 
         assert_eq!(sites[0].site(), ProjectSource::Modrinth);
         assert_eq!(sites[1].site(), ProjectSource::Curseforge);
         assert_eq!(file.source, ProjectSource::Curseforge);
+        assert_eq!(same.as_ref(), Some(&file));
+        assert_eq!(
+            another, None,
+            "an ID that is one file is that file held to the hash"
+        );
         assert_eq!(modrinth_site.requests().len(), 1);
-        assert_eq!(app_site.requests().len(), 2);
+        assert_eq!(app_site.requests().len(), 4);
     }
 }

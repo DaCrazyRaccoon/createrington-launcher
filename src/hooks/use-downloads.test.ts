@@ -173,7 +173,7 @@ describe("useDownloads, what is on", () => {
 
     let asked: Promise<Installed> | null = null;
     act(() => {
-      asked = installContent("second", "modrinth", "file", [], SODIUM);
+      asked = installContent("second", "modrinth", "file", null, [], SODIUM);
     });
 
     expect(result.current.active).toEqual([

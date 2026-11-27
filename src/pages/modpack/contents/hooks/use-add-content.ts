@@ -161,6 +161,7 @@ export function useAddContent({
           instance,
           plan.file.source,
           plan.file.id,
+          plan.file.sha1,
           chosen,
           projectDownloadOf(plan.project, plan.file, action),
         ),
@@ -260,7 +261,11 @@ export function useAddContent({
   const installElsewhere = useCallback(
     (file: ContentFile) => {
       if (step.kind !== "manual") return;
-      ask(step.key, planContentFile(instance, file.source, file.id), step.key);
+      ask(
+        step.key,
+        planContentFile(instance, file.source, file.id, file.sha1),
+        step.key,
+      );
     },
     [instance, step, ask],
   );

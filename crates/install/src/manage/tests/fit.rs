@@ -103,7 +103,7 @@ async fn a_custom_instance_takes_content_for_its_minecraft_version_without_a_pac
     assert!(matches!(
         installer
             .adding()
-            .content_plan(&modrinth, "sodium-v1")
+            .content_plan(&modrinth, "sodium-v1", None)
             .await,
         Err(InstallError::NoLoader)
     ));
@@ -135,7 +135,7 @@ async fn a_custom_instance_takes_content_for_its_minecraft_version_without_a_pac
 
     installer
         .adding()
-        .content_install(&modrinth, "faithful-v1", &[])
+        .content_install(&modrinth, "faithful-v1", None, &[])
         .await
         .unwrap();
     let versions = installer
@@ -217,7 +217,7 @@ async fn the_versions_of_a_project_fit_the_modpack_and_name_the_file_the_instanc
 
     installer
         .adding()
-        .content_install(&curseforge, "7000", &[])
+        .content_install(&curseforge, "7000", None, &[])
         .await
         .unwrap();
     let versions = installer

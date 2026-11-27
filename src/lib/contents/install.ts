@@ -35,14 +35,20 @@ export function planContentFile(
   instance: string,
   source: ProjectSource,
   fileId: string,
+  sha1: string | null = null,
 ): Promise<ContentPlan> {
-  return invokeFor<ContentPlan>("content_plan", instance, { source, fileId });
+  return invokeFor<ContentPlan>("content_plan", instance, {
+    source,
+    fileId,
+    sha1,
+  });
 }
 
 export function installContent(
   instance: string,
   source: ProjectSource,
   fileId: string,
+  sha1: string | null,
   chosen: string[],
   shownAs?: DownloadItem,
 ): Promise<ContentInstalled> {
@@ -50,7 +56,7 @@ export function installContent(
     invokeInTurn<ContentInstalled>(
       "content_install",
       instance,
-      { source, fileId, chosen },
+      { source, fileId, sha1, chosen },
       true,
       onTurn,
     ),

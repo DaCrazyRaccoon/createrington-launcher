@@ -167,6 +167,9 @@ pub enum InstallError {
     ContentManual { name: String, page_url: String },
     #[error("{} has no such project or file.", site_name(.0))]
     ContentNotFound(ProjectSource),
+    /// The file was offered by its SHA-1, and the site holds no file with it under the ID it gave.
+    #[error("{} no longer has this file as it was offered, so it was not installed.", site_name(.0))]
+    ContentNotAsOffered(ProjectSource),
     #[error("{} cannot be reached right now. Try again in a moment.", site_name(.0.site()))]
     ContentSite(#[source] ContentError),
     #[error("The download history is not available right now.")]
@@ -368,7 +371,7 @@ impl InstallError {
             Self::PackUnfit => Kind::PackUnfit,
             Self::PackForAnotherGame => Kind::PackForAnotherGame,
             Self::ContentManual { .. } => Kind::ContentManual,
-            Self::ContentNotFound(_) => Kind::ContentNotFound,
+            Self::ContentNotFound(_) | Self::ContentNotAsOffered(_) => Kind::ContentNotFound,
             Self::ContentSite(_) => Kind::ContentSite,
             Self::History(_) => Kind::History,
             Self::WorldOpen(_) => Kind::WorldOpen,
@@ -690,6 +693,12 @@ mod tests {
         });
         assert_eq!(missing.kind(), InstallFailureKind::ContentNotFound);
         assert_eq!(missing.to_string(), "Modrinth has no such project or file.");
+        let changed = InstallError::ContentNotAsOffered(modrinth.clone());
+        assert_eq!(changed.kind(), InstallFailureKind::ContentNotFound);
+        assert_eq!(
+            changed.to_string(),
+            "Modrinth no longer has this file as it was offered, so it was not installed."
+        );
         let down = InstallError::from(ContentError::Unavailable {
             site: ProjectSource::Curseforge,
             status: 503,

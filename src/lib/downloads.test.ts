@@ -230,6 +230,7 @@ describe("announced downloads", () => {
       "a",
       "modrinth",
       "one",
+      null,
       [],
       item("one", "install"),
     );
@@ -253,7 +254,7 @@ describe("announced downloads", () => {
   });
 
   test("a download nobody described is not listed", async () => {
-    const answer = installContent("a", "modrinth", "one", []);
+    const answer = installContent("a", "modrinth", "one", null, []);
     expect(pendingNames()).toEqual([]);
     await settled();
     asked[0].answer({ installed: [], skipped: [] });
@@ -336,6 +337,7 @@ describe("onPendingDownloads", () => {
       "a",
       "modrinth",
       "one",
+      null,
       [],
       item("one", "install"),
     );

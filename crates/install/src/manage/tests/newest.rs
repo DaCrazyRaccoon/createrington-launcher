@@ -163,7 +163,7 @@ async fn the_versions_of_a_project_name_the_file_install_means_on_every_page() {
 
     installer
         .adding()
-        .content_install(&curseforge, "7001", &[])
+        .content_install(&curseforge, "7001", None, &[])
         .await
         .unwrap();
     let held = versions(first, ReleaseLevel::Release).await;

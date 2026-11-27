@@ -794,6 +794,46 @@ async fn one_file_is_read_by_its_version_id() {
 }
 
 #[tokio::test]
+async fn a_file_asked_for_by_its_hash_is_the_one_of_the_version_that_carries_it() {
+    let site = Site::open().await;
+    let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
+    site.page("/version/uMOpc5uV", versions[0].to_string());
+    const PRIMARY: &str = "1757289be21ed18db5b0d90703fa3db1b2de5693";
+    const SOURCES: &str = "0000000000000000000000000000000000000000";
+    let modrinth = modrinth(&site);
+
+    let second = modrinth.file_carrying("uMOpc5uV", SOURCES).await.unwrap();
+    let second = second.expect("the file with the hash");
+    assert_eq!(second.id, "uMOpc5uV");
+    assert_eq!(second.file_name, "sodium-sources.jar");
+    assert_eq!(second.sha1, SOURCES);
+    assert_eq!(
+        second.download.url.as_deref(),
+        Some("https://cdn.modrinth.com/sources.jar")
+    );
+    assert_eq!(
+        second.dependencies,
+        modrinth.file("uMOpc5uV").await.unwrap().dependencies,
+        "the dependencies are the version's, whichever file is asked for"
+    );
+
+    let primary = modrinth
+        .file_carrying("uMOpc5uV", &PRIMARY.to_ascii_uppercase())
+        .await
+        .unwrap();
+    assert_eq!(primary.map(|file| file.sha1).as_deref(), Some(PRIMARY));
+    let no_such_file = modrinth
+        .file_carrying("uMOpc5uV", "af462fb82fb1f565397aa2709076413382578bc7")
+        .await
+        .unwrap();
+    assert_eq!(no_such_file, None);
+    let missing = modrinth.file_carrying("zzzzzzzz", SOURCES).await;
+    assert!(matches!(missing, Err(ContentError::NotFound { .. })));
+    let malformed = modrinth.file_carrying("../x", SOURCES).await;
+    assert!(matches!(malformed, Err(ContentError::NotFound { .. })));
+}
+
+#[tokio::test]
 async fn files_are_read_by_their_version_ids_at_once_and_answered_in_the_order_asked() {
     let site = Site::open().await;
     let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
