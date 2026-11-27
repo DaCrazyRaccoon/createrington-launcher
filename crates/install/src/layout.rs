@@ -68,9 +68,10 @@ impl Layout {
     }
 }
 
-/// `path` when it stays below the folder it is joined to and names there the file it spells: plain names with forward slashes between them. A backslash is refused wherever it stands and on every system: Windows reads it as a slash, so a check that splits the text at `/` does not see the folders it makes. So is a name Windows opens another file for (`is_folded_by_windows`), like `pack.json.`: a check that compares the text does not see the file it lands on.
+/// `path` when it stays below the folder it is joined to and names there the file it spells: plain names with forward slashes between them. A backslash is refused wherever it stands and on every system: Windows reads it as a slash, so a check that splits the text at `/` does not see the folders it makes. So is a name Windows opens another file for (`is_folded_by_windows`), like `pack.json.`: a check that compares the text does not see the file it lands on. And so is a name of nothing, as in `config//create.toml` or `mods/`: every system skips it, so the path is a second spelling of a file, which a check that compares the text takes for two.
 pub(crate) fn safe_relative(path: &str) -> Option<PathBuf> {
-    if path.contains('\\') || path.split('/').any(is_folded_by_windows) {
+    let is_refused = |name: &str| name.is_empty() || is_folded_by_windows(name);
+    if path.contains('\\') || path.split('/').any(is_refused) {
         return None;
     }
     let path = Path::new(path);
@@ -103,6 +104,19 @@ mod tests {
         }
         for path in [r"bin\java.exe", r"pack.json\x", r"bin/..\x", r"a\"] {
             assert_eq!(safe_relative(path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn a_second_spelling_of_a_path_is_not_safe_on_any_system() {
+        for path in [
+            "config//create.toml",
+            "config///create.toml",
+            "mods/",
+            "mods/create.jar/",
+            "mods//",
+        ] {
+            assert_eq!(safe_relative(path), None, "{path:?}");
         }
     }
 

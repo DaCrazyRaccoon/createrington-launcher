@@ -482,6 +482,9 @@ pub(crate) mod tests {
             "added.json::$DATA",
             "mods./a.jar",
             "mods/a.jar.",
+            "mods//a.jar",
+            "mods/a.jar/",
+            "mods/nul",
         ] {
             let unsafe_path = index_of_json(with_files(vec![listed(path, SHA1, vec![], None)]));
             assert!(
