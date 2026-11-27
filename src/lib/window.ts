@@ -18,12 +18,32 @@ export function closeWindow(): Promise<void> {
   return Promise.resolve().then(() => getCurrentWindow().close());
 }
 
+const refusals = new Set<() => boolean>();
+
+export function hideWindowForGame(): Promise<boolean> {
+  return invoke<boolean>("window_hide_for_game");
+}
+
 export function onCloseRequested(refuses: () => boolean): () => void {
-  const listening = getCurrentWindow().onCloseRequested((event) => {
-    if (refuses()) event.preventDefault();
-  });
+  refusals.add(refuses);
   return () => {
-    void listening.then((stop) => stop());
+    refusals.delete(refuses);
+  };
+}
+
+export function followCloseRequests(): () => void {
+  const listening = Promise.resolve().then(() =>
+    getCurrentWindow().onCloseRequested(async (event) => {
+      if ([...refusals].some((refuses) => refuses())) {
+        event.preventDefault();
+        return;
+      }
+      const hidden = await hideWindowForGame().catch(() => false);
+      if (hidden) event.preventDefault();
+    }),
+  );
+  return () => {
+    listening.then((stop) => stop()).catch(() => undefined);
   };
 }
 

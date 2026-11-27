@@ -11,6 +11,7 @@ import { chooseMotion, followSystemMotion } from "@/lib/motion";
 import { getLauncherSettings } from "@/lib/settings";
 import { chooseTheme, followSystemTheme } from "@/lib/theme";
 import { logUncaught } from "@/lib/uiLog";
+import { followCloseRequests } from "@/lib/window";
 import "@/index.css";
 
 logUncaught();
@@ -19,6 +20,7 @@ followKeyboardFocus();
 followSystemMotion();
 followSystemTheme();
 followWindowFrame();
+followCloseRequests();
 getLauncherSettings()
   .then(({ reduceMotion, theme, systemWindowFrame }) => {
     chooseMotion(reduceMotion);

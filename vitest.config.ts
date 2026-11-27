@@ -18,6 +18,7 @@ const WITH_DOM = [
   "src/lib/rowOpening.test.ts",
   "src/lib/titleBar.test.ts",
   "src/lib/viewerKeys.test.ts",
+  "src/lib/window.test.ts",
 ];
 
 export default defineConfig({

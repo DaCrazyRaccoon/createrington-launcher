@@ -83,6 +83,11 @@ pub(crate) fn window_show(app: AppHandle) {
 }
 
 #[tauri::command]
+pub(crate) async fn window_hide_for_game(app: AppHandle) -> bool {
+    window::hide_for_game(&app)
+}
+
+#[tauri::command]
 pub(crate) fn log_frontend(mask: State<'_, Mask>, report: UiReport) {
     report.write(&mask);
 }

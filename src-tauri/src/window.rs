@@ -1,4 +1,6 @@
-use launcher_game::{AfterGame, InterfaceScale, Theme, WhilePlaying};
+use std::sync::{Mutex, PoisonError};
+
+use launcher_game::{AfterGame, Game, InterfaceScale, Theme, WhilePlaying};
 use launcher_install::Layout;
 use tauri::{window::Color, AppHandle, LogicalSize, Manager, WebviewWindow};
 
@@ -6,6 +8,15 @@ const MAIN_WINDOW: &str = "main";
 const DARK_BACKGROUND: Color = Color(15, 15, 19, 255);
 const OLED_BACKGROUND: Color = Color(0, 0, 0, 255);
 const LIGHT_BACKGROUND: Color = Color(244, 244, 246, 255);
+
+/// Whether the player closed the window during the run that is going on. Never locked on the main thread: `settle_after_game` holds it while it asks the window whether it is hidden, and only the main thread answers that.
+#[derive(Default)]
+pub(crate) struct ClosedWhilePlaying(Mutex<bool>);
+
+pub(crate) struct WindowAfterGame {
+    pub closed_by_player: bool,
+    pub still_hidden: bool,
+}
 
 fn choice_of(theme: Theme) -> &'static str {
     match theme {
@@ -124,8 +135,30 @@ pub(crate) fn put_away(app: &AppHandle, how: WhilePlaying) -> bool {
     true
 }
 
-pub(crate) fn settle_after_game(app: &AppHandle, after: AfterGame) {
-    match after {
+pub(crate) fn hide_for_game(app: &AppHandle) -> bool {
+    let closed = app.state::<ClosedWhilePlaying>();
+    let mut closed = closed.0.lock().unwrap_or_else(PoisonError::into_inner);
+    if !app.state::<Game>().is_any_running() {
+        return false;
+    }
+    let hidden = main(app).is_some_and(|window| window.hide().is_ok());
+    if hidden {
+        *closed = true;
+        log::info!(
+            "the window was closed while the game runs, the launcher stays until the run is over"
+        );
+    }
+    hidden
+}
+
+pub(crate) fn settle_after_game(app: &AppHandle, after: impl FnOnce(WindowAfterGame) -> AfterGame) {
+    let closed = app.state::<ClosedWhilePlaying>();
+    let mut closed = closed.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let window = WindowAfterGame {
+        closed_by_player: std::mem::take(&mut *closed),
+        still_hidden: is_main_hidden(app),
+    };
+    match after(window) {
         AfterGame::Stay => {}
         AfterGame::Show => show_main(app),
         AfterGame::Quit => {
@@ -135,7 +168,7 @@ pub(crate) fn settle_after_game(app: &AppHandle, after: AfterGame) {
     }
 }
 
-pub(crate) fn is_main_hidden(app: &AppHandle) -> bool {
+fn is_main_hidden(app: &AppHandle) -> bool {
     main(app)
         .and_then(|window| window.is_visible().ok())
         .is_some_and(|visible| !visible)

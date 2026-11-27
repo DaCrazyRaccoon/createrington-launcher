@@ -107,17 +107,20 @@ pub(crate) async fn game_start(
         .await;
     drop(shown);
     let was_in_front = notify::is_in_front(&app);
-    let over = RunOver {
-        put_away: match put_away.load(Ordering::Relaxed) {
-            true => during.while_playing,
-            false => WhilePlaying::Open,
-        },
-        ended_well: matches!(&exit, Ok(exit) if !exit.has_crashed()),
-        quiet: quiet.unwrap_or(false),
-        back_after_game: settings.during_game().await.back_after_game,
-        still_hidden: window::is_main_hidden(&app),
-    };
-    window::settle_after_game(&app, AfterGame::of(over));
+    let back_after_game = settings.during_game().await.back_after_game;
+    window::settle_after_game(&app, |window| {
+        AfterGame::of(RunOver {
+            put_away: match put_away.load(Ordering::Relaxed) {
+                true => during.while_playing,
+                false => WhilePlaying::Open,
+            },
+            ended_well: matches!(&exit, Ok(exit) if !exit.has_crashed()),
+            quiet: quiet.unwrap_or(false),
+            back_after_game,
+            closed_by_player: window.closed_by_player,
+            still_hidden: window.still_hidden,
+        })
+    });
     if matches!(&exit, Ok(exit) if exit.has_crashed()) {
         notify::crashed(&app, &instance.name, was_in_front).await;
     }
