@@ -9,6 +9,7 @@ const DARK_BACKGROUND: Color = Color(15, 15, 19, 255);
 const OLED_BACKGROUND: Color = Color(0, 0, 0, 255);
 const LIGHT_BACKGROUND: Color = Color(244, 244, 246, 255);
 
+/// Whether the player closed the window during the run that is going on. Never locked on the main thread: `settle_after_game` holds it while it asks the window whether it is hidden, and only the main thread answers that.
 #[derive(Default)]
 pub(crate) struct ClosedWhilePlaying(Mutex<bool>);
 
