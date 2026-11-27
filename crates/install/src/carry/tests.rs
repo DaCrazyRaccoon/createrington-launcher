@@ -588,3 +588,86 @@ async fn a_note_that_names_a_launcher_file_by_its_short_name_copies_nothing() {
     );
     assert!(!instance.join("screenshots").exists());
 }
+
+#[tokio::test]
+async fn a_copy_that_fails_takes_its_half_copied_worlds_and_its_part_file_away() {
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("carry-failed-copy").await;
+    installer.modpack().install(&pack(&site)).await.unwrap();
+    let instance = installer.instance.folder().to_owned();
+    std::fs::create_dir_all(instance.join("screenshots/a.png")).unwrap();
+    let other = other_instance("carry-failed-copy-other");
+    let carrying = installer.carrying();
+    carrying
+        .prepare(carry_of(&other, &["saves", "screenshots"]))
+        .await
+        .unwrap();
+
+    let failed = carrying.run().await.unwrap_err();
+
+    assert!(matches!(failed, InstallError::Disk(_)), "{failed:?}");
+    assert!(!instance.join("saves/.world.importing").exists());
+    assert!(!instance.join("saves/world").exists());
+    assert!(!instance.join("screenshots/a.png.part").exists());
+}
+
+#[tokio::test]
+async fn what_an_import_that_was_cut_off_left_is_taken_away_by_the_next_run_without_a_note() {
+    let InstallerSetup {
+        installer,
+        site,
+        root: _root,
+        ..
+    } = installer("carry-swept").await;
+    installer.modpack().install(&pack(&site)).await.unwrap();
+    let instance = installer.instance.folder().to_owned();
+    write(
+        &instance.join("saves/.world.importing/level.dat"),
+        b"half copied",
+    );
+    write(&instance.join("saves/mine/level.dat"), b"the player's");
+
+    assert_eq!(installer.carrying().run().await.unwrap(), None);
+
+    assert!(!instance.join("saves/.world.importing").exists());
+    assert!(instance.join("saves/mine/level.dat").is_file());
+}
+
+#[test]
+fn a_copy_nobody_waits_for_anymore_stops_and_takes_its_half_copied_worlds_away() {
+    let instance = Scratch::new("carry-abandoned");
+    let other = other_instance("carry-abandoned-other");
+    let entries = ["saves".to_owned(), "options.txt".to_owned()];
+    let planned = planned_of(&other, &entries, &instance).unwrap();
+    assert_eq!(planned.worlds, ["world"]);
+    let saves = instance.join(SAVES);
+    write(&saves.join(".world.importing/level.dat"), b"copied so far");
+    write(
+        &saves.join(".other.importing/level.dat"),
+        b"not of this run",
+    );
+    let (waiting, abandoned) = abandon::waiting();
+    let progress = Progress::new();
+
+    drop(waiting);
+    copy_in(&planned, &saves, &progress, &abandoned).unwrap();
+
+    assert!(!saves.join(".world.importing").exists());
+    assert!(!saves.join("world").exists());
+    assert!(!instance.join("options.txt").exists());
+    assert!(saves.join(".other.importing").is_dir());
+    assert_eq!(progress.snapshot().files_done, 0);
+
+    let (_waiting, waited_for) = abandon::waiting();
+    copy_in(&planned, &saves, &progress, &waited_for).unwrap();
+    assert_eq!(
+        std::fs::read(saves.join("world/level.dat")).unwrap(),
+        b"level"
+    );
+    assert!(instance.join("options.txt").is_file());
+    assert!(!saves.join(".world.importing").exists());
+}

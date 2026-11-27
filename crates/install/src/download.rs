@@ -374,10 +374,13 @@ pub(crate) async fn move_into_place(part: &Path, path: &Path) -> io::Result<()> 
     blocking(identity, move || files::move_into_place(&part, &path)).await
 }
 
-/// Writes a whole file so that it is either complete at `path` or not there at all.
+/// Writes a whole file so that it is either complete at `path` or not there at all, with its bytes on the disk before it has its name: a record is trusted from then on, and a file a record lists is trusted by its size, so neither may come back from a power cut with its length and other bytes.
 pub(crate) async fn write_in_place(path: &Path, contents: &[u8]) -> io::Result<()> {
     let (path, contents) = (path.to_owned(), contents.to_vec());
-    blocking(identity, move || files::write_whole(&path, &contents)).await
+    blocking(identity, move || {
+        files::write_whole_to_disk(&path, &contents)
+    })
+    .await
 }
 
 pub(crate) fn path_key(path: &Path) -> PathBuf {

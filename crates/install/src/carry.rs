@@ -10,8 +10,9 @@ use serde::{Deserialize, Serialize};
 use tokio::fs;
 
 use crate::{
+    abandon::{self, Abandoned},
     content::{folder_of, is_jar_name, ContentPath},
-    download::{move_into_place, part_path},
+    download::part_path,
     error::{blocking, InstallError},
     history::{DownloadAction, DownloadItem, DownloadKind},
     installer::{Installer, Step},
@@ -115,7 +116,7 @@ impl<'a> Carrying<'a> {
         self.installer.run(carry).await
     }
 
-    /// Copies what `prepare` noted into the instance, as part of a run that has the instance claimed. The note lies in the game folder, where a pack and the game write, so it is checked again as it is read: one with an entry `prepare` leaves out, with an entry that is on the disk a file the launcher keeps for itself under another name, or with a source that is no absolute path, is dropped whole before its source is touched, and nothing is copied and no instance named. The note is taken away as the copy starts: an import is tried once, and one that fails, is cancelled or is cut off is not tried again by a later run, which would copy stale files over what the player changed since; the player imports again instead. Files of the instance's own are replaced, except in `mods`, `resourcepacks` and `shaderpacks`, where what the modpack installed stays, and a jar whose mod a switched on jar of the instance carries is left out. Each file is copied next to its place and moved in when complete, and each world is copied under a staging name and takes its own name, or the next free one like `world (1)`, once all of it is in, so a copy that stops leaves no half file and no half world. A world the other launcher's game has open is refused before anything is copied. Answers the instance the note names to replace, only once everything is copied: a copy that fails or is cancelled names none, so the instance the player had stays.
+    /// Copies what `prepare` noted into the instance, as part of a run that has the instance claimed. The note lies in the game folder, where a pack and the game write, so it is checked again as it is read: one with an entry `prepare` leaves out, with an entry that is on the disk a file the launcher keeps for itself under another name, or with a source that is no absolute path, is dropped whole before its source is touched, and nothing is copied and no instance named. The note is taken away as the copy starts: an import is tried once, and one that fails, is cancelled or is cut off is not tried again by a later run, which would copy stale files over what the player changed since; the player imports again instead. Files of the instance's own are replaced, except in `mods`, `resourcepacks` and `shaderpacks`, where what the modpack installed stays, and a jar whose mod a switched on jar of the instance carries is left out. Each file is copied next to its place and moved in when complete, and each world is copied under a staging name and takes its own name, or the next free one like `world (1)`, once all of it is in, so a copy that stops leaves no half file and no half world: one that fails or is cancelled takes its staging folders away as it ends, and what a copy that was cut off left under such a name goes the next time this step of the instance runs, at the end of an install or in a run of its own, noted or not, since an import is never run twice in one instance. A repair, and an install that fails before this step, leave it. A world the other launcher's game has open is refused before anything is copied. Answers the instance the note names to replace, only once everything is copied: a copy that fails or is cancelled names none, so the instance the player had stays.
     pub(crate) async fn carry_pending(
         self,
         progress: &Progress,
@@ -123,7 +124,9 @@ impl<'a> Carrying<'a> {
         let installer = self.installer;
         let instance = installer.instance.folder();
         let noted = instance.join(CARRY_FILE);
-        let Some(carry) = marker::read::<Carry>(&noted).await? else {
+        let carry = marker::read::<Carry>(&noted).await?;
+        remove_staged_worlds(&instance.join(SAVES)).await;
+        let Some(carry) = carry else {
             return Ok(None);
         };
         match fs::remove_file(&noted).await {
@@ -131,8 +134,6 @@ impl<'a> Carrying<'a> {
             Err(error) if is_gone(&error) => {}
             Err(error) => return Err(InstallError::Disk(error)),
         }
-        let saves = instance.join(SAVES);
-        remove_staged_worlds(&saves).await;
         if !is_followed(&carry, instance).await {
             log::error!(
                 "the import note of the instance is not one the launcher wrote, nothing is imported: it copies {} from {}",
@@ -196,42 +197,20 @@ impl<'a> Carrying<'a> {
     ) -> Result<(), InstallError> {
         let installer = self.installer;
         let saves = installer.instance.folder().join(SAVES);
-        let copies = planned.copies;
-        let total: u64 = copies.iter().map(|copy| copy.size).sum();
+        let count = planned.copies.len();
+        let total: u64 = planned.copies.iter().map(|copy| copy.size).sum();
         installer.fits(total).await?;
         progress.expect(total);
-        progress.expect_files(copies.len());
-        let copied = async {
-            for copy in &copies {
-                if let Some(parent) = copy.to.parent() {
-                    fs::create_dir_all(parent).await?;
-                }
-                let part = part_path(&copy.to);
-                fs::copy(&copy.from, &part).await?;
-                move_into_place(&part, &copy.to).await?;
-                progress.advance(copy.size);
-                progress.advance_file();
-            }
-            for world in &planned.worlds {
-                let staged = saves.join(staging_name(world));
-                if !fs::try_exists(&staged).await.unwrap_or(false) {
-                    continue;
-                }
-                let name = free_world_name(&saves, world).await?;
-                move_into_place(&staged, &saves.join(&name)).await?;
-                if name != *world {
-                    log::info!(
-                        "the world {world} came in as {name}, the instance has one by its name"
-                    );
-                }
-            }
-            Ok(())
-        };
-        let copied = copied.await.map_err(InstallError::Disk);
+        progress.expect_files(count);
+        let (_waiting, abandoned) = abandon::waiting();
+        let counted = progress.clone();
+        let copied = blocking(move || {
+            copy_in(&planned, &saves, &counted, &abandoned).map_err(InstallError::Disk)
+        })
+        .await;
         installer.told_when_full(copied, progress).await?;
         log::info!(
-            "copied {} files ({total} bytes) from {}",
-            copies.len(),
+            "copied {count} files ({total} bytes) from {}",
             from.display()
         );
         Ok(())
@@ -306,9 +285,69 @@ async fn remove_staged_worlds(saves: &Path) {
     }
 }
 
-async fn free_world_name(saves: &Path, world: &str) -> io::Result<String> {
-    let taken: HashSet<String> = folders_in(saves)
-        .await?
+fn copy_in(
+    planned: &Planned,
+    saves: &Path,
+    progress: &Progress,
+    abandoned: &Abandoned,
+) -> io::Result<()> {
+    let landed = land(planned, saves, progress, abandoned);
+    if landed.is_err() || abandoned.is_set() {
+        for world in &planned.worlds {
+            let staged = saves.join(staging_name(world));
+            if let Err(error) = files::missing_is_fine(std::fs::remove_dir_all(&staged)) {
+                log::warn!(
+                    "{} of an import that stopped stays in the saves folder: {error}",
+                    staged.display()
+                );
+            }
+        }
+    }
+    landed
+}
+
+fn land(
+    planned: &Planned,
+    saves: &Path,
+    progress: &Progress,
+    abandoned: &Abandoned,
+) -> io::Result<()> {
+    for copy in &planned.copies {
+        if abandoned.is_set() {
+            return Ok(());
+        }
+        if let Some(parent) = copy.to.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let part = part_path(&copy.to);
+        let moved =
+            std::fs::copy(&copy.from, &part).and_then(|_| files::move_into_place(&part, &copy.to));
+        if let Err(error) = moved {
+            let _ = std::fs::remove_file(&part);
+            return Err(error);
+        }
+        progress.advance(copy.size);
+        progress.advance_file();
+    }
+    for world in &planned.worlds {
+        if abandoned.is_set() {
+            return Ok(());
+        }
+        let staged = saves.join(staging_name(world));
+        if !staged.exists() {
+            continue;
+        }
+        let name = free_world_name(saves, world)?;
+        files::move_into_place(&staged, &saves.join(&name))?;
+        if name != *world {
+            log::info!("the world {world} came in as {name}, the instance has one by its name");
+        }
+    }
+    Ok(())
+}
+
+fn free_world_name(saves: &Path, world: &str) -> io::Result<String> {
+    let taken: HashSet<String> = folder_names(saves)?
         .into_iter()
         .map(|name| name.to_lowercase())
         .collect();
