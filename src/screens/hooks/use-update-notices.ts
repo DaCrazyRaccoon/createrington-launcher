@@ -3,8 +3,8 @@ import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { counted } from "@/lib/format";
 import { setWantedNotices, wantedNotices } from "@/lib/notices";
 import type { LauncherValues } from "@/lib/settings";
-import { showFailure, showUpdate } from "@/components/toasts/show";
-import { failureOf, offerOf } from "@/lib/update";
+import { showFailure, showSaved, showUpdate } from "@/components/toasts/show";
+import { failureOf, isDownloadOffered, offerOf, savedLine } from "@/lib/update";
 
 interface UpdateNoticesInput {
   stored: LauncherValues | null;
@@ -32,6 +32,8 @@ export function useUpdateNotices(input: UpdateNoticesInput): void {
   const offered = offer?.state.status === "offered";
   const manual = offer?.manual ?? false;
   const failure = failureOf(offer);
+  const downloadable = isDownloadOffered(offer);
+  const saved = savedLine(offer);
 
   useEffect(() => {
     latest.current = input;
@@ -57,11 +59,20 @@ export function useUpdateNotices(input: UpdateNoticesInput): void {
 
   useEffect(() => {
     if (failure === null) return;
-    showFailure(failure, {
-      label: "Download",
-      onClick: () => latest.current.launcher.download(),
-    });
-  }, [failure]);
+    showFailure(
+      failure,
+      downloadable
+        ? {
+            label: "Download",
+            onClick: () => latest.current.launcher.download(),
+          }
+        : undefined,
+    );
+  }, [failure, downloadable]);
+
+  useEffect(() => {
+    if (saved !== null) showSaved("Launcher update downloaded", saved);
+  }, [saved]);
 
   useEffect(() => {
     if (!ready || packUpdate === null) return;

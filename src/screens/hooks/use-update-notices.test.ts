@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { showFailure, showUpdate } from "@/components/toasts/show";
+import { showFailure, showSaved, showUpdate } from "@/components/toasts/show";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { setWantedNotices, wantsNotice } from "@/lib/notices";
 import type { LauncherValues } from "@/lib/settings";
@@ -9,6 +9,7 @@ import { useUpdateNotices } from "./use-update-notices";
 
 vi.mock("@/components/toasts/show", () => ({
   showFailure: vi.fn(),
+  showSaved: vi.fn(),
   showUpdate: vi.fn(),
 }));
 
@@ -23,7 +24,6 @@ const STORED = {
 
 const OFFERED: AvailableUpdate = {
   version: "0.5.1",
-  downloadUrl: "https://maven.example/launcher.exe",
   manual: false,
   state: { status: "offered" },
 };
@@ -70,6 +70,7 @@ function shownUpdates() {
 
 beforeEach(() => {
   vi.mocked(showFailure).mockReset();
+  vi.mocked(showSaved).mockReset();
   vi.mocked(showUpdate).mockReset();
 });
 
@@ -134,7 +135,11 @@ describe("useUpdateNotices, the launcher", () => {
     const failed = launcher({
       available: {
         ...OFFERED,
-        state: { status: "failed", error: "No space left." },
+        state: {
+          status: "failed",
+          error: "No space left.",
+          failedCheck: false,
+        },
       },
     });
     start({ launcher: failed });
@@ -146,6 +151,36 @@ describe("useUpdateNotices, the launcher", () => {
     vi.mocked(showFailure).mock.calls[0][1]?.onClick();
     expect(failed.download).toHaveBeenCalledTimes(1);
     expect(showUpdate).not.toHaveBeenCalled();
+  });
+
+  test("offers no download of an update that failed its safety check", () => {
+    const unsafe = launcher({
+      available: {
+        ...OFFERED,
+        state: { status: "failed", error: "Not safe.", failedCheck: true },
+      },
+    });
+    start({ launcher: unsafe });
+
+    expect(showFailure).toHaveBeenCalledWith("Not safe.", undefined);
+  });
+
+  test("says where a downloaded update is, once", () => {
+    const saved = launcher({
+      available: {
+        ...OFFERED,
+        state: { status: "saved", folder: "/home/player/Downloads" },
+      },
+    });
+    const { show } = start({ launcher: saved });
+    show({ launcher: { ...saved } });
+
+    expect(showSaved).toHaveBeenCalledTimes(1);
+    expect(showSaved).toHaveBeenCalledWith(
+      "Launcher update downloaded",
+      "The installer is in /home/player/Downloads. Run it to update.",
+    );
+    expect(showFailure).not.toHaveBeenCalled();
   });
 });
 

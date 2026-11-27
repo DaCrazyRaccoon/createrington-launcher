@@ -1,9 +1,13 @@
 import { describe, expect, test } from "vitest";
 import {
   failureOf,
+  isBusy,
+  isDownloadOffered,
   isInstalling,
+  isSaving,
   offerOf,
   progressOf,
+  savedLine,
   screenOf,
   updatePercent,
   updateProgressLine,
@@ -15,7 +19,6 @@ const HALF = { downloaded: 5_000_000, total: 10_000_000 };
 
 const OFFERED: AvailableUpdate = {
   version: "0.5.1",
-  downloadUrl: "https://maven.example/launcher.exe",
   manual: false,
   state: { status: "offered" },
 };
@@ -27,7 +30,22 @@ const INSTALLING: AvailableUpdate = {
 
 const FAILED: AvailableUpdate = {
   ...OFFERED,
-  state: { status: "failed", error: "No space left." },
+  state: { status: "failed", error: "No space left.", failedCheck: false },
+};
+
+const UNSAFE: AvailableUpdate = {
+  ...OFFERED,
+  state: { status: "failed", error: "Not safe.", failedCheck: true },
+};
+
+const SAVING: AvailableUpdate = {
+  ...OFFERED,
+  state: { status: "saving", progress: HALF },
+};
+
+const SAVED: AvailableUpdate = {
+  ...OFFERED,
+  state: { status: "saved", folder: "/home/player/Downloads" },
 };
 
 function standing(change: Partial<UpdateStanding> = {}): UpdateStanding {
@@ -38,9 +56,40 @@ describe("the state of an available update", () => {
   test("only an installing update installs and has a download to show", () => {
     expect(isInstalling(INSTALLING)).toBe(true);
     expect(progressOf(INSTALLING)).toBe(HALF);
-    for (const other of [OFFERED, FAILED, null]) {
+    for (const other of [OFFERED, FAILED, SAVED, null]) {
       expect(isInstalling(other)).toBe(false);
       expect(progressOf(other)).toBeNull();
+    }
+  });
+
+  test("an update that is saved for the player is busy and has a download to show, but does not install", () => {
+    expect(isSaving(SAVING)).toBe(true);
+    expect(isInstalling(SAVING)).toBe(false);
+    expect(progressOf(SAVING)).toBe(HALF);
+    expect(isBusy(SAVING)).toBe(true);
+    expect(isBusy(INSTALLING)).toBe(true);
+    for (const other of [OFFERED, FAILED, SAVED, null]) {
+      expect(isSaving(other)).toBe(false);
+      expect(isBusy(other)).toBe(false);
+    }
+  });
+
+  test("a failed update is offered as a download unless it failed its safety check", () => {
+    expect(isDownloadOffered(FAILED)).toBe(true);
+    for (const other of [UNSAFE, OFFERED, INSTALLING, SAVING, SAVED, null]) {
+      expect(isDownloadOffered(other)).toBe(false);
+    }
+  });
+
+  test("a saved update says where it is and what to do with it", () => {
+    expect(savedLine(SAVED)).toBe(
+      "The installer is in /home/player/Downloads. Run it to update.",
+    );
+    expect(savedLine({ ...SAVED, manual: true })).toBe(
+      "The package is in /home/player/Downloads. Install it over this launcher.",
+    );
+    for (const other of [OFFERED, INSTALLING, SAVING, FAILED, null]) {
+      expect(savedLine(other)).toBeNull();
     }
   });
 
@@ -105,6 +154,13 @@ describe("the download of an update in words", () => {
     expect(
       updateProgressLine({ downloaded: 10_000_000, total: 10_000_000 }),
     ).toBe("Installing the update");
+  });
+
+  test("a download that is saved for the player ends in saving", () => {
+    expect(updateProgressLine(HALF, true)).toBe("5 of 10 MB");
+    expect(
+      updateProgressLine({ downloaded: 10_000_000, total: 10_000_000 }, true),
+    ).toBe("Saving the update");
   });
 
   test("a download of unknown size has no share", () => {

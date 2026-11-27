@@ -7,7 +7,6 @@ import { Gate } from "./Gate";
 
 const OFFER: AvailableUpdate = {
   version: "0.5.1",
-  downloadUrl: "https://maven.example/launcher.exe",
   manual: false,
   state: { status: "offered" },
 };
@@ -74,10 +73,38 @@ describe("Gate", () => {
   });
 
   test("reads a failed update out as an alert", () => {
-    const state = { status: "failed", error: "No space left." } as const;
+    const state = {
+      status: "failed",
+      error: "No space left.",
+      failedCheck: false,
+    } as const;
     renderGate(updateWith({ available: { ...OFFER, state } }));
 
     expect(screen.getByRole("alert").textContent).toBe("No space left.");
+  });
+
+  test("shows an update that is downloaded for the player as a disabled Downloading", () => {
+    const state = { status: "saving", progress: null } as const;
+    renderGate(updateWith({ available: { ...OFFER, manual: true, state } }));
+
+    const button = screen.getByRole("button", { name: "Downloading" });
+    expect(button).toHaveProperty("disabled", true);
+  });
+
+  test("says where a downloaded update is", () => {
+    const state = {
+      status: "saved",
+      folder: "/home/player/Downloads",
+    } as const;
+    renderGate(updateWith({ available: { ...OFFER, manual: true, state } }));
+
+    expect(screen.getByRole("status").textContent).toBe(
+      "The package is in /home/player/Downloads. Install it over this launcher.",
+    );
+    expect(screen.getByRole("button", { name: "Update" })).toHaveProperty(
+      "disabled",
+      false,
+    );
   });
 
   test("names the version and channel and opens the log folder", async () => {

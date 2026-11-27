@@ -289,6 +289,7 @@ pub fn run() {
             commands::update::update_check,
             commands::update::update_at_start,
             commands::update::update_install,
+            commands::update::update_download,
             commands::update::update_progress,
             commands::notices::notice_desktop,
             commands::auth::auth_restore,
