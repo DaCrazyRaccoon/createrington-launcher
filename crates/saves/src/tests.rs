@@ -448,8 +448,10 @@ async fn nothing_changes_while_the_game_runs_or_another_change_does() {
     assert_eq!(renamed.kind(), SavesFailureKind::GameRunning);
 
     let backup = saves.back_up(&instance, "New World", idle).await.unwrap();
+    assert!(!saves.is_any_changing());
     let held = saves.change(&instance, idle).unwrap();
     assert!(saves.is_changing(&instance.id));
+    assert!(saves.is_any_changing());
     let busy = saves
         .duplicate(&instance, "New World", idle)
         .await
@@ -463,6 +465,7 @@ async fn nothing_changes_while_the_game_runs_or_another_change_does() {
     drop(held);
     saves.delete_backup(&instance, &backup.file).await.unwrap();
     assert!(!saves.is_changing(&instance.id));
+    assert!(!saves.is_any_changing());
     assert!(saves.backups(&instance).await.unwrap().is_empty());
 }
 

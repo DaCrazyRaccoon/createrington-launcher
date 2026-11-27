@@ -201,6 +201,11 @@ impl Saves {
         self.held().contains(id)
     }
 
+    /// Whether a world of any instance is being changed, backed up or held, which ending the launcher would cut off.
+    pub fn is_any_changing(&self) -> bool {
+        !self.held().is_empty()
+    }
+
     fn held(&self) -> std::sync::MutexGuard<'_, HashSet<InstanceId>> {
         self.changing.lock().unwrap_or_else(PoisonError::into_inner)
     }

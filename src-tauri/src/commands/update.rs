@@ -114,6 +114,10 @@ fn set_progress(app: &AppHandle, progress: Option<UpdateDownload>) {
     *locked(&app.state::<UpdateProgress>().0) = progress;
 }
 
+pub(crate) fn is_downloading(app: &AppHandle) -> bool {
+    locked(&app.state::<UpdateProgress>().0).is_some()
+}
+
 struct Claimed<'a>(&'a AppHandle);
 
 impl Drop for Claimed<'_> {

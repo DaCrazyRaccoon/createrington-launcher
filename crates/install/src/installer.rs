@@ -117,6 +117,7 @@ struct State {
     step: Option<Step>,
     waiting: Option<Waiting>,
     repair: bool,
+    begun: bool,
     progress: Progress,
     declared: Option<Declared>,
 }
@@ -326,6 +327,12 @@ impl Installer {
         state.repair && self.running.is_claimed()
     }
 
+    /// Whether a run that shows its progress is on, as `begin` claims one: an install, a repair, a removal, a download of content, a copy. A quick change that only claims the instance is none.
+    pub(crate) fn is_in_a_run(&self) -> bool {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.begun && self.running.is_claimed()
+    }
+
     pub(crate) fn status(&self) -> InstallStatus {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let running = self.running.is_claimed();
@@ -508,6 +515,7 @@ impl Installer {
         let progress = Progress::new();
         self.update(|state| {
             *state = State {
+                begun: true,
                 progress: progress.clone(),
                 ..State::default()
             }
@@ -578,6 +586,7 @@ impl Installer {
             state.step = None;
             state.waiting = None;
             state.repair = false;
+            state.begun = false;
             state.declared = None;
             drop(running);
         }
