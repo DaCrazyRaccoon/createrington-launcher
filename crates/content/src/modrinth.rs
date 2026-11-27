@@ -7,7 +7,9 @@ use launcher_api::{
 use launcher_core::http::client_builder;
 use serde::{Deserialize, Serialize};
 
-use self::versions::{file_of, listed_of, page_of, primary_file, Listing, Version, VERSIONS_BATCH};
+use self::versions::{
+    file_carrying, file_of, listed_of, page_of, primary_file, Listing, Version, VERSIONS_BATCH,
+};
 use crate::{
     error::ContentError,
     requests::{if_found, Requests, Rules},
@@ -444,15 +446,24 @@ impl ContentSource for Modrinth {
     }
 
     async fn file(&self, id: &str) -> Result<ContentFile, ContentError> {
-        if !is_well_formed(id) {
-            return Err(not_found());
+        let listed = file_of(self.version(id).await?).ok_or_else(not_found)?;
+        self.with_its_dependencies(listed).await
+    }
+
+    /// A version lists several files under one ID: the one with the hash is answered, primary or not.
+    async fn file_carrying(
+        &self,
+        id: &str,
+        sha1: &str,
+    ) -> Result<Option<ContentFile>, ContentError> {
+        let version = self.version(id).await?;
+        let Some(file) = file_carrying(&version, sha1).cloned() else {
+            return Ok(None);
+        };
+        match listed_of(version, file) {
+            Some(listed) => self.with_its_dependencies(listed).await.map(Some),
+            None => Ok(None),
         }
-        let version: Version = self.requests.get(&format!("/version/{id}"), &[]).await?;
-        let listed = file_of(version).ok_or_else(not_found)?;
-        self.with_dependencies(vec![listed])
-            .await?
-            .pop()
-            .ok_or_else(not_found)
     }
 
     /// Modrinth answers many versions at once by their IDs, in no set order.
@@ -590,12 +601,7 @@ impl ContentSource for Modrinth {
         let mut versions: Vec<(String, Option<String>)> = Vec::new();
         let mut listed = Vec::new();
         for (sha1, version) in answer {
-            let Some(file) = version
-                .files
-                .iter()
-                .find(|file| file.hashes.sha1.as_deref() == Some(sha1.as_str()))
-                .cloned()
-            else {
+            let Some(file) = file_carrying(&version, &sha1).cloned() else {
                 continue;
             };
             let version_number = non_empty(version.version_number.clone());

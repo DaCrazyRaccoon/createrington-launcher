@@ -10,7 +10,7 @@ use launcher_api::{
 };
 use serde::Deserialize;
 
-use super::{is_well_formed, json_list, Modrinth, SITE};
+use super::{is_well_formed, json_list, not_found, Modrinth, SITE};
 use crate::{
     error::ContentError,
     requests::if_found,
@@ -87,6 +87,16 @@ pub(super) fn primary_file(version: &Version) -> Option<&VersionFile> {
         .or_else(|| version.files.first())
 }
 
+/// The file of a version with this SHA-1, whether it is the primary one or not.
+pub(super) fn file_carrying<'a>(version: &'a Version, sha1: &str) -> Option<&'a VersionFile> {
+    version.files.iter().find(|file| {
+        file.hashes
+            .sha1
+            .as_deref()
+            .is_some_and(|own| own.eq_ignore_ascii_case(sha1))
+    })
+}
+
 /// `None` for a version without a usable file.
 pub(super) fn file_of(version: Version) -> Option<Listed> {
     let file = primary_file(&version)?.clone();
@@ -161,6 +171,25 @@ pub(super) fn page_of(files: &[ContentFile], page: ContentPage) -> ContentFiles 
 }
 
 impl Modrinth {
+    /// The version with this ID, `NotFound` when Modrinth does not know it.
+    pub(super) async fn version(&self, id: &str) -> Result<Version, ContentError> {
+        if !is_well_formed(id) {
+            return Err(not_found());
+        }
+        self.requests.get(&format!("/version/{id}"), &[]).await
+    }
+
+    /// One listed file, as `with_dependencies` answers it.
+    pub(super) async fn with_its_dependencies(
+        &self,
+        listed: Listed,
+    ) -> Result<ContentFile, ContentError> {
+        self.with_dependencies(vec![listed])
+            .await?
+            .pop()
+            .ok_or_else(not_found)
+    }
+
     /// Fills in the dependencies a version named only by another version, by asking for those versions' projects in one batch. One whose version is gone is left out and logged.
     pub(super) async fn with_dependencies(
         &self,

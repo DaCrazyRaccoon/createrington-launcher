@@ -5,7 +5,7 @@ import type { PlannedDependency } from "./PlannedDependency";
 import type { Project } from "./Project";
 
 /**
- * What installing one file brings along: the file, and every dependency its site names, down the required ones. For the player to confirm; `content_install` plans again from the IDs, so nothing of this comes back from the window.
+ * What installing one file brings along: the file, and every dependency its site names, down the required ones. For the player to confirm; `content_install` plans again from the IDs and the SHA-1 of `file`, so nothing else of this comes back from the window.
  */
 export type ContentPlan = {
   file: ContentFile;

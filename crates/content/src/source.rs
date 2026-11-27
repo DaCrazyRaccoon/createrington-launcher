@@ -228,6 +228,18 @@ pub trait ContentSource: Sync {
     /// One file with its address, hash and dependencies. `NotFound` when the site does not know it. A file alone does not say what its project is, so a site cannot refuse a modpack's file here: take IDs from `files` or from the instance's records.
     fn file(&self, id: &str) -> impl Future<Output = Result<ContentFile, ContentError>> + Send;
 
+    /// The file with this ID that carries this SHA-1, for a file that was offered by its hash. `None` when the ID names no file with it. An ID is one file on most sites, so this is `file` held to the hash; a site whose ID names several files answers the one that carries it.
+    fn file_carrying(
+        &self,
+        id: &str,
+        sha1: &str,
+    ) -> impl Future<Output = Result<Option<ContentFile>, ContentError>> + Send {
+        async move {
+            let file = self.file(id).await?;
+            Ok(Some(file).filter(|file| file.sha1.eq_ignore_ascii_case(sha1)))
+        }
+    }
+
     /// The files with these IDs, each as `file` answers it, in the order asked, for the files a pack manifest lists. One the site does not know is left out. As few requests as the site allows, never one per file.
     fn files_by_id(
         &self,

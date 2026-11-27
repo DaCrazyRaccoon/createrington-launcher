@@ -74,7 +74,7 @@ async fn a_plan_tells_what_is_present_what_installs_and_what_cannot() {
 
     let plan = installer
         .adding()
-        .content_plan(&modrinth, "sodium-v1")
+        .content_plan(&modrinth, "sodium-v1", None)
         .await
         .unwrap();
 
@@ -113,9 +113,15 @@ async fn a_plan_tells_what_is_present_what_installs_and_what_cannot() {
         !iris.required,
         "iris is wanted by lithium, which brings it as optional for sodium"
     );
-    let unfit = installer.adding().content_plan(&modrinth, "pack-v1").await;
+    let unfit = installer
+        .adding()
+        .content_plan(&modrinth, "pack-v1", None)
+        .await;
     assert!(matches!(unfit, Err(InstallError::ContentUnfit(name)) if name == "Project a-modpack"));
-    let missing = installer.adding().content_plan(&modrinth, "none").await;
+    let missing = installer
+        .adding()
+        .content_plan(&modrinth, "none", None)
+        .await;
     assert!(matches!(
         missing,
         Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
@@ -208,7 +214,7 @@ async fn a_plan_for_a_file_that_is_installed_says_what_it_replaces() {
 
     let again = installer
         .adding()
-        .content_plan(&modrinth, "sodium-v1")
+        .content_plan(&modrinth, "sodium-v1", None)
         .await
         .unwrap();
     assert_eq!(again.replaces.as_deref(), Some("mods/sodium.jar"));
@@ -231,7 +237,7 @@ async fn a_file_the_instance_holds_under_another_name_is_left_out_and_is_no_down
 
     let installed = installer
         .adding()
-        .content_install(&modrinth, "twin-v1", &[])
+        .content_install(&modrinth, "twin-v1", None, &[])
         .await
         .unwrap();
     assert!(installed.installed.is_empty());
@@ -257,7 +263,7 @@ async fn a_file_nobody_serves_is_refused_with_its_name_and_page() {
 
     let refused = installer
         .adding()
-        .content_install(&modrinth, "blocked-v1", &[])
+        .content_install(&modrinth, "blocked-v1", None, &[])
         .await;
     assert!(matches!(
         refused,
@@ -351,7 +357,7 @@ async fn dependencies_a_project_lists_next_to_itself_are_read_in_one_request() {
 
     let plan = installer
         .adding()
-        .content_plan(&curseforge, "10")
+        .content_plan(&curseforge, "10", None)
         .await
         .unwrap();
 
@@ -443,7 +449,7 @@ async fn a_switched_off_jar_does_not_hide_a_chosen_dependency() {
 
     let plan = installer
         .adding()
-        .content_plan(&modrinth, "sodium-v1")
+        .content_plan(&modrinth, "sodium-v1", None)
         .await
         .unwrap();
     assert!(matches!(
@@ -453,7 +459,7 @@ async fn a_switched_off_jar_does_not_hide_a_chosen_dependency() {
 
     let installed = installer
         .adding()
-        .content_install(&modrinth, "sodium-v1", &["lithium".to_owned()])
+        .content_install(&modrinth, "sodium-v1", None, &["lithium".to_owned()])
         .await
         .unwrap();
     assert_eq!(installed.installed, ["mods/sodium.jar", "mods/lithium.jar"]);
@@ -499,7 +505,7 @@ async fn a_file_no_source_serves_is_looked_for_on_the_other_site_by_its_hash() {
 
     let mut blocked = installer
         .adding()
-        .content_plan(&curseforge, "1101")
+        .content_plan(&curseforge, "1101", None)
         .await
         .unwrap();
     assert_eq!(blocked.file.download.url, None);
@@ -537,7 +543,7 @@ async fn a_file_no_source_serves_is_looked_for_on_the_other_site_by_its_hash() {
 
     let mut served = installer
         .adding()
-        .content_plan(&curseforge, "1201")
+        .content_plan(&curseforge, "1201", None)
         .await
         .unwrap();
     served.look_elsewhere(&modrinth).await;
@@ -545,12 +551,12 @@ async fn a_file_no_source_serves_is_looked_for_on_the_other_site_by_its_hash() {
 
     installer
         .adding()
-        .content_install(&curseforge, "1201", &[])
+        .content_install(&curseforge, "1201", None, &[])
         .await
         .unwrap();
     let mut update = installer
         .adding()
-        .content_plan(&curseforge, "1202")
+        .content_plan(&curseforge, "1202", None)
         .await
         .unwrap();
     assert_eq!(update.replaces.as_deref(), Some("mods/served-1.jar"));
@@ -564,7 +570,7 @@ async fn a_file_no_source_serves_is_looked_for_on_the_other_site_by_its_hash() {
 
     let installed = installer
         .adding()
-        .content_install(&modrinth, &twin.id, &[])
+        .content_install(&modrinth, &twin.id, Some(&twin.sha1), &[])
         .await
         .unwrap();
     assert_eq!(installed.installed, ["mods/culling-m.jar"]);
@@ -580,4 +586,95 @@ async fn a_file_no_source_serves_is_looked_for_on_the_other_site_by_its_hash() {
         .unwrap();
     assert_eq!(folder, instance.join("shaderpacks"));
     assert!(folder.is_dir());
+}
+
+#[tokio::test]
+async fn a_file_offered_as_the_same_is_installed_as_the_one_that_carries_the_hash() {
+    let InstallerSetup {
+        installer,
+        site,
+        root,
+        ..
+    } = installer("manage-elsewhere-second").await;
+    let source = pack(&site);
+    installer.modpack().install(&source).await.unwrap();
+    let instance = root.join("instances/dev");
+    let curseforge = FakeContent::new(ProjectSource::Curseforge)
+        .project("11", "culling", ContentKind::Mod)
+        .file(&site, "11", "1101", "culling.jar", None, &[]);
+    let modrinth = FakeContent::new(ProjectSource::Modrinth)
+        .project("culling-m", "culling", ContentKind::Mod)
+        .file(
+            &site,
+            "culling-m",
+            "culling-m-v1",
+            "culling-first.jar",
+            Some(b"another file"),
+            &[],
+        )
+        .file(
+            &site,
+            "culling-m",
+            "culling-m-v1",
+            "culling-m.jar",
+            Some(b"unserved"),
+            &[],
+        );
+
+    let mut blocked = installer
+        .adding()
+        .content_plan(&curseforge, "1101", None)
+        .await
+        .unwrap();
+    blocked.look_elsewhere(&modrinth).await;
+    let twin = blocked.elsewhere.expect("the same file on Modrinth");
+    assert_eq!(twin.file_name, "culling-m.jar");
+    assert_eq!(twin.sha1, blocked.file.sha1);
+
+    let by_id_alone = installer
+        .adding()
+        .content_plan(&modrinth, &twin.id, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        by_id_alone.file.file_name, "culling-first.jar",
+        "the ID alone names the first file of the two"
+    );
+    let planned = installer
+        .adding()
+        .content_plan(&modrinth, &twin.id, Some(&twin.sha1))
+        .await
+        .unwrap();
+    assert_eq!(planned.file, twin);
+
+    let other = Sha1::of(b"a file the site does not hold").to_string();
+    let refused = installer
+        .adding()
+        .content_install(&modrinth, &twin.id, Some(&other), &[])
+        .await;
+    assert!(matches!(
+        refused,
+        Err(InstallError::ContentNotAsOffered(ProjectSource::Modrinth))
+    ));
+    assert!(!instance.join("mods/culling-first.jar").exists());
+    let unknown = installer
+        .adding()
+        .content_plan(&modrinth, "none", Some(&twin.sha1))
+        .await;
+    assert!(matches!(
+        unknown,
+        Err(InstallError::ContentNotFound(ProjectSource::Modrinth))
+    ));
+
+    let installed = installer
+        .adding()
+        .content_install(&modrinth, &twin.id, Some(&twin.sha1), &[])
+        .await
+        .unwrap();
+    assert_eq!(installed.installed, ["mods/culling-m.jar"]);
+    assert_eq!(
+        std::fs::read(instance.join("mods/culling-m.jar")).unwrap(),
+        b"unserved"
+    );
+    assert!(!instance.join("mods/culling-first.jar").exists());
 }

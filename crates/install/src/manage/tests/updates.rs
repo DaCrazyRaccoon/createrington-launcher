@@ -248,7 +248,7 @@ async fn replace_create_while_it_is_switched_off(installer: &Installer, cursefor
         .unwrap();
     installer
         .adding()
-        .content_install(curseforge, "7000", &[])
+        .content_install(curseforge, "7000", None, &[])
         .await
         .unwrap();
 }
@@ -281,7 +281,7 @@ async fn a_newer_file_of_a_pack_project_takes_the_place_of_the_packs_file_as_a_c
 
     let plan = installer
         .adding()
-        .content_plan(&curseforge, "7000")
+        .content_plan(&curseforge, "7000", None)
         .await
         .unwrap();
     assert_eq!(plan.replaces.as_deref(), Some("mods/create.jar"));
@@ -292,13 +292,13 @@ async fn a_newer_file_of_a_pack_project_takes_the_place_of_the_packs_file_as_a_c
         .unwrap();
     let plan = installer
         .adding()
-        .content_plan(&curseforge, "7000")
+        .content_plan(&curseforge, "7000", None)
         .await
         .unwrap();
     assert_eq!(plan.replaces.as_deref(), Some("mods/create.jar.disabled"));
     let installed = installer
         .adding()
-        .content_install(&curseforge, "7000", &[])
+        .content_install(&curseforge, "7000", None, &[])
         .await
         .unwrap();
 
@@ -465,7 +465,7 @@ async fn a_replacing_file_removed_by_hand_gives_way_to_the_packs_file_until_it_i
 
     installer
         .adding()
-        .content_install(&curseforge, "7000", &[])
+        .content_install(&curseforge, "7000", None, &[])
         .await
         .unwrap();
     assert_eq!(names(&mods), ["create-7.jar", "optional.jar.disabled"]);
@@ -497,7 +497,7 @@ async fn a_downgrade_holds_until_a_release_ships_a_newer_file_which_replaces_it_
         );
     installer
         .adding()
-        .content_install(&older, "5", &[])
+        .content_install(&older, "5", None, &[])
         .await
         .unwrap();
     assert_eq!(names(&mods), ["create-5.jar", "optional.jar.disabled"]);

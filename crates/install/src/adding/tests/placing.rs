@@ -34,7 +34,7 @@ async fn an_install_that_cannot_place_every_file_places_none_and_records_nothing
 
     let refused = installer
         .adding()
-        .content_install(&modrinth, "sodium-v1", &["lithium".to_owned()])
+        .content_install(&modrinth, "sodium-v1", None, &["lithium".to_owned()])
         .await;
 
     assert!(matches!(refused, Err(InstallError::ContentConflict)));
@@ -64,7 +64,7 @@ async fn a_file_the_record_cannot_name_is_refused_before_it_is_downloaded() {
 
     let refused = installer
         .adding()
-        .content_install(&curseforge, "newest", &[])
+        .content_install(&curseforge, "newest", None, &[])
         .await;
 
     assert!(matches!(
@@ -95,7 +95,7 @@ async fn placing_create_7(
         );
     let plan = installer
         .adding()
-        .content_plan(&curseforge, "7000")
+        .content_plan(&curseforge, "7000", None)
         .await
         .unwrap();
     let (record, added) = installer.manage().record_and_added().await.unwrap();

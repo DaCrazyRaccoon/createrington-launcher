@@ -102,7 +102,13 @@ describe("useAddContent", () => {
     expect(result.current.busy).toBe(false);
     expect([...result.current.installedNow]).toEqual([KEY]);
     expect(backend.argsOf("content_install")).toEqual([
-      { instance: "pack", source: "curseforge", fileId: "5101366", chosen: [] },
+      {
+        instance: "pack",
+        source: "curseforge",
+        fileId: "5101366",
+        sha1: JEI_PLAN.file.sha1,
+        chosen: [],
+      },
     ]);
   });
 
@@ -188,10 +194,15 @@ describe("useAddContent", () => {
     await waitFor(() => expect(stepOf(result)).toBe("idle"));
 
     expect(backend.argsOf("content_plan")).toEqual([
-      { instance: "pack", source: "modrinth", fileId: "8DKvKj0A" },
+      {
+        instance: "pack",
+        source: "modrinth",
+        fileId: "8DKvKj0A",
+        sha1: TWIN_FILE.sha1,
+      },
     ]);
     expect(backend.argsOf("content_install")).toMatchObject([
-      { source: "modrinth", fileId: "8DKvKj0A" },
+      { source: "modrinth", fileId: "8DKvKj0A", sha1: TWIN_FILE.sha1 },
     ]);
     expect([...result.current.installedNow]).toEqual([
       KEY,

@@ -12,7 +12,7 @@ async fn a_remove_plan_tells_what_needs_the_file_and_what_only_the_file_needed()
     sodium_with_lithium(&installer, &modrinth).await;
     installer
         .adding()
-        .content_install(&modrinth, "iris-v1", &[])
+        .content_install(&modrinth, "iris-v1", None, &[])
         .await
         .unwrap();
     let remove = installer
@@ -68,7 +68,7 @@ async fn removing_the_last_added_file_removes_the_record_of_what_was_added() {
     sodium_with_lithium(&installer, &modrinth).await;
     installer
         .adding()
-        .content_install(&modrinth, "iris-v1", &[])
+        .content_install(&modrinth, "iris-v1", None, &[])
         .await
         .unwrap();
 
