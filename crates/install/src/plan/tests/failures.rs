@@ -283,3 +283,35 @@ async fn added_file_recorded_outside_the_instance_is_not_removed_when_the_pack_s
     assert!(root.join("outside.jar.disabled").is_file());
     assert!(is_nothing_under_way(&instance));
 }
+
+#[tokio::test]
+async fn override_that_cannot_be_a_file_of_its_own_is_refused_and_the_release_stays() {
+    let instance = Scratch::new("pack-unplaceable");
+    let site = Site::open().await;
+    let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+    install(&instance, &source, &Progress::new()).await.unwrap();
+
+    let shipped: [Overrides; 7] = [
+        &[("nul", b"stray")],
+        &[("config/nul", b"stray")],
+        &[("config/create.toml::$DATA", b"stray")],
+        &[("config/a.txt", b"one"), ("config/a.txt.", b"two")],
+        &[("config/a.txt", b"one"), ("config//a.txt", b"two")],
+        &[("config//a.txt", b"one"), ("config/a.txt", b"two")],
+        &[("config//a.txt", b"one")],
+    ];
+    for overrides in shipped {
+        let source = next(&site, &MODS, overrides);
+        let result = install(&instance, &source, &Progress::new()).await;
+        let last = overrides[overrides.len() - 1].0;
+        assert!(
+            matches!(result, Err(InstallError::UnsafePath)),
+            "{last:?}: {result:?}"
+        );
+        let installed = record(&instance).await.unwrap();
+        let installed = installed.unwrap_or_else(|| panic!("{last:?} took the record away"));
+        assert_eq!(installed.version, "1.3.3");
+        assert!(installed.is_intact(&instance).await.unwrap(), "{last:?}");
+    }
+    assert_eq!(site.asked_for("/files/11"), 1);
+}
