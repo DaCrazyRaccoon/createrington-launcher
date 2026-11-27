@@ -641,9 +641,14 @@ async fn write(
     .map_err(io_error(path))?;
     let written = write_chunks(&mut response, &mut file, download, part, pace).await;
     let flushed = file.flush().await.map_err(io_error(path));
+    let on_disk = match (&written, &flushed) {
+        (Ok(()), Ok(())) => file.sync_all().await.map_err(io_error(path)),
+        _ => Ok(()),
+    };
     drop(file);
     written?;
-    flushed
+    flushed?;
+    on_disk
 }
 
 async fn write_chunks(

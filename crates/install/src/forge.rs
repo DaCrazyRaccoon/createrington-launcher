@@ -602,6 +602,10 @@ async fn move_in(made: &Path, file: &Path) -> Result<(), InstallError> {
             .await
             .map_err(InstallError::Disk)?;
     }
+    let written = fs::OpenOptions::new().write(true).open(made).await;
+    let written = written.map_err(InstallError::Disk)?;
+    written.sync_all().await.map_err(InstallError::Disk)?;
+    drop(written);
     fs::rename(made, file).await.map_err(InstallError::Disk)
 }
 

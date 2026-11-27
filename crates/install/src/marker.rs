@@ -54,7 +54,7 @@ pub struct InstalledFile {
     pub sha1: Sha1,
 }
 
-/// Records that a part is completely installed, in the format of this launcher. Written last, after every file of the part passed its check.
+/// Records that a part is completely installed, in the format of this launcher. Written last, after every file of the part passed its check, and onto the disk as `write_in_place` writes: the files it lists were written there before they took their names, so a record that outlives a power cut lists files that did.
 pub(crate) async fn write<T: Versioned>(path: &Path, record: &T) -> io::Result<()> {
     write_in_place(path, &state::to_compact(record)?).await
 }
