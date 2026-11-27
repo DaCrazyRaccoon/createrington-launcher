@@ -72,16 +72,21 @@ export function Gate({ info, update, loading, children }: GateProps) {
                   {installing ? "Updating" : saving ? "Downloading" : "Update"}
                 </Button>
               </div>
-              {failure !== null && (
-                <p role="alert" className="text-destructive text-xs">
-                  {failure}
-                </p>
-              )}
-              {saved !== null && (
-                <p role="status" className="text-muted-foreground text-xs">
-                  {saved}
-                </p>
-              )}
+              <div className="min-h-8 text-xs">
+                {failure !== null && (
+                  <p role="alert" className="text-destructive line-clamp-2">
+                    {failure}
+                  </p>
+                )}
+                {saved !== null && (
+                  <p
+                    role="status"
+                    className="text-muted-foreground line-clamp-2 break-words"
+                  >
+                    {saved}
+                  </p>
+                )}
+              </div>
             </div>
           )}
         </div>
