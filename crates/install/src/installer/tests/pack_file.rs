@@ -402,7 +402,13 @@ fn pack_file_with_a_world(site: &Site, version: &str, level: &'static [u8]) -> V
     let dependencies = mrpack::tests::dependencies("1.21.1", Some(("neoforge", "21.1.249")));
     mrpack::tests::pack_file(
         &mrpack::tests::index_json(version, dependencies, files),
-        &[("overrides/saves/Starter/level.dat", level)],
+        &[
+            ("overrides/saves/Starter/level.dat", level),
+            (
+                "overrides/saves/Starter/datapacks/terrain.zip",
+                b"not the listed file",
+            ),
+        ],
     )
 }
 
