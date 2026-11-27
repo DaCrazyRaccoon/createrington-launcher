@@ -4,7 +4,7 @@ use launcher_nbt::{NbtError, BYTE, COMPOUND, DOUBLE, FLOAT, INT, INT_ARRAY, LIST
 
 use super::{
     Belt, Block, Bogey, Casing, Data, Frogport, Material, State, StructureError, Target, Template,
-    AIR, BRACKET_MATERIAL, MATERIAL,
+    AIR, BRACKET_MATERIAL, MATERIAL, MAX_BEAMS,
 };
 use crate::{
     facing::Facing,
@@ -349,7 +349,7 @@ impl<'a> Reader<'a> {
 
     fn beams(&mut self) -> Result<Vec<Beam>, StructureError> {
         let (item, count) = self.list_header()?;
-        let mut beams = self.records(item, count)?;
+        let mut beams = self.records(item, count.min(MAX_BEAMS))?;
         self.items(count, |reader, _| {
             if item != COMPOUND {
                 return reader.pass(item);
@@ -368,15 +368,17 @@ impl<'a> Reader<'a> {
                 }
                 Ok(())
             })?;
-            beams.push(Beam {
-                offset,
-                cost: u32::try_from(cost).unwrap_or(0),
-                peer: facing.map(|facing| Peer {
-                    facing,
-                    sunk: false,
-                }),
-                taut: false,
-            });
+            if beams.len() < MAX_BEAMS {
+                beams.push(Beam {
+                    offset,
+                    cost: u32::try_from(cost).unwrap_or(0),
+                    peer: facing.map(|facing| Peer {
+                        facing,
+                        sunk: false,
+                    }),
+                    taut: false,
+                });
+            }
             Ok(())
         })?;
         Ok(beams)

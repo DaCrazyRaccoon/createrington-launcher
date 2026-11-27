@@ -6,8 +6,10 @@ use super::*;
 use crate::{
     assets::tests::jar,
     atlas::tests::png,
-    structure::tests::{code_drawn_structure_nbt, moving_structure_nbt, structure_nbt},
-    view::{drawn_as_items, pack_meshes, pack_meshes_within, Entry},
+    structure::tests::{
+        code_drawn_structure_nbt, moving_structure_nbt, structure_nbt, strut_structure_nbt,
+    },
+    view::{drawn_as_items, pack_meshes, view_within, Entry},
 };
 
 fn shared(dir: &Path) -> PathBuf {
@@ -246,7 +248,7 @@ fn meshes_are_laid_end_to_end_as_little_endian_floats_and_kept_once() {
         ("b:wheel".to_owned(), vec![group("b:wheel", &[-0.5; 15])]),
     ]
     .into();
-    let (placed, key) = pack_meshes(meshes, &kept).unwrap();
+    let (placed, key) = pack_meshes(meshes, &kept, 45).unwrap();
     let wanted = |texture: &str, start: u32| MeshGroup {
         texture: texture.to_owned(),
         start,
@@ -262,7 +264,7 @@ fn meshes_are_laid_end_to_end_as_little_endian_floats_and_kept_once() {
     assert_eq!(bytes[..4], 1.0f32.to_le_bytes());
     assert_eq!(bytes[30 * 4..31 * 4], (-0.5f32).to_le_bytes());
     assert_eq!(
-        pack_meshes(BTreeMap::new(), &kept).unwrap(),
+        pack_meshes(BTreeMap::new(), &kept, 45).unwrap(),
         (BTreeMap::new(), None)
     );
 }
@@ -280,7 +282,7 @@ fn a_mesh_past_the_limit_is_left_out_and_the_rest_keep_their_places() {
         ("b:wheel".to_owned(), vec![group("b:wheel")]),
     ]
     .into();
-    let (placed, key) = pack_meshes_within(meshes, &kept, 20).unwrap();
+    let (placed, key) = pack_meshes(meshes, &kept, 20).unwrap();
     assert_eq!(placed["a:frame"].len(), 1);
     assert_eq!(placed["a:frame"][0].start, 0);
     assert!(placed["b:wheel"].is_empty());
@@ -530,6 +532,115 @@ async fn the_view_gives_every_block_drawn_from_its_data_its_own_parts_meshes_and
             ("minecraft:stone", 2)
         ]
     );
+}
+
+fn add_bits_n_bobs(instance: &Instance) {
+    let mods = instance.folder().join(MODS_DIR);
+    fs::create_dir_all(&mods).unwrap();
+    let grey = png(16, 16, [90, 90, 90, 255]);
+    jar(
+        &mods.join("bits_n_bobs-2.3.5.jar"),
+        &[
+            (
+                "assets/bits_n_bobs/models/block/girder_strut/girder.json",
+                br##"{"textures":{"0":"bits_n_bobs:block/girder"},"elements":[{"from":[6,4,0],"to":[10,12,16],"faces":{"down":{"texture":"#0"},"up":{"texture":"#0"},"north":{"texture":"#0"},"south":{"texture":"#0"},"west":{"texture":"#0"},"east":{"texture":"#0"}}}]}"##,
+            ),
+            ("assets/bits_n_bobs/textures/block/girder.png", &grey),
+            (
+                "assets/bits_n_bobs/textures/block/industrial_iron_block.png",
+                &grey,
+            ),
+        ],
+    );
+}
+
+#[tokio::test]
+async fn a_strut_draws_no_beam_toward_a_place_farther_than_a_strut_reaches() {
+    let dir = Scratch::new("far-strut");
+    let instance = instance_in(&dir).await;
+    add_bits_n_bobs(&instance);
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"), remove);
+    let folder = Schematics::folder(&instance);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("far.nbt"),
+        strut_structure_nbt(&[[i32::MAX, 0, 0], [0, i32::MIN, 0], [0, 0, 31]]),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("near.nbt"),
+        strut_structure_nbt(&[[i32::MAX, 0, 0], [0, 4, 0]]),
+    )
+    .unwrap();
+
+    let far = schematics
+        .view(&instance, "far.nbt", "1.21.1", Swaps::new())
+        .await
+        .unwrap();
+    assert_eq!(far.blocks, [0, 0, 0, 1]);
+    assert!(far.palette[1].parts.is_empty());
+    assert!(far.meshes.is_empty());
+    assert_eq!(far.mesh_data, None);
+
+    let near = schematics
+        .view(&instance, "near.nbt", "1.21.1", Swaps::new())
+        .await
+        .unwrap();
+    assert_eq!(near.palette[1].parts[0].model, "launcher:strut_beams/1");
+    let numbers: u32 = near.meshes["launcher:strut_beams/1"]
+        .iter()
+        .map(|group| group.count)
+        .sum();
+    assert!(numbers > 0);
+    let data = schematics
+        .mesh_data(near.mesh_data.as_deref().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    let highest = data
+        .as_chunks::<4>()
+        .0
+        .as_chunks::<5>()
+        .0
+        .iter()
+        .map(|corner| f32::from_le_bytes(corner[1]))
+        .fold(f32::NEG_INFINITY, f32::max);
+    assert!((highest - 2.5).abs() < 1e-3, "{highest}");
+}
+
+#[tokio::test]
+async fn the_view_builds_no_further_mesh_once_its_meshes_have_taken_their_room() {
+    let dir = Scratch::new("mesh-room");
+    let instance = instance_in(&dir).await;
+    add_code_drawn_mods(&instance);
+    let schematics = Schematics::new(shared(&dir), dir.join("cache"), remove);
+    let folder = Schematics::folder(&instance);
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("works.nbt");
+    fs::write(&path, code_drawn_structure_nbt()).unwrap();
+    let index = schematics.index(&instance, "1.21.1").await.unwrap();
+
+    let view = view_within(
+        &path,
+        &index,
+        &schematics.atlases,
+        &schematics.meshes,
+        &Swaps::new(),
+        100,
+    )
+    .unwrap();
+    assert_eq!(
+        view.meshes.keys().collect::<Vec<_>>(),
+        ["launcher:strut_beams/7", "launcher:strut_beams/8"],
+        "the first strut's beam takes the room, so the copycat after it is not painted"
+    );
+    assert!(view.meshes["launcher:strut_beams/8"].is_empty());
+    assert!(!view.palette[11].parts_only);
+    assert!(view.palette[11]
+        .parts
+        .iter()
+        .all(|part| part.model != "launcher:painted/11"));
+    assert_eq!(view.blocks.len(), 8 * 4);
 }
 
 #[tokio::test]
