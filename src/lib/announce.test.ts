@@ -75,6 +75,8 @@ describe("lines", () => {
     expect(updateShare(half)).toBe(25);
     const whole = { downloaded: 200, total: 200 };
     expect(updateStage(whole)).toBe("Installing the update");
+    expect(updateStage(half, true)).toBe("Downloading the update");
+    expect(updateStage(whole, true)).toBe("Saving the update");
     expect(updateShare(whole)).toBeNull();
     expect(updateShare({ downloaded: 50, total: null })).toBeNull();
   });

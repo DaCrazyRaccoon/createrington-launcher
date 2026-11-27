@@ -5,7 +5,13 @@ import backdrop from "@/assets/sign-in-backdrop.webp";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { channelName, type LauncherInfo } from "@/lib/launcher";
 import { openLogFolder } from "@/lib/logs";
-import { failureOf, isInstalling, offerOf } from "@/lib/update";
+import {
+  failureOf,
+  isInstalling,
+  isSaving,
+  offerOf,
+  savedLine,
+} from "@/lib/update";
 import { showFailure } from "@/components/toasts/show";
 import { TitleBar } from "@/components/title-bar/title-bar";
 
@@ -21,7 +27,9 @@ export function Gate({ info, update, loading, children }: GateProps) {
   const quiet = offered?.state.status === "offered";
   const offer = loading && quiet ? null : offered;
   const installing = isInstalling(offer);
+  const saving = isSaving(offer);
   const failure = failureOf(offer);
+  const saved = savedLine(offer);
 
   return (
     <div className="flex h-full flex-col">
@@ -58,15 +66,20 @@ export function Gate({ info, update, loading, children }: GateProps) {
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={installing}
+                  disabled={installing || saving}
                   onClick={update.install}
                 >
-                  {installing ? "Updating" : "Update"}
+                  {installing ? "Updating" : saving ? "Downloading" : "Update"}
                 </Button>
               </div>
               {failure !== null && (
                 <p role="alert" className="text-destructive text-xs">
                   {failure}
+                </p>
+              )}
+              {saved !== null && (
+                <p role="status" className="text-muted-foreground text-xs">
+                  {saved}
                 </p>
               )}
             </div>

@@ -1,9 +1,14 @@
 use std::{
+    path::PathBuf,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
 
-use launcher_core::{config, update::Pace};
+use launcher_core::{
+    causes::with_causes,
+    config, files,
+    update::{self, Pace, Package},
+};
 use launcher_game::{Game, LauncherUpdates, Settings};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
@@ -12,6 +17,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use crate::{
     error::{ShellError, ShellFailure},
     events::{self, EventName},
+    open,
 };
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -39,7 +45,6 @@ pub(crate) struct UpdateDownload {
 pub(crate) struct UpdateOffer {
     version: String,
     required: bool,
-    download_url: String,
     manual: bool,
     automatic: bool,
 }
@@ -62,12 +67,34 @@ fn is_manual() -> bool {
     cfg!(target_os = "linux") && !matches!(bundle_type(), Some(BundleType::AppImage))
 }
 
-fn download_url(update: &Update, manual: bool) -> String {
-    let url = update.download_url.to_string();
-    if !manual {
-        return url;
+fn package() -> Package {
+    if is_manual() {
+        Package::Deb
+    } else if cfg!(windows) {
+        Package::Setup
+    } else if cfg!(target_os = "macos") {
+        Package::Bundle
+    } else {
+        Package::AppImage
     }
-    launcher_core::update::deb_next_to(&url).unwrap_or(url)
+}
+
+async fn as_published(mut update: Update, package: Package) -> Result<Update, ShellError> {
+    if package != Package::Deb {
+        return Ok(update);
+    }
+    let published = update::published_deb_next_to(update.download_url.as_str()).await?;
+    update.download_url = published
+        .url
+        .parse()
+        .map_err(tauri_plugin_updater::Error::from)?;
+    update.signature = published.signature;
+    Ok(update)
+}
+
+fn downloads(app: &AppHandle) -> Result<PathBuf, ShellError> {
+    let path = app.path();
+    Ok(path.download_dir().or_else(|_| path.home_dir())?)
 }
 
 async fn installs_at_start(app: &AppHandle) -> bool {
@@ -96,17 +123,31 @@ impl Drop for Claimed<'_> {
     }
 }
 
+fn telling(app: &AppHandle) -> impl FnMut(usize, Option<u64>) + '_ {
+    let mut downloaded = 0u64;
+    let mut pace = Pace::new(PROGRESS_TOLD_EVERY);
+    move |chunk, total| {
+        downloaded += chunk as u64;
+        let progress = Some(UpdateDownload { downloaded, total });
+        set_progress(app, progress);
+        let complete = total.is_some_and(|total| downloaded >= total);
+        if complete || pace.is_due(Instant::now()) {
+            events::tell(app, EventName::UpdateProgress, progress);
+        }
+    }
+}
+
 fn claim<U: Clone>(
     progress: &mut Option<UpdateDownload>,
     pending: Option<&U>,
-    manual: bool,
+    refusal: Option<ShellError>,
 ) -> Result<U, ShellError> {
     if progress.is_some() {
         return Err(ShellError::UpdateRunning);
     }
     let update = pending.ok_or(ShellError::NoUpdate)?;
-    if manual {
-        return Err(ShellError::ManualUpdate);
+    if let Some(refusal) = refusal {
+        return Err(refusal);
     }
     *progress = Some(UpdateDownload {
         downloaded: 0,
@@ -128,13 +169,12 @@ pub(crate) async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
     let version = update.version.clone();
     let required = update.raw_json["required"].as_bool().unwrap_or(false);
     let manual = is_manual();
-    let download_url = download_url(&update, manual);
     match (required, manual) {
         (true, false) => log::info!("version {version} is available and required"),
         (false, false) => log::info!("version {version} is available"),
-        (_, true) => log::info!(
-            "version {version} is available at {download_url}, this build does not replace itself"
-        ),
+        (_, true) => {
+            log::info!("version {version} is available, this build does not replace itself");
+        }
     }
     let automatic = installs_itself(
         installs_at_start(&app).await,
@@ -146,7 +186,6 @@ pub(crate) async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
     Some(UpdateOffer {
         version,
         required,
-        download_url,
         manual,
         automatic,
     })
@@ -164,29 +203,44 @@ pub(crate) async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
         let pending = app.state::<PendingUpdate>();
         let mut progress = locked(&progress.0);
         let pending = locked(&pending.0);
-        claim(&mut progress, pending.as_ref(), is_manual())?
+        let refusal = is_manual().then_some(ShellError::ManualUpdate);
+        claim(&mut progress, pending.as_ref(), refusal)?
     };
     let _claimed = Claimed(&app);
-    let counted = Mutex::new((0u64, Pace::new(PROGRESS_TOLD_EVERY)));
-    let on_chunk = |chunk: usize, total: Option<u64>| {
-        let mut counted = locked(&counted);
-        let (downloaded, pace) = &mut *counted;
-        *downloaded += chunk as u64;
-        let progress = Some(UpdateDownload {
-            downloaded: *downloaded,
-            total,
-        });
-        set_progress(&app, progress);
-        let complete = total.is_some_and(|total| *downloaded >= total);
-        if complete || pace.is_due(Instant::now()) {
-            events::tell(&app, EventName::UpdateProgress, progress);
-        }
-    };
     update
-        .download_and_install(on_chunk, || {})
+        .download_and_install(telling(&app), || {})
         .await
         .map_err(ShellError::from)?;
     app.restart()
+}
+
+#[tauri::command]
+pub(crate) async fn update_download(app: AppHandle) -> Result<String, ShellFailure> {
+    let update = {
+        let progress = app.state::<UpdateProgress>();
+        let pending = app.state::<PendingUpdate>();
+        let mut progress = locked(&progress.0);
+        let pending = locked(&pending.0);
+        claim(&mut progress, pending.as_ref(), None)?
+    };
+    let _claimed = Claimed(&app);
+    let folder = downloads(&app)?;
+    let package = package();
+    let update = as_published(update, package).await?;
+    let bytes = update
+        .download(telling(&app), || {})
+        .await
+        .map_err(ShellError::from)?;
+    let version = update.version.clone();
+    let into = folder.clone();
+    let saved = files::blocking(|lost| lost, move || package.save(&into, &version, &bytes))
+        .await
+        .map_err(|error| ShellError::update_save(folder.clone(), error))?;
+    log::info!("version {} is saved as {}", update.version, saved.display());
+    if let Err(error) = open::reveal(&app, saved) {
+        log::warn!("{}", with_causes(&error));
+    }
+    Ok(folder.display().to_string())
 }
 
 #[tauri::command]
@@ -198,7 +252,7 @@ pub(crate) fn update_progress(progress: State<'_, UpdateProgress>) -> Option<Upd
 mod tests {
     use super::*;
 
-    const AUTOMATIC: bool = false;
+    const AUTOMATIC: Option<ShellError> = None;
 
     #[test]
     fn an_update_installs_itself_only_when_chosen_optional_replaceable_and_no_game_runs() {
@@ -242,7 +296,11 @@ mod tests {
         let mut progress = None;
 
         let none = claim(&mut progress, None::<&&str>, AUTOMATIC);
-        let manual = claim(&mut progress, Some(&"1.2.3"), true);
+        let manual = claim(
+            &mut progress,
+            Some(&"1.2.3"),
+            Some(ShellError::ManualUpdate),
+        );
 
         assert!(matches!(none, Err(ShellError::NoUpdate)), "{none:?}");
         assert!(

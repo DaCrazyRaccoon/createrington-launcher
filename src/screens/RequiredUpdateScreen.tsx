@@ -5,8 +5,11 @@ import { updateShare, updateStage } from "@/lib/announce";
 import type { LauncherInfo } from "@/lib/launcher";
 import {
   failureOf,
+  isDownloadOffered,
   isInstalling,
+  isSaving,
   progressOf,
+  savedLine,
   updateProgressLine,
 } from "@/lib/update";
 import { closeWindow } from "@/lib/window";
@@ -32,16 +35,21 @@ export function RequiredUpdateScreen({
 }: RequiredUpdateScreenProps) {
   const { available, checking } = update;
   const installing = isInstalling(available);
+  const saving = isSaving(available);
+  const busy = installing || saving;
   const progress = progressOf(available);
   const failure = failureOf(available);
   const notFound = available === null && !checking;
   const stuck = failure !== null && !available?.manual;
+  const downloadable = stuck && isDownloadOffered(available);
   const hint = available?.manual ? MANUAL_HINT : notFound ? NOT_FOUND_HINT : "";
-  const detail = installing ? updateProgressLine(progress) : (failure ?? hint);
+  const detail = busy
+    ? updateProgressLine(progress, saving)
+    : (failure ?? savedLine(available) ?? hint);
   const failed = failure !== null || notFound;
   useProgressAnnouncement(
-    installing ? updateStage(progress) : null,
-    installing ? updateShare(progress) : null,
+    busy ? updateStage(progress, saving) : null,
+    busy ? updateShare(progress) : null,
   );
 
   return (
@@ -54,16 +62,18 @@ export function RequiredUpdateScreen({
         {available ? (
           <Button
             className="h-12 w-full text-base"
-            disabled={installing}
+            disabled={busy}
             onClick={update.install}
           >
             {installing
               ? "Updating"
-              : available.manual
-                ? `Download ${available.version}`
-                : stuck
-                  ? "Try again"
-                  : `Update to ${available.version}`}
+              : saving
+                ? "Downloading"
+                : available.manual
+                  ? `Download ${available.version}`
+                  : stuck
+                    ? "Try again"
+                    : `Update to ${available.version}`}
           </Button>
         ) : (
           <Button
@@ -75,22 +85,22 @@ export function RequiredUpdateScreen({
           </Button>
         )}
         <p
-          aria-live={installing ? "off" : "polite"}
+          aria-live={busy ? "off" : "polite"}
           className={
             failed
               ? "text-destructive line-clamp-2 min-h-8 text-xs"
-              : "text-muted-foreground line-clamp-2 min-h-8 text-xs"
+              : "text-muted-foreground line-clamp-2 min-h-8 text-xs break-words"
           }
         >
           {detail}
         </p>
         <button
           type="button"
-          tabIndex={stuck ? 0 : -1}
-          aria-hidden={!stuck}
+          tabIndex={downloadable ? 0 : -1}
+          aria-hidden={!downloadable}
           className={cn(
             "text-muted-foreground hover:text-foreground h-5 self-start text-xs underline underline-offset-2",
-            !stuck && "invisible",
+            !downloadable && "invisible",
           )}
           onClick={update.download}
         >

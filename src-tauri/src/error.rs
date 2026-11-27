@@ -1,11 +1,13 @@
 use std::{io, path::PathBuf};
 
-use launcher_core::causes::with_causes;
+use launcher_core::{causes::with_causes, update::SignatureError};
 use launcher_install::{InstallError, InstallFailure};
 use launcher_saves::{SavesError, SavesFailure};
 use launcher_schematics::{SchematicsError, SchematicsFailure};
 use launcher_screenshots::{ScreenshotsError, ScreenshotsFailure};
 use serde::Serialize;
+
+type Cause = Box<dyn std::error::Error + Send + Sync>;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ShellError {
@@ -30,15 +32,21 @@ pub(crate) enum ShellError {
     #[error("This launcher cannot replace itself.")]
     ManualUpdate,
     #[error("The update failed its safety check and was not installed.")]
-    UpdateSignature(#[source] Box<tauri_plugin_updater::Error>),
+    UpdateSignature(#[source] Cause),
     #[error("The update could not be downloaded. Check your connection and try again.")]
-    UpdateNetwork(#[source] Box<tauri_plugin_updater::Error>),
+    UpdateNetwork(#[source] Cause),
     #[error("The update could not be saved. Free some disk space and try again.")]
-    UpdateDisk(#[source] Box<tauri_plugin_updater::Error>),
+    UpdateDisk(#[source] Cause),
     #[error("The installer of the update did not start.")]
-    UpdateInstaller(#[source] Box<tauri_plugin_updater::Error>),
+    UpdateInstaller(#[source] Cause),
+    #[error("The update was downloaded but could not be saved.")]
+    UpdateSave {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
     #[error("The update could not be installed.")]
-    Update(#[source] Box<tauri_plugin_updater::Error>),
+    Update(#[source] Cause),
     #[error("Something went wrong inside the launcher.")]
     Tauri(#[source] Box<tauri::Error>),
 }
@@ -60,7 +68,7 @@ impl From<tauri_plugin_updater::Error> for ShellError {
     fn from(error: tauri_plugin_updater::Error) -> Self {
         use tauri_plugin_updater::Error;
 
-        let wrap = match &error {
+        let wrap: fn(Cause) -> Self = match &error {
             Error::Minisign(_)
             | Error::Base64(_)
             | Error::SignatureUtf8(_)
@@ -81,7 +89,26 @@ impl From<tauri_plugin_updater::Error> for ShellError {
     }
 }
 
+impl From<SignatureError> for ShellError {
+    fn from(error: SignatureError) -> Self {
+        let wrap: fn(Cause) -> Self = match &error {
+            SignatureError::NoPackage => Self::Update,
+            SignatureError::Http(_) => Self::UpdateNetwork,
+            SignatureError::TooLong | SignatureError::NotText => Self::UpdateSignature,
+        };
+        wrap(Box::new(error))
+    }
+}
+
 impl ShellError {
+    pub(crate) fn update_save(path: PathBuf, source: io::Error) -> Self {
+        if is_disk_full(&source) {
+            Self::UpdateDisk(Box::new(source))
+        } else {
+            Self::UpdateSave { path, source }
+        }
+    }
+
     pub(crate) fn browser(error: tauri_plugin_opener::Error) -> Self {
         Self::Browser(Box::new(error))
     }
@@ -107,6 +134,7 @@ impl ShellError {
             Self::UpdateNetwork(_) => ShellFailureKind::UpdateNetwork,
             Self::UpdateDisk(_) => ShellFailureKind::UpdateDisk,
             Self::UpdateInstaller(_) => ShellFailureKind::UpdateInstaller,
+            Self::UpdateSave { .. } => ShellFailureKind::UpdateSave,
             Self::Update(_) => ShellFailureKind::Update,
             Self::Tauri(_) => ShellFailureKind::Launcher,
         }
@@ -120,6 +148,7 @@ impl ShellError {
             | Self::UpdateDisk(_)
             | Self::UpdateInstaller(_)
             | Self::Update(_) => log::error!("{line}"),
+            Self::UpdateSave { path, .. } => log::error!("{line} ({})", path.display()),
             Self::Folder { path, .. } => log::warn!("{line} ({})", path.display()),
             _ => log::warn!("{line}"),
         }
@@ -143,6 +172,7 @@ pub(crate) enum ShellFailureKind {
     UpdateNetwork,
     UpdateDisk,
     UpdateInstaller,
+    UpdateSave,
     Update,
     Launcher,
 }
@@ -272,6 +302,37 @@ mod tests {
         assert_eq!(
             update_kind(Error::InvalidUpdaterFormat),
             ShellFailureKind::Update
+        );
+    }
+
+    #[test]
+    fn a_package_without_a_usable_signature_names_its_cause() {
+        let kind = |error: SignatureError| ShellError::from(error).kind();
+
+        assert_eq!(kind(SignatureError::NoPackage), ShellFailureKind::Update);
+        assert_eq!(
+            kind(SignatureError::TooLong),
+            ShellFailureKind::UpdateSignature
+        );
+        assert_eq!(
+            kind(SignatureError::NotText),
+            ShellFailureKind::UpdateSignature
+        );
+    }
+
+    #[test]
+    fn an_update_that_cannot_be_saved_says_so_and_a_full_disk_says_that() {
+        let save = |kind: io::ErrorKind| {
+            ShellError::update_save(PathBuf::from("Downloads"), io::Error::from(kind)).kind()
+        };
+
+        assert_eq!(
+            save(io::ErrorKind::PermissionDenied),
+            ShellFailureKind::UpdateSave
+        );
+        assert_eq!(
+            save(io::ErrorKind::StorageFull),
+            ShellFailureKind::UpdateDisk
         );
     }
 }

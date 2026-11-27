@@ -9,7 +9,6 @@ import { UpdatingScreen } from "./UpdatingScreen";
 const UPDATE: LauncherUpdate = {
   available: {
     version: "0.5.1",
-    downloadUrl: "https://maven.example/launcher.exe",
     manual: false,
     state: { status: "offered" },
   },

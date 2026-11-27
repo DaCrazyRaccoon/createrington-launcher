@@ -55,9 +55,12 @@ export function actionShare(progress: InstallProgress): number | null {
   return progress.total > 0 && !progress.measuring ? percent(progress) : null;
 }
 
-export function updateStage(progress: UpdateDownload | null): string {
+export function updateStage(
+  progress: UpdateDownload | null,
+  saving = false,
+): string {
   if (progress?.total != null && progress.downloaded >= progress.total) {
-    return "Installing the update";
+    return saving ? "Saving the update" : "Installing the update";
   }
   return "Downloading the update";
 }

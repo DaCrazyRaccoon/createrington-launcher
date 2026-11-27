@@ -10,12 +10,15 @@ import { useLauncherUpdate } from "./use-launcher-update";
 const OFFER: UpdateOffer = {
   version: "0.5.1",
   required: false,
-  downloadUrl: "https://maven.example/launcher.exe",
   manual: false,
   automatic: false,
 };
 
 const NO_SPACE = { kind: "disk", message: "No space left." };
+const UNSAFE = {
+  kind: "update-signature",
+  message: "The update failed its safety check and was not installed.",
+};
 
 function start(commands: Commands) {
   return renderHookWith(() => useLauncherUpdate(), {
@@ -34,7 +37,6 @@ describe("useLauncherUpdate", () => {
 
     expect(result.current.available).toMatchObject({
       version: "0.5.1",
-      downloadUrl: OFFER.downloadUrl,
       manual: false,
     });
     expect(result.current.available?.state.status).toBe("offered");
@@ -127,6 +129,7 @@ describe("useLauncherUpdate", () => {
     expect(result.current.available?.state).toEqual({
       status: "failed",
       error: "No space left.",
+      failedCheck: false,
     });
     expect(result.current.holding).toBe(false);
     const install = deferred<void>();
@@ -159,10 +162,11 @@ describe("useLauncherUpdate", () => {
     expect(result.current.available?.state.status).toBe("installing");
   });
 
-  test("opens the download page of an update this launcher cannot install itself", async () => {
+  test("downloads an update this launcher cannot install itself, once, and says where it is", async () => {
+    const download = deferred<string>();
     const { result, backend } = start({
       update_check: { ...OFFER, manual: true },
-      link_open: null,
+      update_download: () => download.promise,
     });
     await waitFor(() =>
       expect(result.current.available?.state.status).toBe("offered"),
@@ -171,10 +175,79 @@ describe("useLauncherUpdate", () => {
     act(() => result.current.install());
     act(() => result.current.download());
 
-    await waitFor(() => expect(backend.argsOf("link_open")).toHaveLength(2));
-    expect(backend.argsOf("link_open")[0]).toEqual({ url: OFFER.downloadUrl });
-    expect(result.current.available?.state.status).toBe("offered");
+    expect(result.current.available?.state.status).toBe("saving");
+    await waitFor(() =>
+      expect(backend.argsOf("update_progress")).toHaveLength(1),
+    );
+    await act(() => emit("update-progress", { downloaded: 5, total: 10 }));
+    expect(result.current.available?.state).toEqual({
+      status: "saving",
+      progress: { downloaded: 5, total: 10 },
+    });
+    await act(async () => download.resolve("/home/player/Downloads"));
+
+    expect(result.current.available?.state).toEqual({
+      status: "saved",
+      folder: "/home/player/Downloads",
+    });
+    expect(backend.argsOf("update_download")).toHaveLength(1);
     expect(backend.argsOf("update_install")).toHaveLength(0);
+    expect(backend.argsOf("link_open")).toHaveLength(0);
+  });
+
+  test("downloads the installer after a failed update and keeps the download through a later check", async () => {
+    const download = deferred<string>();
+    const { result, backend } = start({
+      update_check: OFFER,
+      update_install: fails(NO_SPACE),
+      update_download: () => download.promise,
+    });
+    await waitFor(() =>
+      expect(result.current.available?.state.status).toBe("offered"),
+    );
+    act(() => result.current.install());
+    await waitFor(() =>
+      expect(result.current.available?.state.status).toBe("failed"),
+    );
+
+    act(() => result.current.download());
+    backend.answer("update_check", null);
+    act(() => result.current.recheck());
+    await waitFor(() => expect(result.current.checking).toBe(false));
+
+    expect(result.current.available?.state.status).toBe("saving");
+    await act(async () => download.resolve("C:\\Users\\player\\Downloads"));
+    expect(result.current.available?.state).toEqual({
+      status: "saved",
+      folder: "C:\\Users\\player\\Downloads",
+    });
+  });
+
+  test("marks an update that failed its safety check, whether it was installed or downloaded", async () => {
+    const { result } = start({
+      update_check: OFFER,
+      update_install: fails(UNSAFE),
+      update_download: fails(UNSAFE),
+    });
+    await waitFor(() =>
+      expect(result.current.available?.state.status).toBe("offered"),
+    );
+    const unsafe = {
+      status: "failed",
+      error: UNSAFE.message,
+      failedCheck: true,
+    };
+
+    act(() => result.current.install());
+    await waitFor(() =>
+      expect(result.current.available?.state).toEqual(unsafe),
+    );
+    act(() => result.current.download());
+    expect(result.current.available?.state.status).toBe("saving");
+
+    await waitFor(() =>
+      expect(result.current.available?.state).toEqual(unsafe),
+    );
   });
 
   test("requires the update the check says is required", async () => {

@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { failureText, hasKind } from "@/lib/failure";
 import { onUpdateRequired } from "@/lib/invoke";
-import { openPage } from "@/components/open-page";
 import {
   checkForUpdate,
+  downloadUpdate,
   installUpdate,
-  isInstalling,
+  isBusy,
   onUpdateProgress,
-  progressOf,
   updatesAtStart,
   type AvailableUpdate,
+  type UpdateState,
   type UpdateStanding,
 } from "@/lib/update";
 
@@ -21,6 +21,14 @@ export interface LauncherUpdate extends UpdateStanding {
 }
 
 const UNKNOWN_FAILURE = "The update could not be installed.";
+
+function failed(error: unknown): UpdateState {
+  return {
+    status: "failed",
+    error: failureText(error, UNKNOWN_FAILURE),
+    failedCheck: hasKind(error, "update-signature"),
+  };
+}
 
 export function useLauncherUpdate(): LauncherUpdate {
   const [available, setAvailable] = useState<AvailableUpdate | null>(null);
@@ -44,17 +52,28 @@ export function useLauncherUpdate(): LauncherUpdate {
       if (hasKind(error, "update-running")) return;
       starting.current = false;
       setStartSettled(true);
-      setAvailable(
-        (now) =>
-          now && {
-            ...now,
-            state: {
-              status: "failed",
-              error: failureText(error, UNKNOWN_FAILURE),
-            },
-          },
-      );
+      setAvailable((now) => now && { ...now, state: failed(error) });
     });
+  }, []);
+
+  const save = useCallback(() => {
+    if (starting.current) return;
+    starting.current = true;
+    setAvailable(
+      (now) => now && { ...now, state: { status: "saving", progress: null } },
+    );
+    downloadUpdate()
+      .then((folder) => {
+        starting.current = false;
+        setAvailable(
+          (now) => now && { ...now, state: { status: "saved", folder } },
+        );
+      })
+      .catch((error: unknown) => {
+        if (hasKind(error, "update-running")) return;
+        starting.current = false;
+        setAvailable((now) => now && { ...now, state: failed(error) });
+      });
   }, []);
 
   const check = useCallback(() => {
@@ -67,12 +86,11 @@ export function useLauncherUpdate(): LauncherUpdate {
         const found: AvailableUpdate | null = offer
           ? {
               version: offer.version,
-              downloadUrl: offer.downloadUrl,
               manual: offer.manual,
               state: { status: "offered" },
             }
           : null;
-        setAvailable((now) => (isInstalling(now) ? now : found));
+        setAvailable((now) => (isBusy(now) ? now : found));
         if (offer?.required) {
           refused.current = true;
           setRequired(true);
@@ -80,7 +98,7 @@ export function useLauncherUpdate(): LauncherUpdate {
         automatic = first && offer?.automatic === true;
         if (automatic) begin();
       })
-      .catch(() => setAvailable((now) => (isInstalling(now) ? now : null)))
+      .catch(() => setAvailable((now) => (isBusy(now) ? now : null)))
       .finally(() => {
         inFlight.current = null;
         setChecking(false);
@@ -115,23 +133,23 @@ export function useLauncherUpdate(): LauncherUpdate {
     [check],
   );
 
-  const installing = isInstalling(available);
+  const busy = isBusy(available);
   useEffect(() => {
-    if (!installing) return;
+    if (!busy) return;
     return onUpdateProgress((progress) =>
       setAvailable((now) =>
-        now && isInstalling(now)
+        now?.state.status === "installing" || now?.state.status === "saving"
           ? {
               ...now,
               state: {
-                status: "installing",
-                progress: progress ?? progressOf(now),
+                ...now.state,
+                progress: progress ?? now.state.progress,
               },
             }
           : now,
       ),
     );
-  }, [installing]);
+  }, [busy]);
 
   return {
     available,
@@ -139,15 +157,12 @@ export function useLauncherUpdate(): LauncherUpdate {
     checking,
     holding: atStart !== false && !startSettled,
     install() {
-      if (available?.manual) {
-        openPage(available.downloadUrl);
-        return;
-      }
-      if (installing) return;
-      begin();
+      if (busy) return;
+      if (available?.manual) save();
+      else begin();
     },
     download() {
-      if (available) openPage(available.downloadUrl);
+      if (!busy) save();
     },
     recheck() {
       setChecking(true);
