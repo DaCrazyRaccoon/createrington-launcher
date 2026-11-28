@@ -35,7 +35,9 @@ const CACHE_FILE: &str = "servers.sqlite";
 const PING_TIMEOUT: Duration = Duration::from_secs(5);
 const CHECKS_AT_ONCE: usize = 8;
 const SKIN_TIMEOUT: Duration = Duration::from_secs(5);
-const PNG_DATA_URL: &str = "data:image/png;base64,";
+pub(crate) const PNG_DATA_URL: &str = "data:image/png;base64,";
+/// The longest icon that is kept, as the base64 of its PNG: more than any picture of the 64 by 64 pixels the game takes comes to.
+pub(crate) const MAX_ICON_BASE64: usize = 32 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]

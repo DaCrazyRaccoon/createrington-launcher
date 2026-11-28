@@ -9,6 +9,7 @@ use tokio::{
 use crate::{
     heads,
     motd::{self, StyledText},
+    MAX_ICON_BASE64, PNG_DATA_URL,
 };
 
 const PROTOCOL_VERSION: i32 = 767;
@@ -17,10 +18,8 @@ const STATUS_REQUEST: i32 = 0;
 const NEXT_STATE_STATUS: i32 = 1;
 const MAX_PACKET: usize = 1024 * 1024;
 const MAX_VARINT_BYTES: u32 = 5;
-const PNG_DATA_URL: &str = "data:image/png;base64,";
 const MAX_SAMPLE: usize = 12;
 const MAX_NAME_CHARS: usize = 32;
-const MAX_FAVICON: usize = 64 * 1024;
 
 /// What a server says about itself when asked without a login, as its multiplayer screen shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -120,7 +119,10 @@ fn parse(json: &str) -> Result<Status, PingError> {
         favicon: answer
             .get("favicon")
             .and_then(Value::as_str)
-            .filter(|favicon| favicon.starts_with(PNG_DATA_URL) && favicon.len() <= MAX_FAVICON)
+            .filter(|favicon| {
+                let icon = favicon.strip_prefix(PNG_DATA_URL);
+                icon.is_some_and(|icon| icon.len() <= MAX_ICON_BASE64)
+            })
             .map(str::to_owned),
         version: answer
             .get("version")
@@ -402,11 +404,8 @@ pub(crate) mod tests {
         let motd = parse(&json).unwrap().motd;
         assert_eq!(motd.len(), motd::LINES_KEPT);
 
-        let huge = format!("{PNG_DATA_URL}{}", "A".repeat(MAX_FAVICON));
-        let fits = format!(
-            "{PNG_DATA_URL}{}",
-            "A".repeat(MAX_FAVICON - PNG_DATA_URL.len())
-        );
+        let huge = format!("{PNG_DATA_URL}{}", "A".repeat(MAX_ICON_BASE64 + 1));
+        let fits = format!("{PNG_DATA_URL}{}", "A".repeat(MAX_ICON_BASE64));
         let long_name = "x".repeat(MAX_NAME_CHARS + 1);
         let longest_name = "x".repeat(MAX_NAME_CHARS);
         let id = "069a79f444e94726a5befca90e38aaf5";

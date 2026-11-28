@@ -2,25 +2,31 @@ use std::{io, path::Path};
 
 use tokio::io::AsyncReadExt;
 
-use crate::nbt::{self, FormatError, Tag};
+use crate::{
+    nbt::{self, FormatError, Tag},
+    MAX_ICON_BASE64,
+};
 
 /// The file the game keeps its server list in, inside the game folder.
 pub(crate) const SERVERS_FILE: &str = "servers.dat";
 const MAX_FILE_SIZE: u64 = 8 * 1024 * 1024;
 /// The entries taken from one list, the first ones: far more than a player keeps, and what bounds the rows of the page and the servers asked.
 pub(crate) const MAX_LISTED: usize = 100;
+const MAX_NAME_CHARS: usize = 64;
+const MAX_ADDRESS_BYTES: usize = 260;
 
-/// One entry of the game's server list.
+/// One entry of the game's server list, as much of it as the launcher takes: an entry may hold 64 KiB in each of its texts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ListedServer {
+    /// The first `MAX_NAME_CHARS` characters of the name.
     pub name: String,
     /// The address as the game stores it.
     pub address: String,
-    /// The server's icon as the game last saw it: a PNG as base64.
+    /// The server's icon as the game last saw it: a PNG as base64, none when it is longer than `MAX_ICON_BASE64`.
     pub icon: Option<String>,
 }
 
-/// The servers the game shows in its multiplayer screen: the entries of its list, without the ones it hides because they were reached through Direct Connect. Only the first `MAX_LISTED` are taken.
+/// The servers the game shows in its multiplayer screen: the entries of its list, without the ones it hides because they were reached through Direct Connect and the ones whose address is longer than any address. Only the first `MAX_LISTED` are taken.
 pub(crate) fn read_server_list(bytes: &[u8]) -> Result<Vec<ListedServer>, FormatError> {
     let (_, root) = nbt::read(bytes)?;
     let entries = root
@@ -34,7 +40,7 @@ pub(crate) fn read_server_list(bytes: &[u8]) -> Result<Vec<ListedServer>, Format
         .filter(|entry| entry.get("hidden").and_then(Tag::as_byte) != Some(1))
         .filter_map(|entry| {
             let address = entry.get("ip")?.as_str()?.trim();
-            if address.is_empty() {
+            if address.is_empty() || address.len() > MAX_ADDRESS_BYTES {
                 return None;
             }
             let name = entry
@@ -44,12 +50,12 @@ pub(crate) fn read_server_list(bytes: &[u8]) -> Result<Vec<ListedServer>, Format
                 .filter(|name| !name.is_empty())
                 .unwrap_or(address);
             Some(ListedServer {
-                name: name.to_owned(),
+                name: name.chars().take(MAX_NAME_CHARS).collect(),
                 address: address.to_owned(),
                 icon: entry
                     .get("icon")
                     .and_then(Tag::as_str)
-                    .filter(|icon| !icon.is_empty())
+                    .filter(|icon| !icon.is_empty() && icon.len() <= MAX_ICON_BASE64)
                     .map(str::to_owned),
             })
         });
@@ -169,6 +175,36 @@ pub(crate) mod tests {
         assert_eq!(listed.len(), MAX_LISTED);
         assert_eq!(listed[0].address, "0.example");
         assert_eq!(listed[MAX_LISTED - 1].address, "99.example");
+    }
+
+    #[test]
+    fn an_entry_gives_no_more_than_a_row_shows() {
+        let long_name = "é".repeat(1000);
+        let largest_icon = "A".repeat(MAX_ICON_BASE64);
+        let too_large_icon = "A".repeat(MAX_ICON_BASE64 + 1);
+        let longest_address = format!("{}.example", "a".repeat(MAX_ADDRESS_BYTES - 8));
+        let too_long_address = format!("{}.example", "a".repeat(MAX_ADDRESS_BYTES - 7));
+        let bytes = file(&[
+            entry(
+                &[
+                    ("name", &long_name),
+                    ("ip", "a.example"),
+                    ("icon", &too_large_icon),
+                ],
+                None,
+            ),
+            entry(&[("ip", &too_long_address)], None),
+            entry(&[("ip", &longest_address), ("icon", &largest_icon)], None),
+        ]);
+
+        let listed = read_server_list(&bytes).unwrap();
+
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].name, "é".repeat(MAX_NAME_CHARS));
+        assert_eq!(listed[0].icon, None);
+        assert_eq!(listed[1].address, longest_address);
+        assert_eq!(listed[1].name, "a".repeat(MAX_NAME_CHARS));
+        assert_eq!(listed[1].icon, Some(largest_icon));
     }
 
     #[test]
