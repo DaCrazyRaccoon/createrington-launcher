@@ -1,10 +1,13 @@
 name: Install apt packages
-description: Install the given apt packages, unless the runner already has every one of them
+description: Install the given apt packages, unless the runner already has every one of them. Fails before anything is installed when a package comes from another Ubuntu release than the container's.
 
 inputs:
   packages:
     description: The names of the packages, separated by spaces or line breaks.
     required: true
+  runner-sources:
+    description: Read the sources apt finds in the container, the file the hetzner runner mounts there among them, which lists Ubuntu 24.04. A job of that runner whose image is another release turns this off and takes the packages of the image's own release from the same mirror.
+    default: "true"
 
 runs:
   using: composite
@@ -13,6 +16,8 @@ runs:
       shell: bash
       env:
         PACKAGES: ${{ inputs.packages }}
+        RUNNER_SOURCES: ${{ inputs.runner-sources }}
+        MIRROR: http://mirror.hetzner.com/ubuntu
       run: |
         if dpkg -s $PACKAGES > /dev/null 2>&1; then
           echo "Already installed"
@@ -20,5 +25,25 @@ runs:
         fi
         SUDO=""
         if [ "$(id -u)" != "0" ]; then SUDO="sudo"; fi
-        $SUDO apt-get update
-        $SUDO apt-get install -y --no-install-recommends $PACKAGES
+        RELEASE=$(. /etc/os-release && echo "$VERSION_ID")
+        SOURCES=()
+        if [ "$RUNNER_SOURCES" != "true" ]; then
+          CODENAME=$(. /etc/os-release && echo "$VERSION_CODENAME")
+          LIST="$(mktemp -d)/sources.list"
+          FROM="[signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg]"
+          {
+            echo "deb $FROM $MIRROR/packages $CODENAME main universe"
+            echo "deb $FROM $MIRROR/packages $CODENAME-updates main universe"
+            echo "deb $FROM $MIRROR/security $CODENAME-security main universe"
+          } > "$LIST"
+          SOURCES=(-o "Dir::Etc::sourcelist=$LIST" -o "Dir::Etc::sourceparts=-")
+        fi
+        $SUDO apt-get "${SOURCES[@]}" update
+        PLAN=$(apt-get "${SOURCES[@]}" install -s --no-install-recommends $PACKAGES)
+        FOREIGN=$(awk -v own="Ubuntu:$RELEASE/" '/^Inst / && /Ubuntu:/ && !index($0, own)' <<< "$PLAN")
+        if [ -n "$FOREIGN" ]; then
+          echo "$FOREIGN"
+          echo "::error::apt takes these packages from another release than Ubuntu $RELEASE, the one of this container"
+          exit 1
+        fi
+        $SUDO apt-get "${SOURCES[@]}" install -y --no-install-recommends $PACKAGES

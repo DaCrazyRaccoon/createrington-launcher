@@ -207,6 +207,7 @@ jobs:
           packages: >-
             build-essential pkg-config file patchelf squashfs-tools desktop-file-utils
             libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev libdbus-1-dev
+          runner-sources: "false"
 
       - name: Setup Rust
         uses: ./.gitea/actions/setup-rust
