@@ -37,31 +37,94 @@ function attribute(tag: string, name: string): string | null {
   return match[2] ?? match[3] ?? match[4] ?? null;
 }
 
+function withoutComments(source: string): string {
+  let result = "";
+  let read = 0;
+  for (;;) {
+    const start = source.indexOf("<!--", read);
+    const end = start === -1 ? -1 : source.indexOf("-->", start + 4);
+    if (end === -1) return result + source.slice(read);
+    result += source.slice(read, start);
+    read = end + 3;
+  }
+}
+
+function replacePairs(
+  source: string,
+  opening: RegExp,
+  replace: (tag: string, inner: string, name: string) => string,
+): string {
+  const unclosed = new Set<string>();
+  let result = "";
+  let read = 0;
+  let tagEnd = -1;
+  opening.lastIndex = 0;
+  for (let found = opening.exec(source); found; found = opening.exec(source)) {
+    const name = found[1].toLowerCase();
+    if (unclosed.has(name)) continue;
+    if (tagEnd < found.index) tagEnd = source.indexOf(">", found.index);
+    if (tagEnd === -1) break;
+    const closing = new RegExp(`</${name}>`, "gi");
+    closing.lastIndex = tagEnd + 1;
+    const closed = closing.exec(source);
+    if (!closed) {
+      unclosed.add(name);
+      continue;
+    }
+    result +=
+      source.slice(read, found.index) +
+      replace(
+        source.slice(found.index, tagEnd + 1),
+        source.slice(tagEnd + 1, closed.index),
+        name,
+      );
+    read = closing.lastIndex;
+    opening.lastIndex = read;
+  }
+  return result + source.slice(read);
+}
+
+function replaceUpToLast(
+  end: string,
+  source: string,
+  pattern: RegExp,
+  replace: (whole: string, ...groups: string[]) => string,
+): string {
+  const cut = source.lastIndexOf(end) + 1;
+  return source.slice(0, cut).replace(pattern, replace) + source.slice(cut);
+}
+
+function pictureOfTag(tag: string): string {
+  const src = attribute(tag, "src");
+  return src ? `![${attribute(tag, "alt") ?? ""}](${src})` : "";
+}
+
+function linkOfTag(tag: string, inner: string): string {
+  const href = attribute(tag, "href");
+  const label = inner
+    .replace(/\n[^\S\n]*(?:>[^\S\n]?)+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return href && label ? `[${label}](${href})` : inner;
+}
+
+function headingOfTag(_: string, inner: string, name: string): string {
+  return `\n\n${"#".repeat(Number(name.slice(1)))} ${inner.trim()}\n\n`;
+}
+
+const BLOCK_TAG =
+  /<\/?(p|div|details|summary|center|li|ul|ol|blockquote|tr|table|section|figure|figcaption|hr)\b[^>]*>/gi;
+const OTHER_TAG = /<(?!(?:https?:\/\/|mailto:)[^\s<>]+>)\/?[a-z][^>]*>/gi;
+
 function withoutHtml(source: string): string {
-  return source
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
-    .replace(/<img\b[^>]*>/gi, (tag) => {
-      const src = attribute(tag, "src");
-      return src ? `![${attribute(tag, "alt") ?? ""}](${src})` : "";
-    })
-    .replace(/<a\b[^>]*>([\s\S]*?)<\/a>/gi, (tag, inner: string) => {
-      const href = attribute(tag, "href");
-      const label = inner
-        .replace(/\n\s*(?:>\s?)+/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
-      return href && label ? `[${label}](${href})` : inner;
-    })
-    .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_, level, inner) => {
-      return `\n\n${"#".repeat(Number(level))} ${String(inner).trim()}\n\n`;
-    })
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(
-      /<\/?(p|div|details|summary|center|li|ul|ol|blockquote|tr|table|section|figure|figcaption|hr)\b[^>]*>/gi,
-      "\n\n",
-    )
-    .replace(/<(?!(?:https?:\/\/|mailto:)[^\s<>]+>)\/?[a-z][^>]*>/gi, "");
+  let text = withoutComments(source);
+  text = replacePairs(text, /<(script|style)\b/gi, () => "");
+  text = replaceUpToLast(">", text, /<img\b[^>]*>/gi, pictureOfTag);
+  text = replacePairs(text, /<(a)\b/gi, linkOfTag);
+  text = replacePairs(text, /<(h[1-6])\b/gi, headingOfTag);
+  text = text.replace(/<br\s*\/?>/gi, "\n");
+  text = replaceUpToLast(">", text, BLOCK_TAG, () => "\n\n");
+  return replaceUpToLast(">", text, OTHER_TAG, () => "");
 }
 
 const CODE_SPANS = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)|`[^`\n]+`)/g;
@@ -76,10 +139,10 @@ function withoutHtmlOutsideCode(source: string): string {
 }
 
 const TOKEN =
-  /(`[^`\n]+`)|!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|<((?:https?:\/\/|mailto:)[^\s<>]+)>/g;
-const LINKED_IMAGE = /\[(!\[[^\]]*\]\([^)]*\))\]\([^)]*\)/g;
+  /(`[^`\n]+`)|!\[([^[\]]*)\]\(([^)\s[]+)(?:\s+"[^"]*")?\)|<((?:https?:\/\/|mailto:)[^\s<>]+)>/g;
+const LINKED_IMAGE = /\[(!\[[^[\]]*\]\([^)[]*\))\]\([^)]*\)/g;
 const OTHER_LINK =
-  /(!?)\[([^\]]*)\]\((?!https:\/\/)(?:(?:[^()]|\([^()]*\))*|[^)]*)\)/g;
+  /(!?)\[([^[\]]*)\]\((?!https:\/\/)(?:(?:[^()]|\([^()]*\))*|[^)]*)\)/g;
 const FENCE = /^\s*(```|~~~)/;
 const MARK_HEADING = /^(#{1,6})\s+(.+)$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
@@ -87,10 +150,10 @@ const QUOTE = /^\s*>\s?(.*)$/;
 const BULLET = /^\s*[-*+]\s+(.+)$/;
 const NUMBERED = /^\s*\d+[.)]\s+(.+)$/;
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
-const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const TABLE_RULE = /^\s*(?:\|\s*)?:?-+:?\s*(?:\|\s*:?-+:?\s*)*(?:\|\s*)?$/;
 
 const INLINE =
-  /`([^`\n]+)`|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)|\*\*(?=\S)([\s\S]+?)(?<=\S)\*\*|\*(?=\S)([^*\n]+?)(?<=\S)\*|(?<![A-Za-z0-9])_(?=\S)([^_\n]+?)(?<=\S)_(?![A-Za-z0-9])|(https:\/\/[^\s<>()]*[^\s<>().,;:!?])/g;
+  /`([^`\n]+)`|\[([^[\]\n]+)\]\((https:\/\/[^\s)]+)\)|\*\*(?=\S)((?:[^*]|\*(?!\*))+?)(?<=\S)\*\*|\*(?=\S)([^*\n]+?)(?<=\S)\*|(?<![A-Za-z0-9])_(?=\S)([^_\n]+?)(?<=\S)_(?![A-Za-z0-9])|(https:\/\/[^\s<>()]*[^\s<>().,;:!?])/g;
 
 function parseInline(text: string): RichInline[] {
   const nodes: RichInline[] = [];
@@ -133,11 +196,18 @@ function parseInline(text: string): RichInline[] {
 }
 
 function markdownInline(source: string): RichInline[] {
-  const text = source
-    .replace(LINKED_IMAGE, "$1")
-    .replace(OTHER_LINK, (_, picture: string, label: string) =>
-      picture ? "" : label,
-    );
+  const unlinked = replaceUpToLast(
+    ")",
+    source,
+    LINKED_IMAGE,
+    (_, picture) => picture,
+  );
+  const text = replaceUpToLast(
+    ")",
+    unlinked,
+    OTHER_LINK,
+    (_, picture, label) => (picture ? "" : label),
+  );
   const nodes: RichInline[] = [];
   let read = 0;
   for (const match of text.matchAll(TOKEN)) {
@@ -162,6 +232,14 @@ function markdownInline(source: string): RichInline[] {
   }
   if (read < text.length) nodes.push(...parseInline(text.slice(read)));
   return nodes;
+}
+
+function withoutClosingHashes(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "#") end -= 1;
+  let start = end;
+  while (start > 0 && /\s/.test(text[start - 1])) start -= 1;
+  return start < end && end < text.length ? text.slice(0, start) : text;
 }
 
 function tableCells(line: string): RichInline[][] {
@@ -268,7 +346,7 @@ function markdownBlocks(lines: string[], depth: number): RichBlock[] {
       blocks.push({
         kind: "heading",
         level: heading[1].length,
-        children: trimmed(markdownInline(heading[2].replace(/\s+#+$/, ""))),
+        children: trimmed(markdownInline(withoutClosingHashes(heading[2]))),
       });
       continue;
     }

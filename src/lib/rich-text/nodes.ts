@@ -42,7 +42,7 @@ export function trimmed(nodes: RichInline[]): RichInline[] {
     if (first.kind === "break") {
       result.shift();
     } else if (first.kind === "text") {
-      const text = first.text.replace(/^\s+/, "");
+      const text = first.text.trimStart();
       if (text) {
         result[0] = { kind: "text", text };
         break;
@@ -57,7 +57,7 @@ export function trimmed(nodes: RichInline[]): RichInline[] {
     if (last.kind === "break") {
       result.pop();
     } else if (last.kind === "text") {
-      const text = last.text.replace(/\s+$/, "");
+      const text = last.text.trimEnd();
       if (text) {
         result[result.length - 1] = { kind: "text", text };
         break;
