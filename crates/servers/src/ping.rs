@@ -19,18 +19,20 @@ const MAX_PACKET: usize = 1024 * 1024;
 const MAX_VARINT_BYTES: u32 = 5;
 const PNG_DATA_URL: &str = "data:image/png;base64,";
 const MAX_SAMPLE: usize = 12;
+const MAX_NAME_CHARS: usize = 32;
+const MAX_FAVICON: usize = 64 * 1024;
 
 /// What a server says about itself when asked without a login, as its multiplayer screen shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct Status {
     pub online: u32,
     pub max: u32,
-    /// Some of the players online, as far as the server tells.
+    /// Some of the players online, as far as the server tells: the first few with a player's ID and a name no longer than a player's.
     pub sample: Vec<SampledPlayer>,
-    /// The server's icon as a `data:` address of a PNG.
+    /// The server's icon as a `data:` address of a PNG, none when it is longer than any icon the game takes.
     pub favicon: Option<String>,
     pub version: Option<String>,
-    /// The message of the day, line by line, with the formatting the game draws.
+    /// The message of the day, its first lines with the formatting the game draws, as `motd::lines_of` keeps them.
     pub motd: Vec<Vec<StyledText>>,
 }
 
@@ -118,7 +120,7 @@ fn parse(json: &str) -> Result<Status, PingError> {
         favicon: answer
             .get("favicon")
             .and_then(Value::as_str)
-            .filter(|favicon| favicon.starts_with(PNG_DATA_URL))
+            .filter(|favicon| favicon.starts_with(PNG_DATA_URL) && favicon.len() <= MAX_FAVICON)
             .map(str::to_owned),
         version: answer
             .get("version")
@@ -127,7 +129,7 @@ fn parse(json: &str) -> Result<Status, PingError> {
             .map(str::to_owned),
         motd: answer
             .get("description")
-            .map(|description| motd::lines(motd::parse(description)))
+            .map(motd::lines_of)
             .unwrap_or_default(),
     })
 }
@@ -139,7 +141,7 @@ fn sampled(entry: &Value) -> Option<SampledPlayer> {
         .as_str()?
         .replace('-', "")
         .to_ascii_lowercase();
-    if name.is_empty() || !heads::is_uuid(&uuid) {
+    if name.is_empty() || name.chars().count() > MAX_NAME_CHARS || !heads::is_uuid(&uuid) {
         return None;
     }
     Some(SampledPlayer {
@@ -381,6 +383,44 @@ pub(crate) mod tests {
 
         assert!(matches!(parse("[1]"), Err(PingError::BadAnswer)));
         assert!(matches!(parse("{not json"), Err(PingError::BadAnswer)));
+    }
+
+    #[test]
+    fn an_answer_as_large_as_a_packet_is_kept_small() {
+        let unit = "§aA§cB";
+        let description = unit.repeat(MAX_PACKET / unit.len());
+        let json = serde_json::json!({ "description": description }).to_string();
+        let motd = parse(&json).unwrap().motd;
+        let runs: usize = motd.iter().map(Vec::len).sum();
+        let kept = serde_json::to_string(&motd).unwrap().len();
+        assert!(kept < 64 * 1024, "{kept} bytes in {runs} runs");
+        assert_eq!(motd.len(), 1);
+        assert_eq!(runs, motd::LINE_CHARS_KEPT);
+
+        let lines = "§aA§cB\n".repeat(MAX_PACKET / 9);
+        let json = serde_json::json!({ "description": lines }).to_string();
+        let motd = parse(&json).unwrap().motd;
+        assert_eq!(motd.len(), motd::LINES_KEPT);
+
+        let huge = format!("{PNG_DATA_URL}{}", "A".repeat(MAX_FAVICON));
+        let fits = format!(
+            "{PNG_DATA_URL}{}",
+            "A".repeat(MAX_FAVICON - PNG_DATA_URL.len())
+        );
+        let long_name = "x".repeat(MAX_NAME_CHARS + 1);
+        let longest_name = "x".repeat(MAX_NAME_CHARS);
+        let id = "069a79f444e94726a5befca90e38aaf5";
+        let json = serde_json::json!({
+            "favicon": huge,
+            "players": { "sample": [{ "name": long_name, "id": id }, { "name": longest_name, "id": id }] },
+        })
+        .to_string();
+        let status = parse(&json).unwrap();
+        assert_eq!(status.favicon, None);
+        assert_eq!(status.sample.len(), 1);
+        assert_eq!(status.sample[0].name, longest_name);
+        let json = serde_json::json!({ "favicon": fits }).to_string();
+        assert_eq!(parse(&json).unwrap().favicon, Some(fits));
     }
 
     #[test]
