@@ -8,6 +8,7 @@ use std::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use image::{DynamicImage, GenericImageView, ImageFormat, ImageReader, ImageResult, Limits};
 use launcher_auth::{is_texture, SkinVariant};
+use launcher_core::http::{body_within, BodyError};
 use reqwest::Client;
 use sha2::{Digest, Sha256};
 
@@ -20,7 +21,7 @@ const MOST_DECODED: u64 = 4 << 20;
 const SIDE: u32 = 64;
 const LEGACY_HEIGHT: u32 = 32;
 const ID_CHARS: usize = 16;
-const CHECK_TIMEOUT: Duration = Duration::from_secs(8);
+pub(crate) const CHECK_TIMEOUT: Duration = Duration::from_secs(8);
 const SLIM_GAPS: [Area; 2] = [(54, 20, 2, 12), (46, 52, 2, 12)];
 const ARM_FRONTS: [Area; 2] = [(44, 20, 1, 12), (36, 52, 1, 12)];
 
@@ -143,9 +144,13 @@ async fn downloaded_within(
         .await
         .and_then(reqwest::Response::error_for_status)
         .map_err(SkinsError::Download)?;
-    let bytes = response.bytes().await.map_err(SkinsError::Download)?;
+    let bytes = match body_within(response, LARGEST).await {
+        Ok(bytes) => bytes,
+        Err(BodyError::Download(error)) => return Err(SkinsError::Download(error)),
+        Err(BodyError::TooLong { .. }) => return Err(SkinsError::NotASkin),
+    };
     let arms = arms_of(&bytes)?;
-    Ok((bytes.to_vec(), arms))
+    Ok((bytes, arms))
 }
 
 #[cfg(test)]
