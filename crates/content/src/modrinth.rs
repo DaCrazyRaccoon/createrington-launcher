@@ -477,7 +477,7 @@ impl ContentSource for Modrinth {
                 .await?;
             listed.extend(versions.into_iter().filter_map(file_of));
         }
-        let mut files = self.with_dependencies(listed).await?;
+        let mut files = self.with_dependencies(listed, usize::MAX).await?;
         let mut ordered = Vec::new();
         for id in asked {
             if let Some(index) = files.iter().position(|file| file.id == id) {
@@ -609,7 +609,7 @@ impl ContentSource for Modrinth {
                 listed.push(entry);
             }
         }
-        let found = self.with_dependencies(listed).await?;
+        let found = self.with_dependencies(listed, usize::MAX).await?;
         let ids: Vec<&str> = found.iter().map(|file| file.project_id.as_str()).collect();
         let projects = self.projects(&ids).await?;
         let by_id: HashMap<&str, &Project> = projects
