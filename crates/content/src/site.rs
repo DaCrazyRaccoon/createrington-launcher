@@ -103,6 +103,13 @@ impl<A: AppContent> ContentSource for Site<'_, A> {
         }
     }
 
+    async fn few_files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
+        match self {
+            Self::Curseforge(site) => site.few_files_by_id(ids).await,
+            Self::Modrinth(site) => site.few_files_by_id(ids).await,
+        }
+    }
+
     async fn changelog(
         &self,
         project_id: &str,
@@ -188,5 +195,14 @@ mod tests {
         );
         assert_eq!(modrinth_site.requests().len(), 1);
         assert_eq!(app_site.requests().len(), 4);
+
+        let few = sites[1].few_files_by_id(&["7064120"]).await.unwrap();
+
+        assert_eq!(few, [file]);
+        assert_eq!(
+            testing::lines_of(&app_site).last().map(String::as_str),
+            Some("GET /api/launcher/content/files/7064120"),
+            "the few files of a plan never spend a batch of the app"
+        );
     }
 }

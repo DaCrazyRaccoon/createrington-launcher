@@ -272,7 +272,7 @@ async fn a_file_nobody_serves_is_refused_with_its_name_and_page() {
 }
 
 #[tokio::test]
-async fn a_few_dependencies_a_project_lists_next_to_itself_are_read_one_by_one() {
+async fn dependencies_a_project_lists_next_to_itself_are_read_in_one_request() {
     let InstallerSetup {
         installer,
         site,
@@ -386,7 +386,7 @@ async fn a_few_dependencies_a_project_lists_next_to_itself_are_read_one_by_one()
     assert_eq!(
         planned("7").as_deref(),
         Some("71"),
-        "a project whose listed file the site does not return is asked for its files"
+        "a project whose listed file the batch does not return is asked for its files"
     );
     let present = plan
         .dependencies
@@ -400,70 +400,14 @@ async fn a_few_dependencies_a_project_lists_next_to_itself_are_read_one_by_one()
             "file 10",
             r#"projects ["1"]"#,
             r#"projects ["2", "3", "4", "5", "7", "1011"]"#,
-            "file 20",
-            "file 30",
-            "file 70",
+            r#"files by id ["20", "30", "70"]"#,
             "files 4",
             "files 5",
             "files 7",
             r#"projects ["6"]"#,
-            "file 60",
+            r#"files by id ["60"]"#,
         ],
-        "the few listed files of a level are read one by one and never in a batch, a present one never, the rest one project at a time"
-    );
-}
-
-#[tokio::test]
-async fn more_than_four_dependencies_a_project_lists_next_to_itself_are_read_in_one_request() {
-    let InstallerSetup {
-        installer,
-        site,
-        root: _root,
-        ..
-    } = installer("manage-add-listed-many").await;
-    let source = pack(&site);
-    installer.modpack().install(&source).await.unwrap();
-    let needed = ["2", "3", "4", "5", "6"];
-    let mut curseforge = FakeContent::new(ProjectSource::Curseforge)
-        .project("1", "sodium", ContentKind::Mod)
-        .file(
-            &site,
-            "1",
-            "10",
-            "sodium.jar",
-            Some(&jar("sodium")),
-            &needed.map(|id| (id, true)),
-        );
-    for id in needed {
-        let file_id = format!("{id}0");
-        curseforge = curseforge
-            .project(id, &format!("mod{id}"), ContentKind::Mod)
-            .latest(id, &file_id, Some(ContentLoader::Neoforge))
-            .file(
-                &site,
-                id,
-                &file_id,
-                &format!("mod{id}.jar"),
-                Some(&jar(id)),
-                &[],
-            );
-    }
-
-    let plan = installer
-        .adding()
-        .content_plan(&curseforge, "10", None)
-        .await
-        .unwrap();
-
-    assert_eq!(plan.dependencies.len(), 5);
-    assert_eq!(
-        curseforge.asked(),
-        [
-            "file 10",
-            r#"projects ["1"]"#,
-            r#"projects ["2", "3", "4", "5", "6"]"#,
-            r#"files by id ["20", "30", "40", "50", "60"]"#,
-        ]
+        "the listed files of a level are read at once, a present one never, the rest one project at a time"
     );
 }
 

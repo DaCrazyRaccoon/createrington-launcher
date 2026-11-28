@@ -232,6 +232,10 @@ impl<S: ContentSource> ContentSource for Remembering<'_, S> {
         self.site.files_by_id(ids).await
     }
 
+    async fn few_files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
+        self.site.few_files_by_id(ids).await
+    }
+
     async fn changelog(
         &self,
         project_id: &str,
