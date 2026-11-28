@@ -46,6 +46,7 @@ export function StorageRows({ open, busy }: StorageRowsProps) {
   const storage = useStorage(open);
   const cache = useCache(open);
   const [confirmingUnused, setConfirmingUnused] = useState(false);
+  const [confirmingLogs, setConfirmingLogs] = useState(false);
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [removingUnused, setRemovingUnused] = useState(false);
   const [deletingLogs, setDeletingLogs] = useState(false);
@@ -101,13 +102,13 @@ export function StorageRows({ open, busy }: StorageRowsProps) {
           <div className="flex shrink-0 items-center gap-3">
             <Aside bytes={unused?.freed ?? null} />
             <BusyButton
+              label="Remove the unused game files"
               busy={busy}
               working={removingUnused}
               disabled={!unused || unused.parts.length === 0}
               onClick={() => setConfirmingUnused(true)}
             >
               <Trash2 />
-              Remove
             </BusyButton>
           </div>
         </SettingRow>
@@ -115,11 +116,11 @@ export function StorageRows({ open, busy }: StorageRowsProps) {
           <div className="flex shrink-0 items-center gap-3">
             <Aside bytes={oldLogs} />
             <SettingAction
+              label="Delete the old logs"
               disabled={deletingLogs || oldLogs === null || oldLogs === 0}
-              onClick={deleteOldLogs}
+              onClick={() => setConfirmingLogs(true)}
             >
               <Trash2 />
-              Delete
             </SettingAction>
           </div>
         </SettingRow>
@@ -127,13 +128,13 @@ export function StorageRows({ open, busy }: StorageRowsProps) {
           <div className="flex shrink-0 items-center gap-3">
             <Aside bytes={cache.usage?.total ?? null} />
             <BusyButton
+              label="Clear the cache"
               busy={busy}
               working={cache.clearing}
               disabled={cache.usage?.total === 0}
               onClick={() => setConfirmingClear(true)}
             >
               <Eraser />
-              Clear
             </BusyButton>
           </div>
         </SettingRow>
@@ -160,6 +161,15 @@ export function StorageRows({ open, busy }: StorageRowsProps) {
           </ul>
         )}
       </ConfirmDialog>
+      <ConfirmDialog
+        open={confirmingLogs}
+        title="Delete the old logs?"
+        description="The launcher's earlier logs and the game's archived logs are deleted for good. The latest ones stay."
+        confirmLabel="Delete"
+        tone="destructive"
+        onClose={() => setConfirmingLogs(false)}
+        onConfirm={deleteOldLogs}
+      />
       <ClearCacheDialog
         open={confirmingClear}
         usage={cache.usage}

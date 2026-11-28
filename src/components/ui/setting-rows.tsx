@@ -3,15 +3,24 @@ import { Button, cn } from "@createrington/ui";
 import type { Setting } from "@/lib/settingsSearch";
 import { Caption } from "@/components/ui/caption";
 
+interface SettingActionProps extends Omit<
+  ComponentProps<typeof Button>,
+  "aria-label" | "size" | "variant"
+> {
+  label: string;
+}
+
 export function SettingAction({
+  label,
   className,
   ...props
-}: ComponentProps<typeof Button>) {
+}: SettingActionProps) {
   return (
     <Button
       variant="outline"
-      size="sm"
-      className={cn("mb-1 w-28", className)}
+      size="icon-sm"
+      aria-label={label}
+      className={cn("mb-1", className)}
       {...props}
     />
   );

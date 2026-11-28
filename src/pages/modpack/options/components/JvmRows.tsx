@@ -119,16 +119,16 @@ export function JvmRows({ settings, form, disabled }: JvmRowsProps) {
         disabled={disabled}
       />
       <SettingRow
-        name="Reset"
+        name={ROWS.reset.name}
         hint="Back to the launcher's Java, arguments and variables"
       >
         <SettingAction
+          label={ROWS.reset.name}
           tone="destructive"
           disabled={disabled || !values || isJvmDefault(values.javaOwn, values)}
           onClick={form.reset}
         >
           <RotateCcw />
-          Reset
         </SettingAction>
       </SettingRow>
     </>

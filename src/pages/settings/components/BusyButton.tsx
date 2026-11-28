@@ -5,6 +5,7 @@ import { SettingAction } from "@/components/ui/setting-rows";
 const BUSY_HINT = "Not while a game runs or a download is on";
 
 interface BusyButtonProps {
+  label: string;
   busy: boolean;
   working: boolean;
   disabled?: boolean;
@@ -13,6 +14,7 @@ interface BusyButtonProps {
 }
 
 export function BusyButton({
+  label,
   busy,
   working,
   disabled,
@@ -21,7 +23,11 @@ export function BusyButton({
 }: BusyButtonProps) {
   return (
     <Blocked reason={busy ? BUSY_HINT : null}>
-      <SettingAction disabled={working || disabled} onClick={onClick}>
+      <SettingAction
+        label={label}
+        disabled={working || disabled}
+        onClick={onClick}
+      >
         {children}
       </SettingAction>
     </Blocked>

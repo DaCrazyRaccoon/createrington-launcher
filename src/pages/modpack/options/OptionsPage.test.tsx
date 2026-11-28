@@ -46,7 +46,7 @@ const NOTHING_READ = {
   retry: () => undefined,
 } as unknown as OptionsForm;
 
-function renderPage(form: Partial<OptionsForm>) {
+function renderPage(form: Partial<OptionsForm>, share = SHARE) {
   return renderWith(
     <OptionsPage
       instance="pack"
@@ -54,7 +54,7 @@ function renderPage(form: Partial<OptionsForm>) {
       action={ACTION}
       form={{ ...NOTHING_READ, ...form }}
       launcherMb={null}
-      share={SHARE}
+      share={share}
       gameElsewhere={false}
     />,
   );
@@ -120,9 +120,21 @@ describe("OptionsPage", () => {
     expect(screen.getByRole("alert").textContent).toContain(
       "The options of this instance could not be read.",
     );
-    expect(screen.getByRole("button", { name: "Open" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Open the game folder" }),
+    ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Repair" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Remove instance" }),
+    ).toBeTruthy();
+  });
+
+  test("a log being shared keeps its button, busy", () => {
+    renderPage({}, { ...SHARE, state: { status: "sharing", run: 1 } });
+
+    const share = screen.getByRole("button", { name: "Share the game log" });
+    expect(share.getAttribute("aria-busy")).toBe("true");
+    expect(share.hasAttribute("disabled")).toBe(true);
   });
 
   test("shows no problem while the options are being read", () => {
@@ -254,7 +266,9 @@ describe("OptionsPage", () => {
       { options_save: OPTIONS },
     );
 
-    await user.click(screen.getByRole("button", { name: "Reset" }));
+    await user.click(
+      screen.getByRole("button", { name: SETTINGS.game.reset.name }),
+    );
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(backend.argsOf("options_save")).toHaveLength(1));
