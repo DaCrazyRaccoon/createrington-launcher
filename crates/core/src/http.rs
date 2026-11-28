@@ -76,15 +76,8 @@ mod tests {
         site.answer(
             "/unannounced",
             200,
-            "Transfer-Encoding: chunked
-",
-            "6
-012345
-5
-6789a
-0
-
-",
+            "Transfer-Encoding: chunked\r\n",
+            "6\r\n012345\r\n5\r\n6789a\r\n0\r\n\r\n",
         );
         let client = client_builder().build().unwrap();
         let asked = async |path: &str| {
