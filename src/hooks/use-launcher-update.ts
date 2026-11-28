@@ -7,6 +7,7 @@ import {
   installUpdate,
   isBusy,
   onUpdateProgress,
+  stopUpdate,
   updatesAtStart,
   type AvailableUpdate,
   type UpdateState,
@@ -17,6 +18,7 @@ export interface LauncherUpdate extends UpdateStanding {
   checking: boolean;
   install: () => void;
   download: () => void;
+  stop: () => void;
   recheck: () => void;
 }
 
@@ -52,7 +54,10 @@ export function useLauncherUpdate(): LauncherUpdate {
       if (hasKind(error, "update-running")) return;
       starting.current = false;
       setStartSettled(true);
-      setAvailable((now) => now && { ...now, state: failed(error) });
+      const state: UpdateState = hasKind(error, "update-stopped")
+        ? { status: "offered" }
+        : failed(error);
+      setAvailable((now) => now && { ...now, state });
     });
   }, []);
 
@@ -163,6 +168,9 @@ export function useLauncherUpdate(): LauncherUpdate {
     },
     download() {
       if (!busy) save();
+    },
+    stop() {
+      stopUpdate().catch(() => undefined);
     },
     recheck() {
       setChecking(true);

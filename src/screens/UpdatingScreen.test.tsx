@@ -1,5 +1,5 @@
 import { screen } from "@testing-library/react";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { lastSpoken } from "@/lib/announce";
 import type { UpdateDownload } from "@/lib/update";
@@ -17,6 +17,7 @@ const UPDATE: LauncherUpdate = {
   holding: false,
   install: () => undefined,
   download: () => undefined,
+  stop: vi.fn(),
   recheck: () => undefined,
 };
 
@@ -69,6 +70,22 @@ describe("UpdatingScreen", () => {
     expect(screen.getByText("Installing the update")).toBeTruthy();
     expect(bar().getAttribute("aria-valuenow")).toBe("100");
     expect(lastSpoken().text).toBe("Installing the update");
+  });
+
+  test("lets the player go on without the update while it downloads", async () => {
+    const { user } = renderWith(
+      screenWith({ downloaded: 5 * MB, total: 10 * MB }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Update later" }));
+
+    expect(UPDATE.stop).toHaveBeenCalledOnce();
+  });
+
+  test("offers no way out once the update is downloaded and installs", () => {
+    renderWith(screenWith({ downloaded: 10 * MB, total: 10 * MB }));
+
+    expect(screen.queryByRole("button", { name: "Update later" })).toBeNull();
   });
 
   test("keeps the quiet offer and the log folder link away while it updates", () => {

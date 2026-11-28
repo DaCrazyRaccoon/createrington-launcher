@@ -96,6 +96,10 @@ export function installUpdate(): Promise<void> {
   return invoke<void>("update_install");
 }
 
+export function stopUpdate(): Promise<void> {
+  return invoke<void>("update_stop");
+}
+
 export function downloadUpdate(): Promise<string> {
   return invoke<string>("update_download");
 }
@@ -114,13 +118,21 @@ export function onUpdateProgress(
   );
 }
 
+export function isDownloaded(progress: UpdateDownload | null): boolean {
+  return (
+    progress !== null &&
+    progress.total !== null &&
+    progress.downloaded >= progress.total
+  );
+}
+
 export function updateProgressLine(
   progress: UpdateDownload | null,
   saving = false,
 ): string {
   if (!progress) return "Starting the download";
   if (progress.total === null) return `${megabytes(progress.downloaded)} MB`;
-  if (progress.downloaded >= progress.total) {
+  if (isDownloaded(progress)) {
     return saving ? "Saving the update" : "Installing the update";
   }
   return `${megabytes(progress.downloaded)} of ${megabytes(progress.total)} MB`;

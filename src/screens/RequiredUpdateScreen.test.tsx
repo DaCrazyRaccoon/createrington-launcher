@@ -59,6 +59,7 @@ function renderScreen(change: Partial<LauncherUpdate>) {
     holding: false,
     install: vi.fn(),
     download: vi.fn(),
+    stop: vi.fn(),
     recheck: vi.fn(),
     ...change,
   };

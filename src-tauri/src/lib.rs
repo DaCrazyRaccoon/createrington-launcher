@@ -30,7 +30,7 @@ use crate::{
         launcher::PendingCrash,
         settings::PendingSetAside,
         shortcuts::PendingLaunch,
-        update::{PendingUpdate, ShortcutStart, UpdateProgress},
+        update::{PendingUpdate, RunningUpdate, ShortcutStart, UpdateProgress},
     },
     events::EventName,
 };
@@ -243,6 +243,7 @@ pub fn run() {
         .manage(PendingUpdate::default())
         .manage(window::ClosedWhilePlaying::default())
         .manage(UpdateProgress::default())
+        .manage(RunningUpdate::default())
         .manage(ShortcutStart(launch.is_some()))
         .manage(PendingLaunch::new(launch))
         .setup(move |app| {
@@ -292,6 +293,7 @@ pub fn run() {
             commands::update::update_at_start,
             commands::update::update_install,
             commands::update::update_download,
+            commands::update::update_stop,
             commands::update::update_progress,
             commands::notices::notice_desktop,
             commands::auth::auth_restore,

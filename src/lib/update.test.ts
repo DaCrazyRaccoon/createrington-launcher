@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   failureOf,
   isBusy,
+  isDownloaded,
   isDownloadOffered,
   isInstalling,
   isSaving,
@@ -161,6 +162,15 @@ describe("the download of an update in words", () => {
     expect(
       updateProgressLine({ downloaded: 10_000_000, total: 10_000_000 }, true),
     ).toBe("Saving the update");
+  });
+
+  test("a download is whole once all of its known size arrived", () => {
+    expect(isDownloaded(null)).toBe(false);
+    expect(isDownloaded(HALF)).toBe(false);
+    expect(isDownloaded({ downloaded: 5_000_000, total: null })).toBe(false);
+    expect(isDownloaded({ downloaded: 10_000_000, total: 10_000_000 })).toBe(
+      true,
+    );
   });
 
   test("a download of unknown size has no share", () => {
