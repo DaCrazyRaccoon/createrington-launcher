@@ -224,6 +224,14 @@ pub(crate) fn words(
     words.iter().map(|word| fill(word, variables)).collect()
 }
 
+/// The file name of the program a command starts, without its folder and its arguments: all a log says of a command, because a log can be shared and the arguments may hold a password or a key. Empty for no command.
+pub(crate) fn program_of(words: &[String]) -> String {
+    let name = words
+        .first()
+        .and_then(|program| Path::new(program).file_name());
+    name.map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+}
+
 /// `word` with every `$NAME` and `${NAME}` that names a variable replaced by its value. Other dollar signs stay.
 pub(crate) fn fill(word: &str, variables: &[(&'static str, String)]) -> String {
     let value_of = |name: &str| {
@@ -280,7 +288,7 @@ pub(crate) async fn spawn(command: &mut Command) -> io::Result<Child> {
     }
 }
 
-/// Runs the command of `hook` in `folder` with `variables` in its environment and waits for it. Its output is kept for the player when it fails. `stop` ends it early.
+/// Runs the command of `hook` in `folder` with `variables` in its environment and waits for it. When it fails, its output is kept for the player and stays out of the log. `stop` ends it early.
 pub(crate) async fn run(
     hook: Hook,
     words: &[String],
@@ -309,7 +317,7 @@ pub(crate) async fn run(
         problem: format!("The {hook} command could not be started: {error}."),
         output: String::new(),
     })?;
-    log::info!("running the {hook} command: {}", words.join(" "));
+    log::info!("running the {hook} command: {}", program_of(words));
     let printed = Printed::default();
     let mut readers = [
         child.stdout.take().map(|out| printed.read(out)),
@@ -351,7 +359,7 @@ pub(crate) async fn run(
         Some(code) => format!("The {hook} command ended with exit code {code}."),
         None => format!("The {hook} command was ended from outside."),
     };
-    log::warn!("{problem}\n{printed}");
+    log::warn!("{problem}");
     Err(HookFailure {
         hook,
         problem,
@@ -470,6 +478,23 @@ mod tests {
             Hook::PostExit
         );
         check(Hook::PostExit, "a b").unwrap();
+    }
+
+    #[test]
+    fn a_log_is_told_the_file_name_of_a_commands_program_and_nothing_else() {
+        let named = |words: &[&str]| {
+            let words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+            program_of(&words)
+        };
+        #[cfg(windows)]
+        let in_a_folder = r"C:\Tools\My Sync\sync.exe";
+        #[cfg(not(windows))]
+        let in_a_folder = "/opt/my sync/sync.exe";
+        assert_eq!(named(&[in_a_folder, "--password", "hunter2"]), "sync.exe");
+        assert_eq!(named(&["tools/sync.exe", "--key=hunter2"]), "sync.exe");
+        assert_eq!(named(&["sh", "-c", "curl -u me:hunter2"]), "sh");
+        assert_eq!(named(&[".."]), "");
+        assert_eq!(named(&[]), "");
     }
 
     #[test]

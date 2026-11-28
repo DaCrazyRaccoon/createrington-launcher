@@ -253,7 +253,7 @@ impl<'a> Launch<'a> {
         let joining = target.map_or_else(String::new, |target| format!(" {target}"));
         let through = match wrapper.is_empty() {
             true => String::new(),
-            false => format!(" through {}", wrapper.join(" ")),
+            false => format!(" through {}", hooks::program_of(wrapper)),
         };
         format!(
             "Starting Minecraft {version} for {} with {} MB{joining}{} using {}{through}",

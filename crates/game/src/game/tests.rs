@@ -22,8 +22,8 @@ use crate::{
     stored::LastView,
     target::Target,
     testing::{
-        fake_java, fake_java_info, game_in, has_part_files, hook_script, instance_in,
-        other_instance_in, wrapper_script,
+        fake_java, fake_java_info, game_in, has_part_files, hook_script, instance_in, keep_log,
+        logged, other_instance_in, wrapper_script,
     },
     texts::TextsChange,
 };
@@ -1164,9 +1164,50 @@ async fn the_game_starts_through_the_wrapper_and_a_failing_post_exit_command_is_
         "The post-exit command ended with exit code 7."
     );
     let log = std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
-    assert!(log.contains(&format!(" through {wrapper}\n")), "{log}");
+    let program = Path::new(&wrapper).file_name().unwrap().to_string_lossy();
+    assert!(log.contains(&format!(" through {program}\n")), "{log}");
     assert!(log.contains("wrapped for Createrington"), "{log}");
     assert!(log.contains("game output"), "{log}");
+}
+
+#[tokio::test]
+async fn the_logs_name_the_program_of_a_command_and_nothing_it_was_given_or_printed() {
+    keep_log();
+    let (game, instance, profile, dir) = game("play-quiet-logs").await;
+    let script = hook_script(&dir);
+    let program = Path::new(&script).file_name().unwrap().to_string_lossy();
+    set_launcher_hooks(
+        &game,
+        &format!("\"{script}\" ok --token=hunter2-before"),
+        &format!("\"{script}\" ok --password=hunter2-through"),
+        &format!("\"{script}\" fail --key=hunter2-after"),
+    )
+    .await;
+
+    let exit = game
+        .play(&instance, &profile, player("matej"), None, || {})
+        .await
+        .unwrap();
+
+    let printed = exit.post_exit.unwrap().output;
+    assert!(printed.contains("something went wrong"), "{printed}");
+    let game_log = std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
+    let headline = game_log.lines().next().unwrap();
+    assert!(
+        headline.ends_with(&format!(" through {program}")),
+        "{headline}"
+    );
+    assert!(!game_log.contains("hunter2"), "{game_log}");
+    let launcher_log = logged();
+    for hook in ["pre-launch", "post-exit"] {
+        let line = format!("running the {hook} command: {program}");
+        assert!(launcher_log.contains(&line), "{launcher_log:#?}");
+    }
+    let told: Vec<_> = launcher_log
+        .iter()
+        .filter(|line| line.contains("hunter2") || line.contains("something went wrong"))
+        .collect();
+    assert!(told.is_empty(), "{told:#?}");
 }
 
 #[cfg(target_os = "linux")]

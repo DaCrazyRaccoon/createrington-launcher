@@ -59,7 +59,7 @@ pub use ui_log::{UiLevel, UiReport, UiSource};
 pub(crate) mod testing {
     use std::{
         path::{Path, PathBuf},
-        sync::Arc,
+        sync::{Arc, Mutex, PoisonError},
     };
 
     use launcher_core::config::Channel;
@@ -67,6 +67,38 @@ pub(crate) mod testing {
     pub(crate) use launcher_testing::instance_in;
 
     use crate::{Game, JavaInfo, Settings};
+
+    static LOGGED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    struct Kept;
+
+    impl log::Log for Kept {
+        fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+            true
+        }
+
+        fn log(&self, record: &log::Record<'_>) {
+            let mut logged = LOGGED.lock().unwrap_or_else(PoisonError::into_inner);
+            logged.push(record.args().to_string());
+        }
+
+        fn flush(&self) {}
+    }
+
+    /// Keeps every line the tests of this crate log from here on, for `logged`.
+    pub(crate) fn keep_log() {
+        if log::set_logger(&Kept).is_ok() {
+            log::set_max_level(log::LevelFilter::Trace);
+        }
+    }
+
+    /// The lines logged since `keep_log`, those of every test that ran meanwhile: look for a text only one test writes.
+    pub(crate) fn logged() -> Vec<String> {
+        LOGGED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
 
     pub(crate) fn settings_in(dir: &Path) -> Settings {
         Settings::new(dir.join("settings.json"))
