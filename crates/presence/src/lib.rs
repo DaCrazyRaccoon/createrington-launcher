@@ -370,6 +370,7 @@ mod tests {
         Well,
         HangsUpOnce,
         Refuses,
+        AnswersOnceWith(&'static str),
     }
 
     struct Fake {
@@ -424,6 +425,11 @@ mod tests {
                         while let Ok((opcode, body)) = read_frame(&mut stream).await {
                             let frame: Value = serde_json::from_slice(&body).unwrap();
                             seen.lock().unwrap()[number].push((opcode, frame.clone()));
+                            if let (FRAME, 0, Mood::AnswersOnceWith(reply)) = (opcode, number, mood)
+                            {
+                                let _ = write_frame(&mut stream, FRAME, reply.as_bytes()).await;
+                                continue;
+                            }
                             let answer = match opcode {
                                 HANDSHAKE if mood == Mood::Refuses => {
                                     let reason =
@@ -790,6 +796,37 @@ mod tests {
 
         until("a third try", || discord.connected_times() >= 3).await;
         assert_eq!(discord.told_times(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_reply_that_is_no_object_is_refused_and_the_activity_is_shown_on_the_next_try() {
+        for (name, reply) in [
+            ("reply-list", "[]"),
+            ("reply-number", "7"),
+            ("reply-text", r#""data""#),
+            ("reply-bool", "true"),
+            ("reply-null", "null"),
+        ] {
+            let discord = discord(name, Mood::AnswersOnceWith(reply));
+            let presence = presence_through(discord.pipe.clone(), QUICK);
+            switch(&presence, true).await;
+
+            presence.browse(browsing(Page::Overview));
+
+            until("a second connection", || discord.connected_times() >= 2).await;
+            until("the page", || {
+                discord.told().get(1).is_some_and(|told| !told.is_empty())
+            })
+            .await;
+            assert_eq!(
+                discord.told()[..2],
+                [
+                    vec![shows(browsing(Page::Overview))],
+                    vec![shows(browsing(Page::Overview))]
+                ],
+                "after {reply}"
+            );
+        }
     }
 
     #[tokio::test]
