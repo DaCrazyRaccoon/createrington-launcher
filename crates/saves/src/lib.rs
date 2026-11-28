@@ -155,6 +155,7 @@ pub struct Restored {
 #[derive(Debug)]
 pub struct Saves {
     discard: fn(&Path) -> io::Result<()>,
+    ask_free_space: fn(&Path) -> io::Result<u64>,
     changing: Mutex<HashSet<InstanceId>>,
     known_backups: Arc<Mutex<HashMap<PathBuf, KnownBackup>>>,
     known_sizes: Arc<Mutex<HashMap<PathBuf, KnownSize>>>,
@@ -190,6 +191,7 @@ impl Saves {
     pub fn new(discard: fn(&Path) -> io::Result<()>) -> Self {
         Self {
             discard,
+            ask_free_space: launcher_install::free_space,
             changing: Mutex::default(),
             known_backups: Arc::default(),
             known_sizes: Arc::default(),
@@ -410,7 +412,7 @@ impl Saves {
         let _changing = self.change(instance, game_running)?;
         let saves = Self::folder(instance);
         let stem = file[..file.len() - ZIP.len()].to_owned();
-        let discard = self.discard;
+        let (discard, ask_free_space) = (self.discard, self.ask_free_space);
         blocking(move || {
             let layout = files::backup_layout(&zip)
                 .map_err(SavesError::BadBackup)?
@@ -428,12 +430,11 @@ impl Saves {
             let staging = files::staging_next_to(&target);
             let _ = fs::remove_dir_all(&staging);
             let unpacked =
-                files::unzip_world(&zip, layout.folder.as_deref(), &staging).map_err(|error| {
-                    match error.kind() {
+                files::unzip_world(&zip, layout.folder.as_deref(), &staging, ask_free_space)
+                    .map_err(|error| match error.kind() {
                         io::ErrorKind::InvalidData => SavesError::BadBackup(error),
                         _ => SavesError::Restore(error),
-                    }
-                });
+                    });
             if let Err(error) = unpacked {
                 let _ = fs::remove_dir_all(&staging);
                 return Err(error);

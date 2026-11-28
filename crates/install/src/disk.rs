@@ -2,7 +2,7 @@ use std::{io, path::Path};
 
 /// The bytes the launcher may still write on the drive that holds `path`. The folder itself need not exist yet.
 #[cfg(windows)]
-pub(crate) fn free_space(path: &Path) -> io::Result<u64> {
+pub fn free_space(path: &Path) -> io::Result<u64> {
     use std::os::windows::ffi::OsStrExt;
 
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
@@ -30,7 +30,7 @@ pub(crate) fn free_space(path: &Path) -> io::Result<u64> {
 
 /// The bytes the launcher may still write on the file system that holds `path`. The folder itself need not exist yet.
 #[cfg(unix)]
-pub(crate) fn free_space(path: &Path) -> io::Result<u64> {
+pub fn free_space(path: &Path) -> io::Result<u64> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
 
     let folder = path
@@ -50,7 +50,7 @@ pub(crate) fn free_space(path: &Path) -> io::Result<u64> {
 
 /// Not known on this system: the launcher installs without the check.
 #[cfg(not(any(windows, unix)))]
-pub(crate) fn free_space(_path: &Path) -> io::Result<u64> {
+pub fn free_space(_path: &Path) -> io::Result<u64> {
     Err(io::ErrorKind::Unsupported.into())
 }
 

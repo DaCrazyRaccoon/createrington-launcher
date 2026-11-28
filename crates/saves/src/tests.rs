@@ -304,6 +304,34 @@ async fn a_world_an_earlier_replacement_left_hidden_is_never_removed() {
     );
 }
 
+#[tokio::test]
+async fn a_backup_that_does_not_fit_on_the_drive_is_not_restored_and_the_world_stays() {
+    let dir = Scratch::new("restore-full");
+    let instance = instance_in(&dir).await;
+    let base = world(&instance, "New World", "Base");
+    let mut saves = Saves::new(remove);
+    let backup = saves.back_up(&instance, "New World", idle).await.unwrap();
+    fs::write(base.join("region").join("r.0.0.mca"), b"played since").unwrap();
+    saves.ask_free_space = |_| Ok(0);
+
+    for how in [Restore::Copy, Restore::Replace] {
+        let refused = saves
+            .restore(&instance, &backup.file, how, idle)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.kind(), SavesFailureKind::Restore, "{how:?}");
+        assert!(
+            refused.to_string().contains("disk is not full"),
+            "{refused}"
+        );
+    }
+
+    assert_eq!(region_of(&instance, "New World"), b"played since");
+    assert!(hidden_in(&instance).is_empty());
+    let worlds = saves.list(&instance, false).await.unwrap();
+    assert_eq!(worlds.len(), 1);
+}
+
 #[test]
 fn a_hidden_folder_takes_a_name_nothing_has_yet() {
     let dir = Scratch::new("free-hidden");
