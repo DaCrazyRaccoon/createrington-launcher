@@ -96,12 +96,12 @@ pub(crate) fn single_instance() -> TauriPlugin<Wry> {
                 Ok(Claim::First(running)) => {
                     let app = app.clone();
                     std::thread::spawn(move || loop {
-                        match running.wait_for_second() {
-                            Ok(args) => launch_again(&app, args),
-                            Err(error) => {
-                                log::warn!("could not accept a second launcher: {error}");
-                                std::thread::sleep(ACCEPT_RETRY_DELAY);
-                            }
+                        let second = app.clone();
+                        let waited =
+                            running.wait_for_second(move |args| launch_again(&second, args));
+                        if let Err(error) = waited {
+                            log::warn!("could not accept a second launcher: {error}");
+                            std::thread::sleep(ACCEPT_RETRY_DELAY);
                         }
                     });
                 }

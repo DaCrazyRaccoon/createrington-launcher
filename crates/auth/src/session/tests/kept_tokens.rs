@@ -321,6 +321,39 @@ async fn kept_tokens_that_answer_for_another_player_are_dropped() {
 }
 
 #[tokio::test]
+async fn a_stored_sign_in_that_answers_for_another_player_runs_out_and_keeps_nothing() {
+    let (server, asked) = app_answering(vec![
+        (200, MICROSOFT_TOKENS),
+        (200, XBOX_TOKEN),
+        (200, XBOX_TOKEN),
+        (200, MINECRAFT_LOGIN),
+        (200, ALEX_PROFILE),
+    ])
+    .await;
+    let vault = after_last_run(Duration::ZERO);
+    let auth = cold_start(&server, vault.clone());
+
+    let restored = auth.restore().await;
+
+    assert_eq!(restored.unwrap(), None);
+    assert_eq!(auth.profile().await, None);
+    assert_eq!(auth.accounts().active, None);
+    let ran_out: Vec<_> = auth
+        .take_ran_out()
+        .into_iter()
+        .map(|account| account.name)
+        .collect();
+    assert_eq!(ran_out, ["Steve"]);
+    assert_eq!(lines_of(&asked).len(), 5, "{:?}", lines_of(&asked));
+    for uuid in ["abc", "def"] {
+        for token in Token::ALL {
+            let kept = vault.store(token, uuid).load().unwrap();
+            assert_eq!(kept, None, "{token:?} of {uuid}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn an_account_that_no_longer_owns_the_game_is_signed_out_from_its_kept_token() {
     let (server, _) = app_answering(vec![(404, "")]).await;
     let vault = after_last_run(HOUR);
