@@ -48,9 +48,11 @@ function CopyDiagnosticsButton() {
   }
 
   return (
-    <SettingAction onClick={copy}>
+    <SettingAction
+      label={copied === null ? "Copy the diagnostic info" : "Copied"}
+      onClick={copy}
+    >
       {copied === null ? <Copy /> : <Check />}
-      {copied === null ? "Copy" : "Copied"}
     </SettingAction>
   );
 }
@@ -69,9 +71,12 @@ function SaveDiagnosticsButton() {
   }
 
   return (
-    <SettingAction disabled={saving} onClick={save}>
+    <SettingAction
+      label="Save the diagnostic info"
+      disabled={saving}
+      onClick={save}
+    >
       <Download />
-      Save
     </SettingAction>
   );
 }
@@ -114,15 +119,19 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
     <>
       <SettingsSection title="Folders">
         <SettingRow setting={ROWS.logFolder}>
-          <SettingAction onClick={() => openLogFolder().catch(showFailure)}>
+          <SettingAction
+            label="Open the log folder"
+            onClick={() => openLogFolder().catch(showFailure)}
+          >
             <FolderOpen />
-            Open
           </SettingAction>
         </SettingRow>
         <SettingRow setting={ROWS.dataFolder}>
-          <SettingAction onClick={() => openDataFolder().catch(showFailure)}>
+          <SettingAction
+            label="Open the data folder"
+            onClick={() => openDataFolder().catch(showFailure)}
+          >
             <FolderOpen />
-            Open
           </SettingAction>
         </SettingRow>
       </SettingsSection>
@@ -147,11 +156,11 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
         )}
         <SettingRow setting={ROWS.launcherLog}>
           <SettingAction
-            disabled={share.state.status === "sharing"}
+            label="Share the launcher log"
+            loading={share.state.status === "sharing"}
             onClick={share.share}
           >
             <Share2 />
-            {share.state.status === "sharing" ? "Sharing" : "Share"}
           </SettingAction>
         </SettingRow>
         <LogShareResult state={share.state} />
@@ -159,23 +168,23 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
       <SettingsSection title="Reset">
         <SettingRow setting={ROWS.reinstallJava}>
           <BusyButton
+            label={ROWS.reinstallJava.name}
             busy={busy}
             working={removingJava}
             onClick={reinstallJava}
           >
             <RefreshCw />
-            Reinstall
           </BusyButton>
         </SettingRow>
         {!form.failed && (
           <SettingRow setting={ROWS.reset}>
             <SettingAction
+              label={ROWS.reset.name}
               tone="destructive"
               disabled={resetting || !form.stored}
               onClick={() => setConfirmingReset(true)}
             >
               <RotateCcw />
-              Reset
             </SettingAction>
           </SettingRow>
         )}

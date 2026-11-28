@@ -104,12 +104,12 @@ export function GameRows() {
         />
         <SettingRow setting={ROWS.reset}>
           <SettingAction
+            label={ROWS.reset.name}
             tone="destructive"
             disabled={playing || isJvmDefault(values.java !== null, values)}
             onClick={() => draft.change({ java: null, ...NO_JVM_EXTRAS })}
           >
             <RotateCcw />
-            Reset
           </SettingAction>
         </SettingRow>
       </SettingsSection>

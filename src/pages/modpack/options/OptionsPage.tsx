@@ -37,6 +37,7 @@ interface OptionsPageProps {
 }
 
 const MEMORY = GAME_SETTINGS.memory.name;
+const REMOVE = "Remove instance";
 const PLAYING_HINT = "Another instance is being played";
 const UNREAD = "The options of this instance could not be read.";
 
@@ -53,7 +54,6 @@ export function OptionsPage({
   const { stored, draft } = form;
   const launcherMb = launcherSetting ?? stored?.memory.launcherMb ?? 0;
   const values = draft.values;
-  const sharing = share.state.status === "sharing";
   const [confirmingRemoval, setConfirmingRemoval] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   const chooseCustom = (customMb: number) => draft.change({ customMb });
@@ -148,10 +148,10 @@ export function OptionsPage({
               hint="Worlds, screenshots, resource packs and shaders"
             >
               <SettingAction
+                label="Open the game folder"
                 onClick={() => openInstanceFolder(instance).catch(showFailure)}
               >
                 <FolderOpen />
-                Open
               </SettingAction>
             </SettingRow>
             <SettingRow
@@ -159,11 +159,11 @@ export function OptionsPage({
               hint="Makes a second instance with everything this one holds"
             >
               <SettingAction
+                label="Duplicate"
                 disabled={action.busy}
                 onClick={() => setDuplicating(true)}
               >
                 <Copy />
-                Duplicate
               </SettingAction>
             </SettingRow>
             <SettingRow
@@ -171,9 +171,12 @@ export function OptionsPage({
               hint="Checks every game file and downloads the damaged ones again"
             >
               <Blocked reason={repairBlocked ? PLAYING_HINT : null}>
-                <SettingAction disabled={action.busy} onClick={action.repair}>
+                <SettingAction
+                  label="Repair"
+                  disabled={action.busy}
+                  onClick={action.repair}
+                >
                   <Wrench />
-                  Repair
                 </SettingAction>
               </Blocked>
             </SettingRow>
@@ -181,26 +184,29 @@ export function OptionsPage({
               name="Game log"
               hint="Uploads the log of your last game to mclo.gs, where anyone with the link can read it"
             >
-              <SettingAction disabled={sharing} onClick={share.share}>
+              <SettingAction
+                label="Share the game log"
+                loading={share.state.status === "sharing"}
+                onClick={share.share}
+              >
                 <Share2 />
-                {sharing ? "Sharing" : "Share"}
               </SettingAction>
             </SettingRow>
             <LogShareResult state={share.state} />
           </SettingsSection>
 
-          <SettingsSection title="Remove">
+          <SettingsSection>
             <SettingRow
-              name="Remove"
+              name={REMOVE}
               hint="Deletes the instance with your worlds and settings"
             >
               <SettingAction
+                label={REMOVE}
                 tone="destructive"
                 disabled={action.busy}
                 onClick={() => setConfirmingRemoval(true)}
               >
                 <Trash2 />
-                Remove
               </SettingAction>
             </SettingRow>
           </SettingsSection>

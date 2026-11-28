@@ -1,4 +1,5 @@
 import { Button, Input } from "@createrington/ui";
+import { Trash2 } from "lucide-react";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { problemOf } from "@/lib/draft";
 import { SETTINGS } from "@/lib/settingsSearch";
@@ -47,10 +48,11 @@ export function CurseforgeKeyRow() {
           <Button
             variant="outline"
             tone="destructive"
-            className="w-20"
+            size="icon"
+            aria-label="Remove the CurseForge API key"
             onClick={() => draft.change({ curseforgeKey: "" })}
           >
-            Remove
+            <Trash2 />
           </Button>
         )}
       </div>
