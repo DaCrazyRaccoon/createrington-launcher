@@ -706,6 +706,23 @@ const MARKDOWN: [string, string, RichBlock[]][] = [
     "**Bold across\ntwo lines** then text",
     [paragraph(strong(text("Bold across\ntwo lines")), text(" then text"))],
   ],
+  [
+    "starts a link at the last open bracket before its label ends",
+    "[a [b](https://example.com/b) and [c [![d](https://cdn.modrinth.com/d.png)](https://example.com/d)",
+    [
+      paragraph(
+        text("[a "),
+        link("https://example.com/b", text("b")),
+        text(" and [c "),
+        image("https://cdn.modrinth.com/d.png", "d"),
+      ),
+    ],
+  ],
+  [
+    "closes bold at the first pair of stars that can close it",
+    "**a **b** c**",
+    [paragraph(text("**a "), strong(text("b")), text(" c**"))],
+  ],
   ["reads nothing from nothing", "", []],
 ];
 
@@ -744,6 +761,50 @@ const HOSTILE = [
   '[x](https://example.com"onmouseover="alert(1))',
   "> [x](javascript:alert(1))",
   "| [x](javascript:alert(1)) |\n|---|\n| ![x](https://evil.example/a.png) |",
+];
+
+const LONGEST_BODY = 4 * 65_536;
+const QUICK_PARSE_MS = 500;
+
+function repeated(unit: string, before = "", after = ""): string {
+  return before + unit.repeat(LONGEST_BODY / unit.length) + after;
+}
+
+const SLOW_SHAPES: [string, RichFormat, string][] = [
+  ["unclosed comments", "markdown", repeated("<!--")],
+  ["unclosed HTML links", "markdown", repeated("<a>x")],
+  ["unclosed scripts", "markdown", repeated("<script>")],
+  ["unclosed HTML headings", "markdown", repeated("<h1>")],
+  ["tags that never end", "markdown", repeated("<a")],
+  [
+    "tags before a line break that ends",
+    "markdown",
+    repeated("<p<br", "", ">"),
+  ],
+  [
+    "line ends inside an HTML link",
+    "markdown",
+    repeated("\n", "<a href=https://x>", "y</a>"),
+  ],
+  ["a table rule of spaces", "markdown", repeated(" ", "|a|\n|", "x")],
+  ["a heading of spaces", "markdown", repeated(" ", "# a", "b#")],
+  ["a paragraph of spaces", "markdown", repeated(" ", "a", "b")],
+  ["unclosed link addresses", "markdown", repeated("[a](")],
+  ["unclosed picture addresses", "markdown", repeated("![a](")],
+  [
+    "picture addresses before one space",
+    "markdown",
+    repeated("![a](x", "", " "),
+  ],
+  ["linked pictures before one end", "markdown", repeated("[![a](", "", ")")],
+  [
+    "linked picture addresses before one end",
+    "markdown",
+    repeated("[![a](x", "", ")"),
+  ],
+  ["open brackets", "markdown", repeated("[")],
+  ["unclosed bold", "markdown", repeated("**a ")],
+  ["preformatted text of spaces", "html", repeated(" ", "<pre>a", "b</pre>")],
 ];
 
 const FORMATS: RichFormat[] = ["html", "markdown"];
@@ -801,6 +862,14 @@ describe("parseRichText on Modrinth Markdown", () => {
     }
     expect(depth).toBe(8);
     expect(blocks).toEqual([paragraph(text(`${">".repeat(4992)}deep`))]);
+  });
+});
+
+describe("parseRichText on text built to be slow", () => {
+  test.each(SLOW_SHAPES)("reads %s quickly", (_, format, source) => {
+    const started = performance.now();
+    parseRichText(source, format, "modrinth");
+    expect(performance.now() - started).toBeLessThan(QUICK_PARSE_MS);
   });
 });
 

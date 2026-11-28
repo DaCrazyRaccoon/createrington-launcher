@@ -20,16 +20,19 @@ use crate::{
 const LISTING_FRESH_FOR: Duration = Duration::from_secs(5 * 60);
 /// How many versions are asked for by ID at once: Modrinth takes them in the query string, which stays short this way.
 pub(super) const VERSIONS_BATCH: usize = 100;
+const MOST_NAMED_BY_A_VERSION: usize = VERSIONS_BATCH;
+const MOST_NAMED_ON_A_PAGE: usize = 3 * VERSIONS_BATCH;
 
-/// The files of one project for one target, as last listed.
+/// The files of one project for one target, as last listed, their dependencies named by version not yet looked up.
 pub(super) struct Listing {
     project_id: String,
     target: ContentTarget,
-    files: Vec<ContentFile>,
+    files: Vec<Listed>,
     listed_at: Instant,
 }
 
 /// A file as a version lists it, with the dependencies the version names only by another version.
+#[derive(Clone)]
 pub(super) struct Listed {
     pub(super) file: ContentFile,
     by_version: Vec<(String, bool)>,
@@ -156,21 +159,27 @@ pub(super) fn listed_of(version: Version, file: VersionFile) -> Option<Listed> {
     Some(Listed { file, by_version })
 }
 
-pub(super) fn page_of(files: &[ContentFile], page: ContentPage) -> ContentFiles {
-    let page = page.clamped();
-    let offset = usize::try_from(page.offset()).unwrap_or(usize::MAX);
-    ContentFiles {
-        files: files
+impl Modrinth {
+    /// One page of a listing, the dependencies of its files alone looked up.
+    pub(super) async fn page_of(
+        &self,
+        listed: &[Listed],
+        page: ContentPage,
+    ) -> Result<ContentFiles, ContentError> {
+        let page = page.clamped();
+        let offset = usize::try_from(page.offset()).unwrap_or(usize::MAX);
+        let shown = listed
             .iter()
             .skip(offset)
             .take(page.limit as usize)
             .cloned()
-            .collect(),
-        pagination: pagination(page.page, page.limit, files.len() as u64),
+            .collect();
+        Ok(ContentFiles {
+            files: self.with_dependencies(shown, MOST_NAMED_ON_A_PAGE).await?,
+            pagination: pagination(page.page, page.limit, listed.len() as u64),
+        })
     }
-}
 
-impl Modrinth {
     /// The version with this ID, `NotFound` when Modrinth does not know it.
     pub(super) async fn version(&self, id: &str) -> Result<Version, ContentError> {
         if !is_well_formed(id) {
@@ -184,24 +193,41 @@ impl Modrinth {
         &self,
         listed: Listed,
     ) -> Result<ContentFile, ContentError> {
-        self.with_dependencies(vec![listed])
+        self.with_dependencies(vec![listed], usize::MAX)
             .await?
             .pop()
             .ok_or_else(not_found)
     }
 
-    /// Fills in the dependencies a version named only by another version, by asking for those versions' projects in one batch. One whose version is gone is left out and logged.
+    /// Fills in the dependencies a version named only by another version, by asking for those versions' projects `VERSIONS_BATCH` at a time. One whose version is gone is left out and logged. So is every one a version names past its first `MOST_NAMED_BY_A_VERSION`, so that one version costs one request at most, and every one past the first `most_named` of the whole call, which a page of one project's files sets and a caller that brings its own files leaves at `usize::MAX`.
     pub(super) async fn with_dependencies(
         &self,
-        listed: Vec<Listed>,
+        mut listed: Vec<Listed>,
+        most_named: usize,
     ) -> Result<Vec<ContentFile>, ContentError> {
+        for entry in &mut listed {
+            if entry.by_version.len() > MOST_NAMED_BY_A_VERSION {
+                log::warn!(
+                    "the version {} names {} dependencies by version, the first {MOST_NAMED_BY_A_VERSION} are looked up and the rest left out",
+                    entry.file.id,
+                    entry.by_version.len()
+                );
+                entry.by_version.truncate(MOST_NAMED_BY_A_VERSION);
+            }
+        }
         let by_version = listed.iter().flat_map(|entry| &entry.by_version);
         let named = distinct(by_version.map(|(version_id, _)| version_id.clone()));
-        let asked: Vec<String> = named
+        let well_formed: Vec<&String> = named
             .iter()
             .filter(|version_id| is_well_formed(version_id))
-            .cloned()
             .collect();
+        if well_formed.len() > most_named {
+            log::warn!(
+                "{} dependencies are named by version, the first {most_named} are looked up and the rest left out",
+                well_formed.len()
+            );
+        }
+        let asked: Vec<String> = well_formed.into_iter().take(most_named).cloned().collect();
         let mut projects: HashMap<String, String> = HashMap::new();
         for chunk in asked.chunks(VERSIONS_BATCH) {
             let ids = [("ids", json_list(chunk))];
@@ -213,7 +239,7 @@ impl Modrinth {
                     .map(|version| (version.id, version.project_id)),
             );
         }
-        for version_id in &named {
+        for version_id in &asked {
             if !projects.contains_key(version_id) {
                 log::warn!("a dependency named by the version {version_id} is gone from Modrinth and is left out");
             }
@@ -248,7 +274,7 @@ impl Modrinth {
         &self,
         project_id: &str,
         target: &ContentTarget,
-    ) -> Option<Vec<ContentFile>> {
+    ) -> Option<Vec<Listed>> {
         let listing = self.listing.lock().unwrap_or_else(PoisonError::into_inner);
         listing
             .as_ref()
@@ -264,7 +290,7 @@ impl Modrinth {
         &self,
         project_id: &str,
         target: &ContentTarget,
-        files: &[ContentFile],
+        files: &[Listed],
     ) {
         let listing = Listing {
             project_id: project_id.to_owned(),
