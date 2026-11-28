@@ -753,7 +753,7 @@ async fn latest_fitting_files(
         return Ok(HashMap::new());
     }
     let file_ids: Vec<&str> = listed.iter().map(|(_, file_id)| *file_id).collect();
-    let mut files = match source.files_by_id(&file_ids).await {
+    let mut files = match source.few_files_by_id(&file_ids).await {
         Ok(files) => files,
         Err(launcher_content::ContentError::NotFound { .. }) => Vec::new(),
         Err(error) => return Err(error.into()),

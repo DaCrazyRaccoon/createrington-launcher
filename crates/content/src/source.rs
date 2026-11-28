@@ -246,6 +246,14 @@ pub trait ContentSource: Sync {
         ids: &[&str],
     ) -> impl Future<Output = Result<Vec<ContentFile>, ContentError>> + Send;
 
+    /// The few files with these IDs that a dependency plan needs, as `files_by_id` answers them. A plan asks this every time a player picks content, so a site whose batch is scarcer than its single questions asks for a handful one at a time, all at once: the app lets a player send ten batches in fifteen minutes and sixty single questions a minute.
+    fn few_files_by_id(
+        &self,
+        ids: &[&str],
+    ) -> impl Future<Output = Result<Vec<ContentFile>, ContentError>> + Send {
+        self.files_by_id(ids)
+    }
+
     /// What changed in the file with this ID, as the site holds it: Markdown from Modrinth, HTML from CurseForge. `None` when the site has none. `NotFound` when the site does not know the file, or it is not a file of the project. Asked for one file at a time, when the player wants to read it.
     fn changelog(
         &self,
