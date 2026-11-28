@@ -1,8 +1,14 @@
-use std::time::Duration;
+use std::{
+    fs::File,
+    io::{Cursor, Read},
+    path::Path,
+    time::Duration,
+};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use image::{GenericImageView, ImageFormat};
+use image::{DynamicImage, GenericImageView, ImageFormat, ImageReader, ImageResult, Limits};
 use launcher_auth::{is_texture, SkinVariant};
+use launcher_core::http::{body_within, BodyError};
 use reqwest::Client;
 use sha2::{Digest, Sha256};
 
@@ -11,10 +17,11 @@ use crate::error::SkinsError;
 pub(crate) const TEXTURES_URL: &str = "https://textures.minecraft.net/texture";
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(20);
 const LARGEST: usize = 1 << 20;
+const MOST_DECODED: u64 = 4 << 20;
 const SIDE: u32 = 64;
 const LEGACY_HEIGHT: u32 = 32;
 const ID_CHARS: usize = 16;
-const CHECK_TIMEOUT: Duration = Duration::from_secs(8);
+pub(crate) const CHECK_TIMEOUT: Duration = Duration::from_secs(8);
 const SLIM_GAPS: [Area; 2] = [(54, 20, 2, 12), (46, 52, 2, 12)];
 const ARM_FRONTS: [Area; 2] = [(44, 20, 1, 12), (36, 52, 1, 12)];
 
@@ -29,8 +36,7 @@ pub(crate) fn arms_of(bytes: &[u8]) -> Result<SkinVariant, SkinsError> {
     if bytes.len() > LARGEST {
         return Err(SkinsError::NotASkin);
     }
-    let picture = image::load_from_memory_with_format(bytes, ImageFormat::Png)
-        .map_err(|_| SkinsError::NotASkin)?;
+    let picture = picture_of(bytes).map_err(|_| SkinsError::NotASkin)?;
     match picture.dimensions() {
         (SIDE, SIDE) => {
             let is_painted = |(x, y): (u32, u32)| picture.get_pixel(x, y).0[3] != 0;
@@ -44,6 +50,28 @@ pub(crate) fn arms_of(bytes: &[u8]) -> Result<SkinVariant, SkinsError> {
         (SIDE, LEGACY_HEIGHT) => Ok(SkinVariant::Classic),
         _ => Err(SkinsError::NotASkin),
     }
+}
+
+fn picture_of(bytes: &[u8]) -> ImageResult<DynamicImage> {
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(SIDE);
+    limits.max_image_height = Some(SIDE);
+    limits.max_alloc = Some(MOST_DECODED);
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), ImageFormat::Png);
+    reader.limits(limits);
+    reader.decode()
+}
+
+/// The bytes of the file at `path`, read no further than a skin can be long. `NotASkin` when the file is longer.
+pub(crate) fn read_file(path: &Path) -> Result<Vec<u8>, SkinsError> {
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|file| file.take(LARGEST as u64 + 1).read_to_end(&mut bytes))
+        .map_err(SkinsError::File)?;
+    if bytes.len() > LARGEST {
+        return Err(SkinsError::NotASkin);
+    }
+    Ok(bytes)
 }
 
 /// The bytes of a picture the window sends as base64. `NotASkin` when they are no skin.
@@ -116,16 +144,20 @@ async fn downloaded_within(
         .await
         .and_then(reqwest::Response::error_for_status)
         .map_err(SkinsError::Download)?;
-    let bytes = response.bytes().await.map_err(SkinsError::Download)?;
+    let bytes = match body_within(response, LARGEST).await {
+        Ok(bytes) => bytes,
+        Err(BodyError::Download(error)) => return Err(SkinsError::Download(error)),
+        Err(BodyError::TooLong { .. }) => return Err(SkinsError::NotASkin),
+    };
     let arms = arms_of(&bytes)?;
-    Ok((bytes.to_vec(), arms))
+    Ok((bytes, arms))
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::io::Cursor;
+    use image::{ImageError, Rgba, RgbaImage};
 
-    use image::{Rgba, RgbaImage};
+    use launcher_testing::Scratch;
 
     use super::*;
 
@@ -165,6 +197,41 @@ pub(crate) mod tests {
         ] {
             assert!(matches!(arms_of(&refused), Err(SkinsError::NotASkin)));
         }
+    }
+
+    #[test]
+    fn a_picture_larger_than_a_skin_is_refused_before_it_is_decoded() {
+        for larger in [png(65, 64, 1, false), png(64, 65, 1, false)] {
+            assert!(matches!(picture_of(&larger), Err(ImageError::Limits(_))));
+            assert!(matches!(arms_of(&larger), Err(SkinsError::NotASkin)));
+        }
+        assert!(picture_of(&png(32, 32, 1, false)).is_ok());
+    }
+
+    #[test]
+    fn a_file_is_read_no_further_than_a_skin_can_be_long() {
+        let scratch = Scratch::new("skin-file-length");
+        let skin = png(64, 64, 1, false);
+        let padded = |length: usize| {
+            let mut bytes = skin.clone();
+            bytes.resize(length, 0);
+            let path = scratch.join(format!("{length}.png"));
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+
+        let longest = read_file(&padded(LARGEST)).unwrap();
+
+        assert_eq!(longest.len(), LARGEST);
+        assert_eq!(arms_of(&longest).unwrap(), SkinVariant::Classic);
+        assert!(matches!(
+            read_file(&padded(LARGEST + 1)),
+            Err(SkinsError::NotASkin)
+        ));
+        assert!(matches!(
+            read_file(&scratch.join("gone.png")),
+            Err(SkinsError::File(_))
+        ));
     }
 
     #[test]
