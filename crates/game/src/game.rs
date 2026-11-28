@@ -11,14 +11,19 @@ use serde::Serialize;
 use tokio::sync::{watch, Notify};
 
 use crate::{
-    backups::BackupsMade, crash::CrashCause, hooks::HookFailure, settings::Settings, window,
+    backups::BackupsMade, crash::CrashCause, hooks::HookFailure, run_note::RunNotes,
+    settings::Settings, window,
 };
 
 mod command_line;
 mod diagnostics;
+mod follow;
+mod found;
 mod launch;
 mod log_files;
 mod run;
+
+pub use found::FoundRun;
 
 const PLAYTIME_SAVE: Duration = Duration::from_secs(300);
 
@@ -92,7 +97,7 @@ impl GameExit {
     }
 }
 
-/// Steps the launcher runs around the game process, as `play_when` takes them: `before` once the pre-launch command has run and just before the game starts, `after` once the game has ended and before the post-exit command, with what `before` answered and whether the game crashed or was stopped. What `after` answers goes on the exit.
+/// Steps the launcher runs around the game process, as `play_when` takes them: `before` once the pre-launch command has run and just before the game starts, which answers the worlds as they are, `after` once the game has ended and before the post-exit command, with those worlds and whether the game crashed or was stopped. What `after` answers goes on the exit.
 pub struct Around<Before, After> {
     pub before: Before,
     pub after: After,
@@ -102,6 +107,7 @@ pub struct Around<Before, After> {
 pub struct Game {
     settings: Arc<Settings>,
     logs: PathBuf,
+    notes: RunNotes,
     playing: Mutex<Option<Running>>,
     running: watch::Sender<Option<InstanceId>>,
     has_window: fn(&[u32]) -> bool,
@@ -129,11 +135,18 @@ impl Game {
         Self {
             settings,
             logs: logs.into(),
+            notes: RunNotes::default(),
             playing: Mutex::new(None),
             running: watch::Sender::new(None),
             has_window: window::has_window,
             playtime_save: PLAYTIME_SAVE,
         }
+    }
+
+    /// Notes the run that is going on in the file at `path`, for `find_run` of a launcher that starts next to it.
+    pub fn noting_runs_at(mut self, path: impl Into<PathBuf>) -> Self {
+        self.notes = RunNotes::at(path.into());
+        self
     }
 
     #[cfg(test)]
