@@ -12,7 +12,9 @@ use crate::level;
 
 pub(crate) const LEVEL_DAT: &str = "level.dat";
 const LEVEL_DAT_OLD: &str = "level.dat_old";
-const MAX_LEVEL_IN_ZIP: u64 = 64 * 1024 * 1024;
+const MAX_LEVEL_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_WORLD_ENTRIES: usize = 200_000;
+const SPARE_BYTES: u64 = 100_000_000;
 
 /// A name in `parent` that nothing has yet: `name`, else `name (1)`, `name (2)` and on, as the game names a second world.
 pub(crate) fn free_name(parent: &Path, name: &str, extension: &str) -> String {
@@ -126,7 +128,7 @@ pub(crate) fn backup_layout(zip: &Path) -> io::Result<Option<Layout>> {
     archive
         .by_name(&inside)
         .map_err(bad)?
-        .take(MAX_LEVEL_IN_ZIP)
+        .take(MAX_LEVEL_BYTES)
         .read_to_end(&mut packed)?;
     let level = level::unpack(&packed)
         .ok()
@@ -135,12 +137,28 @@ pub(crate) fn backup_layout(zip: &Path) -> io::Result<Option<Layout>> {
     Ok(Some(Layout { folder, level }))
 }
 
-/// Unpacks the world of a backup into a folder that does not exist yet. Every entry has to stay inside it.
-pub(crate) fn unzip_world(zip: &Path, folder: Option<&str>, to: &Path) -> io::Result<()> {
+/// Unpacks the world of a backup into a folder that does not exist yet. Every entry has to stay inside it. Nothing is written when the world holds more entries than `MAX_WORLD_ENTRIES` (`InvalidData`), or when what its entries say they hold does not fit on the drive with some to spare, as `ask_free_space` tells it (`StorageFull`); a drive whose free space is not known passes. No entry writes more than it says it holds: the zip reader refuses it.
+pub(crate) fn unzip_world(
+    zip: &Path,
+    folder: Option<&str>,
+    to: &Path,
+    ask_free_space: fn(&Path) -> io::Result<u64>,
+) -> io::Result<()> {
+    unzip_within(zip, folder, to, ask_free_space, MAX_WORLD_ENTRIES)
+}
+
+fn unzip_within(
+    zip: &Path,
+    folder: Option<&str>,
+    to: &Path,
+    ask_free_space: fn(&Path) -> io::Result<u64>,
+    most_entries: usize,
+) -> io::Result<()> {
     let mut archive = ZipArchive::new(BufReader::new(File::open(zip)?)).map_err(bad)?;
-    fs::create_dir(to)?;
+    let mut kept = Vec::new();
+    let mut bytes = 0u64;
     for index in 0..archive.len() {
-        let mut entry = archive.by_index(index).map_err(bad)?;
+        let entry = archive.by_index_raw(index).map_err(bad)?;
         let Some(path) = entry.enclosed_name() else {
             return Err(bad("an entry leaves the world"));
         };
@@ -154,23 +172,57 @@ pub(crate) fn unzip_world(zip: &Path, folder: Option<&str>, to: &Path) -> io::Re
         if relative.as_os_str().is_empty() || relative.ends_with(SESSION_LOCK) {
             continue;
         }
+        if kept.len() == most_entries {
+            return Err(bad("the backup holds more entries than a world"));
+        }
+        if !entry.is_dir() {
+            bytes = bytes.saturating_add(entry.size());
+        }
+        kept.push((index, relative, entry.is_dir()));
+    }
+    let needed = bytes.saturating_add(SPARE_BYTES);
+    match ask_free_space(to) {
+        Ok(free) if free < needed => {
+            return Err(io::Error::new(
+                io::ErrorKind::StorageFull,
+                format!("the world needs {needed} bytes and the drive has {free} free"),
+            ));
+        }
+        Ok(_) => {}
+        Err(error) => log::warn!("the free disk space is not known: {error}"),
+    }
+    fs::create_dir(to)?;
+    for (index, relative, is_dir) in kept {
         let target = to.join(&relative);
-        if entry.is_dir() {
+        if is_dir {
             fs::create_dir_all(&target)?;
             continue;
         }
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
+        let mut entry = archive.by_index(index).map_err(bad)?;
         io::copy(&mut entry, &mut BufWriter::new(File::create(&target)?))?;
     }
     Ok(())
 }
 
+/// The packed bytes of the world's `level.dat`, read no further than a `level.dat` can be long. `InvalidData` when it is longer.
+pub(crate) fn read_level(world: &Path) -> io::Result<Vec<u8>> {
+    let mut packed = Vec::new();
+    File::open(world.join(LEVEL_DAT))?
+        .take(MAX_LEVEL_BYTES + 1)
+        .read_to_end(&mut packed)?;
+    if packed.len() as u64 > MAX_LEVEL_BYTES {
+        return Err(bad("level.dat is longer than a level.dat can be"));
+    }
+    Ok(packed)
+}
+
 /// Writes the world's `level.dat` with another name, keeping the one before as `level.dat_old` as the game does.
 pub(crate) fn rename_level(world: &Path, name: &str) -> io::Result<()> {
     let path = world.join(LEVEL_DAT);
-    let packed = fs::read(&path)?;
+    let packed = read_level(world)?;
     let bytes = level::unpack(&packed)?;
     let renamed = level::renamed(&bytes, name).map_err(io::Error::other)?;
     let next = world.join("level.dat.launcher");
@@ -207,4 +259,126 @@ pub(crate) fn free_hidden_next_to(target: &Path, purpose: &str) -> PathBuf {
 
 fn bad(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, error)
+}
+
+#[cfg(test)]
+mod tests {
+    use launcher_testing::Scratch;
+
+    use super::*;
+
+    const REGION: &str = "region/r.0.0.mca";
+    const REGION_BYTES: u64 = 4096;
+
+    fn plenty(_: &Path) -> io::Result<u64> {
+        Ok(u64::MAX)
+    }
+
+    fn region_backup(path: &Path) -> PathBuf {
+        let mut zip = ZipWriter::new(File::create(path).unwrap());
+        zip.start_file(REGION, SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(&[7; REGION_BYTES as usize]).unwrap();
+        zip.finish().unwrap();
+        path.to_owned()
+    }
+
+    fn entries_backup(path: &Path, counted: usize) -> PathBuf {
+        let mut zip = ZipWriter::new(BufWriter::new(File::create(path).unwrap()));
+        let options = SimpleFileOptions::default();
+        for at in 0..counted {
+            zip.add_directory(format!("World/{at}/"), options).unwrap();
+        }
+        zip.start_file(format!("World/{SESSION_LOCK}"), options)
+            .unwrap();
+        zip.start_file("Other/level.dat", options).unwrap();
+        zip.finish().unwrap().flush().unwrap();
+        path.to_owned()
+    }
+
+    #[test]
+    fn a_backup_with_more_entries_than_a_world_writes_nothing() {
+        let scratch = Scratch::new("unzip-entries");
+        let to = scratch.join("restored");
+        let most = entries_backup(&scratch.join("most.zip"), 3);
+        let more = entries_backup(&scratch.join("more.zip"), 4);
+
+        let counted = unzip_within(&most, Some("World"), &to, |_| Ok(0), 3).unwrap_err();
+        let refused = unzip_within(&more, Some("World"), &to, plenty, 3).unwrap_err();
+
+        assert_eq!(counted.kind(), io::ErrorKind::StorageFull, "{counted}");
+        assert_eq!(refused.kind(), io::ErrorKind::InvalidData, "{refused}");
+        assert!(!to.exists());
+    }
+
+    #[test]
+    fn a_backup_is_unpacked_only_when_what_it_holds_fits_on_the_drive_with_room_to_spare() {
+        let scratch = Scratch::new("unzip-space");
+        let zip = region_backup(&scratch.join("region.zip"));
+        let to = |name: &str| scratch.join(name);
+
+        let short = unzip_world(&zip, None, &to("short"), |_| {
+            Ok(REGION_BYTES + SPARE_BYTES - 1)
+        })
+        .unwrap_err();
+        unzip_world(
+            &zip,
+            None,
+            &to("enough"),
+            |_| Ok(REGION_BYTES + SPARE_BYTES),
+        )
+        .unwrap();
+        unzip_world(&zip, None, &to("unknown"), |_| {
+            Err(io::ErrorKind::Unsupported.into())
+        })
+        .unwrap();
+
+        assert_eq!(short.kind(), io::ErrorKind::StorageFull, "{short}");
+        assert!(!to("short").exists());
+        for unpacked in ["enough", "unknown"] {
+            let region = fs::read(to(unpacked).join(REGION)).unwrap();
+            assert_eq!(region.len() as u64, REGION_BYTES, "{unpacked}");
+        }
+    }
+
+    #[test]
+    fn an_entry_that_holds_more_than_it_says_is_not_written_past_what_it_says() {
+        let scratch = Scratch::new("unzip-declared");
+        let zip = region_backup(&scratch.join("region.zip"));
+        let mut bytes = fs::read(&zip).unwrap();
+        let central = bytes
+            .windows(4)
+            .position(|window| window == b"PK\x01\x02")
+            .unwrap();
+        bytes[central + 24..central + 28].copy_from_slice(&10u32.to_le_bytes());
+        fs::write(&zip, bytes).unwrap();
+        let to = scratch.join("restored");
+
+        let refused = unzip_world(&zip, None, &to, plenty).unwrap_err();
+
+        assert_eq!(refused.kind(), io::ErrorKind::InvalidData, "{refused}");
+        let written = fs::metadata(to.join(REGION)).map_or(0, |file| file.len());
+        assert!(written <= 10, "{written} bytes written");
+    }
+
+    #[test]
+    fn a_level_dat_is_read_no_further_than_one_can_be_long() {
+        let scratch = Scratch::new("level-length");
+        let world = |name: &str, length: u64| {
+            let world = scratch.join(name);
+            fs::create_dir_all(&world).unwrap();
+            File::create(world.join(LEVEL_DAT))
+                .unwrap()
+                .set_len(length)
+                .unwrap();
+            world
+        };
+
+        let longest = read_level(&world("longest", MAX_LEVEL_BYTES)).unwrap();
+        let longer = read_level(&world("longer", MAX_LEVEL_BYTES + 1)).unwrap_err();
+
+        assert_eq!(longest.len() as u64, MAX_LEVEL_BYTES);
+        assert_eq!(longer.kind(), io::ErrorKind::InvalidData, "{longer}");
+        assert!(read_level(&scratch.join("missing")).is_err());
+    }
 }

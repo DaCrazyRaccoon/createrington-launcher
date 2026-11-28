@@ -69,6 +69,7 @@ pub use content::{
     Replacement,
 };
 pub use content_import::{ContentImport, ImportFile, ImportVerdict};
+pub use disk::free_space;
 pub use download::{
     AppHost, ContentDownloadError, Download, DownloadError, Hosts, ParallelDownloads,
 };

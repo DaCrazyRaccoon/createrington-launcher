@@ -64,7 +64,7 @@ pub(crate) fn world_folders(saves: &Path) -> Result<Vec<(String, PathBuf)>, Save
 }
 
 pub(crate) fn read_world(path: &Path) -> Result<level::Level, SavesError> {
-    let packed = fs::read(path.join(files::LEVEL_DAT)).map_err(SavesError::Read)?;
+    let packed = files::read_level(path).map_err(SavesError::Read)?;
     let bytes = level::unpack(&packed).map_err(SavesError::Read)?;
     level::read(&bytes).map_err(SavesError::Level)
 }
