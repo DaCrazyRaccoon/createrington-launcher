@@ -5,7 +5,7 @@ use std::{
 };
 
 use super::{account_entry, Token, TokenStore, Vault};
-use launcher_core::files::write_whole;
+use launcher_core::files::write_whole_to_disk;
 
 use crate::error::StoreError;
 
@@ -75,7 +75,7 @@ struct ProtectedFile<P> {
 impl<P: Protection> ProtectedFile<P> {
     fn write(&self, token: &str) -> Result<(), StoreError> {
         let protected = self.protection.protect(token.as_bytes()).map_err(failed)?;
-        write_whole(&self.path, &protected).map_err(failed)
+        write_whole_to_disk(&self.path, &protected).map_err(failed)
     }
 
     fn take_earlier(&self) -> Option<String> {
