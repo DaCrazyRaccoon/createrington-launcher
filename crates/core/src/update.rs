@@ -1,5 +1,5 @@
 use std::{
-    io,
+    fmt, io,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -9,6 +9,12 @@ use crate::files;
 const APPIMAGE_SUFFIX: &str = ".AppImage";
 const DEB_SUFFIX: &str = ".deb";
 const PACKAGE_NAME: &str = "createrington-launcher";
+const STARTS: [(Package, &[u8]); 4] = [
+    (Package::Setup, b"MZ"),
+    (Package::AppImage, b"\x7fELF"),
+    (Package::Deb, b"!<arch>\ndebian-binary"),
+    (Package::Bundle, &[0x1f, 0x8b]),
+];
 #[cfg(feature = "http")]
 const SIGNATURE_SUFFIX: &str = ".sig";
 #[cfg(feature = "http")]
@@ -56,7 +62,47 @@ pub enum Package {
     Bundle,
 }
 
+impl fmt::Display for Package {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Setup => "a Windows installer",
+            Self::AppImage => "an AppImage",
+            Self::Deb => "a Debian package",
+            Self::Bundle => "a macOS app archive",
+        })
+    }
+}
+
+/// A downloaded update is not the file this build of the launcher is updated from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum NotThePackage {
+    #[error("the update is {found}, and this launcher is updated from {wanted}")]
+    Another { wanted: Package, found: Package },
+    #[error(
+        "the update is no package the launcher knows, and this launcher is updated from {wanted}"
+    )]
+    Unknown { wanted: Package },
+}
+
 impl Package {
+    /// The package `bytes` are by how they begin: a program of Windows is a setup, a program of Linux an AppImage. `None` for anything else.
+    pub fn of(bytes: &[u8]) -> Option<Self> {
+        let begun = STARTS.iter().find(|(_, start)| bytes.starts_with(start));
+        begun.map(|(package, _)| *package)
+    }
+
+    /// Refuses a downloaded update that is not this package. Its signature says who published it and for which version, not which of the files of that version it is, so one that passed the signature check can still be the package of another system.
+    pub fn check(self, bytes: &[u8]) -> Result<(), NotThePackage> {
+        match Self::of(bytes) {
+            Some(found) if found == self => Ok(()),
+            Some(found) => Err(NotThePackage::Another {
+                wanted: self,
+                found,
+            }),
+            None => Err(NotThePackage::Unknown { wanted: self }),
+        }
+    }
+
     /// The name the package of `version` is published under. Of `version` only what a version is written with is taken, so the name is never a path.
     pub fn file_name(self, version: &str) -> String {
         let version: String = version
@@ -178,6 +224,82 @@ mod tests {
             None
         );
         assert_eq!(deb_next_to("https://example.com/launcher.appimage"), None);
+    }
+
+    const PUBLISHED_SETUP: [u8; 16] = [
+        0x4d, 0x5a, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0xff, 0xff, 0x00,
+        0x00,
+    ];
+    const PUBLISHED_APPIMAGE: [u8; 16] = [
+        0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01, 0x01, 0x00, 0x41, 0x49, 0x02, 0x00, 0x00, 0x00, 0x00,
+        0x00,
+    ];
+    const PUBLISHED_DEB: &[u8; 32] = b"!<arch>\ndebian-binary   17956973";
+    const GZIPPED: [u8; 4] = [0x1f, 0x8b, 0x08, 0x00];
+
+    #[test]
+    fn a_package_is_known_by_how_the_published_files_begin() {
+        assert_eq!(Package::of(&PUBLISHED_SETUP), Some(Package::Setup));
+        assert_eq!(Package::of(&PUBLISHED_APPIMAGE), Some(Package::AppImage));
+        assert_eq!(Package::of(PUBLISHED_DEB), Some(Package::Deb));
+        assert_eq!(Package::of(&GZIPPED), Some(Package::Bundle));
+    }
+
+    #[test]
+    fn what_is_no_package_is_none() {
+        for bytes in [
+            &b""[..],
+            b"M",
+            b"\x7fEL",
+            b"!<arch>\n",
+            b"!<arch>\nlibfoo.o",
+            b"PK\x03\x04",
+            b"<!doctype html>",
+            b" MZ",
+        ] {
+            assert_eq!(Package::of(bytes), None, "{bytes:?}");
+        }
+    }
+
+    #[test]
+    fn a_build_takes_its_own_package_and_refuses_every_other_one() {
+        let published = [
+            (Package::Setup, &PUBLISHED_SETUP[..]),
+            (Package::AppImage, &PUBLISHED_APPIMAGE[..]),
+            (Package::Deb, &PUBLISHED_DEB[..]),
+            (Package::Bundle, &GZIPPED[..]),
+        ];
+        for (wanted, _) in published {
+            for (found, bytes) in published {
+                let checked = wanted.check(bytes);
+                if wanted == found {
+                    assert_eq!(checked, Ok(()), "{wanted:?}");
+                } else {
+                    assert_eq!(checked, Err(NotThePackage::Another { wanted, found }));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_package_says_what_it_is_and_what_was_wanted() {
+        let deb = Package::AppImage.check(PUBLISHED_DEB).unwrap_err();
+        let page = Package::Setup.check(b"<!doctype html>").unwrap_err();
+
+        assert_eq!(
+            deb.to_string(),
+            "the update is a Debian package, and this launcher is updated from an AppImage"
+        );
+        assert_eq!(
+            page,
+            NotThePackage::Unknown {
+                wanted: Package::Setup
+            }
+        );
+        assert_eq!(
+            page.to_string(),
+            "the update is no package the launcher knows, and this launcher is updated from a Windows installer"
+        );
     }
 
     #[test]

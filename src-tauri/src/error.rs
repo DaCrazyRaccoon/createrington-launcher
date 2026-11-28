@@ -1,6 +1,9 @@
 use std::{io, path::PathBuf};
 
-use launcher_core::{causes::with_causes, update::SignatureError};
+use launcher_core::{
+    causes::with_causes,
+    update::{NotThePackage, SignatureError},
+};
 use launcher_install::{InstallError, InstallFailure};
 use launcher_saves::{SavesError, SavesFailure};
 use launcher_schematics::{SchematicsError, SchematicsFailure};
@@ -97,6 +100,12 @@ impl From<SignatureError> for ShellError {
             SignatureError::TooLong | SignatureError::NotText => Self::UpdateSignature,
         };
         wrap(Box::new(error))
+    }
+}
+
+impl From<NotThePackage> for ShellError {
+    fn from(error: NotThePackage) -> Self {
+        Self::UpdateSignature(Box::new(error))
     }
 }
 
@@ -318,6 +327,22 @@ mod tests {
         assert_eq!(
             kind(SignatureError::NotText),
             ShellFailureKind::UpdateSignature
+        );
+    }
+
+    #[test]
+    fn an_update_that_is_the_package_of_another_system_fails_the_safety_check() {
+        use launcher_core::update::Package;
+
+        let deb = Package::AppImage
+            .check(b"!<arch>\ndebian-binary")
+            .unwrap_err();
+        let failure = ShellFailure::from(ShellError::from(deb));
+
+        assert_eq!(failure.kind, ShellFailureKind::UpdateSignature);
+        assert_eq!(
+            failure.message,
+            "The update failed its safety check and was not installed."
         );
     }
 

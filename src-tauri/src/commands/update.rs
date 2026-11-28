@@ -92,6 +92,16 @@ async fn as_published(mut update: Update, package: Package) -> Result<Update, Sh
     Ok(update)
 }
 
+async fn downloaded(
+    app: &AppHandle,
+    update: &Update,
+    package: Package,
+) -> Result<Vec<u8>, ShellError> {
+    let bytes = update.download(telling(app), || {}).await?;
+    package.check(&bytes)?;
+    Ok(bytes)
+}
+
 fn downloads(app: &AppHandle) -> Result<PathBuf, ShellError> {
     let path = app.path();
     Ok(path.download_dir().or_else(|_| path.home_dir())?)
@@ -211,10 +221,8 @@ pub(crate) async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
         claim(&mut progress, pending.as_ref(), refusal)?
     };
     let _claimed = Claimed(&app);
-    update
-        .download_and_install(telling(&app), || {})
-        .await
-        .map_err(ShellError::from)?;
+    let bytes = downloaded(&app, &update, package()).await?;
+    update.install(bytes).map_err(ShellError::from)?;
     app.restart()
 }
 
@@ -231,10 +239,7 @@ pub(crate) async fn update_download(app: AppHandle) -> Result<String, ShellFailu
     let folder = downloads(&app)?;
     let package = package();
     let update = as_published(update, package).await?;
-    let bytes = update
-        .download(telling(&app), || {})
-        .await
-        .map_err(ShellError::from)?;
+    let bytes = downloaded(&app, &update, package).await?;
     let version = update.version.clone();
     let into = folder.clone();
     let saved = files::blocking(|lost| lost, move || package.save(&into, &version, &bytes))
