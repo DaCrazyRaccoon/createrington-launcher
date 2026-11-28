@@ -179,10 +179,20 @@ impl Auth {
         microsoft_token: &str,
     ) -> Result<(Session, Chain), AuthError> {
         let (chain, profile) = self.chain(microsoft_token).await?;
+        self.keep_the_account_from(&profile.uuid)?;
         let expires_at = Instant::now() + chain.minecraft.lifetime;
         let access_token = chain.minecraft.access_token.clone();
         let session = self.open_session(access_token, expires_at, profile).await?;
         Ok((session, chain))
+    }
+
+    fn keep_the_account_from(&self, uuid: &str) -> Result<(), AuthError> {
+        let uuid = plain_uuid(uuid);
+        let takes_over = self.active_uuid().is_some_and(|active| active != uuid);
+        match takes_over && (self.is_downloading)() {
+            true => Err(AuthError::Downloading),
+            false => Ok(()),
+        }
     }
 
     pub(super) async fn keep_chain(&self, uuid: &str, chain: &Chain) {

@@ -29,7 +29,7 @@ fn two_accounts(
     (auth, accounts)
 }
 
-fn downloading(auth: Auth) -> (Auth, Arc<AtomicBool>) {
+pub(super) fn downloading(auth: Auth) -> (Auth, Arc<AtomicBool>) {
     let downloading = Arc::new(AtomicBool::new(true));
     let asked = Arc::clone(&downloading);
     let auth = auth.keeping_the_account_while(move || asked.load(Ordering::SeqCst));

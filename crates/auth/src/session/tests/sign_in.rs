@@ -1,4 +1,4 @@
-use super::*;
+use super::{accounts::downloading, *};
 
 const SIGN_IN_CHAIN: [(u16, &str); 5] = [
     (200, MICROSOFT_TOKENS),
@@ -246,6 +246,63 @@ async fn sign_in_cancelled_while_the_app_is_asked_keeps_no_token() {
     assert!(matches!(flow.await.unwrap(), Err(AuthError::Cancelled)));
     assert_eq!(stored_for(&vault, "abc"), []);
     assert!(accounts.saved().is_empty());
+}
+
+#[tokio::test]
+async fn sign_in_of_another_account_is_refused_while_something_downloads_and_keeps_no_token() {
+    let mut answers = SIGN_IN_CHAIN.to_vec();
+    answers[4] = (200, ALEX_PROFILE);
+    let (server, asked) = app_answering(answers).await;
+    let vault = MemoryVault::default();
+    let accounts = MemoryAccounts::listing(&[steve()]);
+    let (auth, started) = downloading(
+        Setup::nobody()
+            .server(&server)
+            .vault(vault.clone())
+            .accounts(accounts.clone())
+            .signed_in()
+            .auth(),
+    );
+    started.store(false, Ordering::SeqCst);
+    let auth = Arc::new(auth);
+
+    let (flow, url) = waiting_sign_in(&auth).await;
+    started.store(true, Ordering::SeqCst);
+    browser_comes_back(&url).await;
+
+    let result = flow.await.unwrap();
+    assert!(matches!(result, Err(AuthError::Downloading)), "{result:?}");
+    assert_eq!(lines_of(&asked).len(), 5, "the app is not asked");
+    assert_eq!(stored_for(&vault, "def"), []);
+    assert_eq!(accounts.saved().accounts, [Account::from(&steve())]);
+    assert_eq!(auth.profile().await, Some(steve()));
+    assert_eq!(auth.bearer().await.as_deref(), Some("app-token"));
+}
+
+#[tokio::test]
+async fn sign_in_of_the_active_account_goes_through_while_something_downloads() {
+    let (server, _) = app_answering(SIGN_IN_CHAIN.to_vec()).await;
+    let (auth, _downloading) = downloading(Setup::steve().services(&server).signed_in().auth());
+    let auth = Arc::new(auth);
+
+    let (flow, url) = waiting_sign_in(&auth).await;
+    browser_comes_back(&url).await;
+
+    assert_eq!(flow.await.unwrap().unwrap().name, "Steve");
+    assert!(auth.accounts().is_active("abc"));
+}
+
+#[tokio::test]
+async fn sign_in_goes_through_while_something_downloads_and_nobody_is_signed_in() {
+    let (server, _) = app_answering(SIGN_IN_CHAIN.to_vec()).await;
+    let (auth, _downloading) = downloading(Setup::nobody().services(&server).auth());
+    let auth = Arc::new(auth);
+
+    let (flow, url) = waiting_sign_in(&auth).await;
+    browser_comes_back(&url).await;
+
+    assert_eq!(flow.await.unwrap().unwrap().name, "Steve");
+    assert!(auth.accounts().is_active("abc"));
 }
 
 #[tokio::test]
