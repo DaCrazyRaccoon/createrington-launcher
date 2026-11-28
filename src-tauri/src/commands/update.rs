@@ -41,6 +41,7 @@ pub(crate) struct RunningUpdate(Mutex<Option<Arc<Downloading>>>);
 pub(crate) struct UpdateDownload {
     downloaded: u64,
     total: Option<u64>,
+    whole: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -105,6 +106,7 @@ async fn downloaded(
     let running = &claimed.running;
     let download = update.download(telling(claimed.app, running), || {});
     let bytes = running.run(download).await??;
+    tell_whole(claimed.app);
     package.check(&bytes)?;
     Ok(bytes)
 }
@@ -129,6 +131,18 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn set_progress(app: &AppHandle, progress: Option<UpdateDownload>) {
     *locked(&app.state::<UpdateProgress>().0) = progress;
+}
+
+fn tell_whole(app: &AppHandle) {
+    let whole = locked(&app.state::<UpdateProgress>().0)
+        .as_mut()
+        .map(|progress| {
+            progress.whole = true;
+            *progress
+        });
+    if whole.is_some() {
+        events::tell(app, EventName::UpdateProgress, whole);
+    }
 }
 
 pub(crate) fn is_downloading(app: &AppHandle) -> bool {
@@ -167,7 +181,11 @@ fn telling<'a>(
     let mut pace = Pace::new(PROGRESS_TOLD_EVERY);
     move |chunk, total| {
         let downloaded = running.count(chunk, total);
-        let progress = Some(UpdateDownload { downloaded, total });
+        let progress = Some(UpdateDownload {
+            downloaded,
+            total,
+            whole: false,
+        });
         set_progress(app, progress);
         let complete = total.is_some_and(|total| downloaded >= total);
         if complete || pace.is_due(Instant::now()) {
@@ -191,6 +209,7 @@ fn claim<U: Clone>(
     *progress = Some(UpdateDownload {
         downloaded: 0,
         total: None,
+        whole: false,
     });
     Ok(update.clone())
 }

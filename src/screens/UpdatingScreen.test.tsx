@@ -50,7 +50,9 @@ describe("UpdatingScreen", () => {
   });
 
   test("shows how much of the update is downloaded and says so aloud", () => {
-    renderWith(screenWith({ downloaded: 5 * MB, total: 10 * MB }));
+    renderWith(
+      screenWith({ downloaded: 5 * MB, total: 10 * MB, whole: false }),
+    );
 
     expect(screen.getByText("5 of 10 MB")).toBeTruthy();
     expect(bar().getAttribute("aria-valuenow")).toBe("50");
@@ -58,14 +60,16 @@ describe("UpdatingScreen", () => {
   });
 
   test("counts megabytes only while the size of the update is unknown", () => {
-    renderWith(screenWith({ downloaded: 5 * MB, total: null }));
+    renderWith(screenWith({ downloaded: 5 * MB, total: null, whole: false }));
 
     expect(screen.getByText("5 MB")).toBeTruthy();
     expect(bar().getAttribute("aria-valuenow")).toBe("0");
   });
 
   test("says the update is being installed once all of it is downloaded", () => {
-    renderWith(screenWith({ downloaded: 10 * MB, total: 10 * MB }));
+    renderWith(
+      screenWith({ downloaded: 10 * MB, total: 10 * MB, whole: true }),
+    );
 
     expect(screen.getByText("Installing the update")).toBeTruthy();
     expect(bar().getAttribute("aria-valuenow")).toBe("100");
@@ -74,7 +78,7 @@ describe("UpdatingScreen", () => {
 
   test("lets the player go on without the update while it downloads", async () => {
     const { user } = renderWith(
-      screenWith({ downloaded: 5 * MB, total: 10 * MB }),
+      screenWith({ downloaded: 5 * MB, total: 10 * MB, whole: false }),
     );
 
     await user.click(screen.getByRole("button", { name: "Update later" }));
@@ -82,8 +86,17 @@ describe("UpdatingScreen", () => {
     expect(UPDATE.stop).toHaveBeenCalledOnce();
   });
 
+  test("offers no way out after a download whose size was never told", () => {
+    renderWith(screenWith({ downloaded: 10 * MB, total: null, whole: true }));
+
+    expect(screen.getByText("Installing the update")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Update later" })).toBeNull();
+  });
+
   test("offers no way out once the update is downloaded and installs", () => {
-    renderWith(screenWith({ downloaded: 10 * MB, total: 10 * MB }));
+    renderWith(
+      screenWith({ downloaded: 10 * MB, total: 10 * MB, whole: true }),
+    );
 
     expect(screen.queryByRole("button", { name: "Update later" })).toBeNull();
   });

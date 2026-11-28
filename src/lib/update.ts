@@ -119,11 +119,7 @@ export function onUpdateProgress(
 }
 
 export function isDownloaded(progress: UpdateDownload | null): boolean {
-  return (
-    progress !== null &&
-    progress.total !== null &&
-    progress.downloaded >= progress.total
-  );
+  return progress?.whole === true;
 }
 
 export function updateProgressLine(
@@ -131,14 +127,15 @@ export function updateProgressLine(
   saving = false,
 ): string {
   if (!progress) return "Starting the download";
-  if (progress.total === null) return `${megabytes(progress.downloaded)} MB`;
   if (isDownloaded(progress)) {
     return saving ? "Saving the update" : "Installing the update";
   }
+  if (progress.total === null) return `${megabytes(progress.downloaded)} MB`;
   return `${megabytes(progress.downloaded)} of ${megabytes(progress.total)} MB`;
 }
 
 export function updatePercent(progress: UpdateDownload | null): number {
+  if (isDownloaded(progress)) return 100;
   if (!progress?.total) return 0;
   return Math.min(100, (progress.downloaded / progress.total) * 100);
 }
