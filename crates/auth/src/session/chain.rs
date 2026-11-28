@@ -179,6 +179,7 @@ impl Auth {
         microsoft_token: &str,
     ) -> Result<(Session, Chain), AuthError> {
         let (chain, profile) = self.chain(microsoft_token).await?;
+        self.keep_the_account_from(&profile.uuid)?;
         let expires_at = Instant::now() + chain.minecraft.lifetime;
         let access_token = chain.minecraft.access_token.clone();
         let session = self.open_session(access_token, expires_at, profile).await?;
