@@ -52,6 +52,9 @@ pub(crate) async fn game_start(
         .map_err(GameError::from)?;
     let allowed = || {
         installers.game_allowed(&instance)?;
+        if update::is_replacing(&app) {
+            return Err(GameError::LauncherUpdating);
+        }
         match saves.is_changing(&instance.id) {
             true => Err(GameError::WorldInUse),
             false => Ok(()),

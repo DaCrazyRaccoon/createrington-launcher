@@ -21,7 +21,7 @@ const INSTALLING: AvailableUpdate = {
 
 const FAILED: AvailableUpdate = {
   ...OFFERED,
-  state: { status: "failed", error: "No space left.", failedCheck: false },
+  state: { status: "failed", error: "No space left.", downloadHelps: true },
 };
 
 const UNSAFE: AvailableUpdate = {
@@ -29,7 +29,7 @@ const UNSAFE: AvailableUpdate = {
   state: {
     status: "failed",
     error: "The update failed its safety check and was not installed.",
-    failedCheck: true,
+    downloadHelps: false,
   },
 };
 

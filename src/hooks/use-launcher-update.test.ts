@@ -19,6 +19,10 @@ const UNSAFE = {
   kind: "update-signature",
   message: "The update failed its safety check and was not installed.",
 };
+const GAME_RUNNING = {
+  kind: "update-game-running",
+  message: "Minecraft is running. Close it, then update the launcher.",
+};
 
 function start(commands: Commands) {
   return renderHookWith(() => useLauncherUpdate(), {
@@ -131,7 +135,7 @@ describe("useLauncherUpdate", () => {
     expect(result.current.available?.state).toEqual({
       status: "failed",
       error: "No space left.",
-      failedCheck: false,
+      downloadHelps: true,
     });
     expect(result.current.holding).toBe(false);
     const install = deferred<void>();
@@ -257,6 +261,25 @@ describe("useLauncherUpdate", () => {
     });
   });
 
+  test("an update refused while a game runs offers no download", async () => {
+    const { result } = start({
+      update_check: OFFER,
+      update_install: fails(GAME_RUNNING),
+    });
+    await waitFor(() =>
+      expect(result.current.available?.state.status).toBe("offered"),
+    );
+
+    act(() => result.current.install());
+    await waitFor(() =>
+      expect(result.current.available?.state).toEqual({
+        status: "failed",
+        error: GAME_RUNNING.message,
+        downloadHelps: false,
+      }),
+    );
+  });
+
   test("marks an update that failed its safety check, whether it was installed or downloaded", async () => {
     const { result } = start({
       update_check: OFFER,
@@ -269,7 +292,7 @@ describe("useLauncherUpdate", () => {
     const unsafe = {
       status: "failed",
       error: UNSAFE.message,
-      failedCheck: true,
+      downloadHelps: false,
     };
 
     act(() => result.current.install());

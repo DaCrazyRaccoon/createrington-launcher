@@ -31,12 +31,12 @@ const INSTALLING: AvailableUpdate = {
 
 const FAILED: AvailableUpdate = {
   ...OFFERED,
-  state: { status: "failed", error: "No space left.", failedCheck: false },
+  state: { status: "failed", error: "No space left.", downloadHelps: true },
 };
 
 const UNSAFE: AvailableUpdate = {
   ...OFFERED,
-  state: { status: "failed", error: "Not safe.", failedCheck: true },
+  state: { status: "failed", error: "Not safe.", downloadHelps: false },
 };
 
 const SAVING: AvailableUpdate = {

@@ -28,7 +28,9 @@ function failed(error: unknown): UpdateState {
   return {
     status: "failed",
     error: failureText(error, UNKNOWN_FAILURE),
-    failedCheck: hasKind(error, "update-signature"),
+    downloadHelps:
+      !hasKind(error, "update-signature") &&
+      !hasKind(error, "update-game-running"),
   };
 }
 
