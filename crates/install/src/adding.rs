@@ -31,6 +31,7 @@ use crate::{
 };
 
 const DEPENDENCY_LIMIT: usize = 64;
+const MOST_FILES_ONE_BY_ONE: usize = 4;
 
 const ELSEWHERE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -753,11 +754,22 @@ async fn latest_fitting_files(
         return Ok(HashMap::new());
     }
     let file_ids: Vec<&str> = listed.iter().map(|(_, file_id)| *file_id).collect();
-    let mut files = match source.files_by_id(&file_ids).await {
-        Ok(files) => files,
-        Err(launcher_content::ContentError::NotFound { .. }) => Vec::new(),
-        Err(error) => return Err(error.into()),
-    };
+    let mut files = Vec::new();
+    if file_ids.len() <= MOST_FILES_ONE_BY_ONE {
+        for file_id in &file_ids {
+            match source.file(file_id).await {
+                Ok(file) => files.push(file),
+                Err(launcher_content::ContentError::NotFound { .. }) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+    } else {
+        match source.files_by_id(&file_ids).await {
+            Ok(found) => files = found,
+            Err(launcher_content::ContentError::NotFound { .. }) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
     let mut found = HashMap::new();
     for (id, file_id) in listed {
         if let Some(index) = files.iter().position(|file| file.id == file_id) {
