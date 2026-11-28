@@ -17,6 +17,7 @@ use std::{
 use launcher_core::time::seconds_now;
 use launcher_install::{Instance, InstanceId, Layout};
 use serde::Serialize;
+use tokio::sync::Semaphore;
 
 use crate::{
     cache::{CachedStatus, Kept},
@@ -32,6 +33,7 @@ pub use motd::StyledText;
 const STORE_FILE: &str = "servers.sqlite";
 const CACHE_FILE: &str = "servers.sqlite";
 const PING_TIMEOUT: Duration = Duration::from_secs(5);
+const CHECKS_AT_ONCE: usize = 8;
 const SKIN_TIMEOUT: Duration = Duration::from_secs(5);
 const PNG_DATA_URL: &str = "data:image/png;base64,";
 
@@ -109,6 +111,7 @@ pub struct Servers {
     cache: cache::Cache,
     resolver: Resolver,
     client: reqwest::Client,
+    checks: Semaphore,
 }
 
 impl Servers {
@@ -122,10 +125,11 @@ impl Servers {
             cache: cache::Cache::open(&layout.cache().join(CACHE_FILE))?,
             resolver: Resolver::new(),
             client,
+            checks: Semaphore::new(CHECKS_AT_ONCE),
         })
     }
 
-    /// Every server of these instances, in the order of their game lists. A server that several instances list is one row that names them all: the first entry gives the row its name and icon. Each row carries what the server last said. An instance whose list cannot be read contributes nothing.
+    /// Every server of these instances, in the order of their game lists, the first `MAX_LISTED` of each. A server that several instances list is one row that names them all: the first entry gives the row its name and icon. Each row carries what the server last said. An instance whose list cannot be read contributes nothing.
     pub async fn list(&self, instances: &[Instance]) -> Result<Vec<ServerRow>, ServersError> {
         let stars = self.store.stars().await?;
         let statuses = self.cache.statuses().await?;
@@ -166,10 +170,11 @@ impl Servers {
         Ok(rows)
     }
 
-    /// Asks the server with this key how it is doing right now and keeps the answer. A server that does not answer is offline.
+    /// Asks the server with this key how it is doing right now and keeps the answer. A server that does not answer is offline. Only a few servers are asked at once (`CHECKS_AT_ONCE`): a check beyond them waits its turn.
     pub async fn check(&self, key: &str) -> Result<ServerStatus, ServersError> {
         let address = ServerAddress::parse(key)?;
         let key = address.key();
+        let _turn = self.checks.acquire().await.ok();
         let (host, port) = self.resolver.target(&address).await;
         let checked_at = seconds_now();
         let answer = ping::ping(
@@ -485,6 +490,47 @@ mod tests {
         let rows = servers.list(&[instance]).await.unwrap();
         assert_eq!(rows[0].status.state, ServerState::Offline);
         assert_eq!(rows[0].status.motd[0][0].text, "Hi");
+    }
+
+    #[tokio::test]
+    async fn only_a_few_servers_are_asked_at_once_and_the_rest_wait_their_turn() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+
+        const ASKED: usize = 40;
+        let dir = Scratch::new("at-once");
+        let servers = Arc::new(servers_in(&dir));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let key = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let open = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+        let (counted_open, counted_most) = (open.clone(), most.clone());
+        let server = tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let (open, most) = (counted_open.clone(), counted_most.clone());
+                tokio::spawn(async move {
+                    most.fetch_max(open.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    open.fetch_sub(1, Ordering::SeqCst);
+                    drop(stream);
+                });
+            }
+        });
+
+        let mut checks = tokio::task::JoinSet::new();
+        for _ in 0..ASKED {
+            let (servers, key) = (servers.clone(), key.clone());
+            checks.spawn(async move { servers.check(&key).await.unwrap().state });
+        }
+        let states = checks.join_all().await;
+
+        server.abort();
+        assert_eq!(states, vec![ServerState::Offline; ASKED]);
+        let most = most.load(Ordering::SeqCst);
+        assert!((2..=CHECKS_AT_ONCE).contains(&most), "{most} at once");
     }
 
     #[tokio::test]

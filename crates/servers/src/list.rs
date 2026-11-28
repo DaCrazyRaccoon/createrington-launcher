@@ -7,6 +7,8 @@ use crate::nbt::{self, FormatError, Tag};
 /// The file the game keeps its server list in, inside the game folder.
 pub(crate) const SERVERS_FILE: &str = "servers.dat";
 const MAX_FILE_SIZE: u64 = 8 * 1024 * 1024;
+/// The entries taken from one list, the first ones: far more than a player keeps, and what bounds the rows of the page and the servers asked.
+pub(crate) const MAX_LISTED: usize = 100;
 
 /// One entry of the game's server list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,7 +20,7 @@ pub(crate) struct ListedServer {
     pub icon: Option<String>,
 }
 
-/// The servers the game shows in its multiplayer screen: the entries of its list, without the ones it hides because they were reached through Direct Connect.
+/// The servers the game shows in its multiplayer screen: the entries of its list, without the ones it hides because they were reached through Direct Connect. Only the first `MAX_LISTED` are taken.
 pub(crate) fn read_server_list(bytes: &[u8]) -> Result<Vec<ListedServer>, FormatError> {
     let (_, root) = nbt::read(bytes)?;
     let entries = root
@@ -26,7 +28,7 @@ pub(crate) fn read_server_list(bytes: &[u8]) -> Result<Vec<ListedServer>, Format
         .and_then(|root| root.get("servers"))
         .and_then(Tag::as_list)
         .unwrap_or(&[]);
-    Ok(entries
+    let mut shown = entries
         .iter()
         .filter_map(Tag::as_compound)
         .filter(|entry| entry.get("hidden").and_then(Tag::as_byte) != Some(1))
@@ -50,8 +52,12 @@ pub(crate) fn read_server_list(bytes: &[u8]) -> Result<Vec<ListedServer>, Format
                     .filter(|icon| !icon.is_empty())
                     .map(str::to_owned),
             })
-        })
-        .collect())
+        });
+    let listed = shown.by_ref().take(MAX_LISTED).collect();
+    if shown.next().is_some() {
+        log::warn!("a server list has more than {MAX_LISTED} entries, the rest is left out");
+    }
+    Ok(listed)
 }
 
 /// The server list of the game folder `folder`. A folder without the file has no servers.
@@ -151,6 +157,18 @@ pub(crate) mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_list_longer_than_any_a_player_keeps_is_cut_after_its_first_entries() {
+        let mut entries = vec![entry(&[("ip", "hidden.example")], Some(1))];
+        entries.extend((0..5000).map(|n| entry(&[("ip", &format!("{n}.example"))], None)));
+
+        let listed = read_server_list(&file(&entries)).unwrap();
+
+        assert_eq!(listed.len(), MAX_LISTED);
+        assert_eq!(listed[0].address, "0.example");
+        assert_eq!(listed[MAX_LISTED - 1].address, "99.example");
     }
 
     #[test]

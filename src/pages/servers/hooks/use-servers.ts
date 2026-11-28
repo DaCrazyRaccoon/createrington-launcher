@@ -56,6 +56,7 @@ export function useServers(
   const { change, reload } = lists;
   const rows = lists.value?.rows ?? null;
   const latestRows = useLatest(rows);
+  const latestChecking = useLatest(checking);
 
   const patch = useCallback(
     (key: string, edit: (row: ServerRow) => ServerRow) =>
@@ -100,11 +101,14 @@ export function useServers(
     if (!active) return;
     const timer = setInterval(() => {
       if (document.visibilityState !== "visible") return;
-      const keys = latestRows.current?.map((row) => row.key) ?? [];
+      const waiting = latestChecking.current;
+      const keys = (latestRows.current ?? [])
+        .map((row) => row.key)
+        .filter((key) => !waiting.has(key));
       if (keys.length > 0) check(keys);
     }, CHECK_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [active, check, latestRows]);
+  }, [active, check, latestRows, latestChecking]);
 
   const list = () => {
     setListing(true);
