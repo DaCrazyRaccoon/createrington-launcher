@@ -399,6 +399,35 @@ mod tests {
     }
 
     #[test]
+    fn a_world_is_brought_back_whatever_letters_its_names_hold() {
+        for name in [
+            "Мой мир",
+            "Světlo",
+            "Hrátky",
+            "Můj svět",
+            "我的世界",
+            "🌍🌍",
+        ] {
+            let scratch = Scratch::new("letters");
+            let (world, zip, back) = (
+                scratch.join("world"),
+                scratch.join("backup.zip"),
+                scratch.join("back"),
+            );
+            fs::create_dir_all(world.join(name)).unwrap();
+            fs::write(world.join(LEVEL_DAT), b"level").unwrap();
+            fs::write(world.join(name).join(format!("{name}.dat")), name).unwrap();
+            zip_world(&world, name, &zip).unwrap();
+
+            unzip_world(&zip, Some(name), &back, plenty).unwrap();
+
+            let held = fs::read_to_string(back.join(name).join(format!("{name}.dat")));
+            assert_eq!(held.unwrap(), name);
+            assert_eq!(fs::read(back.join(LEVEL_DAT)).unwrap(), b"level");
+        }
+    }
+
+    #[test]
     fn a_level_dat_is_read_no_further_than_one_can_be_long() {
         let scratch = Scratch::new("level-length");
         let world = |name: &str, length: u64| {
