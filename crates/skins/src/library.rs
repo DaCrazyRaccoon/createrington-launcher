@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     error::SkinsError,
-    picture::{arms_of, data_url, id_of, is_id},
+    picture::{arms_of, data_url, id_of, is_id, read_file},
 };
 
 const INDEX_FILE: &str = "skins.json";
@@ -151,7 +151,7 @@ impl Library {
 
     /// Keeps the file at `path` under its own name, with the arms its picture was drawn for.
     pub(crate) fn keep_file(&self, path: &Path) -> Result<SavedSkin, SkinsError> {
-        let bytes = fs::read(path).map_err(SkinsError::File)?;
+        let bytes = read_file(path)?;
         let variant = arms_of(&bytes)?;
         let name = path
             .file_stem()
