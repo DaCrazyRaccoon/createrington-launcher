@@ -283,15 +283,6 @@ impl Auth {
         self.roster().list.is_active(uuid)
     }
 
-    fn keep_the_account_from(&self, uuid: &str) -> Result<(), AuthError> {
-        let uuid = plain_uuid(uuid);
-        let takes_over = self.active_uuid().is_some_and(|active| active != uuid);
-        match takes_over && (self.is_downloading)() {
-            true => Err(AuthError::Downloading),
-            false => Ok(()),
-        }
-    }
-
     async fn persist(&self) {
         let _saving = self.saving.lock().await;
         let list = self.roster().list.clone();

@@ -186,6 +186,15 @@ impl Auth {
         Ok((session, chain))
     }
 
+    fn keep_the_account_from(&self, uuid: &str) -> Result<(), AuthError> {
+        let uuid = plain_uuid(uuid);
+        let takes_over = self.active_uuid().is_some_and(|active| active != uuid);
+        match takes_over && (self.is_downloading)() {
+            true => Err(AuthError::Downloading),
+            false => Ok(()),
+        }
+    }
+
     pub(super) async fn keep_chain(&self, uuid: &str, chain: &Chain) {
         self.keep_xbox(uuid, &chain.user).await;
         self.keep_xsts(uuid, &chain.xsts).await;
