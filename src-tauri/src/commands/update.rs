@@ -10,7 +10,7 @@ use std::{
 use launcher_core::{
     causes::with_causes,
     config, files,
-    update::{self, Downloading, Pace, Package, SIZE_LIMIT},
+    update::{self, Downloading, Pace, Package},
 };
 use launcher_game::{Game, LauncherUpdates, Settings};
 use serde::Serialize;
@@ -128,6 +128,10 @@ async fn as_published(mut update: Update, package: Package) -> Result<Update, Sh
     Ok(update)
 }
 
+fn size_limit(update: &Update, package: Package) -> u64 {
+    package.size_limit(update.raw_json["size"].as_u64())
+}
+
 async fn downloaded(
     claimed: &Claimed<'_>,
     update: &Update,
@@ -197,8 +201,8 @@ struct Claimed<'a> {
 }
 
 impl<'a> Claimed<'a> {
-    fn new(app: &'a AppHandle) -> Self {
-        let running = Arc::new(Downloading::new(SIZE_LIMIT));
+    fn new(app: &'a AppHandle, limit: u64) -> Self {
+        let running = Arc::new(Downloading::new(limit));
         set_running(app, Some(running.clone()));
         Self { app, running }
     }
@@ -303,8 +307,9 @@ pub(crate) async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
         let refusal = refusal_of(is_manual(), playing);
         claim(&mut progress, pending.as_ref(), refusal)?
     };
-    let claimed = Claimed::new(&app);
-    let bytes = downloaded(&claimed, &update, package()).await?;
+    let package = package();
+    let claimed = Claimed::new(&app, size_limit(&update, package));
+    let bytes = downloaded(&claimed, &update, package).await?;
     let replacing = app.state::<Replacing>();
     let _now = replacing.begin(|| app.state::<Game>().is_any_running())?;
     update.install(bytes).map_err(ShellError::from)?;
@@ -320,9 +325,9 @@ pub(crate) async fn update_download(app: AppHandle) -> Result<String, ShellFailu
         let pending = locked(&pending.0);
         claim(&mut progress, pending.as_ref(), None)?
     };
-    let claimed = Claimed::new(&app);
-    let folder = downloads(&app)?;
     let package = package();
+    let claimed = Claimed::new(&app, size_limit(&update, package));
+    let folder = downloads(&app)?;
     let update = as_published(update, package).await?;
     let bytes = downloaded(&claimed, &update, package).await?;
     let version = update.version.clone();
