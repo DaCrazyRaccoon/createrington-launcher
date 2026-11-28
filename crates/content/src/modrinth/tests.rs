@@ -931,6 +931,70 @@ async fn dependencies_named_by_version_are_looked_up_in_one_batch() {
 }
 
 #[tokio::test]
+async fn a_page_of_files_looks_up_the_dependencies_of_its_own_files_alone() {
+    let site = Site::open().await;
+    let mut versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
+    versions[1]["dependencies"] = serde_json::json!([
+        {"version_id": "otherVer", "project_id": null, "file_name": null, "dependency_type": "required"}
+    ]);
+    site.page("/project/AANobbMI", PROJECT);
+    site.page(
+        "/project/AANobbMI/version",
+        serde_json::Value::Array(versions).to_string(),
+    );
+    site.page("/versions", format!("[{DEPENDENCY_VERSION}]"));
+    let modrinth = modrinth(&site);
+    let target = ContentTarget::default();
+
+    for page in [0, 1] {
+        modrinth
+            .files("AANobbMI", &target, ContentPage { page, limit: 1 })
+            .await
+            .unwrap();
+    }
+
+    assert_eq!(
+        lines_of(&site),
+        [
+            "GET /project/AANobbMI",
+            "GET /project/AANobbMI/version",
+            r#"GET /versions?ids=["someVers"]"#,
+            r#"GET /versions?ids=["otherVer"]"#,
+        ],
+        "each page asks for the versions its own files name, the listing is asked once"
+    );
+}
+
+#[tokio::test]
+async fn no_more_than_three_hundred_dependencies_named_by_version_are_looked_up() {
+    let site = Site::open().await;
+    let mut version: serde_json::Value =
+        serde_json::from_str::<Vec<serde_json::Value>>(VERSIONS).unwrap()[0].clone();
+    version["dependencies"] = (0..1000)
+        .map(|at| {
+            serde_json::json!({
+                "version_id": format!("v{at:07}"),
+                "project_id": null,
+                "file_name": null,
+                "dependency_type": "required"
+            })
+        })
+        .collect();
+    site.page("/version/uMOpc5uV", version.to_string());
+    site.page("/versions", "[]");
+
+    modrinth(&site).file("uMOpc5uV").await.unwrap();
+
+    let requests = lines_of(&site);
+    assert_eq!(requests.len(), 4, "{requests:?}");
+    assert!(
+        requests[3].ends_with(r#","v0000299"]"#),
+        "the last one asked is the three hundredth: {}",
+        requests[3]
+    );
+}
+
+#[tokio::test]
 async fn a_changelog_is_read_from_the_version_of_its_project_alone() {
     let site = Site::open().await;
     let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();

@@ -8,7 +8,7 @@ use launcher_core::http::client_builder;
 use serde::{Deserialize, Serialize};
 
 use self::versions::{
-    file_carrying, file_of, listed_of, page_of, primary_file, Listing, Version, VERSIONS_BATCH,
+    file_carrying, file_of, listed_of, primary_file, Listing, Version, VERSIONS_BATCH,
 };
 use crate::{
     error::ContentError,
@@ -411,8 +411,8 @@ impl ContentSource for Modrinth {
         if !is_well_formed(project_id) {
             return Err(not_found());
         }
-        if let Some(files) = self.remembered_listing(project_id, target) {
-            return Ok(page_of(&files, page));
+        if let Some(listed) = self.remembered_listing(project_id, target) {
+            return self.page_of(&listed, page).await;
         }
         let project: ProjectAnswer = self
             .requests
@@ -439,10 +439,9 @@ impl ContentSource for Modrinth {
             .requests
             .get(&format!("/project/{}/version", project.id), &query)
             .await?;
-        let listed = versions.into_iter().filter_map(file_of).collect();
-        let files = self.with_dependencies(listed).await?;
-        self.remember_listing(project_id, target, &files);
-        Ok(page_of(&files, page))
+        let listed: Vec<_> = versions.into_iter().filter_map(file_of).collect();
+        self.remember_listing(project_id, target, &listed);
+        self.page_of(&listed, page).await
     }
 
     async fn file(&self, id: &str) -> Result<ContentFile, ContentError> {
