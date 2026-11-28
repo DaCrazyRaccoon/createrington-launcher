@@ -632,7 +632,15 @@ impl Auth {
             Err(error) => return Err(error),
         };
         self.save_refresh_token(uuid, tokens.refresh_token).await?;
-        let session = self.derive_session(&tokens.access_token).await;
+        let session = match self.derive_session(uuid, &tokens.access_token).await {
+            Ok(Some(session)) => Ok(session),
+            Ok(None) => {
+                log::warn!("the stored sign-in answered for another player, removing it");
+                self.run_out(uuid).await?;
+                return Ok(None);
+            }
+            Err(error) => Err(error),
+        };
         self.settle(uuid, session).await.map(Some)
     }
 

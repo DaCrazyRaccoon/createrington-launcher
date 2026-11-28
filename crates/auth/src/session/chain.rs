@@ -159,9 +159,19 @@ impl Auth {
         Ok(None)
     }
 
-    pub(super) async fn derive_session(&self, microsoft_token: &str) -> Result<Session, AuthError> {
-        let (minecraft, profile) = self.minecraft_session(microsoft_token).await?;
-        self.admit(minecraft, profile).await
+    /// The session of the account `uuid` from a Microsoft access token. `None` when the token answers for another player: then no token is kept and the app is not asked.
+    pub(super) async fn derive_session(
+        &self,
+        uuid: &str,
+        microsoft_token: &str,
+    ) -> Result<Option<Session>, AuthError> {
+        let (chain, profile) = self.chain(microsoft_token).await?;
+        if !is_owned_by(&profile, uuid) {
+            return Ok(None);
+        }
+        self.keep_xbox(&profile.uuid, &chain.user).await;
+        self.keep_xsts(&profile.uuid, &chain.xsts).await;
+        self.admit(chain.minecraft, profile).await.map(Some)
     }
 
     pub(super) async fn derive_unkept_session(
