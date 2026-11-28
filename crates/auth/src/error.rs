@@ -211,13 +211,9 @@ impl From<RedirectError> for AuthError {
     }
 }
 
-/// Why the request that reached the loopback listener was not accepted.
+/// What the redirect of a sign-in carried in place of an authorization code.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RedirectError {
-    #[error("the request is not a valid redirect")]
-    Malformed,
-    #[error("the state does not match this sign-in")]
-    StateMismatch,
     #[error("the redirect carries no authorization code")]
     MissingCode,
     #[error("Microsoft answered with {error}")]
@@ -422,7 +418,7 @@ mod tests {
         });
         assert_eq!(error.kind(), AuthFailureKind::Denied);
         assert_eq!(
-            AuthError::from(RedirectError::StateMismatch).kind(),
+            AuthError::from(RedirectError::MissingCode).kind(),
             AuthFailureKind::Redirect
         );
     }
@@ -449,8 +445,8 @@ mod tests {
         assert_eq!(file.detail(), "the disk is full");
 
         assert_eq!(
-            AuthError::Redirect(RedirectError::StateMismatch).detail(),
-            "the state does not match this sign-in"
+            AuthError::Redirect(RedirectError::MissingCode).detail(),
+            "the redirect carries no authorization code"
         );
         assert_eq!(
             AuthError::NotOwned.detail(),
