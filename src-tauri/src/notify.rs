@@ -46,10 +46,20 @@ async fn send(app: &AppHandle, notice: Notice, body: &str, in_front: bool) {
     {
         return;
     }
+    let body = match cfg!(target_os = "linux") {
+        true => escaped(body),
+        false => body.to_owned(),
+    };
     let shown = app.notification().builder().title(TITLE).body(body).show();
     if let Err(error) = shown {
         log::warn!("could not show the notification: {error}");
     }
+}
+
+fn escaped(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 pub(crate) async fn install_done(
@@ -77,4 +87,19 @@ pub(crate) async fn crashed(app: &AppHandle, name: &str, was_in_front: bool) {
         was_in_front,
     )
     .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_is_escaped_so_that_no_desktop_reads_it_as_markup() {
+        assert_eq!(
+            escaped("<b>Above</b> & Beyond is ready to play."),
+            "&lt;b&gt;Above&lt;/b&gt; &amp; Beyond is ready to play."
+        );
+        assert_eq!(escaped("R&amp;D"), "R&amp;amp;D");
+        assert_eq!(escaped("Tom's \"Pack\""), "Tom's \"Pack\"");
+    }
 }
