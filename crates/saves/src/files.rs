@@ -28,23 +28,26 @@ pub(crate) fn free_name(parent: &Path, name: &str, extension: &str) -> String {
         .unwrap_or_else(|| name.to_owned())
 }
 
-/// Copies a world into a folder that does not exist yet, leaving out the session lock.
+/// Copies a world into a folder that does not exist yet, leaving out the session lock. However deep its folders go, the walk keeps them in a list of its own, never on the thread's stack.
 pub(crate) fn copy_world(from: &Path, to: &Path) -> io::Result<()> {
-    fs::create_dir(to)?;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        let target = to.join(entry.file_name());
-        if kind.is_dir() {
-            copy_world(&entry.path(), &target)?;
-        } else if kind.is_file() && entry.file_name() != SESSION_LOCK {
-            fs::copy(entry.path(), target)?;
+    let mut folders = vec![(from.to_owned(), to.to_owned())];
+    while let Some((from, to)) = folders.pop() {
+        fs::create_dir(&to)?;
+        for entry in fs::read_dir(&from)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            let target = to.join(entry.file_name());
+            if kind.is_dir() {
+                folders.push((entry.path(), target));
+            } else if kind.is_file() && entry.file_name() != SESSION_LOCK {
+                fs::copy(entry.path(), target)?;
+            }
         }
     }
     Ok(())
 }
 
-/// Zips a world as the game's own backup does: every file under `<folder>/`, the session lock left out. Written next to `to` first, so a cut off backup never looks finished.
+/// Zips a world as the game's own backup does: every file under `<folder>/`, the session lock left out. Written next to `to` first, so a cut off backup never looks finished. Its folders are walked as `copy_world` walks them, off the thread's stack.
 pub(crate) fn zip_world(world: &Path, folder: &str, to: &Path) -> io::Result<()> {
     let part = to.with_extension("zip.part");
     let written = (|| {
@@ -53,7 +56,21 @@ pub(crate) fn zip_world(world: &Path, folder: &str, to: &Path) -> io::Result<()>
             .compression_method(CompressionMethod::Deflated)
             .compression_level(Some(1))
             .large_file(true);
-        add_files(&mut zip, world, folder, options)?;
+        let mut folders = vec![(world.to_owned(), folder.to_owned())];
+        while let Some((folder, prefix)) = folders.pop() {
+            for entry in fs::read_dir(&folder)? {
+                let entry = entry?;
+                let kind = entry.file_type()?;
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let inside = format!("{prefix}/{name}");
+                if kind.is_dir() {
+                    folders.push((entry.path(), inside));
+                } else if kind.is_file() && name != SESSION_LOCK {
+                    zip.start_file(inside, options).map_err(io::Error::other)?;
+                    io::copy(&mut BufReader::new(File::open(entry.path())?), &mut zip)?;
+                }
+            }
+        }
         zip.finish().map_err(io::Error::other)?.flush()
     })();
     match written {
@@ -63,27 +80,6 @@ pub(crate) fn zip_world(world: &Path, folder: &str, to: &Path) -> io::Result<()>
             Err(error)
         }
     }
-}
-
-fn add_files(
-    zip: &mut ZipWriter<BufWriter<File>>,
-    folder: &Path,
-    prefix: &str,
-    options: SimpleFileOptions,
-) -> io::Result<()> {
-    for entry in fs::read_dir(folder)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let inside = format!("{prefix}/{name}");
-        if kind.is_dir() {
-            add_files(zip, &entry.path(), &inside, options)?;
-        } else if kind.is_file() && name != SESSION_LOCK {
-            zip.start_file(inside, options).map_err(io::Error::other)?;
-            io::copy(&mut BufReader::new(File::open(entry.path())?), zip)?;
-        }
-    }
-    Ok(())
 }
 
 /// Where the world sits inside a backup: under one folder, as the game zips it, or at the top.
@@ -359,6 +355,47 @@ mod tests {
         assert_eq!(refused.kind(), io::ErrorKind::InvalidData, "{refused}");
         let written = fs::metadata(to.join(REGION)).map_or(0, |file| file.len());
         assert!(written <= 10, "{written} bytes written");
+    }
+
+    #[test]
+    fn a_world_of_deep_folders_is_copied_and_zipped_without_running_out_of_stack() {
+        const DEPTH: usize = 300;
+        const SMALL_STACK: usize = 256 * 1024;
+        let scratch = Scratch::new("deep-world");
+        let world = scratch.join("World");
+        let mut deepest = world.clone();
+        for _ in 0..DEPTH {
+            deepest.push("d");
+        }
+        fs::create_dir_all(&deepest).unwrap();
+        fs::write(deepest.join("deep.txt"), "deep").unwrap();
+        let (copy, zip) = (scratch.join("Copy"), scratch.join("World.zip"));
+        let (from, to, backup) = (world.clone(), copy.clone(), zip.clone());
+
+        std::thread::Builder::new()
+            .stack_size(SMALL_STACK)
+            .spawn(move || {
+                copy_world(&from, &to)?;
+                zip_world(&from, "World", &backup)
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+            .unwrap();
+
+        let mut copied = copy;
+        for _ in 0..DEPTH {
+            copied.push("d");
+        }
+        assert_eq!(fs::read_to_string(copied.join("deep.txt")).unwrap(), "deep");
+        let mut archive = ZipArchive::new(File::open(&zip).unwrap()).unwrap();
+        let mut zipped = String::new();
+        archive
+            .by_name(&format!("World/{}deep.txt", "d/".repeat(DEPTH)))
+            .unwrap()
+            .read_to_string(&mut zipped)
+            .unwrap();
+        assert_eq!(zipped, "deep");
     }
 
     #[test]
