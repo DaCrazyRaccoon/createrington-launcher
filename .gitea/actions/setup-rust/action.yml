@@ -1,5 +1,5 @@
 name: Setup Rust
-description: Install the toolchain pinned in rust-toolchain.toml and use the runner's persistent caches, or restore the cargo caches. With shared-caches off, everything is installed anew inside the job.
+description: Install the pinned rustup and the toolchain pinned in rust-toolchain.toml, and use the runner's persistent caches, or restore the cargo caches. With shared-caches off, everything is installed anew inside the job.
 
 inputs:
   cache-target:
@@ -43,12 +43,32 @@ runs:
           echo "XWIN_CACHE_DIR=$HOME/.cache/cargo-xwin"
         } >> "$GITHUB_ENV"
 
-    - name: Install rustup
+    - name: Install the pinned rustup
       shell: bash
+      env:
+        RUSTUP_VERSION: "1.29.3"
+        RUSTUP_SHA256_X86_64: b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
+        RUSTUP_SHA256_AARCH64: 9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282
       run: |
         if [ ! -x "${CARGO_HOME:-$HOME/.cargo}/bin/rustup" ]; then
-          curl --proto '=https' --tlsv1.2 --retry 3 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --default-toolchain none --profile minimal
+          ARCH=$(uname -m)
+          case "$ARCH" in
+            x86_64) SHA256="$RUSTUP_SHA256_X86_64" ;;
+            aarch64) SHA256="$RUSTUP_SHA256_AARCH64" ;;
+            *)
+              echo "::error::No rustup-init is pinned for $ARCH"
+              exit 1
+              ;;
+          esac
+          INIT="$(mktemp -d)/rustup-init"
+          curl --proto '=https' --tlsv1.2 --retry 3 -sSf -o "$INIT" \
+            "https://static.rust-lang.org/rustup/archive/$RUSTUP_VERSION/$ARCH-unknown-linux-gnu/rustup-init"
+          if ! echo "$SHA256  $INIT" | sha256sum -c -; then
+            echo "::error::rustup-init $RUSTUP_VERSION for $ARCH is not the file pinned in setup-rust"
+            exit 1
+          fi
+          chmod +x "$INIT"
+          "$INIT" -y --default-toolchain none --profile minimal
         fi
         echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 

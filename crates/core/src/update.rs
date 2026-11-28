@@ -1,10 +1,20 @@
 use std::{
-    fmt, io,
+    fmt,
+    future::{poll_fn, Future},
+    io,
     path::{Path, PathBuf},
+    pin::pin,
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
+    task::Poll,
     time::{Duration, Instant},
 };
 
+use tokio::sync::Notify;
+
 use crate::files;
+
+/// The most a package of the launcher may weigh, five times the largest one published. A download is kept in memory until its signature is checked, so one that goes on past this is refused before that.
+pub const SIZE_LIMIT: u64 = 512 * 1024 * 1024;
 
 const APPIMAGE_SUFFIX: &str = ".AppImage";
 const DEB_SUFFIX: &str = ".deb";
@@ -43,6 +53,70 @@ impl Pace {
             self.last = Some(now);
         }
         due
+    }
+}
+
+/// Why the download of an update was dropped before it ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Halted {
+    #[error("the update is larger than the {limit} bytes an update may be")]
+    TooLarge { limit: u64 },
+    #[error("the update was stopped")]
+    Stopped,
+}
+
+/// The download of an update as it runs: what arrived of it, the most it may be, and the stop the player may ask for.
+#[derive(Debug)]
+pub struct Downloading {
+    limit: u64,
+    arrived: AtomicU64,
+    too_large: AtomicBool,
+    stop: Notify,
+}
+
+impl Downloading {
+    pub fn new(limit: u64) -> Self {
+        Self {
+            limit,
+            arrived: AtomicU64::new(0),
+            too_large: AtomicBool::new(false),
+            stop: Notify::new(),
+        }
+    }
+
+    /// Counts a chunk of a download that says it is `announced` bytes in all, and answers how much arrived so far.
+    pub fn count(&self, chunk: usize, announced: Option<u64>) -> u64 {
+        let chunk = chunk as u64;
+        let arrived = self
+            .arrived
+            .fetch_add(chunk, Ordering::Relaxed)
+            .saturating_add(chunk);
+        if arrived > self.limit || announced.is_some_and(|all| all > self.limit) {
+            self.too_large.store(true, Ordering::Relaxed);
+        }
+        arrived
+    }
+
+    /// Asks the download to end. One that has not begun ends as it begins.
+    pub fn stop(&self) {
+        self.stop.notify_one();
+    }
+
+    /// Runs `download`, which counts its chunks here, and drops it as soon as it was stopped or said or brought more than it may be. What a dropped download held in memory goes with it.
+    pub async fn run<T>(&self, download: impl Future<Output = T>) -> Result<T, Halted> {
+        let mut stopped = pin!(self.stop.notified());
+        let mut download = pin!(download);
+        poll_fn(|context| {
+            if stopped.as_mut().poll(context).is_ready() {
+                return Poll::Ready(Err(Halted::Stopped));
+            }
+            let polled = download.as_mut().poll(context);
+            if self.too_large.load(Ordering::Relaxed) {
+                return Poll::Ready(Err(Halted::TooLarge { limit: self.limit }));
+            }
+            polled.map(Ok)
+        })
+        .await
     }
 }
 
@@ -202,6 +276,83 @@ mod tests {
         assert!(pace.is_due(at(100)));
         assert!(!pace.is_due(at(180)));
         assert!(pace.is_due(at(230)));
+    }
+
+    async fn arriving(downloading: &Downloading, chunks: &[usize], announced: Option<u64>) -> u64 {
+        let mut arrived = 0;
+        for chunk in chunks {
+            tokio::task::yield_now().await;
+            arrived = downloading.count(*chunk, announced);
+        }
+        arrived
+    }
+
+    #[tokio::test]
+    async fn a_download_within_its_limit_ends_with_what_it_brought() {
+        let downloading = Downloading::new(10);
+
+        let ended = downloading
+            .run(arriving(&downloading, &[4, 4, 2], Some(10)))
+            .await;
+
+        assert_eq!(ended, Ok(10));
+    }
+
+    #[tokio::test]
+    async fn a_download_is_dropped_at_the_chunk_that_takes_it_over_its_limit() {
+        let downloading = Downloading::new(10);
+
+        let ended = downloading
+            .run(arriving(&downloading, &[4, 4, 4, 4, 4], None))
+            .await;
+
+        assert_eq!(ended, Err(Halted::TooLarge { limit: 10 }));
+        assert_eq!(downloading.count(0, None), 12);
+    }
+
+    #[tokio::test]
+    async fn a_download_that_says_it_is_too_large_is_dropped_at_its_first_chunk() {
+        let downloading = Downloading::new(10);
+
+        let ended = downloading
+            .run(arriving(&downloading, &[1, 1, 1], Some(11)))
+            .await;
+
+        assert_eq!(ended, Err(Halted::TooLarge { limit: 10 }));
+        assert_eq!(downloading.count(0, None), 1);
+    }
+
+    #[tokio::test]
+    async fn a_download_that_ends_over_its_limit_is_refused_all_the_same() {
+        let downloading = Downloading::new(10);
+
+        let ended = downloading.run(async { downloading.count(11, None) }).await;
+
+        assert_eq!(ended, Err(Halted::TooLarge { limit: 10 }));
+    }
+
+    #[tokio::test]
+    async fn a_stopped_download_is_dropped_while_nothing_arrives() {
+        let downloading = Downloading::new(10);
+        let stalled = std::future::pending::<()>();
+
+        let (ended, ()) = tokio::join!(downloading.run(stalled), async {
+            tokio::task::yield_now().await;
+            downloading.stop();
+        });
+
+        assert_eq!(ended, Err(Halted::Stopped));
+    }
+
+    #[tokio::test]
+    async fn a_download_stopped_before_it_began_ends_as_it_begins() {
+        let downloading = Downloading::new(10);
+        downloading.stop();
+
+        let ended = downloading.run(arriving(&downloading, &[1], None)).await;
+
+        assert_eq!(ended, Err(Halted::Stopped));
+        assert_eq!(downloading.count(0, None), 0);
     }
 
     #[test]

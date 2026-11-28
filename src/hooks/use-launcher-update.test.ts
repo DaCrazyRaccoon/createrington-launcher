@@ -84,11 +84,13 @@ describe("useLauncherUpdate", () => {
     await waitFor(() =>
       expect(backend.argsOf("update_progress")).toHaveLength(1),
     );
-    await act(() => emit("update-progress", { downloaded: 5, total: 10 }));
+    await act(() =>
+      emit("update-progress", { downloaded: 5, total: 10, whole: false }),
+    );
 
     const downloading = {
       status: "installing",
-      progress: { downloaded: 5, total: 10 },
+      progress: { downloaded: 5, total: 10, whole: false },
     };
     expect(result.current.available?.state).toEqual(downloading);
     await act(() => emit("update-progress", null));
@@ -143,6 +145,36 @@ describe("useLauncherUpdate", () => {
     );
   });
 
+  test("lets the start go on when the player stops an automatic update, and offers it again", async () => {
+    let refuse: (failure: unknown) => void = () => undefined;
+    const install = new Promise<void>((_, reject) => {
+      refuse = reject;
+    });
+    const { result, backend } = start({
+      update_at_start: true,
+      update_check: { ...OFFER, automatic: true },
+      update_install: () => install,
+      update_stop: () => {
+        refuse({ kind: "update-stopped", message: "x" });
+        return null;
+      },
+    });
+    await waitFor(() =>
+      expect(result.current.available?.state.status).toBe("installing"),
+    );
+    expect(result.current.holding).toBe(true);
+
+    act(() => result.current.stop());
+
+    await waitFor(() => expect(result.current.holding).toBe(false));
+    expect(result.current.available?.state).toEqual({ status: "offered" });
+    backend.answer("update_install", fails(NO_SPACE));
+    act(() => result.current.install());
+    await waitFor(() =>
+      expect(backend.argsOf("update_install")).toHaveLength(2),
+    );
+  });
+
   test("keeps an update that installs through a later check", async () => {
     const install = deferred<void>();
     const { result, backend } = start({
@@ -179,10 +211,12 @@ describe("useLauncherUpdate", () => {
     await waitFor(() =>
       expect(backend.argsOf("update_progress")).toHaveLength(1),
     );
-    await act(() => emit("update-progress", { downloaded: 5, total: 10 }));
+    await act(() =>
+      emit("update-progress", { downloaded: 5, total: 10, whole: false }),
+    );
     expect(result.current.available?.state).toEqual({
       status: "saving",
-      progress: { downloaded: 5, total: 10 },
+      progress: { downloaded: 5, total: 10, whole: false },
     });
     await act(async () => download.resolve("/home/player/Downloads"));
 

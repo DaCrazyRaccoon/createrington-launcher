@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   failureOf,
   isBusy,
+  isDownloaded,
   isDownloadOffered,
   isInstalling,
   isSaving,
@@ -15,7 +16,7 @@ import {
   type UpdateStanding,
 } from "./update";
 
-const HALF = { downloaded: 5_000_000, total: 10_000_000 };
+const HALF = { downloaded: 5_000_000, total: 10_000_000, whole: false };
 
 const OFFERED: AvailableUpdate = {
   version: "0.5.1",
@@ -148,24 +149,55 @@ describe("the download of an update in words", () => {
   test("counts megabytes until the download is whole, then installs", () => {
     expect(updateProgressLine(null)).toBe("Starting the download");
     expect(updateProgressLine(HALF)).toBe("5 of 10 MB");
-    expect(updateProgressLine({ downloaded: 5_000_000, total: null })).toBe(
-      "5 MB",
-    );
     expect(
-      updateProgressLine({ downloaded: 10_000_000, total: 10_000_000 }),
+      updateProgressLine({ downloaded: 5_000_000, total: null, whole: false }),
+    ).toBe("5 MB");
+    expect(
+      updateProgressLine({
+        downloaded: 10_000_000,
+        total: 10_000_000,
+        whole: true,
+      }),
     ).toBe("Installing the update");
   });
 
   test("a download that is saved for the player ends in saving", () => {
     expect(updateProgressLine(HALF, true)).toBe("5 of 10 MB");
     expect(
-      updateProgressLine({ downloaded: 10_000_000, total: 10_000_000 }, true),
+      updateProgressLine(
+        { downloaded: 10_000_000, total: 10_000_000, whole: true },
+        true,
+      ),
     ).toBe("Saving the update");
+  });
+
+  test("a download is whole when Rust says so, whatever its size is said to be", () => {
+    const unsized = { downloaded: 10_000_000, total: null, whole: true };
+    const unchecked = {
+      downloaded: 10_000_000,
+      total: 10_000_000,
+      whole: false,
+    };
+    expect(isDownloaded(unsized)).toBe(true);
+    expect(updateProgressLine(unsized)).toBe("Installing the update");
+    expect(updatePercent(unsized)).toBe(100);
+    expect(isDownloaded(unchecked)).toBe(false);
+    expect(updateProgressLine(unchecked)).toBe("10 of 10 MB");
+    expect(isDownloaded(null)).toBe(false);
+    expect(isDownloaded(HALF)).toBe(false);
+    expect(
+      isDownloaded({ downloaded: 5_000_000, total: null, whole: false }),
+    ).toBe(false);
+    expect(
+      isDownloaded({ downloaded: 10_000_000, total: 10_000_000, whole: true }),
+    ).toBe(true);
   });
 
   test("a download of unknown size has no share", () => {
     expect(updatePercent(HALF)).toBe(50);
-    expect(updatePercent({ downloaded: 5_000_000, total: null })).toBe(0);
+    expect(
+      updatePercent({ downloaded: 5_000_000, total: null, whole: false }),
+    ).toBe(0);
     expect(updatePercent(null)).toBe(0);
   });
 });

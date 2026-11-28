@@ -12,6 +12,7 @@ export type ShellFailureKind =
   | "no-update"
   | "update-running"
   | "manual-update"
+  | "update-stopped"
   | "update-signature"
   | "update-network"
   | "update-disk"

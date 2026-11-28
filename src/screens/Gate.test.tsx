@@ -19,6 +19,7 @@ function updateWith(change: Partial<LauncherUpdate> = {}): LauncherUpdate {
     holding: false,
     install: vi.fn(),
     download: vi.fn(),
+    stop: vi.fn(),
     recheck: vi.fn(),
     ...change,
   };

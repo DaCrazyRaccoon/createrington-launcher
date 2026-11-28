@@ -7,7 +7,7 @@ use std::{
 use launcher_core::{
     causes::with_causes,
     config, files,
-    update::{self, Pace, Package},
+    update::{self, Downloading, Pace, Package, SIZE_LIMIT},
 };
 use launcher_game::{Game, LauncherUpdates, Settings};
 use serde::Serialize;
@@ -22,6 +22,7 @@ use crate::{
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
+const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 const PROGRESS_TOLD_EVERY: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
@@ -32,11 +33,15 @@ pub(crate) struct ShortcutStart(pub bool);
 #[derive(Default)]
 pub(crate) struct UpdateProgress(Mutex<Option<UpdateDownload>>);
 
+#[derive(Default)]
+pub(crate) struct RunningUpdate(Mutex<Option<Arc<Downloading>>>);
+
 #[derive(Debug, Clone, Copy, Serialize)]
 #[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export))]
 pub(crate) struct UpdateDownload {
     downloaded: u64,
     total: Option<u64>,
+    whole: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -57,6 +62,7 @@ async fn find_update(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Upd
         .updater_builder()
         .endpoints(vec![source.endpoint.parse()?])?
         .timeout(CHECK_TIMEOUT)
+        .configure_client(|client| client.read_timeout(STALL_TIMEOUT))
         .build()?;
     updater.check().await
 }
@@ -93,11 +99,14 @@ async fn as_published(mut update: Update, package: Package) -> Result<Update, Sh
 }
 
 async fn downloaded(
-    app: &AppHandle,
+    claimed: &Claimed<'_>,
     update: &Update,
     package: Package,
 ) -> Result<Vec<u8>, ShellError> {
-    let bytes = update.download(telling(app), || {}).await?;
+    let running = &claimed.running;
+    let download = update.download(telling(claimed.app, running), || {});
+    let bytes = running.run(download).await??;
+    tell_whole(claimed.app);
     package.check(&bytes)?;
     Ok(bytes)
 }
@@ -124,25 +133,59 @@ fn set_progress(app: &AppHandle, progress: Option<UpdateDownload>) {
     *locked(&app.state::<UpdateProgress>().0) = progress;
 }
 
+fn tell_whole(app: &AppHandle) {
+    let whole = locked(&app.state::<UpdateProgress>().0)
+        .as_mut()
+        .map(|progress| {
+            progress.whole = true;
+            *progress
+        });
+    if whole.is_some() {
+        events::tell(app, EventName::UpdateProgress, whole);
+    }
+}
+
 pub(crate) fn is_downloading(app: &AppHandle) -> bool {
     locked(&app.state::<UpdateProgress>().0).is_some()
 }
 
-struct Claimed<'a>(&'a AppHandle);
+fn set_running(app: &AppHandle, running: Option<Arc<Downloading>>) {
+    *locked(&app.state::<RunningUpdate>().0) = running;
+}
 
-impl Drop for Claimed<'_> {
-    fn drop(&mut self) {
-        set_progress(self.0, None);
-        events::tell(self.0, EventName::UpdateProgress, None::<UpdateDownload>);
+struct Claimed<'a> {
+    app: &'a AppHandle,
+    running: Arc<Downloading>,
+}
+
+impl<'a> Claimed<'a> {
+    fn new(app: &'a AppHandle) -> Self {
+        let running = Arc::new(Downloading::new(SIZE_LIMIT));
+        set_running(app, Some(running.clone()));
+        Self { app, running }
     }
 }
 
-fn telling(app: &AppHandle) -> impl FnMut(usize, Option<u64>) + '_ {
-    let mut downloaded = 0u64;
+impl Drop for Claimed<'_> {
+    fn drop(&mut self) {
+        set_running(self.app, None);
+        set_progress(self.app, None);
+        events::tell(self.app, EventName::UpdateProgress, None::<UpdateDownload>);
+    }
+}
+
+fn telling<'a>(
+    app: &'a AppHandle,
+    running: &'a Downloading,
+) -> impl FnMut(usize, Option<u64>) + 'a {
     let mut pace = Pace::new(PROGRESS_TOLD_EVERY);
     move |chunk, total| {
-        downloaded += chunk as u64;
-        let progress = Some(UpdateDownload { downloaded, total });
+        let downloaded = running.count(chunk, total);
+        let progress = Some(UpdateDownload {
+            downloaded,
+            total,
+            whole: false,
+        });
         set_progress(app, progress);
         let complete = total.is_some_and(|total| downloaded >= total);
         if complete || pace.is_due(Instant::now()) {
@@ -166,6 +209,7 @@ fn claim<U: Clone>(
     *progress = Some(UpdateDownload {
         downloaded: 0,
         total: None,
+        whole: false,
     });
     Ok(update.clone())
 }
@@ -220,8 +264,8 @@ pub(crate) async fn update_install(app: AppHandle) -> Result<(), ShellFailure> {
         let refusal = is_manual().then_some(ShellError::ManualUpdate);
         claim(&mut progress, pending.as_ref(), refusal)?
     };
-    let _claimed = Claimed(&app);
-    let bytes = downloaded(&app, &update, package()).await?;
+    let claimed = Claimed::new(&app);
+    let bytes = downloaded(&claimed, &update, package()).await?;
     update.install(bytes).map_err(ShellError::from)?;
     app.restart()
 }
@@ -235,11 +279,11 @@ pub(crate) async fn update_download(app: AppHandle) -> Result<String, ShellFailu
         let pending = locked(&pending.0);
         claim(&mut progress, pending.as_ref(), None)?
     };
-    let _claimed = Claimed(&app);
+    let claimed = Claimed::new(&app);
     let folder = downloads(&app)?;
     let package = package();
     let update = as_published(update, package).await?;
-    let bytes = downloaded(&app, &update, package).await?;
+    let bytes = downloaded(&claimed, &update, package).await?;
     let version = update.version.clone();
     let into = folder.clone();
     let saved = files::blocking(|lost| lost, move || package.save(&into, &version, &bytes))
@@ -250,6 +294,13 @@ pub(crate) async fn update_download(app: AppHandle) -> Result<String, ShellFailu
         log::warn!("{}", with_causes(&error));
     }
     Ok(folder.display().to_string())
+}
+
+#[tauri::command]
+pub(crate) fn update_stop(running: State<'_, RunningUpdate>) {
+    if let Some(running) = locked(&running.0).as_ref() {
+        running.stop();
+    }
 }
 
 #[tauri::command]

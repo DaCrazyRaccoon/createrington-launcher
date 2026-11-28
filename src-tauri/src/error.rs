@@ -2,7 +2,7 @@ use std::{io, path::PathBuf};
 
 use launcher_core::{
     causes::with_causes,
-    update::{NotThePackage, SignatureError},
+    update::{Halted, NotThePackage, SignatureError},
 };
 use launcher_install::{InstallError, InstallFailure};
 use launcher_saves::{SavesError, SavesFailure};
@@ -34,6 +34,8 @@ pub(crate) enum ShellError {
     UpdateRunning,
     #[error("This launcher cannot replace itself.")]
     ManualUpdate,
+    #[error("The update was stopped.")]
+    UpdateStopped,
     #[error("The update failed its safety check and was not installed.")]
     UpdateSignature(#[source] Cause),
     #[error("The update could not be downloaded. Check your connection and try again.")]
@@ -109,6 +111,15 @@ impl From<NotThePackage> for ShellError {
     }
 }
 
+impl From<Halted> for ShellError {
+    fn from(halted: Halted) -> Self {
+        match halted {
+            Halted::TooLarge { .. } => Self::UpdateSignature(Box::new(halted)),
+            Halted::Stopped => Self::UpdateStopped,
+        }
+    }
+}
+
 impl ShellError {
     pub(crate) fn update_save(path: PathBuf, source: io::Error) -> Self {
         if is_disk_full(&source) {
@@ -139,6 +150,7 @@ impl ShellError {
             Self::NoUpdate => ShellFailureKind::NoUpdate,
             Self::UpdateRunning => ShellFailureKind::UpdateRunning,
             Self::ManualUpdate => ShellFailureKind::ManualUpdate,
+            Self::UpdateStopped => ShellFailureKind::UpdateStopped,
             Self::UpdateSignature(_) => ShellFailureKind::UpdateSignature,
             Self::UpdateNetwork(_) => ShellFailureKind::UpdateNetwork,
             Self::UpdateDisk(_) => ShellFailureKind::UpdateDisk,
@@ -159,6 +171,7 @@ impl ShellError {
             | Self::Update(_) => log::error!("{line}"),
             Self::UpdateSave { path, .. } => log::error!("{line} ({})", path.display()),
             Self::Folder { path, .. } => log::warn!("{line} ({})", path.display()),
+            Self::UpdateStopped => log::info!("{line}"),
             _ => log::warn!("{line}"),
         }
     }
@@ -177,6 +190,7 @@ pub(crate) enum ShellFailureKind {
     NoUpdate,
     UpdateRunning,
     ManualUpdate,
+    UpdateStopped,
     UpdateSignature,
     UpdateNetwork,
     UpdateDisk,
@@ -344,6 +358,20 @@ mod tests {
             failure.message,
             "The update failed its safety check and was not installed."
         );
+    }
+
+    #[test]
+    fn an_update_that_is_too_large_fails_the_safety_check_and_a_stopped_one_says_so() {
+        let too_large = ShellFailure::from(ShellError::from(Halted::TooLarge { limit: 10 }));
+        let stopped = ShellFailure::from(ShellError::from(Halted::Stopped));
+
+        assert_eq!(too_large.kind, ShellFailureKind::UpdateSignature);
+        assert_eq!(
+            too_large.message,
+            "The update failed its safety check and was not installed."
+        );
+        assert_eq!(stopped.kind, ShellFailureKind::UpdateStopped);
+        assert_eq!(stopped.message, "The update was stopped.");
     }
 
     #[test]

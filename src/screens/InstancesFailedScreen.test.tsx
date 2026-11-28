@@ -15,6 +15,7 @@ const NO_UPDATE: LauncherUpdate = {
   holding: false,
   install: () => undefined,
   download: () => undefined,
+  stop: () => undefined,
   recheck: () => undefined,
 };
 

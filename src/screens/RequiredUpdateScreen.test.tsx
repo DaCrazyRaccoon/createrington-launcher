@@ -15,7 +15,7 @@ const INSTALLING: AvailableUpdate = {
   ...OFFERED,
   state: {
     status: "installing",
-    progress: { downloaded: 5_000_000, total: 10_000_000 },
+    progress: { downloaded: 5_000_000, total: 10_000_000, whole: false },
   },
 };
 
@@ -37,7 +37,7 @@ const SAVING: AvailableUpdate = {
   ...OFFERED,
   state: {
     status: "saving",
-    progress: { downloaded: 5_000_000, total: 10_000_000 },
+    progress: { downloaded: 5_000_000, total: 10_000_000, whole: false },
   },
 };
 
@@ -59,6 +59,7 @@ function renderScreen(change: Partial<LauncherUpdate>) {
     holding: false,
     install: vi.fn(),
     download: vi.fn(),
+    stop: vi.fn(),
     recheck: vi.fn(),
     ...change,
   };
