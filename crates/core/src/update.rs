@@ -13,8 +13,7 @@ use tokio::sync::Notify;
 
 use crate::files;
 
-/// The most a package of the launcher may weigh, five times the largest one published. A download is kept in memory until its signature is checked, so one that goes on past this is refused before that.
-pub const SIZE_LIMIT: u64 = 512 * 1024 * 1024;
+const SIZE_LIMIT: u64 = 512 * 1024 * 1024;
 
 const APPIMAGE_SUFFIX: &str = ".AppImage";
 const DEB_SUFFIX: &str = ".deb";
@@ -163,6 +162,14 @@ impl Package {
     pub fn of(bytes: &[u8]) -> Option<Self> {
         let begun = STARTS.iter().find(|(_, start)| bytes.starts_with(start));
         begun.map(|(package, _)| *package)
+    }
+
+    /// The most the download of this package may be when the update names `named` bytes. What an update names is the size of the file it names, so it says nothing of the `.deb` next to that, and it never raises the limit every package has, five times the largest one published. A download is kept in memory until its signature is checked, so one that goes on past its limit is refused before that.
+    pub fn size_limit(self, named: Option<u64>) -> u64 {
+        match (self, named) {
+            (Self::Deb, _) | (_, None | Some(0)) => SIZE_LIMIT,
+            (_, Some(size)) => size.min(SIZE_LIMIT),
+        }
     }
 
     /// Refuses a downloaded update that is not this package. Its signature says who published it and for which version, not which of the files of that version it is, so one that passed the signature check can still be the package of another system.
@@ -353,6 +360,21 @@ mod tests {
 
         assert_eq!(ended, Err(Halted::Stopped));
         assert_eq!(downloading.count(0, None), 0);
+    }
+
+    #[test]
+    fn a_download_may_be_as_large_as_the_update_names_and_never_larger_than_a_package() {
+        for package in [Package::Setup, Package::AppImage, Package::Bundle] {
+            assert_eq!(package.size_limit(Some(7_400_000)), 7_400_000);
+            assert_eq!(package.size_limit(Some(SIZE_LIMIT + 1)), SIZE_LIMIT);
+        }
+    }
+
+    #[test]
+    fn a_download_whose_size_is_not_named_may_be_as_large_as_a_package() {
+        assert_eq!(Package::Setup.size_limit(None), SIZE_LIMIT);
+        assert_eq!(Package::Setup.size_limit(Some(0)), SIZE_LIMIT);
+        assert_eq!(Package::Deb.size_limit(Some(7_400_000)), SIZE_LIMIT);
     }
 
     #[test]
