@@ -85,7 +85,7 @@ pub enum NotThePackage {
 }
 
 impl Package {
-    /// The package `bytes` are by how they begin: a program of Windows is a setup, a program of Linux an AppImage. `None` for anything else.
+    /// The package `bytes` are, by how the published file of each begins. Only that beginning is looked at, so any program of Windows is a setup and any program of Linux an AppImage. `None` for what begins as none of the four.
     pub fn of(bytes: &[u8]) -> Option<Self> {
         let begun = STARTS.iter().find(|(_, start)| bytes.starts_with(start));
         begun.map(|(package, _)| *package)
