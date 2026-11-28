@@ -66,9 +66,8 @@ async fn interrupted_swap_leaves_no_record_and_the_next_install_finishes_it() {
         ("kubejs/startup.js", b"script"),
     ];
     let source = next(&site, &files, overrides);
-    std::fs::create_dir_all(instance.join("mods/added.jar/in-the-way")).unwrap();
 
-    let failed = install(&instance, &source, &Progress::new()).await;
+    let failed = install_stopped_at(&instance, &source, "mods/added.jar").await;
 
     assert!(matches!(failed, Err(InstallError::Disk(_))), "{failed:?}");
     assert_eq!(record(&instance).await.unwrap(), None);
@@ -115,8 +114,7 @@ async fn release_that_comes_out_after_an_interrupted_swap_replaces_both_before_i
         Listed::new(16, "added.jar", b"added"),
     ];
     let source = next(&site, &files, OVERRIDES);
-    std::fs::create_dir_all(instance.join("mods/added.jar/in-the-way")).unwrap();
-    let failed = install(&instance, &source, &Progress::new()).await;
+    let failed = install_stopped_at(&instance, &source, "mods/added.jar").await;
     assert!(matches!(failed, Err(InstallError::Disk(_))), "{failed:?}");
     std::fs::remove_dir_all(instance.join("mods/added.jar")).unwrap();
 

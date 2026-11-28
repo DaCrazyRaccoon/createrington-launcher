@@ -13,6 +13,7 @@ export type InstallFailureKind =
   | "refused"
   | "response"
   | "oversized-pack"
+  | "in-the-way"
   | "unknown-version"
   | "unsupported-version"
   | "no-runtime"

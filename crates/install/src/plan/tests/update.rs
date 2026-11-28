@@ -398,3 +398,40 @@ async fn update_stopped_before_the_swap_leaves_the_installed_release_as_it_was()
     assert_eq!(site.targets().len(), requests);
     assert!(is_nothing_under_way(&instance));
 }
+
+#[tokio::test]
+async fn override_takes_the_place_of_a_folder_the_release_before_shipped() {
+    let instance = Scratch::new("pack-update-folder-to-file");
+    let site = Site::open().await;
+    let first: Overrides = &[
+        ("config/a/b.txt", b"in a folder"),
+        ("config/a/deep/c.txt", b"deeper"),
+        ("config/create.toml", b"pack settings"),
+    ];
+    let source = publish_pack(&site, "1.21.1", LOADER, &MODS, first);
+    install(&instance, &source, &Progress::new()).await.unwrap();
+
+    let overrides: Overrides = &[
+        ("config/a", b"a file now"),
+        ("config/create.toml", b"pack settings"),
+    ];
+    let source = next(&site, &MODS, overrides);
+    install(&instance, &source, &Progress::new()).await.unwrap();
+
+    assert_eq!(
+        std::fs::read(instance.join("config/a")).unwrap(),
+        b"a file now"
+    );
+    let installed = record(&instance).await.unwrap().unwrap();
+    assert_eq!(installed.version, "1.3.4");
+    assert!(installed.is_intact(&instance).await.unwrap());
+    assert!(is_nothing_under_way(&instance));
+
+    let source = publish_pack(&site, "1.21.1", LOADER, &MODS, first);
+    let source = released_as(source, "1.3.5", 9030000);
+    install(&instance, &source, &Progress::new()).await.unwrap();
+    assert_eq!(
+        std::fs::read(instance.join("config/a/deep/c.txt")).unwrap(),
+        b"deeper"
+    );
+}

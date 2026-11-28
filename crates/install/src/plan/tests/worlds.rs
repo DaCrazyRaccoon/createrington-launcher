@@ -149,17 +149,15 @@ async fn interrupted_install_leaves_a_shipped_world_out_or_whole_and_the_next_on
     let instance = Scratch::new("pack-world-interrupted");
     let site = Site::open().await;
     let source = publish_pack(&site, "1.21.1", LOADER, &MODS, WITH_A_WORLD);
-    std::fs::create_dir_all(instance.join("mods/create.jar/in-the-way")).unwrap();
 
-    let failed = install(&instance, &source, &Progress::new()).await;
+    let failed = install_stopped_at(&instance, &source, "mods/create.jar").await;
 
     assert!(matches!(failed, Err(InstallError::Disk(_))), "{failed:?}");
     assert!(!instance.join("saves/Starter").exists());
     assert!(instance.join("pack.new/saves/Starter/level.dat").is_file());
 
     std::fs::remove_dir_all(instance.join("mods/create.jar")).unwrap();
-    std::fs::create_dir_all(instance.join("config/create.toml/in-the-way")).unwrap();
-    let failed = install(&instance, &source, &Progress::new()).await;
+    let failed = install_stopped_at(&instance, &source, "config/create.toml").await;
 
     assert!(matches!(failed, Err(InstallError::Disk(_))), "{failed:?}");
     assert_eq!(record(&instance).await.unwrap(), None);

@@ -492,11 +492,15 @@ async fn interrupted_pack_file_install_keeps_the_download_of_a_file_inside_a_wor
     let instance = installer.instance.folder().to_owned();
     let first = pack_file_with_a_world(&site, "1.0.0", b"pack world");
     std::fs::write(instance.join("pack.mrpack"), first).unwrap();
-    std::fs::create_dir_all(instance.join("mods/sodium.jar/in-the-way")).unwrap();
+    std::fs::create_dir_all(instance.join("mods/sodium.jar")).unwrap();
+    std::fs::write(instance.join("mods/sodium.jar/in-the-way.txt"), b"mine").unwrap();
 
     let failed = installer.modpack().install(&source).await;
 
-    assert!(matches!(failed, Err(InstallError::Disk(_))), "{failed:?}");
+    assert!(
+        matches!(&failed, Err(InstallError::FolderInTheWay(path)) if path == "mods/sodium.jar"),
+        "{failed:?}"
+    );
     assert!(!instance.join("saves/Starter").exists());
     assert!(instance
         .join("pack.new/saves/Starter/datapacks/terrain.zip")

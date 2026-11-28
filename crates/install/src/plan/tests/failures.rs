@@ -1,6 +1,7 @@
 use launcher_testing::Scratch;
 
 use super::*;
+use crate::error::InstallFailureKind;
 
 #[tokio::test]
 async fn file_outside_the_instance_is_refused_before_a_mod_is_downloaded() {
@@ -314,4 +315,66 @@ async fn override_that_cannot_be_a_file_of_its_own_is_refused_and_the_release_st
         assert!(installed.is_intact(&instance).await.unwrap(), "{last:?}");
     }
     assert_eq!(site.asked_for("/files/11"), 1);
+}
+
+#[tokio::test]
+async fn override_where_a_folder_keeps_the_players_files_is_refused_and_the_release_stays() {
+    let instance = Scratch::new("pack-folder-in-the-way");
+    let site = Site::open().await;
+    let first: Overrides = &[("config/a/b.txt", b"in a folder")];
+    let source = publish_pack(&site, "1.21.1", LOADER, &MODS, first);
+    install(&instance, &source, &Progress::new()).await.unwrap();
+    std::fs::create_dir(instance.join("config/a/mine")).unwrap();
+    std::fs::write(instance.join("config/a/mine/notes.txt"), b"the player's").unwrap();
+
+    let source = next(&site, &MODS, &[("config/a", b"a file now")]);
+    let result = install(&instance, &source, &Progress::new()).await;
+
+    assert!(
+        matches!(&result, Err(InstallError::FolderInTheWay(path)) if path == "config/a"),
+        "{result:?}"
+    );
+    let error = result.unwrap_err();
+    assert_eq!(error.kind(), InstallFailureKind::InTheWay);
+    assert_eq!(
+        error.to_string(),
+        "The modpack puts a file at config/a, where this instance has a folder that still holds files. Move them out of that folder, then install again."
+    );
+    let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
+    assert_eq!(read("config/a/mine/notes.txt"), b"the player's");
+    assert_eq!(read("config/a/b.txt"), b"in a folder");
+    let installed = record(&instance).await.unwrap().unwrap();
+    assert_eq!(installed.version, "1.3.3");
+    assert!(installed.is_intact(&instance).await.unwrap());
+
+    std::fs::remove_dir_all(instance.join("config/a/mine")).unwrap();
+    install(&instance, &source, &Progress::new()).await.unwrap();
+    assert_eq!(read("config/a"), b"a file now");
+    assert_eq!(record(&instance).await.unwrap().unwrap().version, "1.3.4");
+    assert!(is_nothing_under_way(&instance));
+}
+
+#[tokio::test]
+async fn override_below_a_file_of_the_player_is_refused_and_the_release_stays() {
+    let instance = Scratch::new("pack-file-in-the-way");
+    let site = Site::open().await;
+    let source = publish_pack(&site, "1.21.1", LOADER, &MODS, OVERRIDES);
+    install(&instance, &source, &Progress::new()).await.unwrap();
+    std::fs::write(instance.join("config/a"), b"the player's").unwrap();
+
+    let source = next(&site, &MODS, &[("config/a/b/c.txt", b"deep")]);
+    let result = install(&instance, &source, &Progress::new()).await;
+
+    assert!(
+        matches!(&result, Err(InstallError::FileInTheWay(path)) if path == "config/a"),
+        "{result:?}"
+    );
+    assert_eq!(result.unwrap_err().kind(), InstallFailureKind::InTheWay);
+    assert_eq!(
+        std::fs::read(instance.join("config/a")).unwrap(),
+        b"the player's"
+    );
+    let installed = record(&instance).await.unwrap().unwrap();
+    assert_eq!(installed.version, "1.3.3");
+    assert!(installed.is_intact(&instance).await.unwrap());
 }

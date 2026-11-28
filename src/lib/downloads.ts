@@ -104,6 +104,7 @@ const FAILURE_REASONS: Partial<Record<InstallFailureKind, string>> = {
   "release-unavailable": "Release unavailable",
   "manual-files": "Needs manual files",
   "pack-files-unresolved": "Files cannot be placed",
+  "in-the-way": "Files in the way",
   "no-runtime": "No Java for this system",
   "content-conflict": "File already exists",
   "content-site": "Site unreachable",
