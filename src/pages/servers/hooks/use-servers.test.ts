@@ -1,5 +1,5 @@
 import { act, waitFor } from "@testing-library/react";
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ServerRow, ServerStatus } from "@/lib/servers";
 import { deferred, fails } from "@/test/backend";
 import { renderHookWith } from "@/test/render";
@@ -149,5 +149,47 @@ describe("useServers", () => {
     expect(backend.argsOf("server_star")).toEqual([
       { key: "one.example", on: true },
     ]);
+  });
+});
+
+describe("useServers on its timer", () => {
+  async function settleAll() {
+    for (let round = 0; round < 5; round++) {
+      await act(() => Promise.resolve());
+    }
+  }
+
+  async function halfAMinuteLater() {
+    act(() => vi.advanceTimersByTime(30_000));
+    await settleAll();
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("asks every server again after half a minute, except one whose check is still out", async () => {
+    const slow = deferred<ServerStatus>();
+    const { backend } = start({
+      server_check: ({ key }: { key: string }) =>
+        key === "two.example" ? slow.promise : ONLINE,
+    });
+    const asked = () =>
+      backend
+        .argsOf("server_check")
+        .map((args) => (args as { key: string }).key);
+    await settleAll();
+    expect(asked()).toEqual(["one.example", "two.example"]);
+
+    await halfAMinuteLater();
+    expect(asked().slice(2)).toEqual(["one.example"]);
+
+    await act(async () => slow.resolve(ONLINE));
+    await halfAMinuteLater();
+    expect(asked().slice(3)).toEqual(["one.example", "two.example"]);
   });
 });
