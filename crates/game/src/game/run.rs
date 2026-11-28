@@ -1,5 +1,6 @@
 use std::future::Future;
 
+use launcher_core::files::blocking_or_none;
 use launcher_install::{Instance, LaunchProfile};
 use launcher_saves::WorldsBefore;
 
@@ -89,7 +90,12 @@ impl Game {
     }
 
     async fn note_run(&self, instance: &Instance, started: &Started, worlds: &WorldsBefore) {
-        let Some(process) = started.id().and_then(ProcessMark::of) else {
+        let Some(id) = started.id() else {
+            return;
+        };
+        let mark = move || ProcessMark::of(id);
+        let marked = blocking_or_none("the look when the game started", mark).await;
+        let Some(process) = marked.flatten() else {
             return;
         };
         let note = RunNote {

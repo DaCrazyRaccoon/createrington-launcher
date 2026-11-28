@@ -8,7 +8,10 @@ use tokio::{
 };
 
 use super::Game;
-use crate::{process::First, process_tree::ProcessTree};
+use crate::{
+    process::{First, Opened},
+    process_tree::ProcessTree,
+};
 
 const WINDOW_POLL: Duration = Duration::from_millis(500);
 const WINDOW_WAIT: Duration = Duration::from_secs(300);
@@ -48,6 +51,12 @@ impl Started {
         }
     }
 
+    /// A game found running. `None` when it could not be looked at.
+    pub(super) async fn found(process: Opened) -> Option<Self> {
+        let first = First::Found(Arc::new(process));
+        blocking_or_none("the look at what the game started", move || Self::of(first)).await
+    }
+
     pub(super) fn id(&self) -> Option<u32> {
         self.first.id()
     }
@@ -85,7 +94,7 @@ impl Game {
                         continue;
                     }
                     on_window = None;
-                    match tree.end(&mut first) {
+                    match tree.end(&mut first).await {
                         Ok(()) => stopped = true,
                         Err(error) => log::warn!("could not end Minecraft: {error}"),
                     }

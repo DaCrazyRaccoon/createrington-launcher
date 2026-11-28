@@ -1,4 +1,4 @@
-use std::{future::Future, sync::Arc};
+use std::{future::Future, io, sync::Arc};
 
 use launcher_install::{InstallError, Instance, InstanceId, LaunchProfile};
 use launcher_saves::WorldsBefore;
@@ -68,8 +68,14 @@ impl Game {
         let _playing = Playing(self);
         let seen = found.process.is_some();
         if let Some(process) = found.process {
-            let started = Started::of(First::Found(process));
-            match self.follow(instance, started, &found.stop, on_window).await {
+            let ended = match Started::found(process).await {
+                Some(started) => {
+                    let following = self.follow(instance, started, &found.stop, on_window);
+                    following.await
+                }
+                None => Err(io::Error::other("it could not be looked at")),
+            };
+            match ended {
                 Ok(ended) if ended.stopped => log::info!("Minecraft was stopped"),
                 Ok(_) => log::info!("Minecraft ended"),
                 Err(error) => log::warn!("the launcher lost track of the game: {error}"),
@@ -90,7 +96,7 @@ impl Game {
     pub async fn wait_out(&self, found: FoundRun) {
         let _playing = Playing(self);
         if let Some(process) = found.process {
-            let mut first = First::Found(process);
+            let mut first = First::Found(Arc::new(process));
             if let Err(error) = past_stops(&found.stop, first.wait()).await {
                 log::warn!("the launcher lost track of the game: {error}");
             }

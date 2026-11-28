@@ -24,7 +24,7 @@ impl ProcessTree {
         command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
     }
 
-    /// The tree of a process that was just started from a prepared command, or of one that was found running, with what it started so far. When the system refuses to follow what it starts, the tree is that process alone, which is logged.
+    /// The tree of a process that was just started from a prepared command, or of one that was found running, with what it started so far, which blocks. When the system refuses to follow what it starts, the tree is that process alone, which is logged.
     pub(crate) fn of(first: &First) -> Self {
         Self {
             first: first.id(),
@@ -51,7 +51,7 @@ impl ProcessTree {
     }
 
     /// Ends every process of the tree. `first` is the process the tree was made of, which is still to be waited for.
-    pub(crate) fn end(&self, first: &mut First) -> io::Result<()> {
+    pub(crate) async fn end(&self, first: &mut First) -> io::Result<()> {
         #[cfg(windows)]
         if let Some(job) = &self.job {
             use std::os::windows::io::AsRawHandle;
@@ -64,13 +64,13 @@ impl ProcessTree {
             }
         }
         #[cfg(unix)]
-        if let Some(group) = first.id().filter(|_| first.is_held()) {
+        if let (Some(group), true) = (first.id(), first.is_held().await) {
             // SAFETY: the call takes two plain numbers. The process is a child that has not been waited for, or one that was just seen running, so its ID still names it and the group it leads.
             if unsafe { libc::killpg(group as libc::pid_t, libc::SIGKILL) } == 0 {
                 return Ok(());
             }
         }
-        first.kill()
+        first.kill().await
     }
 }
 
@@ -268,7 +268,7 @@ mod tests {
         };
         until("the wrapper and its child in the tree", || started(&tree)).await;
 
-        tree.end(&mut first).unwrap();
+        tree.end(&mut first).await.unwrap();
         let ended = tokio::time::timeout(Duration::from_secs(20), first.wait()).await;
         assert!(ended.is_ok());
         until("the tree to empty", || tree.processes().is_empty()).await;
@@ -294,7 +294,7 @@ mod tests {
         let running = tokio::time::timeout(Duration::from_millis(500), first.wait()).await;
         assert!(running.is_err());
         let again = ProcessTree::of(&first);
-        again.end(&mut first).unwrap();
+        again.end(&mut first).await.unwrap();
         let ended = tokio::time::timeout(Duration::from_secs(20), first.wait()).await;
         assert!(ended.is_ok());
     }

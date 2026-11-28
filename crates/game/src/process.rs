@@ -1,5 +1,6 @@
-use std::{io, process::ExitStatus, time::Duration};
+use std::{io, process::ExitStatus, sync::Arc, time::Duration};
 
+use launcher_core::files::{blocking, blocking_or_none};
 use serde::{Deserialize, Serialize};
 use tokio::process::Child;
 
@@ -13,12 +14,12 @@ pub(crate) struct ProcessMark {
 }
 
 impl ProcessMark {
-    /// The mark of the process that has this ID now. `None` when there is none, and on a system that does not say when a process started.
+    /// The mark of the process that has this ID now. `None` when there is none, and on a system that does not say when a process started. Blocks.
     pub(crate) fn of(id: u32) -> Option<Self> {
         Opened::of(id).map(|opened| opened.mark)
     }
 
-    /// The process of the mark, when it is still running.
+    /// The process of the mark, when it is still running. Blocks.
     pub(crate) fn find(&self) -> Option<Opened> {
         Opened::of(self.id).filter(|opened| opened.mark == *self)
     }
@@ -36,10 +37,19 @@ impl Opened {
         self.mark.id
     }
 
-    async fn ended(&self) {
-        while self.is_running() {
+    async fn ended(self: &Arc<Self>) {
+        while self.is_running_still().await {
             tokio::time::sleep(LOOK_AGAIN).await;
         }
+    }
+
+    async fn is_running_still(self: &Arc<Self>) -> bool {
+        let looked_at = Arc::clone(self);
+        blocking_or_none("the look whether the game still runs", move || {
+            looked_at.is_running()
+        })
+        .await
+        .unwrap_or(true)
     }
 }
 
@@ -179,7 +189,7 @@ fn started(_id: u32) -> Option<String> {
 /// The process a game was started as: a child of this launcher, or one a launcher before this one left running.
 pub(crate) enum First {
     Child(Box<Child>),
-    Found(Opened),
+    Found(Arc<Opened>),
 }
 
 impl First {
@@ -193,10 +203,10 @@ impl First {
 
     /// Whether `id` still names the process, so that what it leads can be ended by it.
     #[cfg(unix)]
-    pub(crate) fn is_held(&self) -> bool {
+    pub(crate) async fn is_held(&self) -> bool {
         match self {
             Self::Child(child) => child.id().is_some(),
-            Self::Found(found) => found.is_running(),
+            Self::Found(found) => found.is_running_still().await,
         }
     }
 
@@ -211,10 +221,13 @@ impl First {
         }
     }
 
-    pub(crate) fn kill(&mut self) -> io::Result<()> {
+    pub(crate) async fn kill(&mut self) -> io::Result<()> {
         match self {
             Self::Child(child) => child.start_kill(),
-            Self::Found(found) => found.kill(),
+            Self::Found(found) => {
+                let ended = Arc::clone(found);
+                blocking(|lost| lost, move || ended.kill()).await
+            }
         }
     }
 }
