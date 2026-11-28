@@ -45,6 +45,12 @@ pub enum InstallError {
     },
     #[error("The download servers listed a file outside the game folder.")]
     UnsafePath,
+    /// The release puts a file at this path of the instance, where a folder holds files the release does not remove.
+    #[error("The modpack puts a file at {0}, where this instance has a folder that still holds files. Move them out of that folder, then install again.")]
+    FolderInTheWay(String),
+    /// The release puts a folder at this path of the instance, where a file is that the release does not remove.
+    #[error("The modpack puts a folder at {0}, where this instance has a file. Move that file away, then install again.")]
+    FileInTheWay(String),
     #[error("Minecraft {0} does not exist.")]
     UnknownVersion(String),
     #[error("Minecraft {0} is too old for this launcher.")]
@@ -200,6 +206,7 @@ pub enum InstallFailureKind {
     Refused,
     Response,
     OversizedPack,
+    InTheWay,
     UnknownVersion,
     UnsupportedVersion,
     NoRuntime,
@@ -328,6 +335,7 @@ impl InstallError {
             | Self::Archive(_)
             | Self::Pack => Kind::Response,
             Self::OversizedPack { .. } => Kind::OversizedPack,
+            Self::FolderInTheWay(_) | Self::FileInTheWay(_) => Kind::InTheWay,
             Self::UnknownVersion(_) => Kind::UnknownVersion,
             Self::UnsupportedVersion(_) => Kind::UnsupportedVersion,
             Self::NoRuntime => Kind::NoRuntime,

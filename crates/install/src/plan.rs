@@ -26,7 +26,10 @@ use crate::{
 };
 
 mod listed;
+mod taken;
 mod zip;
+
+use taken::{make_way, refuse_taken_places};
 
 pub(crate) use listed::plan_listed;
 pub(crate) use zip::plan_zip;
@@ -122,9 +125,16 @@ struct Moves {
 }
 
 impl Moves {
-    async fn apply(&self, instance: &Path, staging: &Path) -> Result<usize, InstallError> {
+    async fn apply(
+        &self,
+        instance: &Path,
+        staging: &Path,
+        emptied: &HashSet<String>,
+    ) -> Result<usize, InstallError> {
         for rename in &self.renames {
-            move_into_place(&instance.join(&rename.from), &instance.join(&rename.to))
+            let target = instance.join(&rename.to);
+            make_way(&rename.to, &target, emptied).await?;
+            move_into_place(&instance.join(&rename.from), &target)
                 .await
                 .map_err(InstallError::Disk)?;
         }
@@ -137,7 +147,7 @@ impl Moves {
             }
         }
         for path in &self.incoming {
-            move_staged(staging, instance, path).await?;
+            move_staged(staging, instance, path, emptied).await?;
         }
         for world in &self.worlds {
             if fs::try_exists(instance.join(world)).await.unwrap_or(false) {
@@ -146,7 +156,7 @@ impl Moves {
                 );
                 continue;
             }
-            move_staged(staging, instance, world).await?;
+            move_staged(staging, instance, world, &HashSet::new()).await?;
         }
         Ok(removed)
     }
@@ -716,7 +726,7 @@ impl PackPlan {
         self.batch.size() + overrides
     }
 
-    /// Downloads into a folder of its own while the installed release stays as it is. Only once every file is verified is the record taken away, are the files swapped, is the pack's manifest put into the game folder and is the new record written, last, with the player's record when the install changed it. A world the release brings in is moved in as one folder, so the instance has it whole or not at all. A swap that is interrupted leaves no record, and the next plan finishes it. A path that is on the disk a file the launcher keeps for itself fails the install as `UnsafePath`, and `before_swap` is asked right before the record is taken away: either error leaves the installed release as it is.
+    /// Downloads into a folder of its own while the installed release stays as it is. Only once every file is verified is the record taken away, are the files swapped, is the pack's manifest put into the game folder and is the new record written, last, with the player's record when the install changed it. A world the release brings in is moved in as one folder, so the instance has it whole or not at all. A swap that is interrupted leaves no record, and the next plan finishes it. A path that is on the disk a file the launcher keeps for itself fails the install as `UnsafePath`, a place the release cannot take as `FolderInTheWay` (a folder that keeps files at the path of a file) or `FileInTheWay` (a file that stays where the release needs a folder), and `before_swap` is asked right before the record is taken away: each error leaves the installed release as it is. A folder that holds no file once the release is in gives way to the file the release puts there.
     pub(crate) async fn install(
         self,
         downloader: &Downloader,
@@ -758,12 +768,13 @@ impl PackPlan {
 
         let touched = moves.paths().chain(overrides.iter().map(|file| &file.path));
         refuse_launcher_files(instance, touched).await?;
+        let emptied = refuse_taken_places(instance, &moves, &overrides, &kept).await?;
         before_swap()?;
         marker::remove(&instance.join(RECORD_FILE))
             .await
             .map_err(InstallError::Disk)?;
-        let removed = moves.apply(instance, &staging).await?;
-        place_overrides(&archive, &overrides, instance, &kept).await?;
+        let removed = moves.apply(instance, &staging, &emptied).await?;
+        place_overrides(&archive, &overrides, instance, &kept, &emptied).await?;
         if let Some(manifest) = &manifest {
             write_in_place(&instance.join(MANIFEST_FILE), manifest)
                 .await
@@ -850,6 +861,7 @@ async fn place_overrides(
     overrides: &[Override],
     instance: &Path,
     kept: &HashSet<&str>,
+    emptied: &HashSet<String>,
 ) -> Result<(), InstallError> {
     let staging = instance.join(STAGING_DIR);
     for file in overrides {
@@ -867,13 +879,19 @@ async fn place_overrides(
             );
             archive::extract(archive, vec![file.extract(&staging)], |_| {}).await?;
         }
-        move_staged(&staging, instance, &file.path).await?;
+        move_staged(&staging, instance, &file.path, emptied).await?;
     }
     Ok(())
 }
 
-async fn move_staged(staging: &Path, instance: &Path, path: &str) -> Result<(), InstallError> {
+async fn move_staged(
+    staging: &Path,
+    instance: &Path,
+    path: &str,
+    emptied: &HashSet<String>,
+) -> Result<(), InstallError> {
     let target = instance.join(path);
+    make_way(path, &target, emptied).await?;
     if let Some(folder) = target.parent() {
         fs::create_dir_all(folder)
             .await
