@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 
 import { PLATFORMS, appUrl } from "./app.mjs";
 
@@ -7,10 +7,11 @@ const NOTES_FILES = {
   production: "release-notes/players.json",
 };
 const NOTES_MAX_LENGTH = 10_000;
+const SIGNATURE_SUFFIX = ".sig";
 const TIMEOUT_MS = 30_000;
 const USAGE = [
   "usage: node scripts/announce-release.mjs check <channel> <version>",
-  `       node scripts/announce-release.mjs publish <channel> <version> <platform: ${PLATFORMS.join(" | ")}> <download url> <signature file>`,
+  `       node scripts/announce-release.mjs publish <channel> <version> <platform: ${PLATFORMS.join(" | ")}> <download url> <signature file, next to the file it signs>`,
   "       node scripts/announce-release.mjs available <channel> <version>...",
 ].join("\n");
 
@@ -144,14 +145,20 @@ if (command === "check") {
     `The app accepts the publish token and the notes for ${version} are in place`,
   );
 } else if (command === "publish") {
-  if (!PLATFORMS.includes(platform) || !downloadUrl || !signatureFile) {
+  if (
+    !PLATFORMS.includes(platform) ||
+    !downloadUrl ||
+    !signatureFile?.endsWith(SIGNATURE_SUFFIX)
+  ) {
     fail(USAGE);
   }
+  const file = signatureFile.slice(0, -SIGNATURE_SUFFIX.length);
   const { status, text } = await post({
     channel,
     version,
     platform,
     url: downloadUrl,
+    size: statSync(file).size,
     signature: readFileSync(signatureFile, "utf8").trim(),
     notes,
     structuredNotes,
