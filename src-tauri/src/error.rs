@@ -34,6 +34,8 @@ pub(crate) enum ShellError {
     UpdateRunning,
     #[error("This launcher cannot replace itself.")]
     ManualUpdate,
+    #[error("Minecraft is running. Close it, then update the launcher.")]
+    UpdateGameRunning,
     #[error("The update was stopped.")]
     UpdateStopped,
     #[error("The update failed its safety check and was not installed.")]
@@ -150,6 +152,7 @@ impl ShellError {
             Self::NoUpdate => ShellFailureKind::NoUpdate,
             Self::UpdateRunning => ShellFailureKind::UpdateRunning,
             Self::ManualUpdate => ShellFailureKind::ManualUpdate,
+            Self::UpdateGameRunning => ShellFailureKind::UpdateGameRunning,
             Self::UpdateStopped => ShellFailureKind::UpdateStopped,
             Self::UpdateSignature(_) => ShellFailureKind::UpdateSignature,
             Self::UpdateNetwork(_) => ShellFailureKind::UpdateNetwork,
@@ -171,7 +174,7 @@ impl ShellError {
             | Self::Update(_) => log::error!("{line}"),
             Self::UpdateSave { path, .. } => log::error!("{line} ({})", path.display()),
             Self::Folder { path, .. } => log::warn!("{line} ({})", path.display()),
-            Self::UpdateStopped => log::info!("{line}"),
+            Self::UpdateGameRunning | Self::UpdateStopped => log::info!("{line}"),
             _ => log::warn!("{line}"),
         }
     }
@@ -190,6 +193,7 @@ pub(crate) enum ShellFailureKind {
     NoUpdate,
     UpdateRunning,
     ManualUpdate,
+    UpdateGameRunning,
     UpdateStopped,
     UpdateSignature,
     UpdateNetwork,

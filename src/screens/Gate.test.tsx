@@ -77,7 +77,7 @@ describe("Gate", () => {
     const state = {
       status: "failed",
       error: "No space left.",
-      failedCheck: false,
+      downloadHelps: true,
     } as const;
     renderGate(updateWith({ available: { ...OFFER, state } }));
 

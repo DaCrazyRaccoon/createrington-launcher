@@ -543,6 +543,39 @@ async fn the_players_own_backup_of_a_world_whose_folder_ends_in_auto_is_not_prun
     assert_eq!(listed.len(), 2);
 }
 
+#[test]
+fn the_worlds_before_come_back_from_a_note_to_the_nanosecond() {
+    let saved_at = UNIX_EPOCH + std::time::Duration::new(1_764_000_000, 123_456_700);
+    let before = WorldsBefore {
+        saved: HashMap::from([
+            ("Home".to_owned(), Some(saved_at)),
+            ("Never saved".to_owned(), None),
+        ]),
+    };
+
+    let noted = serde_json::to_string(&before).unwrap();
+
+    assert_eq!(
+        serde_json::from_str::<WorldsBefore>(&noted).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn a_world_saved_before_1970_does_not_keep_the_others_from_being_noted() {
+    let long_ago = UNIX_EPOCH - std::time::Duration::from_secs(60);
+    let home = ("Home".to_owned(), Some(UNIX_EPOCH));
+    let before = WorldsBefore {
+        saved: HashMap::from([home.clone(), ("Odd".to_owned(), Some(long_ago))]),
+    };
+
+    let noted = serde_json::to_string(&before).unwrap();
+
+    let back: WorldsBefore = serde_json::from_str(&noted).unwrap();
+    assert_eq!(back.saved, HashMap::from([home]));
+    assert!(back.was_played("Odd", Some(long_ago)));
+}
+
 #[tokio::test]
 async fn the_worlds_the_game_saved_are_backed_up_and_only_the_last_few_automatic_ones_stay() {
     let dir = Scratch::new("auto-backups");

@@ -104,9 +104,18 @@ pub struct Backup {
 }
 
 /// The worlds of an instance as they were when its game started: when each was last saved. Tells after the game which were played.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorldsBefore {
+    #[serde(serialize_with = "noted_times")]
     saved: HashMap<String, Option<SystemTime>>,
+}
+
+fn noted_times<S: serde::Serializer>(
+    saved: &HashMap<String, Option<SystemTime>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let can_be_noted = |at: &Option<SystemTime>| at.is_none_or(|at| at >= SystemTime::UNIX_EPOCH);
+    serializer.collect_map(saved.iter().filter(|(_, at)| can_be_noted(at)))
 }
 
 impl WorldsBefore {

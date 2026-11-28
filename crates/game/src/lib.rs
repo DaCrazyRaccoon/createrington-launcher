@@ -15,7 +15,9 @@ mod notices;
 mod overridable;
 mod overrides;
 mod preferences;
+mod process;
 mod process_tree;
+mod run_note;
 mod settings;
 mod share;
 mod sources;
@@ -29,7 +31,7 @@ pub use backups::{AutoBackupSettings, AutoBackups, BackupsKept, BackupsKeptSetti
 pub use changes::{InstanceOptions, LauncherChange, LauncherValues, OptionsChange};
 pub use crash::CrashCause;
 pub use error::{GameError, GameFailure, GameFailureKind, SettingsError};
-pub use game::{Around, Game, GameEnd, GameExit, Player};
+pub use game::{Around, FoundRun, Game, GameEnd, GameExit, Player};
 pub use game_window::{
     AfterGame, DuringGame, GameWindowSettings, RunOver, WhilePlaying, WindowSize, WindowSizeRefused,
 };

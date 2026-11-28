@@ -139,7 +139,7 @@ describe("useUpdateNotices, the launcher", () => {
         state: {
           status: "failed",
           error: "No space left.",
-          failedCheck: false,
+          downloadHelps: true,
         },
       },
     });
@@ -158,7 +158,7 @@ describe("useUpdateNotices, the launcher", () => {
     const unsafe = launcher({
       available: {
         ...OFFERED,
-        state: { status: "failed", error: "Not safe.", failedCheck: true },
+        state: { status: "failed", error: "Not safe.", downloadHelps: false },
       },
     });
     start({ launcher: unsafe });

@@ -11,7 +11,7 @@ export type UpdateState =
   | { status: "installing"; progress: UpdateDownload | null }
   | { status: "saving"; progress: UpdateDownload | null }
   | { status: "saved"; folder: string }
-  | { status: "failed"; error: string; failedCheck: boolean };
+  | { status: "failed"; error: string; downloadHelps: boolean };
 
 export interface AvailableUpdate {
   version: string;
@@ -52,7 +52,7 @@ export function progressOf(
 }
 
 export function isDownloadOffered(update: AvailableUpdate | null): boolean {
-  return update?.state.status === "failed" && !update.state.failedCheck;
+  return update?.state.status === "failed" && update.state.downloadHelps;
 }
 
 export function savedLine(update: AvailableUpdate | null): string | null {

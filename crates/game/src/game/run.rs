@@ -1,12 +1,20 @@
 use std::future::Future;
 
+use launcher_core::files::blocking_or_none;
 use launcher_install::{Instance, LaunchProfile};
+use launcher_saves::WorldsBefore;
 
-use super::{launch::Launch, Around, Game, GameEnd, GameExit, Player};
+use super::{
+    follow::{past_stops, Started},
+    launch::Launch,
+    Around, Game, GameEnd, GameExit, Player,
+};
 use crate::{
     backups::BackupsMade,
     error::GameError,
     hooks::{Hook, Ran},
+    process::ProcessMark,
+    run_note::RunNote,
     target::Target,
 };
 
@@ -28,8 +36,8 @@ impl Game {
             || Ok(()),
             on_window,
             Around {
-                before: || async {},
-                after: |(), _| async { None },
+                before: || async { WorldsBefore::default() },
+                after: |_, _| async { None },
             },
         )
         .await
@@ -40,7 +48,7 @@ impl Game {
         clippy::too_many_arguments,
         reason = "the caller hands in each step of the launch where it happens, a struct would only rename them"
     )]
-    pub async fn play_when<Noted, Before, After>(
+    pub async fn play_when<Before, After>(
         &self,
         instance: &Instance,
         profile: &LaunchProfile,
@@ -48,10 +56,10 @@ impl Game {
         target: Option<&Target>,
         allowed: impl FnOnce() -> Result<(), GameError>,
         on_window: impl FnOnce(),
-        around: Around<impl FnOnce() -> Before, impl FnOnce(Noted, bool) -> After>,
+        around: Around<impl FnOnce() -> Before, impl FnOnce(WorldsBefore, bool) -> After>,
     ) -> Result<GameExit, GameError>
     where
-        Before: Future<Output = Noted>,
+        Before: Future<Output = WorldsBefore>,
         After: Future<Output = Option<BackupsMade>>,
     {
         let (_playing, stop) = self.claim(&instance.id).ok_or(GameError::AlreadyRunning)?;
@@ -60,22 +68,41 @@ impl Game {
         if launch.run_hook(Hook::PreLaunch).await? == Ran::Stopped {
             return Ok(GameExit::stopped_early());
         }
-        let noted = (around.before)().await;
+        let worlds = (around.before)().await;
         let started = launch.spawn(player, target).await?;
-        let end = launch.follow(started, on_window).await?;
-        let after = (around.after)(noted, end != GameEnd::Closed);
-        tokio::pin!(after);
-        let backups = loop {
-            tokio::select! {
-                made = &mut after => break made,
-                _ = stop.notified() => {}
+        self.note_run(instance, &started, &worlds).await;
+        let ended = launch.follow(started, on_window).await;
+        let backups = match &ended {
+            Ok(end) => {
+                let after = (around.after)(worlds, *end != GameEnd::Closed);
+                past_stops(&stop, after).await
             }
+            Err(_) => None,
         };
+        self.notes.clear().await;
+        let end = ended?;
         let post_exit = launch.run_hook(Hook::PostExit).await.err();
         Ok(GameExit {
             end,
             post_exit,
             backups,
         })
+    }
+
+    async fn note_run(&self, instance: &Instance, started: &Started, worlds: &WorldsBefore) {
+        let Some(id) = started.id() else {
+            return;
+        };
+        let mark = move || ProcessMark::of(id);
+        let marked = blocking_or_none("the look when the game started", mark).await;
+        let Some(process) = marked.flatten() else {
+            return;
+        };
+        let note = RunNote {
+            instance: instance.id.clone(),
+            process,
+            worlds: worlds.clone(),
+        };
+        self.notes.write(note).await;
     }
 }
