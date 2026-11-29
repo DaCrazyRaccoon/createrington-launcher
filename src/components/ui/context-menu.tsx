@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,18 +20,36 @@ export function ContextMenu({
   onClose,
   children,
 }: ContextMenuProps) {
+  const open = at !== null;
+  const content = useRef<HTMLDivElement>(null);
   const shown = useLastShown(at);
   const [opening, setOpening] = useState({ at: shown, count: 0 });
   if (shown !== opening.at) {
     setOpening({ at: shown, count: opening.count + 1 });
   }
 
+  useEffect(() => {
+    if (!open) return;
+    const holdStill = (event: Event) => {
+      const inside =
+        event.target instanceof Node && content.current?.contains(event.target);
+      if (!inside && event.cancelable) event.preventDefault();
+    };
+    const options = { capture: true, passive: false };
+    window.addEventListener("wheel", holdStill, options);
+    window.addEventListener("touchmove", holdStill, options);
+    return () => {
+      window.removeEventListener("wheel", holdStill, options);
+      window.removeEventListener("touchmove", holdStill, options);
+    };
+  }, [open]);
+
   return (
     <DropdownMenu
       key={opening.count}
       modal={false}
-      open={at !== null}
-      onOpenChange={(open) => !open && onClose()}
+      open={open}
+      onOpenChange={(opened) => !opened && onClose()}
     >
       <DropdownMenuTrigger asChild>
         <span
@@ -42,6 +60,7 @@ export function ContextMenu({
         />
       </DropdownMenuTrigger>
       <DropdownMenuContent
+        ref={content}
         aria-label={label}
         side="bottom"
         align="start"

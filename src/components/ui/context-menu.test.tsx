@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { DropdownMenuItem } from "@createrington/ui";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { ContextMenu } from "@/components/ui/context-menu";
 import type { MenuPoint } from "@/lib/menuPoint";
@@ -130,6 +130,30 @@ describe("ContextMenu", () => {
     expect(first.isConnected).toBe(false);
     expectFocusInMenu();
   });
+
+  test.each(["wheel", "touchmove"])(
+    "holds what is behind it still on a %s while it is open",
+    (type) => {
+      const scrolls = (element: Element) =>
+        fireEvent(
+          element,
+          new Event(type, { bubbles: true, cancelable: true }),
+        );
+      const { rerender } = renderWith(menuAt(null));
+      expect(scrolls(document.body)).toBe(true);
+
+      rerender(menuAt({ x: 120, y: 80 }));
+      expect(scrolls(document.body)).toBe(false);
+      expect(scrolls(screen.getByRole("menuitem"))).toBe(true);
+
+      rerender(menuAt({ x: 300, y: 200 }));
+      expect(scrolls(document.body)).toBe(false);
+      expect(scrolls(screen.getByRole("menuitem"))).toBe(true);
+
+      rerender(menuAt(null));
+      expect(scrolls(document.body)).toBe(true);
+    },
+  );
 
   test("leaves the rest of the window usable while it is open", async () => {
     await opened();
