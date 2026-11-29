@@ -75,6 +75,23 @@ describe("ContextMenu", () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 
+  test("opens anew at another point while it is open", () => {
+    const menuAt = (at: MenuPoint) => (
+      <ContextMenu at={at} label="Skyblock" onClose={() => {}}>
+        <DropdownMenuItem>Delete</DropdownMenuItem>
+      </ContextMenu>
+    );
+    const { rerender } = renderWith(menuAt({ x: 120, y: 80 }));
+    const first = screen.getByRole("menu");
+
+    rerender(menuAt({ x: 300, y: 200 }));
+
+    expect(first.isConnected).toBe(false);
+    expect(screen.getByRole("menu").contains(document.activeElement)).toBe(
+      true,
+    );
+  });
+
   test("leaves the rest of the window usable while it is open", async () => {
     await opened();
 
