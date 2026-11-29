@@ -152,6 +152,39 @@ async fn a_repair_of_any_instance_is_told_while_it_runs() {
 }
 
 #[tokio::test]
+async fn a_run_of_any_instance_is_told_while_it_is_on_and_a_quick_change_is_none() {
+    let InstallersSetup {
+        installers,
+        site: _site,
+        root,
+        ..
+    } = installers("installer-any-run").await;
+    let first = installers.of(&first_instance(&root).await);
+    let second = installers.of(&another_instance(&root, "Test server").await);
+    assert!(!installers.is_any_run_on());
+
+    let quick = first.claim().unwrap();
+    assert!(first.status().running);
+    assert!(!installers.is_any_run_on());
+    drop(quick);
+
+    let (running, _progress) = second.begin(Stop::Possible).unwrap();
+    assert!(installers.is_any_run_on());
+    assert!(!first.is_in_a_run());
+    second.finish(running, Ok(())).await.unwrap();
+    assert!(!installers.is_any_run_on());
+
+    let (removing, _progress) = first.begin(Stop::TooLate).unwrap();
+    assert!(installers.is_any_run_on());
+    first.end(removing);
+    assert!(!installers.is_any_run_on());
+
+    let quick = second.claim().unwrap();
+    assert!(!installers.is_any_run_on());
+    drop(quick);
+}
+
+#[tokio::test]
 async fn game_is_refused_while_its_instance_is_removed_and_while_any_instance_is_repaired() {
     let InstallersSetup {
         installers,

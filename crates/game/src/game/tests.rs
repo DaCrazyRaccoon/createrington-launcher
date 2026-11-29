@@ -5,6 +5,7 @@ use std::{
 
 use launcher_core::time::seconds_now;
 use launcher_install::{InstallError, Instance, LaunchProfile};
+use launcher_saves::{Saves, WorldsBefore};
 use launcher_testing::Scratch;
 
 use super::{
@@ -22,8 +23,8 @@ use crate::{
     stored::LastView,
     target::Target,
     testing::{
-        fake_java, fake_java_info, game_in, has_part_files, hook_script, instance_in,
-        other_instance_in, wrapper_script,
+        fake_java, fake_java_info, game_in, has_part_files, hook_script, instance_in, keep_log,
+        logged, other_instance_in, wrapper_script,
     },
     texts::TextsChange,
 };
@@ -916,8 +917,8 @@ async fn a_game_that_is_not_allowed_is_asked_about_while_it_counts_as_running() 
             },
             || {},
             Around {
-                before: || async {},
-                after: |(), _| async { None },
+                before: || async { WorldsBefore::default() },
+                after: |_, _| async { None },
             },
         )
         .await;
@@ -1164,9 +1165,50 @@ async fn the_game_starts_through_the_wrapper_and_a_failing_post_exit_command_is_
         "The post-exit command ended with exit code 7."
     );
     let log = std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
-    assert!(log.contains(&format!(" through {wrapper}\n")), "{log}");
+    let program = Path::new(&wrapper).file_name().unwrap().to_string_lossy();
+    assert!(log.contains(&format!(" through {program}\n")), "{log}");
     assert!(log.contains("wrapped for Createrington"), "{log}");
     assert!(log.contains("game output"), "{log}");
+}
+
+#[tokio::test]
+async fn the_logs_name_the_program_of_a_command_and_nothing_it_was_given_or_printed() {
+    keep_log();
+    let (game, instance, profile, dir) = game("play-quiet-logs").await;
+    let script = hook_script(&dir);
+    let program = Path::new(&script).file_name().unwrap().to_string_lossy();
+    set_launcher_hooks(
+        &game,
+        &format!("\"{script}\" ok --token=hunter2-before"),
+        &format!("\"{script}\" ok --password=hunter2-through"),
+        &format!("\"{script}\" fail --key=hunter2-after"),
+    )
+    .await;
+
+    let exit = game
+        .play(&instance, &profile, player("matej"), None, || {})
+        .await
+        .unwrap();
+
+    let printed = exit.post_exit.unwrap().output;
+    assert!(printed.contains("something went wrong"), "{printed}");
+    let game_log = std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
+    let headline = game_log.lines().next().unwrap();
+    assert!(
+        headline.ends_with(&format!(" through {program}")),
+        "{headline}"
+    );
+    assert!(!game_log.contains("hunter2"), "{game_log}");
+    let launcher_log = logged();
+    for hook in ["pre-launch", "post-exit"] {
+        let line = format!("running the {hook} command: {program}");
+        assert!(launcher_log.contains(&line), "{launcher_log:#?}");
+    }
+    let told: Vec<_> = launcher_log
+        .iter()
+        .filter(|line| line.contains("hunter2") || line.contains("something went wrong"))
+        .collect();
+    assert!(told.is_empty(), "{told:#?}");
 }
 
 #[cfg(target_os = "linux")]
@@ -1302,6 +1344,13 @@ async fn the_steps_around_the_game_run_after_the_pre_launch_command_and_before_t
     )
     .await;
     let marker = dir.join("after-exit");
+    let world = instance.folder().join("saves").join("Home");
+    std::fs::create_dir_all(&world).unwrap();
+    std::fs::write(world.join("level.dat"), "level").unwrap();
+    let noted = Saves::new(launcher_testing::remove)
+        .worlds_before(&instance)
+        .await;
+    assert_ne!(noted, WorldsBefore::default());
 
     let exit = game
         .play_when(
@@ -1315,12 +1364,13 @@ async fn the_steps_around_the_game_run_after_the_pre_launch_command_and_before_t
                 before: || async {
                     assert!(game.is_running(&instance.id));
                     assert!(pre_launch.is_file());
-                    7
+                    noted.clone()
                 },
-                after: |noted: u32, ended_badly: bool| {
+                after: |worlds: WorldsBefore, ended_badly: bool| {
                     let (game, instance, marker) = (&game, &instance, &marker);
+                    let noted = &noted;
                     async move {
-                        assert_eq!(noted, 7);
+                        assert_eq!(worlds, *noted);
                         assert!(!ended_badly);
                         assert!(game.is_running(&instance.id));
                         assert!(game.stop(&instance.id));
@@ -1359,10 +1409,10 @@ async fn the_step_after_a_crashed_or_stopped_game_is_told_so() {
     let (game, instance, profile, _dir) = game("play-around-crash").await;
     let told = std::sync::Arc::new(Mutex::new(Vec::new()));
     let around = || Around {
-        before: || async {},
+        before: || async { WorldsBefore::default() },
         after: {
             let told = Arc::clone(&told);
-            move |(), ended_badly| async move {
+            move |_, ended_badly| async move {
                 told.lock().unwrap().push(ended_badly);
                 None
             }
@@ -1439,4 +1489,212 @@ fn the_java_arguments_a_hook_sees_are_the_memory_and_the_flags() {
         java_args(2048, &["-XX:+UseZGC".to_owned(), "-Dname=a b".to_owned()]),
         "-Xmx2048M -XX:+UseZGC \"-Dname=a b\""
     );
+}
+
+const NOTE: &str = "running-game.json";
+
+fn next_launcher(dir: &Path) -> Game {
+    game_in(dir).noting_runs_at(dir.join(NOTE))
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+async fn left_running(dir: &Path, instance: &Instance, profile: &LaunchProfile) {
+    let game = std::sync::Arc::new(next_launcher(dir));
+    let run = tokio::spawn({
+        let (game, instance, profile) = (game.clone(), instance.clone(), profile.clone());
+        async move {
+            game.play(&instance, &profile, player("sleeper"), None, || {})
+                .await
+        }
+    });
+    let log = dir.join("logs").join(LOG);
+    launcher_testing::until("the game to run and to be noted", || {
+        let printed = std::fs::read_to_string(&log).unwrap_or_default();
+        dir.join(NOTE).is_file() && printed.contains("game output")
+    })
+    .await;
+    run.abort();
+    assert!(run.await.unwrap_err().is_cancelled());
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[tokio::test]
+async fn a_run_left_behind_counts_as_running_and_is_seen_to_its_end() {
+    let (game, instance, profile, dir) = game("found").await;
+    let script = hook_script(&dir);
+    let post_exit = dir.join("post-exit");
+    let command = format!("\"{script}\" touch \"{}\"", post_exit.display());
+    set_launcher_hooks(&game, "", "", &command).await;
+    left_running(&dir, &instance, &profile).await;
+    let next = next_launcher(&dir).seeing_windows(|_| true);
+
+    let found = next.find_run().unwrap();
+
+    assert!(found.is_on());
+    assert_eq!(found.instance, instance.id);
+    assert!(next.is_running(&instance.id));
+    assert_eq!(next.running(), Some(instance.id.clone()));
+    let second = next
+        .play(&instance, &profile, player("matej"), None, || {})
+        .await;
+    assert!(matches!(second, Err(GameError::AlreadyRunning)));
+    let backups = next
+        .follow_found(
+            found,
+            &instance,
+            async { Ok(profile.clone()) },
+            || {},
+            |_, ended_badly| {
+                let (next, instance, log) = (&next, &instance, dir.join("logs").join(LOG));
+                let noted = dir.join(NOTE);
+                let post_exit = &post_exit;
+                async move {
+                    assert!(ended_badly);
+                    assert!(next.is_running(&instance.id));
+                    assert!(noted.is_file());
+                    assert!(!post_exit.exists());
+                    let printed = std::fs::read_to_string(log).unwrap();
+                    assert!(printed.contains("awake"), "{printed}");
+                    Some(BackupsMade {
+                        worlds: 1,
+                        failed: 0,
+                        problem: None,
+                    })
+                }
+            },
+        )
+        .await;
+
+    assert_eq!(backups.map(|made| made.worlds), Some(1));
+    assert!(post_exit.is_file());
+    assert!(!dir.join(NOTE).exists());
+    assert!(!next.is_any_running());
+    assert!(next.settings.playtime(&instance).await.played_seconds >= 1);
+    assert!(next.find_run().is_none());
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[tokio::test]
+async fn stop_ends_a_run_left_behind_with_all_a_wrapper_started() {
+    let (game, instance, profile, dir) = game("found-stop").await;
+    let wrapper = wrapper_script(&dir);
+    set_launcher_hooks(&game, "", &format!("\"{wrapper}\""), "").await;
+    left_running(&dir, &instance, &profile).await;
+    let next = next_launcher(&dir);
+    let found = next.find_run().unwrap();
+
+    let following = next.follow_found(
+        found,
+        &instance,
+        async { Ok(profile.clone()) },
+        || {},
+        |_, _| async { None },
+    );
+    let stopping = async {
+        assert!(next.stop(&instance.id));
+    };
+    let both = async { tokio::join!(following, stopping) };
+    tokio::time::timeout(Duration::from_secs(10), both)
+        .await
+        .unwrap();
+
+    assert!(!next.is_any_running());
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let log = std::fs::read_to_string(dir.join("logs").join(LOG)).unwrap();
+    assert!(log.contains("game output"), "{log}");
+    assert!(!log.contains("awake"), "{log}");
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[tokio::test]
+async fn a_run_that_ended_unseen_has_its_worlds_backed_up_and_runs_no_post_exit_command() {
+    let (game, instance, profile, dir) = game("found-ended").await;
+    let script = hook_script(&dir);
+    let post_exit = dir.join("post-exit");
+    let command = format!("\"{script}\" touch \"{}\"", post_exit.display());
+    set_launcher_hooks(&game, "", "", &command).await;
+    left_running(&dir, &instance, &profile).await;
+    let note = RunNotes::at(dir.join(NOTE)).read().unwrap();
+    launcher_testing::until("the game to end", || note.process.find().is_none()).await;
+    let next = next_launcher(&dir);
+
+    let found = next.find_run().unwrap();
+
+    assert!(!found.is_on());
+    assert!(next.is_running(&instance.id));
+    let told = std::sync::Arc::new(Mutex::new(None));
+    next.follow_found(
+        found,
+        &instance,
+        async { Ok(profile.clone()) },
+        || panic!("no window is shown"),
+        |worlds, ended_badly| {
+            let told = told.clone();
+            async move {
+                *told.lock().unwrap() = Some((worlds, ended_badly));
+                None
+            }
+        },
+    )
+    .await;
+    assert_eq!(*told.lock().unwrap(), Some((note.worlds, true)));
+    assert!(!post_exit.exists());
+    assert!(!dir.join(NOTE).exists());
+    assert!(!next.is_any_running());
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[tokio::test]
+async fn a_process_that_got_the_id_later_is_not_the_game() {
+    let dir = Scratch::new("found-other-process");
+    let instance = instance_in(&dir).await;
+    let mine = crate::process::ProcessMark::of(std::process::id()).unwrap();
+    assert!(mine.find().is_some());
+    let mut other = serde_json::to_value(&mine).unwrap();
+    other["started"] = "1".into();
+    let note = crate::run_note::RunNote {
+        instance: instance.id.clone(),
+        process: serde_json::from_value(other).unwrap(),
+        worlds: WorldsBefore::default(),
+    };
+    RunNotes::at(dir.join(NOTE)).write(note).await;
+
+    assert!(!next_launcher(&dir).find_run().unwrap().is_on());
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[tokio::test]
+async fn a_run_whose_instance_cannot_be_read_counts_until_its_game_ends() {
+    let (_, instance, profile, dir) = game("found-wait-out").await;
+    left_running(&dir, &instance, &profile).await;
+    let next = next_launcher(&dir);
+    let found = next.find_run().unwrap();
+    let note = RunNotes::at(dir.join(NOTE)).read().unwrap();
+
+    next.wait_out(found).await;
+
+    assert!(note.process.find().is_none());
+    assert!(!dir.join(NOTE).exists());
+    assert!(!next.is_any_running());
+}
+
+#[tokio::test]
+async fn a_run_seen_to_its_end_leaves_no_note_and_neither_does_one_that_never_started() {
+    let (_, instance, profile, dir) = game("found-none").await;
+    let game = next_launcher(&dir);
+    assert!(game.find_run().is_none());
+
+    for who in ["matej", "crasher"] {
+        game.play(&instance, &profile, player(who), None, || {})
+            .await
+            .unwrap();
+        assert!(!dir.join(NOTE).exists());
+    }
+    assert!(game.find_run().is_none());
+    assert!(!game.is_any_running());
+
+    std::fs::write(dir.join(NOTE), "not a note").unwrap();
+    assert!(game.find_run().is_none());
+    assert!(!dir.join(NOTE).exists());
+    assert!(!game.is_any_running());
 }

@@ -30,7 +30,7 @@ use crate::{
         launcher::PendingCrash,
         settings::PendingSetAside,
         shortcuts::PendingLaunch,
-        update::{PendingUpdate, ShortcutStart, UpdateProgress},
+        update::{PendingUpdate, Replacing, RunningUpdate, ShortcutStart, UpdateProgress},
     },
     events::EventName,
 };
@@ -39,6 +39,7 @@ const MEMBERSHIP_FILE: &str = "membership.json";
 const ACCOUNTS_FILE: &str = "accounts.json";
 const TOKENS_DIR: &str = "tokens";
 const SHORTCUT_ICONS: &str = "shortcuts";
+const RUN_NOTE: &str = "running-game.json";
 
 type SetupResult<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -69,7 +70,9 @@ fn manage_accounts_and_settings(
     app.manage(auth);
     let settings = Arc::new(Settings::new(layout.settings()));
     app.manage(settings.clone());
-    app.manage(Game::new(settings.clone(), app.path().app_log_dir()?));
+    let game = Game::new(settings.clone(), app.path().app_log_dir()?)
+        .noting_runs_at(layout.data().join(RUN_NOTE));
+    app.manage(game);
     let start = tauri::async_runtime::block_on(settings.start_settings());
     plugins::set_verbose(start.verbose_logging);
     app.manage(PendingSetAside::new(start.set_aside.as_deref()));
@@ -241,7 +244,10 @@ pub fn run() {
     builder
         .manage(startup)
         .manage(PendingUpdate::default())
+        .manage(window::ClosedWhilePlaying::default())
         .manage(UpdateProgress::default())
+        .manage(RunningUpdate::default())
+        .manage(Replacing::default())
         .manage(ShortcutStart(launch.is_some()))
         .manage(PendingLaunch::new(launch))
         .setup(move |app| {
@@ -249,7 +255,14 @@ pub fn run() {
             let layout = Layout::new(&root);
             let start = manage_accounts_and_settings(app, &build, &layout)?;
             let verbose = start.verbose_logging;
+            let found = app.state::<Game>().find_run();
             manage_instances_and_pages(app, build, root, &layout, start.parallel_downloads)?;
+            if let Some(found) = found {
+                tauri::async_runtime::spawn(commands::game::follow_found(
+                    app.handle().clone(),
+                    found,
+                ));
+            }
             open_windows(app, &layout, start.window, launched.is_some())?;
             app.state::<Startup>().window_shown();
             let info = config::launcher_info();
@@ -274,6 +287,7 @@ pub fn run() {
             commands::launcher::log_frontend,
             commands::launcher::logs_open,
             commands::launcher::window_show,
+            commands::launcher::window_hide_for_game,
             commands::troubleshooting::data_open,
             commands::troubleshooting::cache_usage,
             commands::troubleshooting::cache_clear,
@@ -289,6 +303,8 @@ pub fn run() {
             commands::update::update_check,
             commands::update::update_at_start,
             commands::update::update_install,
+            commands::update::update_download,
+            commands::update::update_stop,
             commands::update::update_progress,
             commands::notices::notice_desktop,
             commands::auth::auth_restore,

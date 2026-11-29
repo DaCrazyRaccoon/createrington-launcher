@@ -104,13 +104,14 @@ const FAILURE_REASONS: Partial<Record<InstallFailureKind, string>> = {
   "release-unavailable": "Release unavailable",
   "manual-files": "Needs manual files",
   "pack-files-unresolved": "Files cannot be placed",
+  "in-the-way": "Files in the way",
   "no-runtime": "No Java for this system",
   "content-conflict": "File already exists",
   "content-site": "Site unreachable",
 };
 
 const INTERRUPTED_REASON = "Launcher was closed";
-const PREPARING: InstallProgress = labelOnly("Preparing...");
+const PREPARING: InstallProgress = labelOnly("Preparing");
 const QUEUED: InstallProgress = labelOnly("Queued");
 
 export function getRunningDownloads(): Promise<RunningDownloads> {

@@ -36,6 +36,9 @@ pub enum GameError {
     Wait(#[source] io::Error),
     #[error("A world of this instance is still being changed. Play once it is done.")]
     WorldInUse,
+    /// An update of the launcher is being installed, which ends this launcher.
+    #[error("The launcher is about to restart for an update. Play once it is back.")]
+    LauncherUpdating,
     #[error(transparent)]
     Target(#[from] TargetRefused),
 }
@@ -120,6 +123,7 @@ pub enum GameFailureKind {
     /// The world the game was asked to open is not one of the instance, or came with a server to join as well.
     World,
     WorldInUse,
+    LauncherUpdating,
     #[serde(untagged)]
     Install(InstallFailureKind),
     /// Renewing the sign-in failed for a reason of its own while the player stays signed in.
@@ -138,6 +142,7 @@ impl GameError {
             Self::Start(_) => GameFailureKind::Start,
             Self::Wait(_) => GameFailureKind::Wait,
             Self::WorldInUse => GameFailureKind::WorldInUse,
+            Self::LauncherUpdating => GameFailureKind::LauncherUpdating,
             Self::Target(TargetRefused::Address(_)) => GameFailureKind::Address,
             Self::Target(TargetRefused::World(_) | TargetRefused::Both) => GameFailureKind::World,
         }

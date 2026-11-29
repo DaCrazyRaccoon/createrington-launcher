@@ -12,7 +12,9 @@ use tokio::time::error::Elapsed;
 use crate::{
     cache::{CachedFile, ProjectCache},
     cfpack,
-    content::{self, AddedFile, AddedSource, ContentEntry, ContentItem, ContentOrigin},
+    content::{
+        self, AddedFile, AddedSource, ContentEntry, ContentItem, ContentOrigin, ContentPath,
+    },
     error::InstallError,
     identify::{self, Matched},
     installer::{seconds_now, Installer, DETAILS_TIMEOUT, PROJECTS_FRESH_FOR_SECS},
@@ -289,6 +291,13 @@ impl<'a> ContentsListing<'a> {
         for (found, stat) in matched.into_iter().zip(stats) {
             let entry = &entries[found.index];
             if added.files.iter().any(|file| file.is_at(&entry.path)) {
+                continue;
+            }
+            if ContentPath::parse(&entry.path).is_none() {
+                log::debug!(
+                    "{} has a name the record of added content does not take, it stays put there by hand",
+                    entry.path
+                );
                 continue;
             }
             let key = found.identified.project_key();

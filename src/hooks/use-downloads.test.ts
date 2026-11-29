@@ -50,7 +50,7 @@ const INSTALLING = {
   working: true,
   contentLocked: true,
   label: "Installing 1.3.4",
-  progress: { ...labelOnly("Downloading..."), done: 40, total: 100 },
+  progress: { ...labelOnly("Downloading"), done: 40, total: 100 },
   cancellable: true,
 } as unknown as MainAction;
 
@@ -173,7 +173,7 @@ describe("useDownloads, what is on", () => {
 
     let asked: Promise<Installed> | null = null;
     act(() => {
-      asked = installContent("second", "modrinth", "file", [], SODIUM);
+      asked = installContent("second", "modrinth", "file", null, [], SODIUM);
     });
 
     expect(result.current.active).toEqual([
@@ -183,7 +183,7 @@ describe("useDownloads, what is on", () => {
         name: "Sodium",
         detail: "Install · sodium.jar",
         queued: false,
-        progress: labelOnly("Preparing..."),
+        progress: labelOnly("Preparing"),
       }),
     ]);
 

@@ -220,8 +220,20 @@ impl<S: ContentSource> ContentSource for Remembering<'_, S> {
         self.site.file(id).await
     }
 
+    async fn file_carrying(
+        &self,
+        id: &str,
+        sha1: &str,
+    ) -> Result<Option<ContentFile>, ContentError> {
+        self.site.file_carrying(id, sha1).await
+    }
+
     async fn files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
         self.site.files_by_id(ids).await
+    }
+
+    async fn few_files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
+        self.site.few_files_by_id(ids).await
     }
 
     async fn changelog(
@@ -253,7 +265,9 @@ mod tests {
     use super::*;
     use crate::{
         site::Site,
-        testing::{self, SignedIn, Site as FakeSite, APP_SEARCH, MODRINTH_SEARCH},
+        testing::{
+            self, SignedIn, Site as FakeSite, APP_SEARCH, MODRINTH_SEARCH, MODRINTH_VERSION,
+        },
         Modrinth,
     };
 
@@ -307,6 +321,29 @@ mod tests {
         assert_eq!(first, again);
         assert_eq!(first.projects[0].project.slug, "sodium");
         assert_eq!(site.requests().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_file_asked_for_by_its_hash_reaches_the_site_that_knows_its_versions() {
+        const SECOND: &str = "0000000000000000000000000000000000000000";
+        let (site, modrinth) = modrinth().await;
+        let mut version: serde_json::Value = serde_json::from_str(MODRINTH_VERSION).unwrap();
+        let mut second = version["files"][0].clone();
+        second["hashes"]["sha1"] = SECOND.into();
+        second["filename"] = "second.jar".into();
+        second["primary"] = false.into();
+        version["files"].as_array_mut().unwrap().push(second);
+        site.page("/version/uMOpc5uV", version.to_string());
+        let searches = Searches::new();
+        let remembering = through(&searches, &modrinth);
+
+        let found = remembering.file_carrying("uMOpc5uV", SECOND).await.unwrap();
+
+        assert_eq!(
+            found.map(|file| file.file_name).as_deref(),
+            Some("second.jar"),
+            "not the primary file held to the hash, which would be none"
+        );
     }
 
     #[tokio::test]

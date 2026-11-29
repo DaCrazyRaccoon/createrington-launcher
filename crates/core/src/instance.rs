@@ -4,7 +4,7 @@ use std::{
     net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
     path::Path,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
@@ -41,10 +41,17 @@ struct Handover {
 }
 
 impl Running {
-    /// Blocks until another launcher is started on the same folder, and answers the arguments it was started with. Arguments count only from a sender that read this launcher's token from the folder, which only the folder's owner can: any other sender, and one that sent nothing, answers none and only brings the window forward.
-    pub fn wait_for_second(&self) -> io::Result<Vec<String>> {
+    /// Blocks until another launcher is started on the same folder, then hands `on_second` the arguments it was started with. They are read on a thread of their own and within `ARGS_TIMEOUT` for all of them, so a sender that takes its time keeps no later launcher waiting. Arguments count only from a sender that read this launcher's token from the folder, which only the folder's owner can: any other sender, one that sent nothing and one that did not finish in time hand over none and only bring the window forward.
+    pub fn wait_for_second(
+        &self,
+        on_second: impl FnOnce(Vec<String>) + Send + 'static,
+    ) -> io::Result<()> {
         let (stream, _) = self.listener.accept()?;
-        Ok(read_args(stream, &self.token).unwrap_or_default())
+        let token = self.token.clone();
+        thread::Builder::new()
+            .name("second-launcher".to_owned())
+            .spawn(move || on_second(read_args(stream, &token).unwrap_or_default()))?;
+        Ok(())
     }
 }
 
@@ -124,9 +131,23 @@ fn send_args(mut stream: TcpStream, token: &str, args: &[String]) -> io::Result<
 }
 
 fn read_args(stream: TcpStream, token: &str) -> io::Result<Vec<String>> {
-    stream.set_read_timeout(Some(ARGS_TIMEOUT))?;
+    let deadline = Instant::now() + ARGS_TIMEOUT;
+    let mut sent = stream.take(ARGS_MAX_BYTES);
     let mut bytes = Vec::new();
-    stream.take(ARGS_MAX_BYTES).read_to_end(&mut bytes)?;
+    let mut chunk = [0; 4096];
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        sent.get_ref().set_read_timeout(Some(left))?;
+        match sent.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => bytes.extend_from_slice(&chunk[..read]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
     if bytes.is_empty() {
         return Ok(Vec::new());
     }
@@ -146,7 +167,7 @@ fn read_port(port_file: &Path) -> Option<u16> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
+    use std::sync::mpsc;
 
     use launcher_testing::Scratch;
 
@@ -169,6 +190,14 @@ mod tests {
         }
     }
 
+    fn next_second(running: &Running) -> Vec<String> {
+        let (told, heard) = mpsc::channel();
+        running
+            .wait_for_second(move |args| told.send(args).unwrap())
+            .unwrap();
+        heard.recv().unwrap()
+    }
+
     fn lock_is_free(dir: &Path) -> bool {
         match File::create(dir.join(LOCK_FILE)) {
             Ok(probe) => probe.try_lock().is_ok(),
@@ -185,7 +214,7 @@ mod tests {
             claim(&dir, &[]).unwrap(),
             Claim::Second { notified: true }
         ));
-        assert!(running.wait_for_second().unwrap().is_empty());
+        assert!(next_second(&running).is_empty());
         drop(running);
     }
 
@@ -199,7 +228,7 @@ mod tests {
             claim(&dir, &args).unwrap(),
             Claim::Second { notified: true }
         ));
-        assert_eq!(running.wait_for_second().unwrap(), args);
+        assert_eq!(next_second(&running), args);
         drop(running);
     }
 
@@ -210,11 +239,11 @@ mod tests {
         let port = read_port(&dir.join("launcher.port")).unwrap();
         drop(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap());
 
-        assert!(running.wait_for_second().unwrap().is_empty());
+        assert!(next_second(&running).is_empty());
         let mut garbled = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
         garbled.write_all(b"not json").unwrap();
         drop(garbled);
-        assert!(running.wait_for_second().unwrap().is_empty());
+        assert!(next_second(&running).is_empty());
         drop(running);
     }
 
@@ -227,10 +256,49 @@ mod tests {
 
         let stranger = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
         send_args(stranger, "guessed", &args).unwrap();
-        assert!(running.wait_for_second().unwrap().is_empty());
+        assert!(next_second(&running).is_empty());
         let bare = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
         send_args(bare, "", &args).unwrap();
-        assert!(running.wait_for_second().unwrap().is_empty());
+        assert!(next_second(&running).is_empty());
+        drop(running);
+    }
+
+    #[test]
+    fn a_sender_that_takes_its_time_keeps_no_later_launcher_waiting_and_is_given_up() {
+        let dir = Scratch::new("trickle");
+        let running = first(&dir);
+        let port = read_port(&dir.join("launcher.port")).unwrap();
+        let mut slow = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let trickling = thread::spawn(move || {
+            for _ in 0..40 {
+                if slow.write_all(b" ").is_err() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(200));
+            }
+        });
+        let args = ["--play".to_owned(), "abc".to_owned()];
+        assert!(matches!(
+            claim(&dir, &args).unwrap(),
+            Claim::Second { notified: true }
+        ));
+
+        let started = Instant::now();
+        let (told, heard) = mpsc::channel();
+        for _ in 0..2 {
+            let told = told.clone();
+            running
+                .wait_for_second(move |args| told.send((args, started.elapsed())).unwrap())
+                .unwrap();
+        }
+
+        let (handed, _) = heard.recv().unwrap();
+        assert_eq!(handed, args);
+        let (handed, after) = heard.recv().unwrap();
+        assert!(handed.is_empty());
+        assert!(after >= ARGS_TIMEOUT, "given up after {after:?}");
+        assert!(after < ARGS_TIMEOUT * 3, "given up after {after:?}");
+        trickling.join().unwrap();
         drop(running);
     }
 

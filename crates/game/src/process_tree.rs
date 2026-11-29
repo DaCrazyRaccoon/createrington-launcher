@@ -1,6 +1,12 @@
+#[cfg(windows)]
+use std::collections::HashMap;
 use std::io;
 
-use tokio::process::{Child, Command};
+use tokio::process::Command;
+
+use crate::process::First;
+#[cfg(windows)]
+use crate::process::Opened;
 
 /// The process the game is started as and every process that one starts. With a wrapper command the first is the wrapper and the game is one of the others. Letting the tree go ends nothing: the game may outlive the launcher.
 pub(crate) struct ProcessTree {
@@ -18,8 +24,8 @@ impl ProcessTree {
         command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
     }
 
-    /// The tree of a process that was just started from a prepared command. When the system refuses to follow what it starts, the tree is that process alone, which is logged.
-    pub(crate) fn of(first: &Child) -> Self {
+    /// The tree of a process that was just started from a prepared command, or of one that was found running, with what it started so far, which blocks. When the system refuses to follow what it starts, the tree is that process alone, which is logged.
+    pub(crate) fn of(first: &First) -> Self {
         Self {
             first: first.id(),
             #[cfg(windows)]
@@ -45,7 +51,7 @@ impl ProcessTree {
     }
 
     /// Ends every process of the tree. `first` is the process the tree was made of, which is still to be waited for.
-    pub(crate) fn end(&self, first: &mut Child) -> io::Result<()> {
+    pub(crate) async fn end(&self, first: &mut First) -> io::Result<()> {
         #[cfg(windows)]
         if let Some(job) = &self.job {
             use std::os::windows::io::AsRawHandle;
@@ -58,18 +64,18 @@ impl ProcessTree {
             }
         }
         #[cfg(unix)]
-        if let Some(group) = first.id() {
-            // SAFETY: the call takes two plain numbers. The process has not been waited for, so its ID still names it and the group it leads.
+        if let (Some(group), true) = (first.id(), first.is_held().await) {
+            // SAFETY: the call takes two plain numbers. The process is a child that has not been waited for, or one that was just seen running, so its ID still names it and the group it leads.
             if unsafe { libc::killpg(group as libc::pid_t, libc::SIGKILL) } == 0 {
                 return Ok(());
             }
         }
-        first.start_kill()
+        first.kill().await
     }
 }
 
 #[cfg(windows)]
-fn job_holding(process: &Child) -> io::Result<std::os::windows::io::OwnedHandle> {
+fn job_holding(first: &First) -> io::Result<std::os::windows::io::OwnedHandle> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
     use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
@@ -81,14 +87,84 @@ fn job_holding(process: &Child) -> io::Result<std::os::windows::io::OwnedHandle>
     }
     // SAFETY: `job` is a handle that was just created and that nothing else owns.
     let job = unsafe { OwnedHandle::from_raw_handle(job) };
-    let process = process
-        .raw_handle()
-        .ok_or_else(|| io::Error::other("the process has already ended"))?;
-    // SAFETY: the job is live, and `process` is the handle of a child that has not been waited for.
+    let process = match first {
+        First::Child(child) => child
+            .raw_handle()
+            .ok_or_else(|| io::Error::other("the process has already ended"))?,
+        First::Found(found) => found.handle().as_raw_handle(),
+    };
+    // SAFETY: the job is live, and `process` is the handle of a child that has not been waited for or of a process that was opened.
     if unsafe { AssignProcessToJobObject(job.as_raw_handle(), process) } == 0 {
         return Err(io::Error::last_os_error());
     }
+    if let First::Found(found) = first {
+        hold_started_by(found, &job);
+    }
     Ok(job)
+}
+
+#[cfg(windows)]
+fn hold_started_by(found: &Opened, job: &std::os::windows::io::OwnedHandle) {
+    use std::os::windows::io::AsRawHandle;
+
+    use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+
+    let mut held = HashMap::from([(found.id(), found.started_at())]);
+    loop {
+        let fresh: Vec<Opened> = started_processes()
+            .into_iter()
+            .filter(|(process, _)| !held.contains_key(process))
+            .filter_map(|(process, parent)| {
+                let parent_started = *held.get(&parent)?;
+                Opened::of(process).filter(|child| child.started_at() >= parent_started)
+            })
+            .collect();
+        if fresh.is_empty() {
+            return;
+        }
+        for child in fresh {
+            let process = child.handle().as_raw_handle();
+            // SAFETY: both handles are live, and the process was opened with the rights a job asks for.
+            if unsafe { AssignProcessToJobObject(job.as_raw_handle(), process) } == 0 {
+                let error = io::Error::last_os_error();
+                log::warn!("could not follow a process Minecraft started: {error}");
+            }
+            held.insert(child.id(), child.started_at());
+        }
+    }
+}
+
+#[cfg(windows)]
+fn started_processes() -> Vec<(u32, u32)> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+
+    use windows_sys::Win32::{
+        Foundation::INVALID_HANDLE_VALUE,
+        System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+            TH32CS_SNAPPROCESS,
+        },
+    };
+
+    // SAFETY: the call takes plain numbers.
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if snapshot == INVALID_HANDLE_VALUE {
+        return Vec::new();
+    }
+    // SAFETY: `snapshot` was just made and nothing else owns it.
+    let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot) };
+    // SAFETY: the entry is plain numbers and characters, for which all zeros is a value.
+    let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+    entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+    let mut processes = Vec::new();
+    // SAFETY: the snapshot is live and `entry` outlives the call, with its size set.
+    let mut more = unsafe { Process32FirstW(snapshot.as_raw_handle(), &mut entry) };
+    while more != 0 {
+        processes.push((entry.th32ProcessID, entry.th32ParentProcessID));
+        // SAFETY: as for the first.
+        more = unsafe { Process32NextW(snapshot.as_raw_handle(), &mut entry) };
+    }
+    processes
 }
 
 #[cfg(windows)]
@@ -182,7 +258,7 @@ mod tests {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         ProcessTree::prepare(&mut command);
-        let mut first = hooks::spawn(&mut command).await.unwrap();
+        let mut first = First::Child(Box::new(hooks::spawn(&mut command).await.unwrap()));
         let tree = ProcessTree::of(&first);
         let wrapper = first.id().unwrap();
 
@@ -192,7 +268,7 @@ mod tests {
         };
         until("the wrapper and its child in the tree", || started(&tree)).await;
 
-        tree.end(&mut first).unwrap();
+        tree.end(&mut first).await.unwrap();
         let ended = tokio::time::timeout(Duration::from_secs(20), first.wait()).await;
         assert!(ended.is_ok());
         until("the tree to empty", || tree.processes().is_empty()).await;
@@ -209,7 +285,7 @@ mod tests {
             .stderr(Stdio::null())
             .kill_on_drop(true);
         ProcessTree::prepare(&mut command);
-        let mut first = hooks::spawn(&mut command).await.unwrap();
+        let mut first = First::Child(Box::new(hooks::spawn(&mut command).await.unwrap()));
 
         {
             let _let_go = ProcessTree::of(&first);
@@ -218,7 +294,7 @@ mod tests {
         let running = tokio::time::timeout(Duration::from_millis(500), first.wait()).await;
         assert!(running.is_err());
         let again = ProcessTree::of(&first);
-        again.end(&mut first).unwrap();
+        again.end(&mut first).await.unwrap();
         let ended = tokio::time::timeout(Duration::from_secs(20), first.wait()).await;
         assert!(ended.is_ok());
     }

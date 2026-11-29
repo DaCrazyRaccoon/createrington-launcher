@@ -235,7 +235,7 @@ async fn a_file_matched_by_hash_is_replaced_and_offered_a_newer_file_like_any_ad
 
     let plan = installer
         .adding()
-        .content_plan(&modrinth, "alpha-v1")
+        .content_plan(&modrinth, "alpha-v1", None)
         .await
         .unwrap();
     assert_eq!(
@@ -634,13 +634,13 @@ async fn a_release_that_ships_a_project_the_player_added_takes_its_place_and_say
     for (fake, id) in [(&curseforge, "9000"), (&modrinth, "sodium-v1")] {
         installer
             .adding()
-            .content_install(fake, id, &[])
+            .content_install(fake, id, None, &[])
             .await
             .unwrap();
     }
     let shader_refused = installer
         .adding()
-        .content_install(&modrinth, "shader-m-v1", &[])
+        .content_install(&modrinth, "shader-m-v1", None, &[])
         .await;
     assert!(matches!(
         shader_refused,
@@ -678,11 +678,14 @@ async fn a_release_that_ships_a_project_the_player_added_takes_its_place_and_say
     assert_eq!(added_record(&instance).await.files.len(), 3);
     let in_pack = installer
         .adding()
-        .content_plan(&curseforge, "9000")
+        .content_plan(&curseforge, "9000", None)
         .await
         .unwrap();
     assert_eq!(in_pack.replaces.as_deref(), Some("mods/extra.jar"));
-    let elsewhere = installer.adding().content_plan(&curseforge, "6000").await;
+    let elsewhere = installer
+        .adding()
+        .content_plan(&curseforge, "6000", None)
+        .await;
     assert!(matches!(
         elsewhere,
         Err(InstallError::ContentAddedFrom { name, site: ProjectSource::Modrinth }) if name == "Project sodium"
@@ -737,7 +740,7 @@ async fn a_release_that_ships_a_project_the_player_added_takes_its_place_and_say
     assert!(listed.contains(&("shaderpacks/shader-m.zip".into(), true, "added".into())));
     let refused = installer
         .adding()
-        .content_plan(&modrinth, "sodium-v1")
+        .content_plan(&modrinth, "sodium-v1", None)
         .await;
     assert!(matches!(refused, Err(InstallError::ContentInPack(name)) if name == "Project sodium"));
 }

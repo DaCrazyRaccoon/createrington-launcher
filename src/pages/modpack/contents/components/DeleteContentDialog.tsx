@@ -56,7 +56,7 @@ export function DeleteContentDialog({
     <ConfirmDialog
       open={deletion !== null}
       title={`Delete ${name}?`}
-      description={`Are you sure you want to delete ${item.name}?`}
+      description={`${item.name} is deleted for good.`}
       confirmLabel="Delete"
       tone="destructive"
       onClose={onCancel}

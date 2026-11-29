@@ -150,6 +150,18 @@ pub(super) fn view(
     kept_meshes: &Kept,
     swaps: &Swaps,
 ) -> Result<SchematicView, SchematicsError> {
+    view_within(path, index, atlases, kept_meshes, swaps, MAX_MESH_NUMBERS)
+}
+
+/// The view of a schematic whose meshes hold at most `limit` numbers: the launcher stops building its own, the beams of a strut and a painted copycat, once they have taken that many, and a mesh that would pass it is not packed.
+pub(super) fn view_within(
+    path: &Path,
+    index: &Index,
+    atlases: &Kept,
+    kept_meshes: &Kept,
+    swaps: &Swaps,
+    limit: usize,
+) -> Result<SchematicView, SchematicsError> {
     let mut structure = structure::read(&read_structure_bytes(path)?)?;
     if !swaps.is_empty() {
         swap::apply(&mut structure, swaps, &targets(index, swaps));
@@ -165,12 +177,12 @@ pub(super) fn view(
     let (items, sub_level_items) = list(&structure, &mut jars, &mut entries, &mut wanted);
 
     let mut resolved = assets::resolve(jars, &wanted);
-    paint(&structure.palette, &mut entries, &mut resolved);
+    paint(&structure.palette, &mut entries, &mut resolved, limit);
     let atlas = atlas::build(&resolved.textures);
     let (opaque, translucent) = hiding_and_see_through(&resolved, &atlas);
     let item_icons = std::mem::take(&mut resolved.item_icons);
     let icons = icons_of(&resolved, item_icons, &atlas);
-    let (meshes, mesh_data) = pack_meshes(resolved.meshes, kept_meshes)?;
+    let (meshes, mesh_data) = pack_meshes(resolved.meshes, kept_meshes, limit)?;
     let atlas_key = Key::of_bytes(&atlas.png);
     atlases.keep_once(atlas_key, &atlas.png)?;
     Ok(SchematicView {
@@ -358,7 +370,12 @@ fn list(
     (counts(main.items), counts(moving.items))
 }
 
-fn paint(palette: &[State], entries: &mut [Entry], resolved: &mut Resolved) {
+fn numbers_of(mesh: &[obj::Group]) -> usize {
+    mesh.iter().map(|group| group.corners.len()).sum()
+}
+
+fn paint(palette: &[State], entries: &mut [Entry], resolved: &mut Resolved, limit: usize) {
+    let mut room = limit;
     for (index, (state, entry)) in palette.iter().zip(entries).enumerate() {
         if !entry.used {
             continue;
@@ -377,10 +394,11 @@ fn paint(palette: &[State], entries: &mut [Entry], resolved: &mut Resolved) {
                 strut,
                 &resolved.models,
                 own.as_ref(),
+                &mut room,
             );
             resolved.meshes.insert(beams_id(index), beams);
         }
-        if let Some(faces) = &own {
+        if let Some(faces) = own.as_ref().filter(|_| room > 0) {
             let brackets = girders::brackets(&state.name, state.girder.as_ref());
             let pieces: Vec<mimic::Piece> = resolved
                 .blockstates
@@ -402,6 +420,7 @@ fn paint(palette: &[State], entries: &mut [Entry], resolved: &mut Resolved) {
                 }))
                 .collect();
             let painted = mimic::painted(&pieces, faces, &resolved.models);
+            room = room.saturating_sub(numbers_of(&painted));
             if !painted.is_empty() {
                 entry.parts.retain(|part| !brackets.contains(&part.model));
                 entry.parts.push(part(painted_id(index), Pose::IDENTITY));
@@ -409,7 +428,7 @@ fn paint(palette: &[State], entries: &mut [Entry], resolved: &mut Resolved) {
                 entry.parts_only = true;
             }
         }
-        if let Some(faces) = &of_the_bracket {
+        if let Some(faces) = of_the_bracket.as_ref().filter(|_| room > 0) {
             let pieces: Vec<mimic::Piece> = entry
                 .bracket_models
                 .iter()
@@ -421,6 +440,7 @@ fn paint(palette: &[State], entries: &mut [Entry], resolved: &mut Resolved) {
                 })
                 .collect();
             let painted = mimic::painted(&pieces, faces, &resolved.models);
+            room = room.saturating_sub(numbers_of(&painted));
             if !painted.is_empty() {
                 entry
                     .parts
@@ -431,6 +451,9 @@ fn paint(palette: &[State], entries: &mut [Entry], resolved: &mut Resolved) {
                 resolved.meshes.insert(painted_bracket_id(index), painted);
             }
         }
+    }
+    if room == 0 {
+        log::warn!("the meshes built for the view stop short: they would pass {limit} numbers");
     }
 }
 
@@ -514,16 +537,8 @@ fn painted_bracket_id(palette_index: usize) -> String {
 
 type PackedMeshes = (BTreeMap<String, Vec<MeshGroup>>, Option<String>);
 
-/// Lays every mesh's numbers end to end as little-endian floats, keeps them in the cache once, and answers each group's stretch with the key.
+/// Lays every mesh's numbers end to end as little-endian floats, keeps them in the cache once, and answers each group's stretch with the key. It holds at most `limit` numbers: a group that would pass it is left out, with a warning, rather than given a stretch the window cannot read.
 pub(super) fn pack_meshes(
-    meshes: BTreeMap<String, Vec<obj::Group>>,
-    kept: &Kept,
-) -> Result<PackedMeshes, SchematicsError> {
-    pack_meshes_within(meshes, kept, MAX_MESH_NUMBERS)
-}
-
-/// As `pack_meshes`, holding at most `limit` numbers: a group that would pass it is left out, with a warning, rather than given a stretch the window cannot read.
-pub(super) fn pack_meshes_within(
     meshes: BTreeMap<String, Vec<obj::Group>>,
     kept: &Kept,
     limit: usize,

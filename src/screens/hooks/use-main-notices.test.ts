@@ -28,6 +28,7 @@ const LAUNCHER: LauncherUpdate = {
   checking: false,
   install: vi.fn(),
   download: vi.fn(),
+  stop: vi.fn(),
   recheck: vi.fn(),
 };
 

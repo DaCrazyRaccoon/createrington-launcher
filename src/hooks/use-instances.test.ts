@@ -7,7 +7,7 @@ import { useInstances } from "./use-instances";
 
 const UNLISTED = {
   kind: "unknown",
-  message: "The instances could not be loaded.",
+  message: "The instances could not be read.",
 };
 const LOCKED = { kind: "disk", message: "The instances folder is locked." };
 const GONE = {

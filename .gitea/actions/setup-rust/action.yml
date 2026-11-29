@@ -1,5 +1,5 @@
 name: Setup Rust
-description: Install the toolchain pinned in rust-toolchain.toml and use the runner's persistent caches, or restore the cargo caches
+description: Install the pinned rustup and the toolchain pinned in rust-toolchain.toml, and use the runner's persistent caches, or restore the cargo caches. With shared-caches off, everything is installed anew inside the job.
 
 inputs:
   cache-target:
@@ -8,12 +8,15 @@ inputs:
   cache-name:
     description: A name that keeps the target directory of this job apart from the other jobs' caches.
     default: ""
+  shared-caches:
+    description: Take the Rust tools and compile results from the runner's persistent folder or the action caches. Every job of the runner can write those, a pull request's among them, so a job whose output is signed or published turns this off.
+    default: "true"
 
 runs:
   using: composite
   steps:
     - name: Use the runner's persistent caches
-      if: env.CI_PERSISTENT_RUST == '1'
+      if: env.CI_PERSISTENT_RUST == '1' && inputs.shared-caches == 'true'
       shell: bash
       run: |
         if [ ! -d "$CI_RUST_CACHE/cargo" ] || ! command -v sccache > /dev/null; then
@@ -29,12 +32,43 @@ runs:
         } >> "$GITHUB_ENV"
         echo "$CI_RUST_CACHE/cargo/bin" >> "$GITHUB_PATH"
 
-    - name: Install rustup
+    - name: Keep to folders of this job
+      if: inputs.shared-caches != 'true'
       shell: bash
       run: |
+        {
+          echo "CARGO_HOME=$HOME/.cargo"
+          echo "RUSTUP_HOME=$HOME/.rustup"
+          echo "RUSTC_WRAPPER="
+          echo "XWIN_CACHE_DIR=$HOME/.cache/cargo-xwin"
+        } >> "$GITHUB_ENV"
+
+    - name: Install the pinned rustup
+      shell: bash
+      env:
+        RUSTUP_VERSION: "1.29.3"
+        RUSTUP_SHA256_X86_64: b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
+        RUSTUP_SHA256_AARCH64: 9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282
+      run: |
         if [ ! -x "${CARGO_HOME:-$HOME/.cargo}/bin/rustup" ]; then
-          curl --proto '=https' --tlsv1.2 --retry 3 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --default-toolchain none --profile minimal
+          ARCH=$(uname -m)
+          case "$ARCH" in
+            x86_64) SHA256="$RUSTUP_SHA256_X86_64" ;;
+            aarch64) SHA256="$RUSTUP_SHA256_AARCH64" ;;
+            *)
+              echo "::error::No rustup-init is pinned for $ARCH"
+              exit 1
+              ;;
+          esac
+          INIT="$(mktemp -d)/rustup-init"
+          curl --proto '=https' --tlsv1.2 --retry 3 -sSf -o "$INIT" \
+            "https://static.rust-lang.org/rustup/archive/$RUSTUP_VERSION/$ARCH-unknown-linux-gnu/rustup-init"
+          if ! echo "$SHA256  $INIT" | sha256sum -c -; then
+            echo "::error::rustup-init $RUSTUP_VERSION for $ARCH is not the file pinned in setup-rust"
+            exit 1
+          fi
+          chmod +x "$INIT"
+          "$INIT" -y --default-toolchain none --profile minimal
         fi
         echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
@@ -45,8 +79,30 @@ runs:
         rustc --version
         cargo --version
 
+    - name: Check that every Rust tool is this job's own
+      if: inputs.shared-caches != 'true'
+      shell: bash
+      run: |
+        for TOOL in rustup cargo rustc; do
+          FOUND=$(command -v "$TOOL")
+          if [ "$FOUND" != "$HOME/.cargo/bin/$TOOL" ]; then
+            echo "::error::$TOOL is $FOUND, not the one this job installed in $HOME/.cargo/bin"
+            exit 1
+          fi
+        done
+        for NAME in CARGO_HOME RUSTUP_HOME XWIN_CACHE_DIR CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR RUSTC RUSTDOC RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_RUSTC CARGO_BUILD_RUSTDOC CARGO_BUILD_RUSTC_WRAPPER CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER; do
+          VALUE="${!NAME:-}"
+          case "$VALUE" in
+            "" | "$HOME"/*) ;;
+            *)
+              echo "::error::$NAME is $VALUE, which is not a folder of this job"
+              exit 1
+              ;;
+          esac
+        done
+
     - name: Cache cargo registry
-      if: env.CI_PERSISTENT_RUST != '1'
+      if: env.CI_PERSISTENT_RUST != '1' && inputs.shared-caches == 'true'
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: |
@@ -58,7 +114,7 @@ runs:
           ${{ runner.os }}-cargo-registry-
 
     - name: Cache target directory
-      if: env.CI_PERSISTENT_RUST != '1' && inputs.cache-target == 'true'
+      if: env.CI_PERSISTENT_RUST != '1' && inputs.cache-target == 'true' && inputs.shared-caches == 'true'
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
         path: target

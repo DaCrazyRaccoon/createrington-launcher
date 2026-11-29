@@ -16,6 +16,7 @@ struct FakeApp {
     refusal: Option<(u16, Option<ErrorCode>)>,
     no_session: bool,
     asked: Mutex<Vec<String>>,
+    meeting: Option<tokio::sync::Barrier>,
 }
 
 impl FakeApp {
@@ -124,12 +125,19 @@ impl AppContent for FakeApp {
     async fn content_file(&self, file_id: u64) -> Result<ContentFile, ApiError> {
         self.refuse()?;
         self.asked.lock().unwrap().push(format!("file {file_id}"));
-        Err(ApiError::Refused {
-            status: 404,
-            code: Some(ErrorCode::FileNotFound),
-            message: "no such file".into(),
-            retry_after: None,
-        })
+        if let Some(meeting) = &self.meeting {
+            meeting.wait().await;
+        }
+        self.files
+            .iter()
+            .find(|file| file.id == file_id.to_string())
+            .cloned()
+            .ok_or(ApiError::Refused {
+                status: 404,
+                code: Some(ErrorCode::FileNotFound),
+                message: "no such file".into(),
+                retry_after: None,
+            })
     }
 
     async fn content_files_by_id(&self, file_ids: &[u64]) -> Result<ContentFileBatch, ApiError> {
@@ -810,6 +818,70 @@ async fn files_are_asked_for_by_their_ids_at_once_and_answered_in_the_order_aske
     );
     assert!(curseforge.files_by_id(&["x"]).await.unwrap().is_empty());
     assert_eq!(app.asked.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_few_files_for_a_plan_are_asked_for_one_by_one_and_all_at_once() {
+    let app = FakeApp {
+        files: vec![file("5", "328085"), file("9", "7")],
+        meeting: Some(tokio::sync::Barrier::new(3)),
+        ..FakeApp::default()
+    };
+    let curseforge = Curseforge::new(&app);
+
+    let found = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        curseforge.few_files_by_id(&["9", "x", "5", "9", "2"]),
+    )
+    .await
+    .expect("the three questions are out together, not one after another")
+    .unwrap();
+
+    let ids: Vec<&str> = found.iter().map(|file| file.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        ["9", "5"],
+        "in the order asked, one the app does not know left out"
+    );
+    assert_eq!(
+        *app.asked.lock().unwrap(),
+        ["file 9", "file 5", "file 2"],
+        "no batch is spent"
+    );
+}
+
+#[tokio::test]
+async fn more_than_four_files_for_a_plan_are_asked_for_in_one_batch() {
+    let app = FakeApp {
+        files: vec![file("5", "328085")],
+        ..FakeApp::default()
+    };
+
+    let found = Curseforge::new(&app)
+        .few_files_by_id(&["1", "2", "3", "4", "5"])
+        .await
+        .unwrap();
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(*app.asked.lock().unwrap(), ["files by id [1, 2, 3, 4, 5]"]);
+}
+
+#[tokio::test]
+async fn a_few_files_for_a_plan_fail_as_the_app_refuses_one() {
+    let app = FakeApp {
+        refusal: Some((429, None)),
+        ..FakeApp::default()
+    };
+
+    let error = Curseforge::new(&app)
+        .few_files_by_id(&["9", "5"])
+        .await
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        ContentError::Unavailable { status: 429, .. }
+    ));
 }
 
 #[tokio::test]

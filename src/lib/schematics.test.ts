@@ -12,7 +12,7 @@ import {
   keepSchematicThumbnail,
   listNames,
   materialsOf,
-  modifiedLabel,
+  editedLabel,
   movingMaterialsOf,
   placedBlocksOf,
   rowOf,
@@ -118,7 +118,7 @@ describe("block swaps", () => {
         "minecraft:oak_planks": "minecraft:spruce_planks",
         "minecraft:stone": "minecraft:cobblestone",
       }),
-    ).toBe("ship (modified)");
+    ).toBe("ship (edited)");
     expect(
       suggestedName("ship", {
         "minecraft:stripped_oak_log": "minecraft:stripped_spruce_log",
@@ -126,12 +126,12 @@ describe("block swaps", () => {
     ).toBe("ship (spruce)");
     expect(
       suggestedName("ship", { "minecraft:stone": "minecraft:cobblestone" }),
-    ).toBe("ship (modified)");
+    ).toBe("ship (edited)");
     expect(suggestedName("ship", { "minecraft:kelp": AIR })).toBe(
-      "ship (modified)",
+      "ship (edited)",
     );
-    expect(modifiedLabel({ a: "b" })).toBe("1 block modified");
-    expect(modifiedLabel({ a: "b", c: "d" })).toBe("2 blocks modified");
+    expect(editedLabel({ a: "b" })).toBe("1 block edited");
+    expect(editedLabel({ a: "b", c: "d" })).toBe("2 blocks edited");
   });
 
   it("refuses a name the folder cannot hold", () => {

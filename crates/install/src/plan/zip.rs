@@ -20,12 +20,12 @@ use crate::{
 };
 
 use super::{
-    before, expect_checks, is_placed, measure_overrides, named, override_entries, overrides_of,
-    placed_at, removals_of, served, sha1, unlisted, Before, Custom, Moves, PackPlan, Placed,
-    Planning, Rename, Suspected, Wanted,
+    before, expect_checks, is_placed, measure_overrides, named, new_worlds, override_entries,
+    overrides_of, placed_at, removals_of, served, sha1, unlisted, Before, Custom, Moves, PackPlan,
+    Placed, Planning, Rename, Suspected, Wanted,
 };
 
-/// Compares a release in a zip of CurseForge's export format with what the launcher put into the instance before: a file with the same CurseForge ID stays, a new one is downloaded, one that is gone is removed. Nothing in the instance changes yet. `release` is the record of the release without its files and overrides, `resolved` says where each listed file comes from: a required file nobody resolved fails the plan, one that ships disabled is skipped, and one no source serves is manual. A repair is a full check: every file is hashed and counted into the progress, and every override goes back to what the pack ships. What the sources say about the projects of the files goes into the cache.
+/// Compares a release in a zip of CurseForge's export format with what the launcher put into the instance before: a file with the same CurseForge ID stays, a new one is downloaded, one that is gone is removed. Nothing in the instance changes yet. `release` is the record of the release without its files and overrides, `resolved` says where each listed file comes from: a required file nobody resolved fails the plan, one that ships disabled is skipped, and one no source serves is manual. A repair is a full check: every file is hashed and counted into the progress, and every override goes back to what the pack ships, but for one inside a world the instance has (`world_of`). What the sources say about the projects of the files goes into the cache.
 pub(crate) async fn plan_zip(
     planning: Planning<'_>,
     zip: &Path,
@@ -76,6 +76,7 @@ pub(crate) async fn plan_zip(
     custom.note_incoming(&placed.incoming);
 
     let shipped = shipped_overrides(zip, &manifest, &mut paths).await?;
+    let worlds = new_worlds(instance, shipped.iter().map(|file| file.path.as_str())).await;
     let (overrides, recorded) = overrides_of(shipped, &before, repair.is_some());
 
     let files_before = before.files().filter(|path| is_pack_file(path));
@@ -94,6 +95,8 @@ pub(crate) async fn plan_zip(
             incoming: placed.incoming,
             renames: placed.renames,
             removals,
+            worlds,
+            listed_in_worlds: Vec::new(),
         },
         overrides,
         manifest: Some(shipped_manifest),

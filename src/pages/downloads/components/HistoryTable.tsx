@@ -136,7 +136,7 @@ export function HistoryTable({
   const actions = useCallback(
     (entry: DownloadEntry): DataTableAction[] => [
       {
-        label: "Delete",
+        label: "Remove",
         icon: Trash2,
         tone: "destructive",
         hint: false,

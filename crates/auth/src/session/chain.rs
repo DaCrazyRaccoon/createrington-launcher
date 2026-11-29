@@ -159,9 +159,19 @@ impl Auth {
         Ok(None)
     }
 
-    pub(super) async fn derive_session(&self, microsoft_token: &str) -> Result<Session, AuthError> {
-        let (minecraft, profile) = self.minecraft_session(microsoft_token).await?;
-        self.admit(minecraft, profile).await
+    /// The session of the account `uuid` from a Microsoft access token. `None` when the token answers for another player: then no token is kept and the app is not asked.
+    pub(super) async fn derive_session(
+        &self,
+        uuid: &str,
+        microsoft_token: &str,
+    ) -> Result<Option<Session>, AuthError> {
+        let (chain, profile) = self.chain(microsoft_token).await?;
+        if !is_owned_by(&profile, uuid) {
+            return Ok(None);
+        }
+        self.keep_xbox(&profile.uuid, &chain.user).await;
+        self.keep_xsts(&profile.uuid, &chain.xsts).await;
+        self.admit(chain.minecraft, profile).await.map(Some)
     }
 
     pub(super) async fn derive_unkept_session(
@@ -169,10 +179,20 @@ impl Auth {
         microsoft_token: &str,
     ) -> Result<(Session, Chain), AuthError> {
         let (chain, profile) = self.chain(microsoft_token).await?;
+        self.keep_the_account_from(&profile.uuid)?;
         let expires_at = Instant::now() + chain.minecraft.lifetime;
         let access_token = chain.minecraft.access_token.clone();
         let session = self.open_session(access_token, expires_at, profile).await?;
         Ok((session, chain))
+    }
+
+    fn keep_the_account_from(&self, uuid: &str) -> Result<(), AuthError> {
+        let uuid = plain_uuid(uuid);
+        let takes_over = self.active_uuid().is_some_and(|active| active != uuid);
+        match takes_over && (self.is_downloading)() {
+            true => Err(AuthError::Downloading),
+            false => Ok(()),
+        }
     }
 
     pub(super) async fn keep_chain(&self, uuid: &str, chain: &Chain) {

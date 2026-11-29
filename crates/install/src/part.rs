@@ -75,7 +75,7 @@ impl Place {
     }
 }
 
-/// The record of a part that is completely installed and still has every file below `base`. A part that lost files loses its marker and counts as not installed. `name` is what the log calls the part.
+/// The record of a part that is completely installed and still has every file below `base`. A part that lost files counts as not installed and keeps its marker: this is asked without the lock on the shared folder, by whoever wants to know whether a game can start, so it changes nothing, and the install that follows writes the marker anew. `name` is what the log calls the part.
 pub(crate) async fn installed<T: Listing>(
     name: &str,
     base: &Path,
@@ -92,8 +92,7 @@ pub(crate) async fn installed<T: Listing>(
     .await?;
     if !in_place {
         log::warn!("{name} has lost files");
-        marker::discard(marker, found.newer).await?;
-        return Ok(None);
+        return marker::unusable(found.newer);
     }
     Ok(Some(found))
 }
@@ -260,7 +259,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn part_that_lost_a_file_loses_its_marker_unless_a_newer_launcher_installed_it() {
+    async fn part_that_lost_a_file_is_not_installed_and_keeps_its_marker() {
         let shared = Scratch::new("part-lost-file");
         let place = install(&shared).await;
         std::fs::write(shared.join("libraries/a.jar"), b"shorter").unwrap();
@@ -272,9 +271,12 @@ mod tests {
         std::fs::remove_file(shared.join("libraries/a.jar")).unwrap();
         let lost = installed_metadata(NAME, &shared, &place, parse).await;
         assert_eq!(lost.unwrap(), None);
-        assert!(!place.marker.exists());
+        assert!(place.marker.is_file());
 
-        let place = install(&shared).await;
+        std::fs::write(shared.join("libraries/a.jar"), b"library").unwrap();
+        let back = installed_metadata(NAME, &shared, &place, parse).await;
+        assert!(back.unwrap().is_some(), "a file that is back counts again");
+
         mark_as_newer(&place);
         std::fs::remove_file(shared.join("libraries/a.jar")).unwrap();
         let refused = installed_metadata(NAME, &shared, &place, parse).await;

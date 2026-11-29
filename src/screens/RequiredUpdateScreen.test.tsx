@@ -7,7 +7,6 @@ import { RequiredUpdateScreen } from "./RequiredUpdateScreen";
 
 const OFFERED: AvailableUpdate = {
   version: "0.5.1",
-  downloadUrl: "https://maven.example/launcher.exe",
   manual: false,
   state: { status: "offered" },
 };
@@ -16,13 +15,35 @@ const INSTALLING: AvailableUpdate = {
   ...OFFERED,
   state: {
     status: "installing",
-    progress: { downloaded: 5_000_000, total: 10_000_000 },
+    progress: { downloaded: 5_000_000, total: 10_000_000, whole: false },
   },
 };
 
 const FAILED: AvailableUpdate = {
   ...OFFERED,
-  state: { status: "failed", error: "No space left." },
+  state: { status: "failed", error: "No space left.", downloadHelps: true },
+};
+
+const UNSAFE: AvailableUpdate = {
+  ...OFFERED,
+  state: {
+    status: "failed",
+    error: "The update failed its safety check and was not installed.",
+    downloadHelps: false,
+  },
+};
+
+const SAVING: AvailableUpdate = {
+  ...OFFERED,
+  state: {
+    status: "saving",
+    progress: { downloaded: 5_000_000, total: 10_000_000, whole: false },
+  },
+};
+
+const SAVED: AvailableUpdate = {
+  ...OFFERED,
+  state: { status: "saved", folder: "/home/player/Downloads" },
 };
 
 const NOT_FOUND =
@@ -38,6 +59,7 @@ function renderScreen(change: Partial<LauncherUpdate>) {
     holding: false,
     install: vi.fn(),
     download: vi.fn(),
+    stop: vi.fn(),
     recheck: vi.fn(),
     ...change,
   };
@@ -103,6 +125,52 @@ describe("RequiredUpdateScreen", () => {
 
     expect(update.install).toHaveBeenCalledOnce();
     expect(update.download).toHaveBeenCalledOnce();
+  });
+
+  test("offers no download of an update that failed its safety check", () => {
+    renderScreen({ available: UNSAFE });
+
+    expect(
+      screen.getByText(
+        "The update failed its safety check and was not installed.",
+      ),
+    ).toBeTruthy();
+    expect(button("Try again")).toHaveProperty("disabled", false);
+    expect(
+      screen.queryByRole("button", { name: "Download the installer" }),
+    ).toBeNull();
+  });
+
+  test("shows how far the download of the installer is", () => {
+    renderScreen({ available: SAVING });
+
+    expect(button("Downloading")).toHaveProperty("disabled", true);
+    expect(screen.getByText("5 of 10 MB")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Download the installer" }),
+    ).toBeNull();
+  });
+
+  test("says where the downloaded installer is and what to do with it", () => {
+    renderScreen({ available: SAVED });
+
+    expect(
+      screen.getByText(
+        "The installer is in /home/player/Downloads. Run it to update.",
+      ),
+    ).toBeTruthy();
+    expect(button("Update to 0.5.1")).toHaveProperty("disabled", false);
+  });
+
+  test("says where the downloaded package is for a launcher that cannot install it itself", () => {
+    renderScreen({ available: { ...SAVED, manual: true } });
+
+    expect(
+      screen.getByText(
+        "The package is in /home/player/Downloads. Install it over this launcher.",
+      ),
+    ).toBeTruthy();
+    expect(button("Download 0.5.1")).toHaveProperty("disabled", false);
   });
 
   test("keeps Download for a failed update the launcher cannot install itself", () => {

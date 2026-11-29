@@ -175,7 +175,7 @@ function listOf(element: Element, site: ProjectSource): RichBlock | null {
 }
 
 function codeOf(element: Element): RichBlock | null {
-  const text = (element.textContent ?? "").replace(/^\n+|\s+$/g, "");
+  const text = (element.textContent ?? "").replace(/^\n+/, "").trimEnd();
   return text ? { kind: "code", text } : null;
 }
 

@@ -9,11 +9,12 @@ export type { UpdateDownload, UpdateOffer };
 export type UpdateState =
   | { status: "offered" }
   | { status: "installing"; progress: UpdateDownload | null }
-  | { status: "failed"; error: string };
+  | { status: "saving"; progress: UpdateDownload | null }
+  | { status: "saved"; folder: string }
+  | { status: "failed"; error: string; downloadHelps: boolean };
 
 export interface AvailableUpdate {
   version: string;
-  downloadUrl: string;
   manual: boolean;
   state: UpdateState;
 }
@@ -33,10 +34,33 @@ export function isInstalling(update: AvailableUpdate | null): boolean {
   return update?.state.status === "installing";
 }
 
+export function isSaving(update: AvailableUpdate | null): boolean {
+  return update?.state.status === "saving";
+}
+
+export function isBusy(update: AvailableUpdate | null): boolean {
+  return isInstalling(update) || isSaving(update);
+}
+
 export function progressOf(
   update: AvailableUpdate | null,
 ): UpdateDownload | null {
-  return update?.state.status === "installing" ? update.state.progress : null;
+  const state = update?.state;
+  return state?.status === "installing" || state?.status === "saving"
+    ? state.progress
+    : null;
+}
+
+export function isDownloadOffered(update: AvailableUpdate | null): boolean {
+  return update?.state.status === "failed" && update.state.downloadHelps;
+}
+
+export function savedLine(update: AvailableUpdate | null): string | null {
+  if (update?.state.status !== "saved") return null;
+  const { folder } = update.state;
+  return update.manual
+    ? `The package is in ${folder}. Install it over this launcher.`
+    : `The installer is in ${folder}. Run it to update.`;
 }
 
 export function failureOf(update: AvailableUpdate | null): string | null {
@@ -72,6 +96,14 @@ export function installUpdate(): Promise<void> {
   return invoke<void>("update_install");
 }
 
+export function stopUpdate(): Promise<void> {
+  return invoke<void>("update_stop");
+}
+
+export function downloadUpdate(): Promise<string> {
+  return invoke<string>("update_download");
+}
+
 export function getUpdateProgress(): Promise<UpdateDownload | null> {
   return invoke<UpdateDownload | null>("update_progress");
 }
@@ -86,14 +118,24 @@ export function onUpdateProgress(
   );
 }
 
-export function updateProgressLine(progress: UpdateDownload | null): string {
+export function isDownloaded(progress: UpdateDownload | null): boolean {
+  return progress?.whole === true;
+}
+
+export function updateProgressLine(
+  progress: UpdateDownload | null,
+  saving = false,
+): string {
   if (!progress) return "Starting the download";
+  if (isDownloaded(progress)) {
+    return saving ? "Saving the update" : "Installing the update";
+  }
   if (progress.total === null) return `${megabytes(progress.downloaded)} MB`;
-  if (progress.downloaded >= progress.total) return "Installing the update";
   return `${megabytes(progress.downloaded)} of ${megabytes(progress.total)} MB`;
 }
 
 export function updatePercent(progress: UpdateDownload | null): number {
+  if (isDownloaded(progress)) return 100;
   if (!progress?.total) return 0;
   return Math.min(100, (progress.downloaded / progress.total) * 100);
 }

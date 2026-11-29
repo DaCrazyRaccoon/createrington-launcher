@@ -12,7 +12,10 @@ use std::{
 use crate::time::seconds_at;
 
 pub use kept::{KeepError, Kept, Key};
-pub use name::{file_stem_from, is_device_name, is_plain_name, is_refused_in_names};
+pub use name::{
+    file_stem_from, is_device_name, is_folded_by_windows, is_plain_name, is_refused_in_names,
+    windows_name_of,
+};
 
 const MOST_SAME_NAMES: u32 = 1000;
 const MOVE_ATTEMPTS: u32 = 5;
@@ -121,7 +124,7 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write_through(&part_of(path), path, bytes, Flush::Later)
 }
 
-/// Like `write_whole`, and the bytes are on the disk before the file is moved into place: for a file of the player's own that a power cut must not leave empty.
+/// Like `write_whole`, and the bytes are on the disk before the file is moved into place: for a file of the player's own, and for a record the launcher trusts from then on, that a power cut must not leave empty.
 pub fn write_whole_to_disk(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write_through(&part_of(path), path, bytes, Flush::ToDisk)
 }

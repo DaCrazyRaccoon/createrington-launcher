@@ -4,7 +4,7 @@ import {
   AIR,
   blockName,
   listNames,
-  modifiedLabel,
+  editedLabel,
   placedBlocksOf,
   saveSchematic,
   sizeLine,
@@ -184,7 +184,7 @@ export function SchematicViewer({
         meta={meta}
         position={position}
         count={count}
-        modified={swapCount > 0 ? modifiedLabel(swaps) : null}
+        edited={swapCount > 0 ? editedLabel(swaps) : null}
         swapping={swapping}
         busy={busy}
         onDiscard={() => askDiscard(null)}
@@ -270,7 +270,7 @@ export function SchematicViewer({
       <ConfirmDialog
         open={discarding !== null}
         title="Discard the changes?"
-        description={`${modifiedLabel(swaps)} in ${schematic.name}, not saved yet.`}
+        description={`${editedLabel(swaps)} in ${schematic.name}, not saved yet.`}
         confirmLabel="Discard"
         cancelLabel="Keep editing"
         tone="destructive"

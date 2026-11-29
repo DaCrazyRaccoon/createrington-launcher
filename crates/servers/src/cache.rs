@@ -6,7 +6,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::{motd::StyledText, ping::SampledPlayer};
 
 const WHAT: &str = "server cache";
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 const RESET: &str = "DROP TABLE IF EXISTS statuses; DROP TABLE IF EXISTS skins;";
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS statuses (
     key TEXT PRIMARY KEY,

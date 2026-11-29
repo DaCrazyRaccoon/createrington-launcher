@@ -794,6 +794,46 @@ async fn one_file_is_read_by_its_version_id() {
 }
 
 #[tokio::test]
+async fn a_file_asked_for_by_its_hash_is_the_one_of_the_version_that_carries_it() {
+    let site = Site::open().await;
+    let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
+    site.page("/version/uMOpc5uV", versions[0].to_string());
+    const PRIMARY: &str = "1757289be21ed18db5b0d90703fa3db1b2de5693";
+    const SOURCES: &str = "0000000000000000000000000000000000000000";
+    let modrinth = modrinth(&site);
+
+    let second = modrinth.file_carrying("uMOpc5uV", SOURCES).await.unwrap();
+    let second = second.expect("the file with the hash");
+    assert_eq!(second.id, "uMOpc5uV");
+    assert_eq!(second.file_name, "sodium-sources.jar");
+    assert_eq!(second.sha1, SOURCES);
+    assert_eq!(
+        second.download.url.as_deref(),
+        Some("https://cdn.modrinth.com/sources.jar")
+    );
+    assert_eq!(
+        second.dependencies,
+        modrinth.file("uMOpc5uV").await.unwrap().dependencies,
+        "the dependencies are the version's, whichever file is asked for"
+    );
+
+    let primary = modrinth
+        .file_carrying("uMOpc5uV", &PRIMARY.to_ascii_uppercase())
+        .await
+        .unwrap();
+    assert_eq!(primary.map(|file| file.sha1).as_deref(), Some(PRIMARY));
+    let no_such_file = modrinth
+        .file_carrying("uMOpc5uV", "af462fb82fb1f565397aa2709076413382578bc7")
+        .await
+        .unwrap();
+    assert_eq!(no_such_file, None);
+    let missing = modrinth.file_carrying("zzzzzzzz", SOURCES).await;
+    assert!(matches!(missing, Err(ContentError::NotFound { .. })));
+    let malformed = modrinth.file_carrying("../x", SOURCES).await;
+    assert!(matches!(malformed, Err(ContentError::NotFound { .. })));
+}
+
+#[tokio::test]
 async fn files_are_read_by_their_version_ids_at_once_and_answered_in_the_order_asked() {
     let site = Site::open().await;
     let versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
@@ -888,6 +928,141 @@ async fn dependencies_named_by_version_are_looked_up_in_one_batch() {
         requests[1], r#"GET /versions?ids=["someVers","gone0000","otherVer"]"#,
         "each version once, a malformed one never"
     );
+}
+
+#[tokio::test]
+async fn a_page_of_files_looks_up_the_dependencies_of_its_own_files_alone() {
+    let site = Site::open().await;
+    let mut versions: Vec<serde_json::Value> = serde_json::from_str(VERSIONS).unwrap();
+    versions[1]["dependencies"] = serde_json::json!([
+        {"version_id": "otherVer", "project_id": null, "file_name": null, "dependency_type": "required"}
+    ]);
+    site.page("/project/AANobbMI", PROJECT);
+    site.page(
+        "/project/AANobbMI/version",
+        serde_json::Value::Array(versions).to_string(),
+    );
+    site.page("/versions", format!("[{DEPENDENCY_VERSION}]"));
+    let modrinth = modrinth(&site);
+    let target = ContentTarget::default();
+
+    for page in [0, 1] {
+        modrinth
+            .files("AANobbMI", &target, ContentPage { page, limit: 1 })
+            .await
+            .unwrap();
+    }
+
+    assert_eq!(
+        lines_of(&site),
+        [
+            "GET /project/AANobbMI",
+            "GET /project/AANobbMI/version",
+            r#"GET /versions?ids=["someVers"]"#,
+            r#"GET /versions?ids=["otherVer"]"#,
+        ],
+        "each page asks for the versions its own files name, the listing is asked once"
+    );
+}
+
+fn naming_by_version(id: &str, first: usize, count: usize) -> serde_json::Value {
+    let mut version = serde_json::from_str::<Vec<serde_json::Value>>(VERSIONS).unwrap()[0].clone();
+    version["id"] = id.into();
+    version["dependencies"] = (first..first + count)
+        .map(|at| {
+            serde_json::json!({
+                "version_id": format!("v{at:07}"),
+                "project_id": null,
+                "file_name": null,
+                "dependency_type": "required"
+            })
+        })
+        .collect();
+    version
+}
+
+#[tokio::test]
+async fn a_version_has_no_more_than_a_hundred_dependencies_named_by_version_looked_up() {
+    let site = Site::open().await;
+    site.page(
+        "/version/uMOpc5uV",
+        naming_by_version("uMOpc5uV", 0, 1000).to_string(),
+    );
+    site.page("/versions", "[]");
+
+    modrinth(&site).file("uMOpc5uV").await.unwrap();
+
+    let requests = lines_of(&site);
+    assert_eq!(
+        requests.len(),
+        2,
+        "one request for the version, one for its dependencies"
+    );
+    assert!(
+        requests[1].ends_with(r#","v0000099"]"#),
+        "the last one asked is the hundredth: {}",
+        requests[1]
+    );
+}
+
+#[tokio::test]
+async fn a_page_of_files_has_no_more_than_three_hundred_dependencies_named_by_version_looked_up() {
+    let site = Site::open().await;
+    let listed: Vec<serde_json::Value> = ["aaaaaaaa", "bbbbbbbb", "cccccccc", "dddddddd"]
+        .iter()
+        .enumerate()
+        .map(|(at, id)| naming_by_version(id, at * 100, 100))
+        .collect();
+    site.page("/project/AANobbMI", PROJECT);
+    site.page(
+        "/project/AANobbMI/version",
+        serde_json::Value::Array(listed).to_string(),
+    );
+    site.page("/versions", "[]");
+
+    modrinth(&site)
+        .files(
+            "AANobbMI",
+            &ContentTarget::default(),
+            ContentPage { page: 0, limit: 4 },
+        )
+        .await
+        .unwrap();
+
+    let requests = lines_of(&site);
+    assert_eq!(
+        requests.len(),
+        5,
+        "the listing, then three batches: {requests:?}"
+    );
+    assert!(requests[4].ends_with(r#","v0000299"]"#), "{}", requests[4]);
+}
+
+#[tokio::test]
+async fn files_asked_for_by_id_keep_every_dependency_they_name_by_version() {
+    let site = Site::open().await;
+    let ids = ["aaaaaaaa", "bbbbbbbb", "cccccccc", "dddddddd"];
+    let listed: Vec<serde_json::Value> = ids
+        .iter()
+        .enumerate()
+        .map(|(at, id)| naming_by_version(id, at * 100, 100))
+        .collect();
+    site.page(
+        "/versions?ids=%5B%22aaaaaaaa%22%2C%22bbbbbbbb%22%2C%22cccccccc%22%2C%22dddddddd%22%5D",
+        serde_json::Value::Array(listed).to_string(),
+    );
+    site.page("/versions", "[]");
+
+    let files = modrinth(&site).files_by_id(&ids).await.unwrap();
+
+    assert_eq!(files.len(), 4);
+    let requests = lines_of(&site);
+    assert_eq!(
+        requests.len(),
+        5,
+        "the files, then four batches: {requests:?}"
+    );
+    assert!(requests[4].ends_with(r#","v0000399"]"#), "{}", requests[4]);
 }
 
 #[tokio::test]

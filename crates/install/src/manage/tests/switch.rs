@@ -105,7 +105,7 @@ async fn a_deleted_pack_file_stays_deleted_through_the_check_and_an_update_and_r
         .file(&site, "1099", "9000", "addon.jar", Some(&jar("addon")), &[]);
     installer
         .adding()
-        .content_install(&curseforge, "9000", &[])
+        .content_install(&curseforge, "9000", None, &[])
         .await
         .unwrap();
 

@@ -257,7 +257,7 @@ export const SETTINGS = {
     },
     reset: {
       name: "Reset all settings",
-      hint: "Puts every setting back to its default. Each instance's own options, your accounts and your CurseForge key stay",
+      hint: "Every setting goes back to its default. Each instance's own options, your accounts and your CurseForge key stay",
       words: ["defaults", "factory"],
     },
   }),

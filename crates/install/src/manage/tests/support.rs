@@ -231,6 +231,19 @@ impl ContentSource for FakeContent {
             .ok_or_else(|| not_found(&self.site))
     }
 
+    async fn file_carrying(
+        &self,
+        id: &str,
+        sha1: &str,
+    ) -> Result<Option<ContentFile>, ContentError> {
+        self.note(format!("file {id} carrying {sha1}"));
+        let listed = || self.files.iter().filter(|file| file.id == id);
+        if listed().next().is_none() {
+            return Err(not_found(&self.site));
+        }
+        Ok(listed().find(|file| file.sha1 == sha1).cloned())
+    }
+
     async fn files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
         self.note(format!("files by id {ids:?}"));
         if self.down {
@@ -427,7 +440,7 @@ pub(crate) async fn mods_to_search(test: &str) -> Search {
         .beta("prickle-v1");
     installer
         .adding()
-        .content_install(&modrinth, "lithium-v1", &[])
+        .content_install(&modrinth, "lithium-v1", None, &[])
         .await
         .unwrap();
     Search {
@@ -532,7 +545,7 @@ pub(crate) async fn sodium_with_lithium(
 ) -> crate::ContentInstalled {
     installer
         .adding()
-        .content_install(modrinth, "sodium-v1", &["lithium".to_owned()])
+        .content_install(modrinth, "sodium-v1", None, &["lithium".to_owned()])
         .await
         .unwrap()
 }

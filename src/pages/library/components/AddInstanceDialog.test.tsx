@@ -168,7 +168,7 @@ describe("AddInstanceDialog", () => {
     await waitFor(() => expect(create).toHaveProperty("disabled", false));
   });
 
-  test("keeps Create disabled and offers Retry when the versions fail", async () => {
+  test("keeps Create disabled and offers Try again when the versions fail", async () => {
     const { create, user, backend } = await openCustom({
       commands: {
         minecraft_versions: fails({ kind: "network", message: "Offline." }),
@@ -176,14 +176,14 @@ describe("AddInstanceDialog", () => {
     });
 
     expect(
-      await screen.findByText("The versions could not be loaded."),
+      await screen.findByText("The versions could not be read."),
     ).toBeTruthy();
     expect(create).toHaveProperty("disabled", true);
     backend.answer("minecraft_versions", ["1.21.1"]);
-    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
 
     await waitFor(() => expect(create).toHaveProperty("disabled", false));
-    expect(screen.queryByText("The versions could not be loaded.")).toBeNull();
+    expect(screen.queryByText("The versions could not be read.")).toBeNull();
   });
 
   test("hands a created instance on", async () => {

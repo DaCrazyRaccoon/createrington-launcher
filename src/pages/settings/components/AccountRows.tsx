@@ -78,11 +78,11 @@ export function AccountRows({
                     <Button
                       variant="outline"
                       tone="destructive"
-                      size="sm"
+                      size="icon-sm"
+                      aria-label={`Sign out ${account.name}`}
                       onClick={() => onSignOut(account.uuid)}
                     >
                       <LogOut />
-                      Sign out
                     </Button>
                   </Blocked>
                 </div>

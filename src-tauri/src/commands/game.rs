@@ -8,16 +8,16 @@ use std::{
 
 use launcher_auth::Auth;
 use launcher_game::{
-    AfterGame, Around, Game, GameError, GameExit, GameFailure, LogShare, Player, Playtime, RunOver,
-    Settings, Target, WhilePlaying,
+    AfterGame, Around, BackupsMade, FoundRun, Game, GameError, GameExit, GameFailure, LogShare,
+    Player, Playtime, RunOver, Settings, Target, WhilePlaying,
 };
-use launcher_install::{InstallFailure, Installers, InstanceId, Instances};
+use launcher_install::{InstallFailure, Installers, Instance, InstanceId, Instances};
 use launcher_presence::{Activity, Presence};
-use launcher_saves::Saves;
+use launcher_saves::{Saves, WorldsBefore};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
-use super::{presence::shown_modpack, usable_instance};
+use super::{presence::shown_modpack, update, usable_instance};
 use crate::{
     events::{self, EventName},
     notify, window,
@@ -30,6 +30,106 @@ use crate::{
 pub(crate) struct BackingUp {
     pub instance: InstanceId,
     pub worlds: u32,
+}
+
+struct Over {
+    put_away: WhilePlaying,
+    ended_well: bool,
+    quiet: bool,
+}
+
+async fn back_up_played(
+    app: &AppHandle,
+    instance: &Instance,
+    before: WorldsBefore,
+    ended_badly: bool,
+) -> Option<BackupsMade> {
+    let teller = app.clone();
+    let id = instance.id.clone();
+    let starting = move |worlds| {
+        let event = BackingUp {
+            instance: id,
+            worlds,
+        };
+        events::tell(&teller, EventName::BackingUp, event);
+    };
+    let wanted = app.state::<Arc<Settings>>().auto_backups(instance).await;
+    wanted
+        .take(
+            &app.state::<Saves>(),
+            instance,
+            before,
+            ended_badly,
+            starting,
+        )
+        .await
+}
+
+async fn settle_window(app: &AppHandle, over: Over) {
+    let settings = app.state::<Arc<Settings>>();
+    let back_after_game = settings.during_game().await.back_after_game;
+    window::settle_after_game(app, |window| {
+        let still_busy = app.state::<Installers>().is_any_run_on()
+            || app.state::<Saves>().is_any_changing()
+            || update::is_downloading(app);
+        if still_busy && over.ended_well && window.still_hidden {
+            log::info!(
+                "the launcher stays after the game: a run of an instance, a change of a world or the download of an update is still on"
+            );
+        }
+        AfterGame::of(RunOver {
+            put_away: over.put_away,
+            ended_well: over.ended_well,
+            quiet: over.quiet,
+            back_after_game,
+            closed_by_player: window.closed_by_player,
+            still_hidden: window.still_hidden,
+            still_busy,
+        })
+    });
+}
+
+pub(crate) async fn follow_found(app: AppHandle, found: FoundRun) {
+    let game = app.state::<Game>();
+    let id = found.instance.clone();
+    match found.is_on() {
+        true => log::info!("the game of {id} still runs from before this launcher started"),
+        false => log::info!("the game of {id} ended while no launcher ran"),
+    }
+    match app.state::<Instances>().find(&id).await {
+        Ok(instance) => {
+            let installer = app.state::<Installers>().of(&instance);
+            let shown = Mutex::new(None);
+            let on_window = || {
+                let modpack = shown_modpack(&instance);
+                let playing = app
+                    .state::<Presence>()
+                    .play(Activity::playing(&modpack, None));
+                *shown.lock().unwrap_or_else(PoisonError::into_inner) = Some(playing);
+            };
+            let after = |before, ended_badly| back_up_played(&app, &instance, before, ended_badly);
+            let made = game
+                .follow_found(found, &instance, installer.profile(), on_window, after)
+                .await;
+            if let Some(BackupsMade {
+                problem: Some(problem),
+                ..
+            }) = made
+            {
+                log::warn!("a world of {id} was not backed up after its game: {problem}");
+            }
+        }
+        Err(error) => {
+            log::warn!("the game of {id} is not followed, its instance was not found: {error}");
+            game.wait_out(found).await;
+        }
+    }
+    let over = Over {
+        put_away: WhilePlaying::Open,
+        ended_well: true,
+        quiet: false,
+    };
+    settle_window(&app, over).await;
 }
 
 #[tauri::command]
@@ -52,6 +152,9 @@ pub(crate) async fn game_start(
         .map_err(GameError::from)?;
     let allowed = || {
         installers.game_allowed(&instance)?;
+        if update::is_replacing(&app) {
+            return Err(GameError::LauncherUpdating);
+        }
         match saves.is_changing(&instance.id) {
             true => Err(GameError::WorldInUse),
             false => Ok(()),
@@ -62,23 +165,6 @@ pub(crate) async fn game_start(
     let installer = installers.of(&instance);
     let profile = installer.profile().await.map_err(GameError::from)?;
     let presence = app.state::<Presence>();
-    let after_exit = |before, ended_badly: bool| {
-        let (settings, saves, instance, app) = (&settings, &saves, &instance, app.clone());
-        async move {
-            let id = instance.id.clone();
-            let starting = move |worlds| {
-                let event = BackingUp {
-                    instance: id,
-                    worlds,
-                };
-                events::tell(&app, EventName::BackingUp, event);
-            };
-            let wanted = settings.auto_backups(instance).await;
-            wanted
-                .take(saves, instance, before, ended_badly, starting)
-                .await
-        }
-    };
     let during = settings.during_game().await;
     let put_away = AtomicBool::new(false);
     let shown = Mutex::new(None);
@@ -92,7 +178,7 @@ pub(crate) async fn game_start(
     };
     let around = Around {
         before: || saves.worlds_before(&instance),
-        after: after_exit,
+        after: |before, ended_badly| back_up_played(&app, &instance, before, ended_badly),
     };
     let exit = game
         .play_when(
@@ -107,17 +193,15 @@ pub(crate) async fn game_start(
         .await;
     drop(shown);
     let was_in_front = notify::is_in_front(&app);
-    let over = RunOver {
+    let over = Over {
         put_away: match put_away.load(Ordering::Relaxed) {
             true => during.while_playing,
             false => WhilePlaying::Open,
         },
         ended_well: matches!(&exit, Ok(exit) if !exit.has_crashed()),
         quiet: quiet.unwrap_or(false),
-        back_after_game: settings.during_game().await.back_after_game,
-        still_hidden: window::is_main_hidden(&app),
     };
-    window::settle_after_game(&app, AfterGame::of(over));
+    settle_window(&app, over).await;
     if matches!(&exit, Ok(exit) if exit.has_crashed()) {
         notify::crashed(&app, &instance.name, was_in_front).await;
     }

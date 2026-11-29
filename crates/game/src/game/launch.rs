@@ -1,21 +1,11 @@
-use std::{
-    path::PathBuf,
-    process::{ExitStatus, Stdio},
-    sync::Arc,
-    time::Duration,
-};
+use std::{path::PathBuf, process::Stdio, sync::Arc};
 
-use launcher_core::files::blocking_or_none;
 use launcher_install::{Instance, LaunchProfile};
-use tokio::{
-    fs,
-    process::{Child, Command},
-    sync::Notify,
-    time::{Instant, MissedTickBehavior},
-};
+use tokio::{fs, process::Command, sync::Notify};
 
 use super::{
     command_line::{arguments, java_args},
+    follow::{Ended, Started},
     log_files::open_log,
     Game, GameEnd, Player,
 };
@@ -26,33 +16,10 @@ use crate::{
     hooks::{self, Hook, HookContext, HookFailure, Hooks, Ran},
     jvm_settings::Jvm,
     memory,
+    process::First,
     process_tree::ProcessTree,
     target::Target,
 };
-
-const WINDOW_POLL: Duration = Duration::from_millis(500);
-const WINDOW_WAIT: Duration = Duration::from_secs(300);
-
-struct Counted {
-    from: Instant,
-    noted_seconds: u64,
-}
-
-impl Counted {
-    fn now() -> Self {
-        Self {
-            from: Instant::now(),
-            noted_seconds: 0,
-        }
-    }
-
-    fn fresh_seconds(&mut self) -> u64 {
-        let total = self.from.elapsed().as_secs();
-        let fresh = total.saturating_sub(self.noted_seconds);
-        self.noted_seconds = total;
-        fresh
-    }
-}
 
 /// One start of the game of an instance, with what its settings say the game starts with.
 pub(super) struct Launch<'a> {
@@ -66,12 +33,6 @@ pub(super) struct Launch<'a> {
     hooks: Hooks,
     variables: Vec<(&'static str, String)>,
     log: PathBuf,
-}
-
-/// The process the game was started as, with the tree of the processes it starts.
-pub(super) struct Started {
-    first: Child,
-    tree: Arc<ProcessTree>,
 }
 
 impl<'a> Launch<'a> {
@@ -183,68 +144,25 @@ impl<'a> Launch<'a> {
                 output: String::new(),
             }),
         })?;
-        let tree = Arc::new(ProcessTree::of(&first));
+        let started = Started::of(First::Child(Box::new(first)));
         drop(player);
         log::info!("{headline}");
         self.game.settings.note_played(self.instance).await;
-        Ok(Started { first, tree })
+        Ok(started)
     }
 
-    /// Waits for the game to end and answers how it did. Meanwhile the player's Stop ends it, `on_window` is called once when it shows its window, and the time played counts from then on.
+    /// Waits for the game to end and answers how it did, as `Game::follow` does it.
     pub(super) async fn follow(
         &self,
         started: Started,
         on_window: impl FnOnce(),
     ) -> Result<GameEnd, GameError> {
-        let Started { mut first, tree } = started;
-        let (game, instance) = (self.game, self.instance);
-        let mut on_window = Some(on_window);
-        let mut poll = tokio::time::interval(WINDOW_POLL);
-        let give_up = Instant::now() + WINDOW_WAIT;
-        let mut save = tokio::time::interval(game.playtime_save);
-        save.set_missed_tick_behavior(MissedTickBehavior::Delay);
-        let mut counted: Option<Counted> = None;
-        let mut stopped = false;
-        let status = loop {
-            tokio::select! {
-                status = first.wait() => break status.map_err(GameError::Wait)?,
-                _ = self.stop.notified() => {
-                    if stopped {
-                        continue;
-                    }
-                    on_window = None;
-                    match tree.end(&mut first) {
-                        Ok(()) => stopped = true,
-                        Err(error) => log::warn!("could not end Minecraft: {error}"),
-                    }
-                }
-                _ = poll.tick(), if on_window.is_some() => {
-                    let (has_window, looked_in) = (game.has_window, tree.clone());
-                    let look = move || has_window(&looked_in.processes());
-                    let shown = blocking_or_none("the look for the game's window", look)
-                        .await
-                        .unwrap_or(false);
-                    if shown || Instant::now() > give_up {
-                        if let Some(on_window) = on_window.take().filter(|_| shown) {
-                            counted = Some(Counted::now());
-                            save.reset();
-                            on_window();
-                        }
-                    }
-                }
-                _ = save.tick(), if counted.is_some() => {
-                    if let Some(counted) = &mut counted {
-                        game.settings.note_time_played(instance, counted.fresh_seconds()).await;
-                    }
-                }
-            }
-        };
-        if let Some(mut counted) = counted {
-            game.settings
-                .note_time_played(instance, counted.fresh_seconds())
-                .await;
-        }
-        Ok(self.read_end(status, stopped).await)
+        let ended = self
+            .game
+            .follow(self.instance, started, &self.stop, on_window)
+            .await
+            .map_err(GameError::Wait)?;
+        Ok(self.read_end(&ended).await)
     }
 
     fn headline(&self, player: &Player, target: Option<&Target>, wrapper: &[String]) -> String {
@@ -253,7 +171,7 @@ impl<'a> Launch<'a> {
         let joining = target.map_or_else(String::new, |target| format!(" {target}"));
         let through = match wrapper.is_empty() {
             true => String::new(),
-            false => format!(" through {}", wrapper.join(" ")),
+            false => format!(" through {}", hooks::program_of(wrapper)),
         };
         format!(
             "Starting Minecraft {version} for {} with {} MB{joining}{} using {}{through}",
@@ -261,12 +179,13 @@ impl<'a> Launch<'a> {
         )
     }
 
-    async fn read_end(&self, status: ExitStatus, stopped: bool) -> GameEnd {
-        let end = match (stopped, status.success()) {
+    async fn read_end(&self, ended: &Ended) -> GameEnd {
+        let status = ended.status;
+        let end = match (ended.stopped, status.is_some_and(|status| status.success())) {
             (true, _) => GameEnd::Stopped,
             (false, true) => GameEnd::Closed,
             (false, false) => GameEnd::Crashed {
-                code: status.code(),
+                code: status.and_then(|status| status.code()),
                 cause: crash::cause(&self.log, &self.jvm.flags).await,
             },
         };

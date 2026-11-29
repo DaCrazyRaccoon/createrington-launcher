@@ -2,6 +2,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 const FORMAT_MARK: char = '§';
+/// The lines of a message the launcher keeps: the game's server list shows two.
+pub(crate) const LINES_KEPT: usize = 2;
+/// The characters of one line the launcher keeps, far more than a row of the game or of the Servers page shows.
+pub(crate) const LINE_CHARS_KEPT: usize = 256;
 
 /// One run of a server's message of the day with the formatting the game would draw it in. The colour is `#rrggbb`.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -47,6 +51,15 @@ impl Style {
         }
     }
 
+    fn is_of(&self, run: &StyledText) -> bool {
+        self.color == run.color
+            && self.bold == run.bold
+            && self.italic == run.italic
+            && self.underlined == run.underlined
+            && self.strikethrough == run.strikethrough
+            && self.obfuscated == run.obfuscated
+    }
+
     fn over(&self, component: &serde_json::Map<String, Value>) -> Self {
         let flag = |name: &str, inherited: bool| {
             component
@@ -68,40 +81,68 @@ impl Style {
     }
 }
 
-/// The message of the day as the status answer carries it: plain text, a chat component, or a list of them. Formatting codes inside the text count too. Runs without text are dropped.
-pub(crate) fn parse(description: &Value) -> Vec<StyledText> {
-    let mut runs = Vec::new();
-    walk(description, &Style::default(), &mut runs);
-    runs
+/// What the launcher keeps of a message of the day as the status answer carries it: plain text, a chat component, or a list of them, with the formatting codes inside the text. The message is split into lines where its text breaks, and only the first `LINES_KEPT` lines are kept, each up to `LINE_CHARS_KEPT` characters, with neighbouring text of one style as one run. Empty lines at the end are dropped.
+pub(crate) fn lines_of(description: &Value) -> Vec<Vec<StyledText>> {
+    let mut message = Message::new();
+    walk(description, &Style::default(), &mut message);
+    message.into_lines()
 }
 
-/// The message as lines, split where the text breaks. Empty lines at the end are dropped.
-pub(crate) fn lines(runs: Vec<StyledText>) -> Vec<Vec<StyledText>> {
-    let mut lines: Vec<Vec<StyledText>> = vec![Vec::new()];
-    for run in runs {
-        let mut parts = run.text.split('\n').peekable();
-        while let Some(part) = parts.next() {
-            if !part.is_empty() {
-                let mut piece = run.clone();
-                piece.text = part.to_owned();
-                if let Some(line) = lines.last_mut() {
-                    line.push(piece);
-                }
-            }
-            if parts.peek().is_some() {
-                lines.push(Vec::new());
-            }
+struct Message {
+    lines: Vec<Vec<StyledText>>,
+    chars_in_line: usize,
+    is_full: bool,
+}
+
+impl Message {
+    fn new() -> Self {
+        Self {
+            lines: vec![Vec::new()],
+            chars_in_line: 0,
+            is_full: false,
         }
     }
-    while lines.last().is_some_and(Vec::is_empty) {
-        lines.pop();
+
+    fn put(&mut self, style: &Style, c: char) {
+        if self.is_full {
+            return;
+        }
+        if c == '\n' {
+            if self.lines.len() == LINES_KEPT {
+                self.is_full = true;
+            } else {
+                self.lines.push(Vec::new());
+                self.chars_in_line = 0;
+            }
+            return;
+        }
+        if self.chars_in_line == LINE_CHARS_KEPT {
+            return;
+        }
+        let Some(line) = self.lines.last_mut() else {
+            return;
+        };
+        self.chars_in_line += 1;
+        match line.last_mut() {
+            Some(run) if style.is_of(run) => run.text.push(c),
+            _ => line.push(style.run(c.to_string())),
+        }
     }
-    lines
+
+    fn into_lines(mut self) -> Vec<Vec<StyledText>> {
+        while self.lines.last().is_some_and(Vec::is_empty) {
+            self.lines.pop();
+        }
+        self.lines
+    }
 }
 
-fn walk(value: &Value, inherited: &Style, runs: &mut Vec<StyledText>) {
+fn walk(value: &Value, inherited: &Style, message: &mut Message) {
+    if message.is_full {
+        return;
+    }
     match value {
-        Value::String(text) => legacy(text, inherited, runs),
+        Value::String(text) => legacy(text, inherited, message),
         Value::Array(items) => {
             let mut style = inherited.clone();
             for (index, item) in items.iter().enumerate() {
@@ -109,20 +150,20 @@ fn walk(value: &Value, inherited: &Style, runs: &mut Vec<StyledText>) {
                     if let Value::Object(component) = item {
                         style = inherited.over(component);
                     }
-                    walk(item, inherited, runs);
+                    walk(item, inherited, message);
                 } else {
-                    walk(item, &style, runs);
+                    walk(item, &style, message);
                 }
             }
         }
         Value::Object(component) => {
             let style = inherited.over(component);
             if let Some(text) = component.get("text").and_then(Value::as_str) {
-                legacy(text, &style, runs);
+                legacy(text, &style, message);
             }
             if let Some(Value::Array(extra)) = component.get("extra") {
                 for item in extra {
-                    walk(item, &style, runs);
+                    walk(item, &style, message);
                 }
             }
         }
@@ -130,38 +171,40 @@ fn walk(value: &Value, inherited: &Style, runs: &mut Vec<StyledText>) {
     }
 }
 
-fn legacy(text: &str, base: &Style, runs: &mut Vec<StyledText>) {
+fn legacy(text: &str, base: &Style, message: &mut Message) {
     let mut style = base.clone();
-    let mut run = String::new();
-    let mut chars = text.chars().peekable();
+    let mut chars = text.chars();
     while let Some(c) = chars.next() {
+        if message.is_full {
+            return;
+        }
         if c != FORMAT_MARK {
-            run.push(c);
+            message.put(&style, c);
             continue;
         }
         let Some(code) = chars.next() else {
             break;
         };
-        let next = match code.to_ascii_lowercase() {
+        style = match code.to_ascii_lowercase() {
             'k' => Style {
                 obfuscated: true,
-                ..style.clone()
+                ..style
             },
             'l' => Style {
                 bold: true,
-                ..style.clone()
+                ..style
             },
             'm' => Style {
                 strikethrough: true,
-                ..style.clone()
+                ..style
             },
             'n' => Style {
                 underlined: true,
-                ..style.clone()
+                ..style
             },
             'o' => Style {
                 italic: true,
-                ..style.clone()
+                ..style
             },
             'r' => base.clone(),
             digit => match legacy_color(digit) {
@@ -170,23 +213,13 @@ fn legacy(text: &str, base: &Style, runs: &mut Vec<StyledText>) {
                     ..Style::default()
                 },
                 None => {
-                    run.push(c);
-                    run.push(code);
+                    message.put(&style, c);
+                    message.put(&style, code);
                     continue;
                 }
             },
         };
-        push(runs, &style, &mut run);
-        style = next;
     }
-    push(runs, &style, &mut run);
-}
-
-fn push(runs: &mut Vec<StyledText>, style: &Style, run: &mut String) {
-    if run.is_empty() {
-        return;
-    }
-    runs.push(style.run(std::mem::take(run)));
 }
 
 fn legacy_color(code: char) -> Option<&'static str> {
@@ -245,6 +278,17 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    fn parse(description: &Value) -> Vec<StyledText> {
+        lines_of(description).into_iter().flatten().collect()
+    }
+
+    fn texts(lines: &[Vec<StyledText>]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|line| line.iter().map(|run| run.text.as_str()).collect())
+            .collect()
+    }
 
     fn plain(text: &str) -> StyledText {
         StyledText {
@@ -341,10 +385,59 @@ mod tests {
         );
 
         let list = parse(&json!([{"text": "one", "color": "red"}, {"text": "two"}, "three"]));
-        assert!(list
-            .iter()
-            .all(|run| run.color.as_deref() == Some("#ff5555")));
-        assert_eq!(list.len(), 3);
+        assert_eq!(
+            list,
+            [StyledText {
+                text: "onetwothree".into(),
+                color: Some("#ff5555".into()),
+                ..StyledText::default()
+            }]
+        );
+    }
+
+    #[test]
+    fn neighbouring_text_of_one_style_is_one_run() {
+        assert_eq!(
+            parse(&json!("§aA§aB§a§lC§a§lD§rE§rF")),
+            [
+                StyledText {
+                    text: "AB".into(),
+                    color: Some("#55ff55".into()),
+                    ..StyledText::default()
+                },
+                StyledText {
+                    text: "CD".into(),
+                    color: Some("#55ff55".into()),
+                    bold: true,
+                    ..StyledText::default()
+                },
+                plain("EF"),
+            ]
+        );
+        let split = lines_of(&json!("§aA\n§aB"));
+        assert_eq!(texts(&split), ["A", "B"]);
+    }
+
+    #[test]
+    fn only_the_first_lines_and_the_start_of_each_are_kept() {
+        let long = format!("{}\n§c{}\nthird", "a".repeat(1000), "é".repeat(1000));
+        let kept = lines_of(&json!(long));
+        assert_eq!(
+            texts(&kept),
+            ["a".repeat(LINE_CHARS_KEPT), "é".repeat(LINE_CHARS_KEPT)]
+        );
+        assert_eq!(kept[1][0].color.as_deref(), Some("#ff5555"));
+
+        let rainbow = "§aA§cB".repeat(1000);
+        let kept = lines_of(
+            &json!({"text": "", "extra": [rainbow, "\n", "two", "\n", {"text": "three"}]}),
+        );
+        assert_eq!(kept.len(), LINES_KEPT);
+        assert_eq!(kept[0].len(), LINE_CHARS_KEPT);
+        assert_eq!(texts(&kept)[1], "two");
+
+        assert_eq!(texts(&lines_of(&json!("\n\nthird"))), Vec::<String>::new());
+        assert_eq!(texts(&lines_of(&json!("\nsecond\nthird"))), ["", "second"]);
     }
 
     #[test]
@@ -354,33 +447,29 @@ mod tests {
         let runs = parse(
             &json!({"text": "a", "color": "gold", "extra": [{"text": "b", "color": "nope"}]}),
         );
-        assert_eq!(runs[1].color.as_deref(), Some("#ffaa00"));
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].text, "ab");
+        assert_eq!(runs[0].color.as_deref(), Some("#ffaa00"));
         assert_eq!(color_of("#12345"), None);
         assert_eq!(color_of("#12345g"), None);
     }
 
     #[test]
     fn a_message_breaks_into_lines_where_its_text_does() {
-        let runs = parse(
+        let split = lines_of(
             &json!({"text": "", "extra": [{"color": "gold", "text": "One"}, "\n", {"color": "white", "text": "Two"}, "\n\n"]}),
         );
-        let split = lines(runs);
         assert_eq!(split.len(), 2);
         assert_eq!(split[0].len(), 1);
         assert_eq!(split[0][0].text, "One");
         assert_eq!(split[1][0].text, "Two");
         assert_eq!(split[1][0].color.as_deref(), Some("#ffffff"));
 
-        let mixed = lines(parse(&json!("§aA\nB§c\nC")));
-        assert_eq!(
-            mixed
-                .iter()
-                .map(|line| line.iter().map(|run| run.text.as_str()).collect::<String>())
-                .collect::<Vec<_>>(),
-            ["A", "B", "C"]
-        );
-        assert_eq!(mixed[2][0].color.as_deref(), Some("#ff5555"));
-        assert_eq!(lines(Vec::new()), Vec::<Vec<StyledText>>::new());
+        let mixed = lines_of(&json!("§aA§c\nB"));
+        assert_eq!(texts(&mixed), ["A", "B"]);
+        assert_eq!(mixed[0][0].color.as_deref(), Some("#55ff55"));
+        assert_eq!(mixed[1][0].color.as_deref(), Some("#ff5555"));
+        assert_eq!(lines_of(&json!("")), Vec::<Vec<StyledText>>::new());
     }
 
     #[test]

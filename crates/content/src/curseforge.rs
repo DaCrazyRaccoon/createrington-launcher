@@ -165,6 +165,37 @@ impl<A: AppContent> Curseforge<A> {
             .collect())
     }
 
+    async fn app_few_files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
+        let asked = ids_of(ids);
+        let [first, second, third, fourth] = match asked.as_slice() {
+            [] => return Ok(Vec::new()),
+            [a] => [Some(*a), None, None, None],
+            [a, b] => [Some(*a), Some(*b), None, None],
+            [a, b, c] => [Some(*a), Some(*b), Some(*c), None],
+            [a, b, c, d] => [Some(*a), Some(*b), Some(*c), Some(*d)],
+            _ => return self.app_files_by_id(ids).await,
+        };
+        let ask = |id: Option<u64>| async move {
+            match id {
+                Some(id) => Some(self.app.content_file(id).await.map_err(app_error)),
+                None => None,
+            }
+        };
+        let answers = tokio::join!(ask(first), ask(second), ask(third), ask(fourth));
+        let mut files = Vec::new();
+        for answer in [answers.0, answers.1, answers.2, answers.3]
+            .into_iter()
+            .flatten()
+        {
+            match answer {
+                Ok(file) => files.push(file),
+                Err(ContentError::NotFound { .. }) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(files)
+    }
+
     async fn app_search_packs(
         &self,
         query: &ContentQuery,
@@ -351,6 +382,15 @@ impl<A: AppContent> ContentSource for Curseforge<A> {
         self.first(
             |site| async move { site.files_by_id(ids).await },
             self.app_files_by_id(ids),
+        )
+        .await
+    }
+
+    /// CurseForge itself answers a batch like any question, so only the way through the app asks one file at a time.
+    async fn few_files_by_id(&self, ids: &[&str]) -> Result<Vec<ContentFile>, ContentError> {
+        self.first(
+            |site| async move { site.files_by_id(ids).await },
+            self.app_few_files_by_id(ids),
         )
         .await
     }

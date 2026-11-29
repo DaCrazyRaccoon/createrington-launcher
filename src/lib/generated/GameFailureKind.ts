@@ -29,5 +29,6 @@ export type GameFailureKind =
   | "address"
   | "world"
   | "world-in-use"
+  | "launcher-updating"
   | InstallFailureKind
   | AuthFailureKind;

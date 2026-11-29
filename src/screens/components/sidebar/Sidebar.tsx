@@ -20,7 +20,13 @@ import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import type { Navigation } from "@/hooks/use-navigation";
 import { counted } from "@/lib/format";
 import { SECTION_LABELS, SECTIONS, type ModpackSection } from "@/lib/sections";
-import { failureOf, isInstalling, offerOf } from "@/lib/update";
+import {
+  failureOf,
+  isBusy,
+  isInstalling,
+  isSaving,
+  offerOf,
+} from "@/lib/update";
 import { useSidebar } from "@/screens/hooks/use-sidebar";
 import { AccountMenu } from "@/screens/components/sidebar/AccountMenu";
 import { SidebarAction } from "@/screens/components/sidebar/SidebarAction";
@@ -178,13 +184,15 @@ export function Sidebar({
           onClick={() => navigation.go("servers")}
         />
       )}
-      <SidebarItem
-        icon={<Shirt className="size-[18px]" />}
-        label="Skins"
-        current={navigation.page === "skins"}
-        collapsed={collapsed}
-        onClick={() => navigation.go("skins")}
-      />
+      {inLibrary && (
+        <SidebarItem
+          icon={<Shirt className="size-[18px]" />}
+          label="Skins"
+          current={navigation.page === "skins"}
+          collapsed={collapsed}
+          onClick={() => navigation.go("skins")}
+        />
+      )}
       <SidebarItem
         icon={<Settings className="size-[18px]" />}
         label="Settings"
@@ -204,11 +212,15 @@ export function Sidebar({
           label={offer.manual ? "Download the update" : "Update the launcher"}
           hint={
             updateFailure ??
-            (isInstalling(offer) ? "Updating" : `${offer.version} is available`)
+            (isInstalling(offer)
+              ? "Updating"
+              : isSaving(offer)
+                ? "Downloading"
+                : `${offer.version} is available`)
           }
           failed={updateFailure !== null}
           collapsed={collapsed}
-          disabled={isInstalling(offer)}
+          disabled={isBusy(offer)}
           onClick={update.install}
         />
       )}

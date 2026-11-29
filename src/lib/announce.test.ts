@@ -14,7 +14,7 @@ import {
 import { labelOnly, type InstallProgress } from "./mainAction";
 
 const downloading: InstallProgress = {
-  label: "Downloading...",
+  label: "Downloading",
   done: 40,
   total: 100,
   filesDone: 3,
@@ -53,7 +53,7 @@ describe("lines", () => {
   });
 
   it("do not repeat a step that says the same as the action", () => {
-    expect(actionStage("Installing", labelOnly("Installing..."))).toBe(
+    expect(actionStage("Installing", labelOnly("Installing"))).toBe(
       "Installing",
     );
   });
@@ -70,13 +70,22 @@ describe("lines", () => {
   it("follow a launcher update from download to install", () => {
     expect(updateStage(null)).toBe("Downloading the update");
     expect(updateShare(null)).toBeNull();
-    const half = { downloaded: 50, total: 200 };
+    const half = { downloaded: 50, total: 200, whole: false };
     expect(updateStage(half)).toBe("Downloading the update");
     expect(updateShare(half)).toBe(25);
-    const whole = { downloaded: 200, total: 200 };
+    const whole = { downloaded: 200, total: 200, whole: true };
     expect(updateStage(whole)).toBe("Installing the update");
+    expect(updateStage(half, true)).toBe("Downloading the update");
+    expect(updateStage(whole, true)).toBe("Saving the update");
     expect(updateShare(whole)).toBeNull();
-    expect(updateShare({ downloaded: 50, total: null })).toBeNull();
+    const unsized = { downloaded: 200, total: null, whole: true };
+    expect(updateStage(unsized)).toBe("Installing the update");
+    const unchecked = { downloaded: 200, total: 200, whole: false };
+    expect(updateStage(unchecked)).toBe("Downloading the update");
+    expect(updateShare(unchecked)).toBe(100);
+    expect(
+      updateShare({ downloaded: 50, total: null, whole: false }),
+    ).toBeNull();
   });
 });
 

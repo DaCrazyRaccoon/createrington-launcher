@@ -1,8 +1,10 @@
+import { Button, cn } from "@createrington/ui";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { useProgressAnnouncement } from "@/hooks/use-progress-announcement";
 import { updateShare, updateStage } from "@/lib/announce";
 import type { LauncherInfo } from "@/lib/launcher";
 import {
+  isDownloaded,
   updatePercent,
   updateProgressLine,
   type UpdateDownload,
@@ -24,6 +26,7 @@ export function UpdatingScreen({
   progress,
 }: UpdatingScreenProps) {
   useProgressAnnouncement(updateStage(progress), updateShare(progress));
+  const stoppable = !isDownloaded(progress);
 
   return (
     <Gate info={info} update={update} loading>
@@ -32,6 +35,16 @@ export function UpdatingScreen({
         percent={updatePercent(progress)}
         line={updateProgressLine(progress)}
       />
+      <Button
+        variant="outline"
+        size="sm"
+        tabIndex={stoppable ? 0 : -1}
+        aria-hidden={!stoppable}
+        className={cn("mb-1", !stoppable && "invisible")}
+        onClick={update.stop}
+      >
+        Update later
+      </Button>
     </Gate>
   );
 }

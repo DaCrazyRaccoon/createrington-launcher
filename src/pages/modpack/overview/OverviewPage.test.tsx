@@ -20,7 +20,7 @@ const MODPACK: Modpack = {
 const PLAYED: Playtime = { lastPlayedAt: 1_600_000_000, playedSeconds: 5400 };
 
 const PROGRESS = {
-  label: "Downloading...",
+  label: "Downloading",
   done: 50_000_000,
   total: 200_000_000,
   filesDone: 3,
@@ -149,7 +149,7 @@ describe("OverviewPage, the progress bar", () => {
       progress: PROGRESS,
     });
 
-    expect(screen.getByText("Downloading...")).toBeTruthy();
+    expect(screen.getByText("Downloading")).toBeTruthy();
     expect(screen.getByText("3 of 12 files · 50 of 200 MB")).toBeTruthy();
     expect(screen.getByRole("progressbar")).toBeTruthy();
 
@@ -171,7 +171,7 @@ describe("OverviewPage, the progress bar", () => {
     renderPage({ working: false, progress: PROGRESS });
 
     expect(screen.queryByRole("progressbar")).toBeNull();
-    expect(screen.queryByText("Downloading...")).toBeNull();
+    expect(screen.queryByText("Downloading")).toBeNull();
     await screen.findByText("Played");
   });
 });

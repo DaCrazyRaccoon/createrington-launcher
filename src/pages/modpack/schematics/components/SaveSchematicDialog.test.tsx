@@ -123,9 +123,9 @@ describe("SaveSchematicDialog", () => {
     expect(button("Overwrite")).toBeTruthy();
 
     show({ open: false });
-    show({ open: true, suggestion: "house (modified)" });
+    show({ open: true, suggestion: "house (edited)" });
 
-    expect(nameField().value).toBe("house (modified)");
+    expect(nameField().value).toBe("house (edited)");
     expect(nameField().disabled).toBe(false);
     expect(button("Save")).toBeTruthy();
   });

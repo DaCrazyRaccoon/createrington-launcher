@@ -1,6 +1,6 @@
 import { listenerSet } from "./listeners";
 import { percent, type InstallProgress } from "./mainAction";
-import type { UpdateDownload } from "./update";
+import { isDownloaded, type UpdateDownload } from "./update";
 
 export const REPEAT_MS = 10_000;
 
@@ -46,7 +46,7 @@ export function spokenLine(stage: string, share: number | null): string {
 }
 
 export function actionStage(label: string, progress: InstallProgress): string {
-  const step = progress.label.replace(/\.+$/, "");
+  const step = progress.label;
   if (step.toLowerCase() === label.toLowerCase()) return label;
   return `${label}, ${step.charAt(0).toLowerCase()}${step.slice(1)}`;
 }
@@ -55,14 +55,20 @@ export function actionShare(progress: InstallProgress): number | null {
   return progress.total > 0 && !progress.measuring ? percent(progress) : null;
 }
 
-export function updateStage(progress: UpdateDownload | null): string {
-  if (progress?.total != null && progress.downloaded >= progress.total) {
-    return "Installing the update";
+export function updateStage(
+  progress: UpdateDownload | null,
+  saving = false,
+): string {
+  if (isDownloaded(progress)) {
+    return saving ? "Saving the update" : "Installing the update";
   }
   return "Downloading the update";
 }
 
 export function updateShare(progress: UpdateDownload | null): number | null {
-  if (!progress?.total || progress.downloaded >= progress.total) return null;
-  return Math.floor((progress.downloaded / progress.total) * 100);
+  if (!progress?.total || isDownloaded(progress)) return null;
+  return Math.min(
+    100,
+    Math.floor((progress.downloaded / progress.total) * 100),
+  );
 }

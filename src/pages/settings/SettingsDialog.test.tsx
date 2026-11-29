@@ -365,8 +365,13 @@ describe("SettingsDialog", () => {
     const problem = await screen.findByRole("alert");
     expect(problem.textContent).toContain(UNREADABLE.message);
     expect(screen.getByText("Log folder")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Reinstall" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Open the log folder" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reinstall Java" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Reset all settings" }),
+    ).toBeNull();
     expect(screen.queryByRole("switch")).toBeNull();
   });
 
@@ -396,6 +401,30 @@ describe("SettingsDialog", () => {
       await waitFor(() => expect(rowsMissing(section)).toEqual([]));
     },
   );
+
+  test("the old logs are deleted only once the player confirms", async () => {
+    const { user, backend } = renderWith(<Settings section="storage" />, {
+      launcher_settings_get: STORED,
+      curseforge_key_status: "none",
+      launcher_overrides_get: NO_OVERRIDES,
+      ...USAGE,
+      logs_usage: { total: 2048, old: 1024 } satisfies LogsUsage,
+      logs_remove_old: 1024,
+    });
+    const button = await screen.findByRole<HTMLButtonElement>("button", {
+      name: "Delete the old logs",
+    });
+    await waitFor(() => expect(button.disabled).toBe(false));
+
+    await user.click(button);
+    const question = await screen.findByRole("alertdialog", {
+      name: "Delete the old logs?",
+    });
+    expect(backend.argsOf("logs_remove_old")).toHaveLength(0);
+    await user.click(within(question).getByRole("button", { name: "Delete" }));
+
+    expect(backend.argsOf("logs_remove_old")).toHaveLength(1);
+  });
 
   test("a typed line opens with its switch, and Save sends the text with the switch", async () => {
     const { user, backend } = renderWith(<Settings section="hooks" />, {

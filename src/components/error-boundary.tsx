@@ -45,7 +45,7 @@ export class ErrorBoundary extends Component<
             onClick={() => openLogFolder().catch(showFailure)}
           >
             <FolderOpen />
-            Open log folder
+            Open the log folder
           </Button>
         </div>
       </div>

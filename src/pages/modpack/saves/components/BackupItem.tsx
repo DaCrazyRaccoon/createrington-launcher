@@ -92,7 +92,7 @@ export function BackupItem({
         <RowMenu name={backup.file}>
           <DropdownMenuItem onSelect={() => saves.revealBackup(backup.file)}>
             <FolderOpen />
-            Show in Files
+            Show in folder
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           {changing && (

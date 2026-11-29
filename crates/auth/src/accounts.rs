@@ -192,7 +192,7 @@ impl AccountStore for AccountsFile {
                 .collect(),
             unknown: before.unknown,
         };
-        state::write(&self.path, &stored).map_err(|error| StoreError::File(Box::new(error)))
+        state::write_to_disk(&self.path, &stored).map_err(|error| StoreError::File(Box::new(error)))
     }
 }
 

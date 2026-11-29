@@ -1,3 +1,78 @@
+## v0.5.7 (2026-11-29)
+
+### update
+
+- [security] Download a manual update inside the launcher, after a failed update and for every update of a .deb install: the file is checked against the channel key, saved to the Downloads folder and shown there, where the launcher opened the address from the update answer in the browser; an update that failed its safety check offers no download
+- [security] Refuse an update whose file is the package of another system (Windows setup, AppImage, .deb) before it is installed or saved
+- [security] Drop the download of an update once it passes the size the app names for it, or 512 MiB when none is named, so an endless download no longer fills the memory
+- [add] Add "Update later" to the Updating screen, which stops the download and goes on with the start while the update stays on offer
+- [fix] Fail the download of an update that brings nothing for 30 seconds, instead of holding the window for up to ten minutes
+- [fix] Refuse to update the launcher while a game runs, and to start a game while the launcher is being replaced, so an update no longer cuts off the backups, the post-exit command and the playtime
+- [fix] Keep the sign-in screen's column still when an update fails
+
+### game
+
+- [fix] Keep the launcher, hidden, until the run is over when its window is closed while a game runs, so the world backups, the post-exit command and the last minutes of playtime are no longer lost; the window comes back after a crash
+- [fix] Find the game of a launcher that was ended or crashed at the next start: Stop, the playtime, the backups and the post-exit command work for it again, and the worlds of a game that ended meanwhile are backed up
+- [fix] Bring a hidden launcher back after a game instead of ending it while a run of an instance, a change of a world or the download of its update is still on
+- [fix] Read what a second start of the launcher sends on its own thread within two seconds, so a slow connection no longer delays a later start or a shortcut's game
+- [security] Name only the program of a pre-launch, wrapper or post-exit command in the logs, without its arguments or the output of a failed hook
+
+### install
+
+- [security] Refuse a pack that names one of the launcher's own files as Windows opens it under another name (a dot or space at the end, a stream, a short name), refuse device names and colons in pack paths, and keep the player's options.txt and servers.dat in whatever case a pack names them
+- [security] Follow an import note only when the launcher could have written it, and leave out a record of added content whose path is no file of a content folder, so neither copies or removes files outside the instance
+- [fix] Leave a world the instance already has to the player on update and Repair, and bring in a starter world that is missing as a whole
+- [fix] Install an update that turns a folder of the pack into a file, and refuse one whose places the player's files hold before the installed release is touched, naming what to move ("Files in the way" on the Downloads page)
+- [fix] Refuse a pack path with an empty name (`config//a.txt`) while planning, so a pack that spells one file twice no longer leaves the instance not installed
+- [fix] Keep the files other Forge and NeoForge builds of the same Minecraft version run on in place while a loader installs, and keep the marker of a part that lost files until it is installed again
+- [fix] Take the half-copied worlds of an import away when its copy fails, is cancelled or was cut off
+- [security] Write downloaded files, processor outputs and records to the disk before they get their names, so a record that outlives a power cut lists files that did
+
+### content
+
+- [security] Install the file a blocked CurseForge file was matched to by its SHA-1 instead of the primary file of its Modrinth version, and refuse an install whose file is no longer the one shown
+- [fix] Plan the few dependencies of a CurseForge mod through single file requests, so installing mods no longer uses up the app's batch file limit
+- [fix] Resolve the dependencies of a Modrinth listing for the page shown only, with a limit per version and per page
+- [security] Read Markdown descriptions in time that grows with their length, so crafted text no longer freezes the window
+
+### saves and schematics
+
+- [fix] Keep a world a restore replaces when the recycle bin does not take it, list it as "(replaced)" and tell the player, where it was hidden and deleted by the next Replace
+- [fix] Restore a backup whose world or files have non-Latin or accented names without ending the launcher on Windows (zip 9.2.3)
+- [security] Refuse a backup of more than 200,000 entries or one that does not fit on the drive before anything is written, and read no more than 64 MiB of a level.dat
+- [fix] Back up and duplicate a world with very deep folders without ending the launcher
+- [security] Hold what is built from a schematic to a budget, refuse lists longer than the file, and save a swapped schematic by copying its bytes, so a small file no longer asks for gigabytes of memory
+- [security] Draw no strut beam past the 30 blocks a strut reaches and stop building meshes at their limit, so a crafted schematic no longer ends the launcher
+
+### accounts
+
+- [fix] Keep the active account when the browser sign-in of another one finishes while something downloads
+- [fix] Keep the sign-in listener up after a request that is not its redirect, and read connections next to each other, so a stray or silent one no longer ends or delays the Microsoft sign-in
+- [security] Run a stored sign-in out when it answers for another player, keeping none of its tokens
+- [fix] Write the tokens of the Windows vault and the list of accounts to the disk before they get their names, so a power cut no longer costs the sign-in
+
+### servers, skins and desktop
+
+- [security] Keep only the first lines of a server's message, limit icons, names and addresses, list the first 100 servers of an instance and ask eight at a time
+- [security] Take at most forty trending skins, check their arms eight at a time, and refuse a file or picture larger than a skin before it is read whole
+- [security] Refuse a modpack picture with a side over 4096 pixels for a shortcut, which then shows the launcher's own icon
+- [security] Refuse a Discord reply that is no object, which ended the launcher, and end each exchange with Discord after five seconds
+- [fix] Show the text of a desktop notification on Linux as it is instead of as markup
+
+### ui
+
+- [refactor] Use icon buttons in Settings and an instance's Options, each named for screen readers, and name the rows after their action
+- [add] Ask before deleting the old logs
+- [fix] Show the Skins entry in the Library sidebar only, since a skin belongs to the account
+- [refactor] Give each action one wording across the window: no dots on progress labels, "Show in folder", "Choose a file", "(edited)", "could not be read", and Remove for entries of the downloads history; deleting a content file says it is deleted for good
+
+### ci
+
+- [fix] Build the Linux packages from the libraries of Ubuntu 22.04, so the AppImage and the .deb start on Ubuntu 22.04 and Debian 12 again, and fail a job whose packages come from another release than its container
+- [security] Build a release without the caches a pull request can write, with pinned and checked tools, and log in to Infisical only after they are set up
+- [chore] Announce a release with the size of its file, and document the wording of the window in the readme
+
 ## v0.5.6 (2026-11-26)
 
 ### skins

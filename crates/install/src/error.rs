@@ -45,6 +45,12 @@ pub enum InstallError {
     },
     #[error("The download servers listed a file outside the game folder.")]
     UnsafePath,
+    /// The release puts a file at this path of the instance, where a folder holds files the release does not remove.
+    #[error("The modpack puts a file at {0}, where this instance has a folder that still holds files. Move them out of that folder, then install again.")]
+    FolderInTheWay(String),
+    /// The release puts a folder at this path of the instance, where a file is that the release does not remove.
+    #[error("The modpack puts a folder at {0}, where this instance has a file. Move that file away, then install again.")]
+    FileInTheWay(String),
     #[error("Minecraft {0} does not exist.")]
     UnknownVersion(String),
     #[error("Minecraft {0} is too old for this launcher.")]
@@ -167,6 +173,9 @@ pub enum InstallError {
     ContentManual { name: String, page_url: String },
     #[error("{} has no such project or file.", site_name(.0))]
     ContentNotFound(ProjectSource),
+    /// The file was offered by its SHA-1, and the site holds no file with it under the ID it gave.
+    #[error("{} no longer has this file as it was offered, so it was not installed.", site_name(.0))]
+    ContentNotAsOffered(ProjectSource),
     #[error("{} cannot be reached right now. Try again in a moment.", site_name(.0.site()))]
     ContentSite(#[source] ContentError),
     #[error("The download history is not available right now.")]
@@ -197,6 +206,7 @@ pub enum InstallFailureKind {
     Refused,
     Response,
     OversizedPack,
+    InTheWay,
     UnknownVersion,
     UnsupportedVersion,
     NoRuntime,
@@ -325,6 +335,7 @@ impl InstallError {
             | Self::Archive(_)
             | Self::Pack => Kind::Response,
             Self::OversizedPack { .. } => Kind::OversizedPack,
+            Self::FolderInTheWay(_) | Self::FileInTheWay(_) => Kind::InTheWay,
             Self::UnknownVersion(_) => Kind::UnknownVersion,
             Self::UnsupportedVersion(_) => Kind::UnsupportedVersion,
             Self::NoRuntime => Kind::NoRuntime,
@@ -368,7 +379,7 @@ impl InstallError {
             Self::PackUnfit => Kind::PackUnfit,
             Self::PackForAnotherGame => Kind::PackForAnotherGame,
             Self::ContentManual { .. } => Kind::ContentManual,
-            Self::ContentNotFound(_) => Kind::ContentNotFound,
+            Self::ContentNotFound(_) | Self::ContentNotAsOffered(_) => Kind::ContentNotFound,
             Self::ContentSite(_) => Kind::ContentSite,
             Self::History(_) => Kind::History,
             Self::WorldOpen(_) => Kind::WorldOpen,
@@ -690,6 +701,12 @@ mod tests {
         });
         assert_eq!(missing.kind(), InstallFailureKind::ContentNotFound);
         assert_eq!(missing.to_string(), "Modrinth has no such project or file.");
+        let changed = InstallError::ContentNotAsOffered(modrinth.clone());
+        assert_eq!(changed.kind(), InstallFailureKind::ContentNotFound);
+        assert_eq!(
+            changed.to_string(),
+            "Modrinth no longer has this file as it was offered, so it was not installed."
+        );
         let down = InstallError::from(ContentError::Unavailable {
             site: ProjectSource::Curseforge,
             status: 503,

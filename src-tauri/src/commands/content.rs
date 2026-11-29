@@ -184,12 +184,16 @@ pub(crate) async fn content_plan(
     instance: InstanceId,
     source: ProjectSource,
     file_id: String,
+    sha1: Option<String>,
     app: AppHandle,
 ) -> Result<ContentPlan, InstallFailure> {
     let instance = app.state::<Instances>().find(&instance).await?;
     let installer = app.state::<Installers>().of(&instance);
     let site = site_of(&app, source)?;
-    let mut plan = installer.adding().content_plan(&site, &file_id).await?;
+    let mut plan = installer
+        .adding()
+        .content_plan(&site, &file_id, sha1.as_deref())
+        .await?;
     plan.look_elsewhere(app.state::<Arc<Modrinth>>().inner().as_ref())
         .await;
     Ok(plan)
@@ -262,6 +266,7 @@ pub(crate) async fn content_install(
     instance: InstanceId,
     source: ProjectSource,
     file_id: String,
+    sha1: Option<String>,
     chosen: Vec<String>,
     app: AppHandle,
 ) -> Result<ContentInstalled, InstallFailure> {
@@ -270,7 +275,7 @@ pub(crate) async fn content_install(
     let site = site_of(&app, source)?;
     Ok(installer
         .adding()
-        .content_install(&site, &file_id, &chosen)
+        .content_install(&site, &file_id, sha1.as_deref(), &chosen)
         .await?)
 }
 

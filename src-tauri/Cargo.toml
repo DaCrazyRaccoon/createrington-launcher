@@ -42,7 +42,7 @@ tauri-build = { version = "2", features = [] }
 launcher-api = { path = "../crates/api" }
 launcher-auth = { path = "../crates/auth" }
 launcher-content = { path = "../crates/content" }
-launcher-core = { path = "../crates/core" }
+launcher-core = { path = "../crates/core", features = ["http"] }
 launcher-game = { path = "../crates/game" }
 launcher-import = { path = "../crates/import" }
 launcher-install = { path = "../crates/install" }

@@ -411,6 +411,28 @@ pub(crate) async fn install(
     source: &FakeSource,
     progress: &Progress,
 ) -> Result<(), InstallError> {
+    install_with(instance, source, progress, || Ok(())).await
+}
+
+/// Installs as `install` does, with a folder that turns up at `path` of the instance right before the swap, after every check of the disk: the swap stops at that path.
+pub(crate) async fn install_stopped_at(
+    instance: &Path,
+    source: &FakeSource,
+    path: &str,
+) -> Result<(), InstallError> {
+    let in_the_way = instance.join(path).join("in-the-way");
+    install_with(instance, source, &Progress::new(), || {
+        std::fs::create_dir_all(&in_the_way).map_err(InstallError::Disk)
+    })
+    .await
+}
+
+async fn install_with(
+    instance: &Path,
+    source: &FakeSource,
+    progress: &Progress,
+    before_swap: impl FnOnce() -> Result<(), InstallError>,
+) -> Result<(), InstallError> {
     let downloader = Downloader::for_tests();
     let plan = plan_release(
         Planning {
@@ -426,7 +448,7 @@ pub(crate) async fn install(
     )
     .await?;
     progress.expect(plan.size());
-    plan.install(&downloader, progress, || Ok(()))
+    plan.install(&downloader, progress, before_swap)
         .await
         .map(drop)
 }

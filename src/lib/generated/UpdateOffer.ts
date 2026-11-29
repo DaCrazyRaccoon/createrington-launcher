@@ -3,7 +3,6 @@
 export type UpdateOffer = {
   version: string;
   required: boolean;
-  downloadUrl: string;
   manual: boolean;
   automatic: boolean;
 };

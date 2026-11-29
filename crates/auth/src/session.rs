@@ -248,7 +248,7 @@ impl Auth {
         })
     }
 
-    /// Keeps the active account while `is_downloading` says yes: a download goes through the app session of the active account, so `switch` and a `sign_out` that hands over to another account are refused with `AuthError::Downloading` meanwhile.
+    /// Keeps the active account while `is_downloading` says yes: a download goes through the app session of the active account, so `switch`, a `sign_out` that hands over to another account and a `sign_in` of another account than the active one are refused with `AuthError::Downloading` meanwhile.
     pub fn keeping_the_account_while(
         mut self,
         is_downloading: impl Fn() -> bool + Send + Sync + 'static,
@@ -412,6 +412,7 @@ impl Auth {
     /// Runs the browser sign-in, then asks the main app whether the player is a member. The
     /// account is added to the list, or brought up to date when it is listed already, and becomes
     /// the active one. A sign-in that fails changes nothing: the active account stays.
+    /// One of another account than the active one is refused while something downloads.
     /// `open_browser` receives the Microsoft URL to show.
     pub async fn sign_in<F>(&self, open_browser: F) -> Result<Profile, AuthError>
     where
@@ -632,7 +633,15 @@ impl Auth {
             Err(error) => return Err(error),
         };
         self.save_refresh_token(uuid, tokens.refresh_token).await?;
-        let session = self.derive_session(&tokens.access_token).await;
+        let session = match self.derive_session(uuid, &tokens.access_token).await {
+            Ok(Some(session)) => Ok(session),
+            Ok(None) => {
+                log::warn!("the stored sign-in answered for another player, removing it");
+                self.run_out(uuid).await?;
+                return Ok(None);
+            }
+            Err(error) => Err(error),
+        };
         self.settle(uuid, session).await.map(Some)
     }
 

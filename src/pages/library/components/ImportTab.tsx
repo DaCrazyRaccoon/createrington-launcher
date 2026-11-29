@@ -170,7 +170,7 @@ function LauncherPane({
         <SearchField
           value={importing.query}
           label={`Search the instances of the ${label}`}
-          placeholder={`Search instances in the ${label}`}
+          placeholder={`Search the instances of the ${label}`}
           disabled={notInstalled || empty}
           onChange={importing.setQuery}
         />
@@ -255,7 +255,7 @@ function FilePane({ file }: { file: PackFile }) {
         disabled={file.reading}
         onClick={file.choose}
       >
-        Choose file
+        Choose a file
       </Button>
     </div>
   );

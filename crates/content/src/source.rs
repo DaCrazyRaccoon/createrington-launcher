@@ -228,11 +228,31 @@ pub trait ContentSource: Sync {
     /// One file with its address, hash and dependencies. `NotFound` when the site does not know it. A file alone does not say what its project is, so a site cannot refuse a modpack's file here: take IDs from `files` or from the instance's records.
     fn file(&self, id: &str) -> impl Future<Output = Result<ContentFile, ContentError>> + Send;
 
+    /// The file with this ID that carries this SHA-1, for a file that was offered by its hash. `None` when the ID names no file with it. An ID is one file on most sites, so this is `file` held to the hash; a site whose ID names several files answers the one that carries it.
+    fn file_carrying(
+        &self,
+        id: &str,
+        sha1: &str,
+    ) -> impl Future<Output = Result<Option<ContentFile>, ContentError>> + Send {
+        async move {
+            let file = self.file(id).await?;
+            Ok(Some(file).filter(|file| file.sha1.eq_ignore_ascii_case(sha1)))
+        }
+    }
+
     /// The files with these IDs, each as `file` answers it, in the order asked, for the files a pack manifest lists. One the site does not know is left out. As few requests as the site allows, never one per file.
     fn files_by_id(
         &self,
         ids: &[&str],
     ) -> impl Future<Output = Result<Vec<ContentFile>, ContentError>> + Send;
+
+    /// The few files with these IDs that a dependency plan needs, as `files_by_id` answers them. A plan asks this every time a player picks content, so a site whose batch is scarcer than its single questions asks for a handful one at a time, all at once: the app lets a player send ten batches in fifteen minutes and sixty single questions a minute.
+    fn few_files_by_id(
+        &self,
+        ids: &[&str],
+    ) -> impl Future<Output = Result<Vec<ContentFile>, ContentError>> + Send {
+        self.files_by_id(ids)
+    }
 
     /// What changed in the file with this ID, as the site holds it: Markdown from Modrinth, HTML from CurseForge. `None` when the site has none. `NotFound` when the site does not know the file, or it is not a file of the project. Asked for one file at a time, when the player wants to read it.
     fn changelog(

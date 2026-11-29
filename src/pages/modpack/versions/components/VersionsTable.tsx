@@ -172,7 +172,7 @@ export function VersionsTable<Source>({
               retryAt={list.retryAt}
               onRetry={list.retry}
             >
-              The versions could not be loaded.
+              The versions could not be read.
             </ErrorState>
           ) : !list.loading && total === 0 ? (
             <EmptyState>{empty}</EmptyState>

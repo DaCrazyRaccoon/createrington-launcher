@@ -6,7 +6,10 @@ use std::{
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 
-use crate::{files::write_whole, format::FIRST};
+use crate::{
+    files::{write_whole, write_whole_to_disk},
+    format::FIRST,
+};
 
 const FORMAT_KEY: &str = "format";
 const BROKEN_SUFFIX: &str = ".broken";
@@ -126,6 +129,11 @@ pub fn write<T: Versioned>(path: &Path, record: &T) -> io::Result<()> {
     write_whole(path, &to_pretty(record)?)
 }
 
+/// Like `write`, and the bytes are on the disk before the record has its name: for one the player would have to make again after a power cut.
+pub fn write_to_disk<T: Versioned>(path: &Path, record: &T) -> io::Result<()> {
+    write_whole_to_disk(path, &to_pretty(record)?)
+}
+
 /// Writes the record as `to_compact` makes it, whole or not at all. Blocks.
 pub(crate) fn write_compact<T: Versioned>(path: &Path, record: &T) -> io::Result<()> {
     write_whole(path, &to_compact(record)?)
@@ -218,6 +226,17 @@ mod tests {
             r#"{"format":3,"files":7}"#
         );
         assert_eq!(read::<Marker>(&path).unwrap(), Some(Marker { files: 7 }));
+    }
+
+    #[test]
+    fn a_record_written_to_the_disk_first_is_the_same_file() {
+        let dir = Scratch::new("state-to-disk");
+        let (path, flushed) = (dir.join("later.json"), dir.join("flushed.json"));
+
+        write(&path, &Marker { files: 7 }).unwrap();
+        write_to_disk(&flushed, &Marker { files: 7 }).unwrap();
+
+        assert_eq!(fs::read(&flushed).unwrap(), fs::read(&path).unwrap());
     }
 
     #[test]

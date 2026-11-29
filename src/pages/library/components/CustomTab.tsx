@@ -13,7 +13,7 @@ const LOADERS: { id: string; label: string }[] = [
   ...LOADER_KINDS.map((kind) => ({ id: kind, label: LOADER_NAMES[kind] })),
 ];
 
-const VERSIONS_FAILED = "The versions could not be loaded.";
+const VERSIONS_FAILED = "The versions could not be read.";
 
 function loaderVersionPlaceholder(custom: CustomInstance): string {
   if (custom.loader === null) return "None";
@@ -96,7 +96,7 @@ export function CustomTab({
                 custom.failure ? custom.dismissFailure : custom.retryVersions
               }
             >
-              {custom.failure ? "Dismiss" : "Retry"}
+              {custom.failure ? "Dismiss" : "Try again"}
             </Button>
           </Notice>
         </DialogNotice>

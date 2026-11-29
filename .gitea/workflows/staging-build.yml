@@ -35,6 +35,8 @@ jobs:
       github.event_name != 'pull_request' ||
       github.event.pull_request.merged == true
     runs-on: hetzner
+    container:
+      image: gitea/runner-images:ubuntu-24.04@sha256:ad6cef290707552be4a2eefb9240b5f470353d906e529f6b28d7626ab8a6bee3
     env:
       INFISICAL_API_URL: ${{ secrets.INFISICAL_API_URL }}
       INFISICAL_PROJECT_ID: 6c5e1f33-9b1f-4ac2-a3d4-fe6990950dad
@@ -44,6 +46,11 @@ jobs:
         with:
           ref: ${{ github.event_name == 'pull_request' && 'staging' || github.ref }}
 
+      - name: Setup
+        uses: ./.gitea/actions/setup
+        with:
+          shared-caches: "false"
+
       - name: Check the version files
         id: version
         run: |
@@ -52,8 +59,21 @@ jobs:
           echo "file=${PACKAGE_NAME}_${VERSION}_x64-setup.exe" >> "$GITHUB_OUTPUT"
           echo "Building version $VERSION"
 
-      - name: Setup
-        uses: ./.gitea/actions/setup
+      - name: Install cross-compile packages
+        uses: ./.gitea/actions/apt-packages
+        with:
+          packages: build-essential pkg-config clang llvm lld file nsis
+
+      - name: Setup Rust
+        uses: ./.gitea/actions/setup-rust
+        with:
+          shared-caches: "false"
+
+      - name: Setup cargo-xwin
+        uses: ./.gitea/actions/setup-xwin
+        with:
+          target: ${{ env.WINDOWS_TARGET }}
+          shared-caches: "false"
 
       - name: Login to Infisical
         uses: ./.gitea/actions/infisical-login
@@ -68,19 +88,6 @@ jobs:
           FILE: ${{ steps.version.outputs.file }}
         run: bash scripts/ci-maven.sh staging unpublished "$VERSION" "$FILE"
 
-      - name: Install cross-compile packages
-        uses: ./.gitea/actions/apt-packages
-        with:
-          packages: build-essential pkg-config clang llvm lld file nsis
-
-      - name: Setup Rust
-        uses: ./.gitea/actions/setup-rust
-
-      - name: Setup cargo-xwin
-        uses: ./.gitea/actions/setup-xwin
-        with:
-          target: ${{ env.WINDOWS_TARGET }}
-
       - name: Check that the version can be announced
         if: env.PUBLISH == 'true'
         env:
@@ -92,15 +99,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: bash scripts/ci-sign-probe.sh staging "$VERSION"
 
-      - name: Remove installers left in the cached build folder
-        run: rm -rf "target/$WINDOWS_TARGET/release/bundle"
-
       - name: Build the Windows installer
         run: bash scripts/ci-build.sh staging --config src-tauri/tauri.staging.conf.json --runner cargo-xwin --target "$WINDOWS_TARGET" --bundles nsis
-
-      - name: Show the compile cache statistics
-        if: always() && env.RUSTC_WRAPPER == 'sccache'
-        run: sccache --show-stats
 
       - name: Collect the installer
         id: installer
@@ -187,6 +187,11 @@ jobs:
         with:
           ref: ${{ github.event_name == 'pull_request' && 'staging' || github.ref }}
 
+      - name: Setup
+        uses: ./.gitea/actions/setup
+        with:
+          shared-caches: "false"
+
       - name: Check the version files
         id: version
         run: |
@@ -196,8 +201,18 @@ jobs:
           echo "deb=${PACKAGE_NAME}_${VERSION}_amd64.deb" >> "$GITHUB_OUTPUT"
           echo "Building version $VERSION"
 
-      - name: Setup
-        uses: ./.gitea/actions/setup
+      - name: Install Tauri system packages
+        uses: ./.gitea/actions/apt-packages
+        with:
+          packages: >-
+            build-essential pkg-config file patchelf squashfs-tools desktop-file-utils
+            libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev libdbus-1-dev
+          runner-sources: "false"
+
+      - name: Setup Rust
+        uses: ./.gitea/actions/setup-rust
+        with:
+          shared-caches: "false"
 
       - name: Login to Infisical
         uses: ./.gitea/actions/infisical-login
@@ -213,18 +228,6 @@ jobs:
           DEB: ${{ steps.version.outputs.deb }}
         run: bash scripts/ci-maven.sh staging unpublished "$VERSION" "$APPIMAGE" "$DEB"
 
-      - name: Install Tauri system packages
-        uses: ./.gitea/actions/apt-packages
-        with:
-          packages: >-
-            build-essential pkg-config file patchelf squashfs-tools desktop-file-utils
-            libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev libdbus-1-dev
-
-      - name: Setup Rust
-        uses: ./.gitea/actions/setup-rust
-        with:
-          cache-name: -linux-release
-
       - name: Check that the version can be announced
         if: env.PUBLISH == 'true'
         env:
@@ -236,15 +239,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: bash scripts/ci-sign-probe.sh staging "$VERSION"
 
-      - name: Remove packages left in the cached build folder
-        run: rm -rf target/release/bundle
-
       - name: Build the Linux packages
         run: bash scripts/ci-build.sh staging --config src-tauri/tauri.staging.conf.json --bundles appimage,deb
-
-      - name: Show the compile cache statistics
-        if: always() && env.RUSTC_WRAPPER == 'sccache'
-        run: sccache --show-stats
 
       - name: Collect the packages
         env:

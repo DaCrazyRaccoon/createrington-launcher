@@ -2,7 +2,10 @@ use launcher_testing::Scratch;
 
 use super::*;
 
-async fn repair(instance: &Path, source: &FakeSource) -> Result<ProgressSnapshot, InstallError> {
+pub(super) async fn repair(
+    instance: &Path,
+    source: &FakeSource,
+) -> Result<ProgressSnapshot, InstallError> {
     let downloader = Downloader::for_tests();
     let progress = Progress::new();
     let plan = plan_release(

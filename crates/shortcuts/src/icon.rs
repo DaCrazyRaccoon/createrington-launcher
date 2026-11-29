@@ -7,7 +7,7 @@ use std::{
 use image::{
     codecs::ico::{IcoEncoder, IcoFrame},
     imageops::{self, FilterType},
-    DynamicImage, ExtendedColorType, ImageFormat, RgbaImage,
+    DynamicImage, ExtendedColorType, ImageFormat, ImageReader, Limits, RgbaImage,
 };
 use launcher_core::{
     files::{blocking, write_whole},
@@ -19,6 +19,7 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 const ICO_SIZES: [u32; 5] = [256, 64, 48, 32, 16];
 const PNG_SIZE: u32 = 256;
+const MAX_SIDE: u32 = 4096;
 
 /// Why a modpack's picture could not become a shortcut's icon. The shortcut then shows the launcher's own.
 #[derive(Debug, thiserror::Error)]
@@ -126,6 +127,15 @@ async fn write_replacing(path: &Path, bytes: impl Into<Vec<u8>>) -> std::io::Res
     blocking(std::convert::identity, move || write_whole(&path, &bytes)).await
 }
 
+fn decoded(picture: &[u8]) -> Result<DynamicImage, image::ImageError> {
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    let mut reader = ImageReader::new(Cursor::new(picture)).with_guessed_format()?;
+    reader.limits(limits);
+    reader.decode()
+}
+
 fn squared(picture: DynamicImage) -> RgbaImage {
     let picture = picture.into_rgba8();
     let (width, height) = picture.dimensions();
@@ -144,7 +154,7 @@ fn squared(picture: DynamicImage) -> RgbaImage {
 }
 
 fn ico(picture: &[u8]) -> Result<Vec<u8>, image::ImageError> {
-    let square = squared(image::load_from_memory(picture)?);
+    let square = squared(decoded(picture)?);
     let resized: Vec<RgbaImage> = ICO_SIZES
         .iter()
         .map(|&size| imageops::resize(&square, size, size, FilterType::Lanczos3))
@@ -166,7 +176,7 @@ fn ico(picture: &[u8]) -> Result<Vec<u8>, image::ImageError> {
 }
 
 fn png(picture: &[u8]) -> Result<Vec<u8>, image::ImageError> {
-    let square = squared(image::load_from_memory(picture)?);
+    let square = squared(decoded(picture)?);
     let resized = imageops::resize(&square, PNG_SIZE, PNG_SIZE, FilterType::Lanczos3);
     let mut bytes = Cursor::new(Vec::new());
     resized.write_to(&mut bytes, ImageFormat::Png)?;
@@ -215,6 +225,20 @@ mod tests {
     fn a_webp_or_jpeg_picture_becomes_an_icon() {
         assert!(ico(&picture(64, 64, ImageFormat::WebP)).is_ok());
         assert!(ico(&picture(64, 64, ImageFormat::Jpeg)).is_ok());
+    }
+
+    #[test]
+    fn a_picture_with_a_side_too_long_for_an_icon_is_refused_before_it_is_squared() {
+        for (width, height) in [(MAX_SIDE + 1, 1), (1, MAX_SIDE + 1), (500_000, 1)] {
+            let long = picture(width, height, ImageFormat::Png);
+            assert!(
+                matches!(decoded(&long), Err(image::ImageError::Limits(_))),
+                "{width} x {height}"
+            );
+            assert!(ico(&long).is_err(), "{width} x {height}");
+            assert!(png(&long).is_err(), "{width} x {height}");
+        }
+        assert!(decoded(&picture(MAX_SIDE, 1, ImageFormat::Png)).is_ok());
     }
 
     #[test]
