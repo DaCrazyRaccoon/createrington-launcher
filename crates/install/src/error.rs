@@ -147,7 +147,7 @@ pub enum InstallError {
     ContentMissing,
     #[error("A file with this name is already in the folder.")]
     ContentConflict,
-    /// The player has not turned content management on for the instance, so its content stays as it is.
+    /// Content management is off for the instance, so its content stays as it is.
     #[error(
         "Content management is off for this instance. Turn it on in the instance's options first."
     )]

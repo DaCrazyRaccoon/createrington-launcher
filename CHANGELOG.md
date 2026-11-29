@@ -1,3 +1,11 @@
+## v0.5.8 (2026-11-29)
+
+- [fix] Hold the file requests of a CurseForge dependency plan on the heap, so installing or updating a mod no longer overflows the main thread's stack and ends the launcher on Windows without a message
+- [fix] Turn content management on for a new custom instance, so mods can be added to it right away; existing instances, copies and imports keep what they had, and turning it off in Options holds
+- [fix] Open a context menu (Servers, Library, Skins) at the pointer with the keyboard focus when another one is still open or fading out, instead of at the place of the old menu
+- [fix] Hold the page behind an open context menu still on wheel and touch scrolling, so the menu no longer ends up next to another row; a menu too long for the window still scrolls inside itself
+- [chore] Deny `clippy::large_futures` in the workspace with a threshold of 40,960 bytes, so a future too large for the main thread's stack fails CI
+
 ## v0.5.7 (2026-11-29)
 
 ### update

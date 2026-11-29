@@ -175,11 +175,13 @@ impl<A: AppContent> Curseforge<A> {
             [a, b, c, d] => [Some(*a), Some(*b), Some(*c), Some(*d)],
             _ => return self.app_files_by_id(ids).await,
         };
-        let ask = |id: Option<u64>| async move {
-            match id {
-                Some(id) => Some(self.app.content_file(id).await.map_err(app_error)),
-                None => None,
-            }
+        let ask = |id: Option<u64>| {
+            Box::pin(async move {
+                match id {
+                    Some(id) => Some(self.app.content_file(id).await.map_err(app_error)),
+                    None => None,
+                }
+            })
         };
         let answers = tokio::join!(ask(first), ask(second), ask(third), ask(fourth));
         let mut files = Vec::new();

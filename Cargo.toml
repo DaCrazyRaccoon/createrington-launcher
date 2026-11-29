@@ -3,7 +3,7 @@ resolver = "2"
 members = ["src-tauri", "crates/*", "xtask"]
 
 [workspace.package]
-version = "0.5.7"
+version = "0.5.8"
 edition = "2021"
 publish = false
 
@@ -28,6 +28,7 @@ unreachable_pub = "warn"
 
 [workspace.lints.clippy]
 expect_used = "deny"
+large_futures = "deny"
 panic = "deny"
 undocumented_unsafe_blocks = "deny"
 unwrap_used = "deny"

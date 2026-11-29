@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.5.8",
+    "date": "2026-11-29",
+    "summary": "Installing and updating mods works again on Windows, and new custom instances are ready for your mods right away.",
+    "changes": [
+      {
+        "type": "fixed",
+        "title": "Installing and updating mods on Windows",
+        "description": "Installing or updating a mod no longer closes the launcher without a message on Windows."
+      },
+      {
+        "type": "changed",
+        "title": "Content management in new custom instances",
+        "description": "A new custom instance starts with content management turned on, so you can add mods right away. You can turn it off in its Options, and your existing instances stay as they are."
+      },
+      {
+        "type": "fixed",
+        "title": "Right-click menus open where you click",
+        "description": "Right-clicking another server, instance or skin while a menu is open now opens the new menu at the pointer, ready for the keyboard."
+      },
+      {
+        "type": "fixed",
+        "title": "Right-click menus stay with their entry",
+        "description": "The page behind an open right-click menu no longer scrolls, so the menu stays next to the entry it belongs to."
+      }
+    ]
+  },
+  {
     "version": "0.5.7",
     "date": "2026-11-29",
     "summary": "Closing the launcher while you play no longer loses backups, updates are safer and can be put off, and Linux packages start on older systems again.",
