@@ -28,6 +28,7 @@ unreachable_pub = "warn"
 
 [workspace.lints.clippy]
 expect_used = "deny"
+large_futures = "deny"
 panic = "deny"
 undocumented_unsafe_blocks = "deny"
 unwrap_used = "deny"
