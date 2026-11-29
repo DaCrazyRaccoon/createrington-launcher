@@ -1,5 +1,157 @@
 [
   {
+    "version": "0.5.7",
+    "date": "2026-11-29",
+    "summary": "Closing the launcher while you play no longer loses backups, updates are safer and can be put off, and Linux packages start on older systems again.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Put an update off",
+        "description": "When the launcher updates itself at start, the Updating screen has an Update later button. The launcher opens, and the update stays on offer. A download that stalls now fails after 30 seconds instead of keeping you waiting."
+      },
+      {
+        "type": "added",
+        "title": "Confirm before deleting old logs",
+        "description": "Deleting the old logs in Settings now asks first."
+      },
+      {
+        "type": "changed",
+        "title": "Manual updates are downloaded by the launcher",
+        "description": "If an update fails, or you installed the .deb package on Linux, the launcher now downloads the new version itself, checks that it is genuine and saves it to your Downloads folder instead of opening your browser. Nothing is offered for download after a failed safety check."
+      },
+      {
+        "type": "changed",
+        "title": "No update while you play",
+        "description": "The launcher asks you to close Minecraft before it updates, and a game does not start while an update is being installed, so backups and playtime are not cut off."
+      },
+      {
+        "type": "changed",
+        "title": "Icon buttons in Settings and Options",
+        "description": "The buttons in Settings and in an instance's Options are now icons, with the row next to each one saying what it does."
+      },
+      {
+        "type": "changed",
+        "title": "Skins only in the Library sidebar",
+        "description": "The Skins entry is no longer shown inside an instance, because your skin is the same in all of them. Open it from the Library."
+      },
+      {
+        "type": "improved",
+        "title": "Consistent wording",
+        "description": "The same action now reads the same everywhere, for example Show in folder, Choose a file and Try again. Entries of the downloads history are removed instead of deleted, and deleting a mod file says that it is deleted for good."
+      },
+      {
+        "type": "improved",
+        "title": "Safer updates",
+        "description": "The launcher refuses an update that is meant for another system or is larger than it should be."
+      },
+      {
+        "type": "improved",
+        "title": "Protection against harmful files",
+        "description": "Crafted modpacks, import files, schematics, backups, pictures, server lists and mod descriptions can no longer change files they should not touch, crash or freeze the launcher, or fill your memory or drive."
+      },
+      {
+        "type": "improved",
+        "title": "Long server lists",
+        "description": "The Servers page checks eight servers at a time and shows the first 100 servers of an instance's list."
+      },
+      {
+        "type": "improved",
+        "title": "Private details stay out of logs",
+        "description": "The logs now name only the program of your pre-launch, wrapper and post-exit commands, without what you typed after it. Logs written before this version still hold it."
+      },
+      {
+        "type": "fixed",
+        "title": "Linux: starts on Ubuntu 22.04 and Debian 12",
+        "description": "The AppImage and the .deb start on Ubuntu 22.04 and Debian 12 again."
+      },
+      {
+        "type": "fixed",
+        "title": "Closing the launcher while you play",
+        "description": "If you close the launcher during a game, it now stays in the background until the game is over, so world backups, your post-exit command and the last minutes of playtime are no longer lost."
+      },
+      {
+        "type": "fixed",
+        "title": "A running game is found again",
+        "description": "If the launcher is ended or crashes while you play, it finds the game at its next start: Stop works, playtime counts on and your worlds are backed up once the game ends. If the game ended in the meantime, the worlds you played are backed up at the next start."
+      },
+      {
+        "type": "fixed",
+        "title": "Downloads continue after a game",
+        "description": "A launcher hidden while you play no longer quits after the game in the middle of an install, a backup or an update. Its window comes back instead."
+      },
+      {
+        "type": "fixed",
+        "title": "Starter worlds keep your progress",
+        "description": "Updating or repairing a modpack no longer overwrites a world that came with it once it is in your instance."
+      },
+      {
+        "type": "fixed",
+        "title": "Replaced worlds are kept",
+        "description": "When you restore a backup over a world and the recycle bin cannot take the old one, the old world stays in your list, marked (replaced), and the launcher tells you."
+      },
+      {
+        "type": "fixed",
+        "title": "Backups with any letters in the name",
+        "description": "Restoring a backup of a world whose name or files use Cyrillic, accented or other such letters no longer closes the launcher on Windows."
+      },
+      {
+        "type": "fixed",
+        "title": "Worlds with very deep folders",
+        "description": "Backing up or duplicating a world with a great many folders inside each other no longer closes the launcher."
+      },
+      {
+        "type": "fixed",
+        "title": "Modpack updates that failed for good",
+        "description": "An update in which a file takes the place of a folder now installs. If your own files are in the way, or the modpack itself is faulty, the launcher says so and your installed version stays as it is."
+      },
+      {
+        "type": "fixed",
+        "title": "Installing a second Forge or NeoForge version",
+        "description": "Installing another Forge or NeoForge version for the same Minecraft version no longer makes the first one count as not installed."
+      },
+      {
+        "type": "fixed",
+        "title": "Stopped imports leave nothing hidden",
+        "description": "An import that fails or is cancelled no longer leaves half-copied worlds on your drive. Leftovers of one that was cut off are removed later."
+      },
+      {
+        "type": "fixed",
+        "title": "The right file from Modrinth",
+        "description": "When a mod blocked on CurseForge is offered from Modrinth, exactly the offered file is now installed."
+      },
+      {
+        "type": "fixed",
+        "title": "Installing many CurseForge mods",
+        "description": "Adding several CurseForge mods in a row no longer runs into a limit after about ten installs."
+      },
+      {
+        "type": "fixed",
+        "title": "Installs and sign-ins survive a power cut",
+        "description": "Installed files, your sign-in and your list of accounts are now safely on the drive before the launcher relies on them."
+      },
+      {
+        "type": "fixed",
+        "title": "More reliable sign-in",
+        "description": "A stray connection no longer interrupts the Microsoft sign-in, a sign-in finished during a download no longer switches your account, and a stored sign-in that belongs to another player asks you to sign in again."
+      },
+      {
+        "type": "fixed",
+        "title": "Shortcuts and second starts",
+        "description": "Starting the launcher again or using a desktop shortcut is no longer held up by a slow connection from another program."
+      },
+      {
+        "type": "fixed",
+        "title": "Discord connection",
+        "description": "A malformed answer from the Discord connection no longer closes the launcher."
+      },
+      {
+        "type": "fixed",
+        "title": "Linux notifications",
+        "description": "Desktop notifications on Linux now show names with characters such as < and & as they are."
+      }
+    ]
+  },
+  {
     "version": "0.5.6",
     "date": "2026-11-26",
     "summary": "A new Skins page with a skin editor, and instances can now be duplicated.",
