@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { DropdownMenuItem } from "@createrington/ui";
 import { screen } from "@testing-library/react";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { ContextMenu } from "@/components/ui/context-menu";
 import type { MenuPoint } from "@/lib/menuPoint";
 import { renderWith } from "@/test/render";
@@ -36,6 +36,32 @@ async function opened(setup: Setup = {}) {
   const rendered = renderWith(<World {...setup} />);
   await rendered.user.click(screen.getByRole("button", { name: "Skyblock" }));
   return rendered;
+}
+
+function menuAt(at: MenuPoint | null) {
+  return (
+    <ContextMenu at={at} label="Skyblock" onClose={() => {}}>
+      <DropdownMenuItem>Delete</DropdownMenuItem>
+    </ContextMenu>
+  );
+}
+
+function fadeOutClosedMenus() {
+  const computed = window.getComputedStyle;
+  const spy = vi
+    .spyOn(window, "getComputedStyle")
+    .mockImplementation((element, pseudo) =>
+      Object.defineProperty(computed(element, pseudo), "animationName", {
+        configurable: true,
+        get: () =>
+          element.matches("[role=menu][data-state=closed]") ? "fade" : "none",
+      }),
+    );
+  onTestFinished(() => spy.mockRestore());
+}
+
+function expectFocusInMenu() {
+  expect(screen.getByRole("menu").contains(document.activeElement)).toBe(true);
 }
 
 describe("ContextMenu", () => {
@@ -73,6 +99,36 @@ describe("ContextMenu", () => {
 
     expect(onClose).toHaveBeenCalledOnce();
     expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["another point", { x: 300, y: 200 }],
+    ["the same point", { x: 120, y: 80 }],
+  ])("opens anew at %s while it is open", (_, next) => {
+    const { rerender } = renderWith(menuAt({ x: 120, y: 80 }));
+    const first = screen.getByRole("menu");
+
+    rerender(menuAt(next));
+
+    expect(first.isConnected).toBe(false);
+    expectFocusInMenu();
+  });
+
+  test.each([
+    ["another point", { x: 300, y: 200 }],
+    ["the same point", { x: 120, y: 80 }],
+  ])("opens anew at %s while it fades out", (_, next) => {
+    fadeOutClosedMenus();
+    const { rerender } = renderWith(menuAt({ x: 120, y: 80 }));
+    const first = screen.getByRole("menu");
+
+    rerender(menuAt(null));
+    expect(first.isConnected).toBe(true);
+    expect(first.dataset.state).toBe("closed");
+    rerender(menuAt(next));
+
+    expect(first.isConnected).toBe(false);
+    expectFocusInMenu();
   });
 
   test("leaves the rest of the window usable while it is open", async () => {

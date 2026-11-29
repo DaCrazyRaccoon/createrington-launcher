@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,9 +21,14 @@ export function ContextMenu({
   children,
 }: ContextMenuProps) {
   const shown = useLastShown(at);
+  const [opening, setOpening] = useState({ at: shown, count: 0 });
+  if (shown !== opening.at) {
+    setOpening({ at: shown, count: opening.count + 1 });
+  }
 
   return (
     <DropdownMenu
+      key={opening.count}
       modal={false}
       open={at !== null}
       onOpenChange={(open) => !open && onClose()}
