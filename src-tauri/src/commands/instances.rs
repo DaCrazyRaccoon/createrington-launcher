@@ -3,7 +3,7 @@ use std::{path::Path, sync::Arc};
 use launcher_api::ProjectSource;
 use launcher_content::Modrinth;
 use launcher_core::startup::Startup;
-use launcher_game::Game;
+use launcher_game::{Game, Settings};
 use launcher_install::{
     DuplicateOffer, InstallError, InstallFailure, Installers, Instance, InstanceId,
     InstanceProject, Instances, LoaderKind, LoaderVersion, PackFilePreview,
@@ -69,10 +69,13 @@ pub(crate) async fn instance_create_custom(
     minecraft_version: String,
     loader: Option<String>,
     installers: State<'_, Installers>,
+    settings: State<'_, Arc<Settings>>,
 ) -> Result<Instance, InstallFailure> {
-    Ok(installers
+    let instance = installers
         .create_custom(&name, &minecraft_version, loader.as_deref())
-        .await?)
+        .await?;
+    settings.manage_content(&instance).await;
+    Ok(instance)
 }
 
 #[tauri::command]

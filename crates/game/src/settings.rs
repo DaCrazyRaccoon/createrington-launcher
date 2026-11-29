@@ -116,18 +116,26 @@ impl Settings {
         ))
     }
 
-    /// Whether the player may add, update, switch off and delete the content of this instance. Off until it is turned on.
+    /// Whether the player may add, update, switch off and delete the content of this instance. Off until it is turned on, by the player or by `manage_content`.
     #[cfg(test)]
     pub(crate) async fn content_management(&self, instance: &Instance) -> bool {
         self.read_own(instance).await.content_management
     }
 
-    /// Refuses with `InstallError::ContentUnmanaged` unless the player turned content management on for this instance: asked before content is added, updated, switched or deleted, so the switch holds whoever asks.
+    /// Refuses with `InstallError::ContentUnmanaged` unless content management is on for this instance: asked before content is added, updated, switched or deleted, so the switch holds whoever asks.
     pub async fn check_content_management(&self, instance: &Instance) -> Result<(), InstallError> {
         match self.read_own(instance).await.content_management {
             true => Ok(()),
             false => Err(InstallError::ContentUnmanaged),
         }
+    }
+
+    /// Turns content management on for an instance the player just created without a pack: what it holds is theirs to put in. When it cannot be stored the instance stays usable with it off, and the log says why.
+    pub async fn manage_content(&self, instance: &Instance) {
+        self.note(instance, "the content management", |own| {
+            own.content_management = true;
+        })
+        .await;
     }
 
     /// When the game of this instance was last started, in seconds since 1970. `None` until it has been.

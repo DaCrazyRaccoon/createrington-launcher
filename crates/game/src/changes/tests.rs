@@ -735,6 +735,43 @@ async fn content_management_is_off_until_it_is_turned_on_and_stays_with_the_inst
 }
 
 #[tokio::test]
+async fn an_instance_created_without_a_pack_manages_its_content_until_the_player_turns_it_off() {
+    let dir = Scratch::new("save-content-managed");
+    let settings = settings_in(&dir);
+    let instance = instance_in(&dir).await;
+
+    settings.manage_content(&instance).await;
+
+    assert!(settings.check_content_management(&instance).await.is_ok());
+    assert!(
+        settings
+            .options(&instance, NO_CONTEXT)
+            .await
+            .content_management
+    );
+    assert!(
+        !settings
+            .content_management(&other_instance_in(&dir).await)
+            .await
+    );
+
+    let saved = settings
+        .save_options(
+            &instance,
+            NO_CONTEXT,
+            OptionsChange {
+                content_management: Some(false),
+                ..OptionsChange::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    assert!(!saved.content_management);
+    assert!(!settings.content_management(&instance).await);
+}
+
+#[tokio::test]
 async fn every_option_is_stored_in_one_write() {
     let dir = Scratch::new("save-options-all");
     let settings = settings_in(&dir);
