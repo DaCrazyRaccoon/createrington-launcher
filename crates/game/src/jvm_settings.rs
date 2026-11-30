@@ -13,7 +13,7 @@ use crate::{
 };
 
 const LAUNCHERS_OWN_INSTEAD: &str =
-    "The launcher's own Java starts the game instead of the one picked in Settings.";
+    "The launcher's own Java starts the game instead of the one selected in Settings.";
 
 /// What the window needs besides the instance to show and change how Java runs its game.
 #[derive(Clone, Copy)]
@@ -316,7 +316,7 @@ mod tests {
             java: JavaSetting::Own {
                 path: "C:\\Java\\javaw.exe".into(),
                 java: None,
-                problem: Some("The file is not there any more.".into()),
+                problem: Some("The file no longer exists.".into()),
             },
             other_javas: vec![OtherJava {
                 path: "D:\\jdk\\bin\\javaw.exe".into(),
@@ -337,7 +337,7 @@ mod tests {
                 "kind": "own",
                 "path": "C:\\Java\\javaw.exe",
                 "java": null,
-                "problem": "The file is not there any more."
+                "problem": "The file no longer exists."
             })
         );
         assert_eq!(value["otherJavas"][0]["instance"], "All the Mods 10");

@@ -12,7 +12,7 @@ import { showFailure } from "@/components/toasts/show";
 
 const LAUNCHER = "launcher";
 const PICK = "pick";
-const CHOOSE_JAVA = "Choose a Java";
+const CHOOSE_JAVA = "Select Java";
 
 interface JavaSelectProps {
   label: string;
@@ -65,7 +65,7 @@ export function JavaSelect({
           </SelectItem>
         ))}
         {(launcherLabel || options.length > 0) && <SelectSeparator />}
-        <SelectItem value={PICK}>Choose a file</SelectItem>
+        <SelectItem value={PICK}>Browse</SelectItem>
       </SelectContent>
     </Select>
   );

@@ -47,7 +47,7 @@ const ROWS: Record<
 
 const NO_JAVA: Refusal<OptionsValues> = {
   field: "java",
-  message: "Choose a Java, or switch back to Launcher",
+  message: "Select Java or switch back to Launcher",
 };
 
 export const JVM_RESET: Partial<OptionsValues> = {

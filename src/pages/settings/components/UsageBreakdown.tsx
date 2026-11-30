@@ -51,7 +51,7 @@ const PARTS: {
     of: (usage) => usage?.java ?? null,
   },
   {
-    name: "Mod loaders",
+    name: "Loaders",
     icon: Puzzle,
     colour: "bg-foreground/22",
     of: (usage) => usage?.loaders ?? null,

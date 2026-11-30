@@ -1019,7 +1019,7 @@ async fn a_java_too_old_for_the_game_is_refused_and_one_kept_before_the_game_was
         .unwrap_err();
     assert_eq!(
         refused.to_string(),
-        "Java 17.0.15 is too old for this version of Minecraft, which asks for Java 21."
+        "Java 17.0.15 is too old for this version of Minecraft, which needs Java 21."
     );
     let too_old = JavaProblem::TooOld {
         java: java.clone(),

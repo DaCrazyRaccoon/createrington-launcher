@@ -32,20 +32,20 @@ describe("ClearCacheDialog", () => {
   test("lists what the cache holds with the size of each part", () => {
     renderDialog(USAGE);
 
-    const asked = screen.getByRole("alertdialog", { name: "Clear the cache?" });
+    const asked = screen.getByRole("alertdialog", { name: "Clear cache?" });
     expect(within(asked).getAllByRole("listitem")).toHaveLength(4);
-    expect(sizeOf("What the content sites said about projects")).toBe("2.4 MB");
-    expect(sizeOf("The web cache of the window")).toBe("31 MB");
+    expect(sizeOf("Project data")).toBe("2.4 MB");
+    expect(sizeOf("Web cache")).toBe("31 MB");
     expect(sizeOf("Leftover downloads")).toBe("5.2 MB");
-    expect(sizeOf("Thumbnails of screenshots and schematics")).toBe("640 KB");
+    expect(sizeOf("Thumbnails")).toBe("640 KB");
   });
 
-  test("says that the web cache goes with the next start, also before the sizes are known", () => {
+  test("says that the web cache is cleared at the next start, also before the sizes are known", () => {
     renderDialog(null);
 
     expect(
       screen.getByText(
-        "The web cache is in use by the window, so it goes when the launcher starts next.",
+        "The web cache is in use, so it is cleared at the next launcher start.",
       ),
     ).toBeTruthy();
     expect(screen.queryByRole("list")).toBeNull();

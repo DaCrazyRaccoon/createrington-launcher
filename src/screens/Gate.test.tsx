@@ -60,9 +60,7 @@ describe("Gate", () => {
     renderGate(updateWith(), true);
 
     expect(screen.queryByText(/is available/)).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Open the log folder" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open logs" })).toBeNull();
   });
 
   test("shows an update that is installing as a disabled Updating", () => {
@@ -100,7 +98,7 @@ describe("Gate", () => {
     renderGate(updateWith({ available: { ...OFFER, manual: true, state } }));
 
     expect(screen.getByRole("status").textContent).toBe(
-      "The package is in /home/player/Downloads. Install it over this launcher.",
+      "Package saved to /home/player/Downloads. Install it over this launcher.",
     );
     expect(screen.getByRole("button", { name: "Update" })).toHaveProperty(
       "disabled",
@@ -112,9 +110,7 @@ describe("Gate", () => {
     const { user, backend } = renderGate(updateWith({ available: null }));
 
     expect(screen.getByText("v0.5.0 · preview")).toBeTruthy();
-    await user.click(
-      screen.getByRole("button", { name: "Open the log folder" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Open logs" }));
 
     await waitFor(() => expect(backend.argsOf("logs_open")).toHaveLength(1));
   });

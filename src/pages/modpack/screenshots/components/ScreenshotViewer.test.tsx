@@ -40,11 +40,11 @@ describe("ScreenshotViewer, deleting", () => {
     await user.click(screen.getByRole("button", { name: "Delete" }));
 
     const alert = screen.getByRole("alertdialog", {
-      name: "Delete this screenshot?",
+      name: "Delete screenshot?",
     });
     expect(
       within(alert).getByText(
-        "2026-11-01_12.00.00.png goes to the recycle bin.",
+        "2026-11-01_12.00.00.png is moved to the recycle bin.",
       ),
     ).toBeTruthy();
     expect(onDelete).not.toHaveBeenCalled();

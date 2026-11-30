@@ -27,7 +27,7 @@ describe("hookFailureText", () => {
       "The pre-launch command ended with exit code 1. The game was not started.",
     );
     expect(hookFailureText({ ...FAILED, hook: "post-exit" })).toBe(
-      "The pre-launch command ended with exit code 1. The game itself ended as usual.",
+      "The pre-launch command ended with exit code 1. The game ended normally.",
     );
     expect(hookFailureText({ ...FAILED, hook: "wrapper" })).toBe(
       "The pre-launch command ended with exit code 1.",

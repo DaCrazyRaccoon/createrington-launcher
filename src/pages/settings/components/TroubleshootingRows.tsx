@@ -94,7 +94,7 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
       .then(() =>
         showSaved(
           "Java will be reinstalled",
-          "It is downloaded again the next time an instance starts or installs",
+          "Downloaded again when an instance needs it",
         ),
       )
       .catch(showFailure)
@@ -106,10 +106,7 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
     form
       .reset()
       .then(() =>
-        showSaved(
-          "Settings reset",
-          "Every launcher setting is back to its default",
-        ),
+        showSaved("Settings reset", "All settings are back to their defaults"),
       )
       .catch(showFailure)
       .finally(() => setResetting(false));
@@ -192,7 +189,7 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
       <ConfirmDialog
         open={confirmingReset}
         title="Reset all settings?"
-        description="Every setting goes back to its default. Each instance's own options, your accounts and your CurseForge key stay."
+        description="Restores all defaults. Instance options, accounts and the CurseForge key are kept."
         confirmLabel="Reset"
         tone="destructive"
         onClose={() => setConfirmingReset(false)}

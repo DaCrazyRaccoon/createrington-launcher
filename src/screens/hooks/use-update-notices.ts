@@ -94,7 +94,7 @@ export function useUpdateNotices(input: UpdateNoticesInput): void {
       key: `content:${instance}`,
       title: "Content updates available",
       description: `${updatesText(contentUpdates)} for ${modpack}`,
-      sentence: `${modpack} has ${updatesText(contentUpdates)} for its content.`,
+      sentence: `${modpack} has ${counted(contentUpdates, "content update")}.`,
       action: {
         label: "View",
         onClick: () => latest.current.onOpenContents(),

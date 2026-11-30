@@ -180,7 +180,7 @@ describe("ownersOf", () => {
 describe("setAsideText", () => {
   test("says the defaults apply and where the unreadable file was kept", () => {
     expect(setAsideText("settings.broken.json")).toBe(
-      "The launcher settings could not be read, so the defaults apply. The old file is kept as settings.broken.json.",
+      "Could not read the launcher settings, so the defaults apply. The old file is kept as settings.broken.json.",
     );
   });
 });

@@ -314,7 +314,7 @@ pub(crate) async fn run(
     command.creation_flags(CREATE_NO_WINDOW);
     let mut child = spawn(&mut command).await.map_err(|error| HookFailure {
         hook,
-        problem: format!("The {hook} command could not be started: {error}."),
+        problem: format!("Could not start the {hook} command: {error}."),
         output: String::new(),
     })?;
     log::info!("running the {hook} command: {}", program_of(words));
@@ -357,7 +357,7 @@ pub(crate) async fn run(
     let printed = printed.tail();
     let problem = match status.code() {
         Some(code) => format!("The {hook} command ended with exit code {code}."),
-        None => format!("The {hook} command was ended from outside."),
+        None => format!("The {hook} command was stopped from outside."),
     };
     log::warn!("{problem}");
     Err(HookFailure {
@@ -471,7 +471,7 @@ mod tests {
         assert!(words(Hook::Wrapper, r#"a "b"#, &[]).is_empty());
         assert_eq!(
             check(Hook::PostExit, r#"a "b"#).unwrap_err().to_string(),
-            "A quote is not closed."
+            "Missing closing quote."
         );
         assert_eq!(
             check(Hook::PostExit, r#"a "b"#).unwrap_err().hook,
@@ -629,7 +629,7 @@ mod tests {
         assert!(
             missing
                 .problem
-                .starts_with("The post-exit command could not be started: "),
+                .starts_with("Could not start the post-exit command: "),
             "{}",
             missing.problem
         );

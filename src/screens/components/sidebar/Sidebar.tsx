@@ -209,7 +209,7 @@ export function Sidebar({
               )}
             />
           }
-          label={offer.manual ? "Download the update" : "Update the launcher"}
+          label={offer.manual ? "Download update" : "Update launcher"}
           hint={
             updateFailure ??
             (isInstalling(offer)

@@ -40,8 +40,7 @@ function RenameWorld({ world, onClose, onRename }: RenameWorldProps) {
       <AlertDialogHeader>
         <AlertDialogTitle>Rename {world.name}</AlertDialogTitle>
         <AlertDialogDescription>
-          The name shows in the game&apos;s world list. The folder stays{" "}
-          {world.folder}.
+          Changes the name in the game. The folder stays {world.folder}.
         </AlertDialogDescription>
       </AlertDialogHeader>
       <Input

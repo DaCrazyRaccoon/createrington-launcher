@@ -22,7 +22,7 @@ import { RetryButton } from "@/components/ui/retry-button";
 const SHARE_NOTE =
   "Share log uploads the log of your last game to mclo.gs, where anyone with the link can read it.";
 const MANUAL_TEXT =
-  "Their authors do not allow launchers to download them. Download each file from its page into the folder named, then try again.";
+  "Their authors have disabled third-party downloads. Download each file from its page into the listed folder, then try again.";
 
 function ManualFiles({
   instance,
@@ -79,7 +79,7 @@ export function MainNotice() {
     const sharing = share.state.status === "sharing";
     return (
       <Notice
-        title="The game crashed"
+        title="Game crashed"
         text={`${crashText(action.outcome)} ${SHARE_NOTE}`}
         detail={<LogShareResult state={share.state} />}
       >
@@ -95,7 +95,7 @@ export function MainNotice() {
             onClick={options.turnFlagsOff}
           >
             <ToggleLeft />
-            Turn off arguments
+            Disable arguments
           </Button>
         )}
         <Button
@@ -113,7 +113,7 @@ export function MainNotice() {
           onClick={() => openLogFolder().catch(showFailure)}
         >
           <FolderOpen />
-          Open the log folder
+          Open logs
         </Button>
         <Button
           variant="outline"
@@ -152,7 +152,7 @@ export function MainNotice() {
     if (manual.length > 0) {
       return (
         <Notice
-          title="Some files need a manual download"
+          title="Manual downloads required"
           text={MANUAL_TEXT}
           detail={<ManualFiles instance={instance.id} files={manual} />}
         >

@@ -66,8 +66,8 @@ describe("launcherWindowKey", () => {
 
 describe("sizeHintOf", () => {
   it("says when the size applies: at the start, or after leaving fullscreen", () => {
-    expect(sizeHintOf(false)).toBe("Width and height the game opens with");
-    expect(sizeHintOf(true)).toBe("Width and height after leaving fullscreen");
+    expect(sizeHintOf(false)).toBe("Size the game opens with");
+    expect(sizeHintOf(true)).toBe("Size after leaving fullscreen");
   });
 });
 

@@ -17,7 +17,7 @@ use crate::{
 pub enum InstallError {
     #[error("An install is already running.")]
     InProgress,
-    #[error("The install was cancelled.")]
+    #[error("The install was canceled.")]
     Cancelled,
     #[error("Could not reach the download servers. Check your connection and try again.")]
     Network(#[source] reqwest::Error),
@@ -32,12 +32,12 @@ pub enum InstallError {
     /// Files offered from an address outside the hosts of their source: asking again cannot help.
     #[error("Could not download {}: this launcher does not download from that address. Check for a launcher update.", .0.join(", "))]
     Refused(Vec<String>),
-    #[error("The download servers answered in a form this launcher does not understand. Check for a launcher update.")]
+    #[error("The download servers sent an unknown response. Check for a launcher update.")]
     Response(#[source] serde_json::Error),
     #[error("The download servers sent more data than this launcher accepts. Try again.")]
     Oversized,
     /// A pack whose overrides hold more than `limit` bytes together: `entry` is where they go past it.
-    #[error("{pack} ships more than this launcher takes from one modpack: {entry} takes its files past {}.", at_most(.limit))]
+    #[error("{pack} is too large for this launcher: {entry} takes its files past {}.", at_most(.limit))]
     OversizedPack {
         pack: String,
         entry: String,
@@ -46,16 +46,16 @@ pub enum InstallError {
     #[error("The download servers listed a file outside the game folder.")]
     UnsafePath,
     /// The release puts a file at this path of the instance, where a folder holds files the release does not remove.
-    #[error("The modpack puts a file at {0}, where this instance has a folder that still holds files. Move them out of that folder, then install again.")]
+    #[error("The modpack adds a file at {0}, where this instance has a folder with files. Move them out of that folder and install again.")]
     FolderInTheWay(String),
     /// The release puts a folder at this path of the instance, where a file is that the release does not remove.
-    #[error("The modpack puts a folder at {0}, where this instance has a file. Move that file away, then install again.")]
+    #[error("The modpack adds a folder at {0}, where this instance has a file. Move that file away and install again.")]
     FileInTheWay(String),
     #[error("Minecraft {0} does not exist.")]
     UnknownVersion(String),
     #[error("Minecraft {0} is too old for this launcher.")]
     UnsupportedVersion(String),
-    #[error("There is no Java for this system.")]
+    #[error("No Java is available for this system.")]
     NoRuntime,
     #[error("This launcher cannot install the mod loader \"{0}\".")]
     UnsupportedLoader(String),
@@ -66,21 +66,23 @@ pub enum InstallError {
     /// `loader` is the loader's name without a version: no version of it exists for this Minecraft version.
     #[error("{loader} was never made for Minecraft {minecraft}.")]
     LoaderNeverMade { loader: String, minecraft: String },
-    #[error("The mod loader's installer is in a form this launcher does not understand. Check for a launcher update.")]
+    #[error(
+        "This launcher does not support the mod loader's installer. Check for a launcher update."
+    )]
     Profile,
     #[error("A downloaded file is damaged. Try again.")]
     Archive(#[source] zip::result::ZipError),
-    #[error("Setting up the mod loader failed. Try again.")]
+    #[error("Could not set up the mod loader. Try again.")]
     Processor(#[source] io::Error),
     #[error("The game is not installed yet.")]
     NotInstalled,
     #[error("Could not write the game files. Check that the disk is not full.")]
     Disk(#[source] io::Error),
     /// The instances folder could not be read, or the first instance not made in it.
-    #[error("Could not read the instances. Check that the launcher can open its data folder.")]
+    #[error("Could not load the instances. Check that the launcher can open its data folder.")]
     Unlisted(#[source] io::Error),
     /// `needed` is what the install still has to write with its margin, `free` what the drive has left, both in bytes.
-    #[error("There is not enough free disk space: the install needs {} and only {} is free. Free up some space and try again.", at_least(.needed), at_most(.free))]
+    #[error("Not enough disk space: the install needs {} and only {} is free. Free up some space and try again.", at_least(.needed), at_most(.free))]
     DiskFull { needed: u64, free: u64 },
     /// Work off the async runtime never answered: it panicked, or the launcher is closing.
     #[error("The install stopped unexpectedly. Try again.")]
@@ -89,23 +91,23 @@ pub enum InstallError {
     SignedOut,
     #[error("This Minecraft account is not a Createrington member. Apply on the website to join.")]
     NotAMember,
-    #[error("This player is banned from Createrington.")]
+    #[error("This account is banned from Createrington.")]
     Banned,
     /// Not a member and no key of their own: nothing asks CurseForge for this player.
     #[error("CurseForge needs an API key. Add yours in Settings.")]
     CurseforgeUnavailable,
-    #[error("Createrington cannot be reached right now, and the instance is not ready to play yet. Try again in a moment.")]
+    #[error("Could not reach Createrington, and the instance is not ready to play yet. Try again in a moment.")]
     AppUnavailable,
     #[error("Createrington answered with an error. Try again in a moment.")]
     App(#[source] ApiError),
     /// The app is getting too many requests. `wait` is how long it asked for before the next one, when it said.
     #[error("{}", rate_limited_text(.wait))]
     RateLimited { wait: Option<Duration> },
-    #[error("There is no modpack release to install yet.")]
+    #[error("No modpack release is available yet.")]
     NoPack,
     #[error("Createrington no longer offers this modpack.")]
     PackGone,
-    #[error("The modpack release is in a form this launcher does not understand. Check for a launcher update.")]
+    #[error("This launcher does not support this modpack release. Check for a launcher update.")]
     Pack,
     #[error("This file is not a modpack.")]
     NotAPack,
@@ -114,24 +116,24 @@ pub enum InstallError {
     /// A file the pack lists by its path and hash alone has no record for a choice about it yet.
     #[error("{0} belongs to the modpack and cannot be replaced or removed yet.")]
     PackFile(String),
-    #[error("Release {0} of the modpack can no longer be downloaded. Install the newest release instead.")]
+    #[error("Release {0} of the modpack can no longer be downloaded. Install the latest release instead.")]
     ReleaseUnavailable(String),
-    #[error("Createrington cannot be reached right now, so the game files cannot be checked. Try again in a moment.")]
+    #[error("Could not reach Createrington to check the game files. Try again in a moment.")]
     RepairUnavailable,
     #[error("Minecraft is running. Close the game first.")]
     GameRunning,
     /// A world of the instance is being backed up, restored, renamed or deleted, so the instance cannot be read whole.
     #[error("A world of this instance is still being changed. Try again when that is done.")]
     WorldsChanging,
-    #[error("A repair is checking the game files. Start the game once it is done.")]
+    #[error("A repair is checking the game files. Try again when that is done.")]
     Repairing,
-    #[error("The instance could not be removed completely. Close programs that use its game folder and try again.")]
+    #[error("Could not remove the instance completely. Close programs that use its game folder and try again.")]
     Remove(#[source] io::Error),
     /// The install stopped before these files, which their authors do not let a launcher download: the player fetches them from their pages into the folders named, and installs again.
-    #[error("The modpack needs files this launcher cannot download by itself: {}.", manual_names(.0))]
+    #[error("The modpack needs files that must be downloaded manually: {}.", manual_names(.0))]
     ManualFiles(Vec<ManualFile>),
     /// A pack that is not the app's lists required files its site no longer hands out, or of a kind this launcher places nowhere. Named by their IDs in the manifest: nobody told their names.
-    #[error("The modpack lists files that cannot be placed: {}. They may have been removed from CurseForge, or be of a kind this launcher does not install.", .0.join(", "))]
+    #[error("The modpack lists files that cannot be installed: {}. They may have been removed from CurseForge, or this launcher does not support them.", .0.join(", "))]
     PackFilesUnresolved(Vec<String>),
     #[error(
         "This was installed by a newer version of the launcher. Update the launcher to continue."
@@ -143,49 +145,51 @@ pub enum InstallError {
         "This version of the launcher is no longer supported. Update the launcher to continue."
     )]
     UpdateRequired,
-    #[error("There is no such file in this instance.")]
+    #[error("This file is not in the instance.")]
     ContentMissing,
     #[error("A file with this name is already in the folder.")]
     ContentConflict,
     /// Content management is off for the instance, so its content stays as it is.
     #[error(
-        "Content management is off for this instance. Turn it on in the instance's options first."
+        "Content management is disabled for this instance. Enable it in the instance's options first."
     )]
     ContentUnmanaged,
     /// The switched on jar at `path` carries `mod_id` already.
-    #[error("{} already carries this mod ({mod_id}). Switch it off first.", file_name(.path))]
+    #[error("{} already contains this mod ({mod_id}). Disable it first.", file_name(.path))]
     ContentDuplicateMod { mod_id: String, path: String },
     #[error("{0} is already part of the modpack.")]
     ContentInPack(String),
     /// The player added the same project from the other site.
     #[error("{name} is already added from {}.", site_name(.site))]
     ContentAddedFrom { name: String, site: ProjectSource },
-    #[error("No file of {0} fits this instance's Minecraft version and loader.")]
+    #[error("No version of {0} is compatible with this instance's Minecraft version and loader.")]
     ContentUnfit(String),
-    #[error("This instance has no mod loader, so it cannot take mods.")]
+    #[error("This instance has no mod loader, so it does not support mods.")]
     NoLoader,
-    #[error("This version of the modpack does not run on this launcher.")]
+    #[error("This launcher does not support this version of the modpack.")]
     PackUnfit,
     #[error("This version of the modpack is for another Minecraft version or loader.")]
     PackForAnotherGame,
     /// `page_url` is where the player downloads the file by hand.
-    #[error("{name} cannot be downloaded by the launcher. Download it from its page and drop it into the folder.")]
+    #[error(
+        "{name} must be downloaded manually. Download it from its page and move it to the folder."
+    )]
     ContentManual { name: String, page_url: String },
     #[error("{} has no such project or file.", site_name(.0))]
     ContentNotFound(ProjectSource),
     /// The file was offered by its SHA-1, and the site holds no file with it under the ID it gave.
     #[error("{} no longer has this file as it was offered, so it was not installed.", site_name(.0))]
     ContentNotAsOffered(ProjectSource),
-    #[error("{} cannot be reached right now. Try again in a moment.", site_name(.0.site()))]
+    #[error("Could not reach {}. Try again in a moment.", site_name(.0.site()))]
     ContentSite(#[source] ContentError),
-    #[error("The download history is not available right now.")]
+    #[error("The download history is unavailable right now.")]
     History(#[source] DbError),
     /// The game of the launcher named, as the player calls it, has a world open that the import brings.
     #[error("The game of the {0} has a world open. Close it, then import again.")]
     WorldOpen(String),
     #[error("The instance to import from is no longer on this computer, so nothing was imported.")]
     ImportSourceGone,
-    #[error("An earlier import into this instance waits for its install. Install it, then import again.")]
+    #[error("An earlier import into this instance is waiting for its install. Install it, then import again.")]
     ImportWaiting,
     /// An import that was to replace an instance is in, and the instance it replaces could not be removed, for the reason it holds.
     #[error("The import is done, but the instance it replaces is still in your library: {0}")]
@@ -676,7 +680,9 @@ mod tests {
             folder: PackFolder::Mods,
         };
         let manual = InstallError::ManualFiles(vec![by_hand("a.jar"), by_hand("b.jar")]);
-        assert!(manual.to_string().ends_with("by itself: a.jar, b.jar."));
+        assert!(manual
+            .to_string()
+            .ends_with("downloaded manually: a.jar, b.jar."));
         assert_eq!(manual.kind(), InstallFailureKind::ManualFiles);
         let failure = InstallFailure::from(manual);
         assert_eq!(failure.kind, InstallFailureKind::ManualFiles);
@@ -712,7 +718,7 @@ mod tests {
             status: 503,
         });
         assert_eq!(down.kind(), InstallFailureKind::ContentSite);
-        assert!(down.to_string().starts_with("CurseForge cannot be reached"));
+        assert!(down.to_string().starts_with("Could not reach CurseForge"));
         assert!(matches!(
             InstallError::from(ContentError::UpdateRequired {
                 site: modrinth.clone()
@@ -729,7 +735,9 @@ mod tests {
             page_url: "https://example.com/x".into(),
         };
         assert_eq!(manual.kind(), InstallFailureKind::ContentManual);
-        assert!(manual.to_string().starts_with("x.jar cannot be downloaded"));
+        assert!(manual
+            .to_string()
+            .starts_with("x.jar must be downloaded manually"));
         let duplicate = InstallError::ContentDuplicateMod {
             mod_id: "lithium".into(),
             path: "mods/lithium.jar".into(),
@@ -737,7 +745,7 @@ mod tests {
         assert_eq!(duplicate.kind(), InstallFailureKind::ContentDuplicateMod);
         assert_eq!(
             duplicate.to_string(),
-            "lithium.jar already carries this mod (lithium). Switch it off first."
+            "lithium.jar already contains this mod (lithium). Disable it first."
         );
     }
 
@@ -746,7 +754,7 @@ mod tests {
         let full = |needed, free| InstallError::DiskFull { needed, free }.to_string();
         assert_eq!(
             full(1_540_000_001, 912_999_999),
-            "There is not enough free disk space: the install needs 1.6 GB and only 912 MB is free. Free up some space and try again."
+            "Not enough disk space: the install needs 1.6 GB and only 912 MB is free. Free up some space and try again."
         );
         assert!(full(105_000_000, 0).contains("needs 105 MB and only 0 MB is free"));
         assert!(full(2_000_000_000, 1_999_999_999).contains("needs 2.0 GB and only 1.9 GB"));

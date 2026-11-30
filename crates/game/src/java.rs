@@ -57,15 +57,15 @@ impl JavaInfo {
 /// Why a program cannot be the game's Java. The text is what the player reads.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum JavaProblem {
-    #[error("The file is not there any more.")]
+    #[error("The file no longer exists.")]
     Missing,
     #[error("Could not run the program.")]
     Unrunnable,
-    #[error("The program did not answer as Java does.")]
+    #[error("The program does not respond like Java.")]
     NotJava,
     /// The Java answered and is older than the major version the game asks for.
     #[error(
-        "Java {} is too old for this version of Minecraft, which asks for Java {needed}.",
+        "Java {} is too old for this version of Minecraft, which needs Java {needed}.",
         .java.version
     )]
     TooOld { java: JavaInfo, needed: u32 },
@@ -259,7 +259,7 @@ mod tests {
         assert_eq!(too_old.java(), Some(&java));
         assert_eq!(
             too_old.to_string(),
-            "Java 17.0.15 is too old for this version of Minecraft, which asks for Java 21."
+            "Java 17.0.15 is too old for this version of Minecraft, which needs Java 21."
         );
         assert_eq!(too_old, JavaProblem::TooOld { java, needed: 21 });
 

@@ -266,7 +266,7 @@ mod tests {
                 worlds: 0,
                 failed: 0,
                 problem: Some(
-                    "The backup could not be made. Check that the disk is not full.".to_owned()
+                    "Could not create the backup. Check that the disk is not full.".to_owned()
                 ),
             })
         );

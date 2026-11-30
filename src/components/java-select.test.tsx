@@ -70,7 +70,7 @@ describe("JavaSelect", () => {
   test("asks for a Java while none is chosen and the launcher has none to offer", () => {
     renderSelect();
 
-    expect(trigger().textContent).toBe("Choose a Java");
+    expect(trigger().textContent).toBe("Select Java");
   });
 
   test("shows the launcher's own Java while none is chosen", () => {
@@ -91,7 +91,7 @@ describe("JavaSelect", () => {
       "Java 21 of the launcher",
       "Temurin 21.0.4",
       "Zulu 17 · Skyblock",
-      "Choose a file",
+      "Browse",
     ]);
     await setup.user.click(
       within(list).getByRole("option", { name: "Zulu 17 · Skyblock" }),
@@ -120,7 +120,7 @@ describe("JavaSelect", () => {
 
     const list = await opened(setup);
     await setup.user.click(
-      within(list).getByRole("option", { name: "Choose a file" }),
+      within(list).getByRole("option", { name: "Browse" }),
     );
 
     await waitFor(() =>
@@ -133,7 +133,7 @@ describe("JavaSelect", () => {
 
     const list = await opened(setup);
     await setup.user.click(
-      within(list).getByRole("option", { name: "Choose a file" }),
+      within(list).getByRole("option", { name: "Browse" }),
     );
 
     await waitFor(() => expect(setup.backend.argsOf(DIALOG)).toHaveLength(1));
@@ -147,7 +147,7 @@ describe("JavaSelect", () => {
 
     const list = await opened(setup);
     await setup.user.click(
-      within(list).getByRole("option", { name: "Choose a file" }),
+      within(list).getByRole("option", { name: "Browse" }),
     );
 
     await waitFor(() => expect(showFailure).toHaveBeenCalledWith(refused));

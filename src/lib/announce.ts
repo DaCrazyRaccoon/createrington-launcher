@@ -60,9 +60,9 @@ export function updateStage(
   saving = false,
 ): string {
   if (isDownloaded(progress)) {
-    return saving ? "Saving the update" : "Installing the update";
+    return saving ? "Saving update" : "Installing update";
   }
-  return "Downloading the update";
+  return "Downloading update";
 }
 
 export function updateShare(progress: UpdateDownload | null): number | null {

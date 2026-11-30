@@ -140,7 +140,7 @@ impl<'a> Launch<'a> {
             true => GameError::Start(error),
             false => GameError::Hook(HookFailure {
                 hook: Hook::Wrapper,
-                problem: format!("The wrapper command could not be started: {error}."),
+                problem: format!("Could not start the wrapper command: {error}."),
                 output: String::new(),
             }),
         })?;

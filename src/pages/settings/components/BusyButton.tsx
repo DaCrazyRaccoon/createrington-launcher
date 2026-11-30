@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Blocked } from "@/components/ui/blocked";
 import { SettingAction } from "@/components/ui/setting-rows";
 
-const BUSY_HINT = "Not while a game runs or a download is on";
+const BUSY_HINT = "Wait for the game and downloads to finish";
 
 interface BusyButtonProps {
   label: string;

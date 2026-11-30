@@ -13,11 +13,11 @@ pub struct ServerAddress {
 /// Why a text is no server address. The text is what the player reads.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum InvalidAddress {
-    #[error("Enter the address of the server.")]
+    #[error("Enter a server address.")]
     Empty,
-    #[error("The address cannot hold spaces or slashes.")]
+    #[error("The address cannot contain spaces or slashes.")]
     BadCharacter,
-    #[error("The port has to be a number from 1 to 65535.")]
+    #[error("The port must be a number from 1 to 65535.")]
     BadPort,
 }
 

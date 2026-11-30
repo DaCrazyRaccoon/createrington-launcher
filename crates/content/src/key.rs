@@ -63,11 +63,11 @@ impl CurseforgeAccess {
 /// Why a key could not be set or removed.
 #[derive(Debug, thiserror::Error)]
 pub enum KeyError {
-    #[error("The key has characters CurseForge does not accept")]
+    #[error("The key contains invalid characters")]
     Malformed,
     #[error("CurseForge refused this key")]
     Refused,
-    #[error("CurseForge could not be reached to check the key")]
+    #[error("Could not reach CurseForge to check the key")]
     Unreachable(#[source] ContentError),
     #[error("Could not prepare the connection to CurseForge")]
     Client(#[source] reqwest::Error),

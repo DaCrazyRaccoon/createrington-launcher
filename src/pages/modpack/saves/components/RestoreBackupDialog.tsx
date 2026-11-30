@@ -50,8 +50,8 @@ export function RestoreBackupDialog({
           <AlertDialogTitle>Restore {name}?</AlertDialogTitle>
           <AlertDialogDescription>
             {world
-              ? `The backup is from ${made}. As a copy it becomes a world of its own next to ${world.name}. Replace puts it in place of ${world.name}, which goes to the recycle bin as it is now.`
-              : `The backup is from ${made}. It comes back as a world of its own.`}
+              ? `The backup is from ${made}. Restore it as a copy, or replace ${world.name}. Replacing moves the current world to the recycle bin.`
+              : `The backup is from ${made}. It is restored as a new world.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -65,7 +65,7 @@ export function RestoreBackupDialog({
             </AlertDialogAction>
           )}
           <AlertDialogAction onClick={() => restore("copy")}>
-            {world ? "Restore as a copy" : "Restore"}
+            {world ? "Restore copy" : "Restore"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

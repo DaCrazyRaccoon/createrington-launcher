@@ -4,25 +4,25 @@ import { crashText, isFlagRefusal } from "./crash";
 describe("crashText", () => {
   test("names the exit code of a game that ended on its own", () => {
     expect(crashText({ code: 1, cause: null })).toBe(
-      "Minecraft ended with exit code 1.",
+      "Minecraft exited with code 1.",
     );
     expect(crashText({ code: -1073740791, cause: null })).toBe(
-      "Minecraft ended with exit code -1073740791.",
+      "Minecraft exited with code -1073740791.",
     );
   });
 
-  test("says the game was ended from outside when there is no exit code", () => {
+  test("says the game was stopped from outside when there is no exit code", () => {
     expect(crashText({ code: null, cause: null })).toBe(
-      "Minecraft was ended from outside.",
+      "Minecraft was stopped from outside.",
     );
   });
 
   test("points a game that ran out of memory at Options", () => {
     expect(crashText({ code: 1, cause: { kind: "out-of-memory" } })).toBe(
-      "Minecraft ran out of memory (exit code 1). You can give it more in Options.",
+      "Minecraft ran out of memory (exit code 1). Allocate more in Options.",
     );
     expect(crashText({ code: null, cause: { kind: "out-of-memory" } })).toBe(
-      "Minecraft ran out of memory. You can give it more in Options.",
+      "Minecraft ran out of memory. Allocate more in Options.",
     );
   });
 
@@ -30,7 +30,7 @@ describe("crashText", () => {
     expect(
       crashText({ code: 1, cause: { kind: "bad-flag", flag: "-XX:+Nope" } }),
     ).toBe(
-      "Java refused the argument -XX:+Nope (exit code 1). Turn the arguments off to start without them, or fix it in Options.",
+      "Java rejected the argument -XX:+Nope (exit code 1). Disable arguments to start without them, or fix it in Options.",
     );
   });
 
@@ -38,7 +38,7 @@ describe("crashText", () => {
     expect(
       crashText({ code: null, cause: { kind: "bad-flag", flag: null } }),
     ).toBe(
-      "Java refused the arguments it was started with. Turn them off to start without them, or fix them in Options.",
+      "Java rejected the arguments it was started with. Disable arguments to start without them, or fix them in Options.",
     );
   });
 });

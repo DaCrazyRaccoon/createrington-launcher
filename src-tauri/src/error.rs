@@ -14,7 +14,7 @@ type Cause = Box<dyn std::error::Error + Send + Sync>;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ShellError {
-    #[error("This link cannot be opened.")]
+    #[error("Could not open the link.")]
     NotAWebLink,
     #[error("Could not open your browser.")]
     Browser(#[source] Box<tauri_plugin_opener::Error>),
@@ -28,11 +28,11 @@ pub(crate) enum ShellError {
     Notes(#[source] io::Error),
     #[error("Could not save the diagnostic info.")]
     DiagnosticsSave(#[source] io::Error),
-    #[error("No update is waiting to be installed.")]
+    #[error("No update is ready to install.")]
     NoUpdate,
     #[error("The update is already being installed.")]
     UpdateRunning,
-    #[error("This launcher cannot replace itself.")]
+    #[error("This launcher cannot update itself.")]
     ManualUpdate,
     #[error("Minecraft is running. Close it, then update the launcher.")]
     UpdateGameRunning,
@@ -40,21 +40,21 @@ pub(crate) enum ShellError {
     UpdateStopped,
     #[error("The update failed its safety check and was not installed.")]
     UpdateSignature(#[source] Cause),
-    #[error("The update could not be downloaded. Check your connection and try again.")]
+    #[error("Could not download the update. Check your connection and try again.")]
     UpdateNetwork(#[source] Cause),
-    #[error("The update could not be saved. Free some disk space and try again.")]
+    #[error("Could not save the update. Free up some disk space and try again.")]
     UpdateDisk(#[source] Cause),
-    #[error("The installer of the update did not start.")]
+    #[error("Could not start the update installer.")]
     UpdateInstaller(#[source] Cause),
-    #[error("The update was downloaded but could not be saved.")]
+    #[error("Could not save the downloaded update.")]
     UpdateSave {
         path: PathBuf,
         #[source]
         source: io::Error,
     },
-    #[error("The update could not be installed.")]
+    #[error("Could not install the update.")]
     Update(#[source] Cause),
-    #[error("Something went wrong inside the launcher.")]
+    #[error("Something went wrong.")]
     Tauri(#[source] Box<tauri::Error>),
 }
 

@@ -39,16 +39,14 @@ test("names the backup as it was called then and the world as it is called now",
   expect(screen.getByText("Restore The Factory?")).toBeTruthy();
   expect(
     screen.getByText(
-      "The backup is from today at 14:02. As a copy it becomes a world of its own next to The Works. Replace puts it in place of The Works, which goes to the recycle bin as it is now.",
+      "The backup is from today at 14:02. Restore it as a copy, or replace The Works. Replacing moves the current world to the recycle bin.",
     ),
   ).toBeTruthy();
 });
 
 test("restores next to the world or in place of it, as the player picks", async () => {
   const copied = renderDialog();
-  await copied.user.click(
-    screen.getByRole("button", { name: "Restore as a copy" }),
-  );
+  await copied.user.click(screen.getByRole("button", { name: "Restore copy" }));
   expect(copied.onRestore).toHaveBeenCalledWith(BACKUP.file, "copy");
   expect(copied.onClose).toHaveBeenCalledTimes(1);
   copied.unmount();
@@ -66,7 +64,7 @@ test("offers only a restore when the world of the backup is gone", async () => {
 
   expect(
     screen.getByText(
-      "The backup is from 20 November 2026. It comes back as a world of its own.",
+      "The backup is from 20 November 2026. It is restored as a new world.",
     ),
   ).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Replace" })).toBeNull();

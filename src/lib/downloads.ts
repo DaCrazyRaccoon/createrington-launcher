@@ -64,7 +64,7 @@ export const ACTION_LABELS: Record<DownloadAction, string> = {
 
 export const STATUS_LABELS: Record<DownloadStatus, string> = {
   completed: "Completed",
-  cancelled: "Cancelled",
+  cancelled: "Canceled",
   failed: "Failed",
   interrupted: "Interrupted",
 };
@@ -87,10 +87,10 @@ export function downloadKindLabel(kind: DownloadKind): string {
 const FAILURE_REASONS: Partial<Record<InstallFailureKind, string>> = {
   network: "No connection",
   service: "Server error",
-  mismatch: "File did not match",
+  mismatch: "File mismatch",
   download: "Download failed",
   refused: "Download refused",
-  response: "Unexpected answer",
+  response: "Unexpected response",
   disk: "Could not write files",
   "disk-full": "Disk full",
   processor: "Loader setup failed",
@@ -102,15 +102,15 @@ const FAILURE_REASONS: Partial<Record<InstallFailureKind, string>> = {
   "pack-gone": "Modpack no longer offered",
   "pack-file-gone": "Modpack file missing",
   "release-unavailable": "Release unavailable",
-  "manual-files": "Needs manual files",
-  "pack-files-unresolved": "Files cannot be placed",
+  "manual-files": "Needs manual download",
+  "pack-files-unresolved": "Could not place files",
   "in-the-way": "Files in the way",
   "no-runtime": "No Java for this system",
   "content-conflict": "File already exists",
   "content-site": "Site unreachable",
 };
 
-const INTERRUPTED_REASON = "Launcher was closed";
+const INTERRUPTED_REASON = "Launcher closed";
 const PREPARING: InstallProgress = labelOnly("Preparing");
 const QUEUED: InstallProgress = labelOnly("Queued");
 

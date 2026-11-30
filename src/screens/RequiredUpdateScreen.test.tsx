@@ -47,9 +47,9 @@ const SAVED: AvailableUpdate = {
 };
 
 const NOT_FOUND =
-  "The update could not be found. Check your connection and try again.";
+  "Could not find the update. Check your connection and try again.";
 const MANUAL =
-  "This launcher cannot replace itself. Install the downloaded package over it, then open it again.";
+  "This launcher cannot update itself. Install the downloaded package, then reopen the launcher.";
 
 function renderScreen(change: Partial<LauncherUpdate>) {
   const update: LauncherUpdate = {
@@ -77,7 +77,7 @@ describe("RequiredUpdateScreen", () => {
   test("waits while the update is looked for", () => {
     renderScreen({ available: null, checking: true });
 
-    expect(button("Looking for the update")).toHaveProperty("disabled", true);
+    expect(button("Checking for updates")).toHaveProperty("disabled", true);
     expect(screen.queryByText(NOT_FOUND)).toBeNull();
   });
 
@@ -97,7 +97,7 @@ describe("RequiredUpdateScreen", () => {
 
     expect(update.install).toHaveBeenCalledOnce();
     expect(
-      screen.queryByRole("button", { name: "Download the installer" }),
+      screen.queryByRole("button", { name: "Download installer" }),
     ).toBeNull();
     expect(screen.queryByText(/is available/)).toBeNull();
   });
@@ -121,7 +121,7 @@ describe("RequiredUpdateScreen", () => {
 
     expect(screen.getByText("No space left.")).toBeTruthy();
     await user.click(button("Try again"));
-    await user.click(button("Download the installer"));
+    await user.click(button("Download installer"));
 
     expect(update.install).toHaveBeenCalledOnce();
     expect(update.download).toHaveBeenCalledOnce();
@@ -137,7 +137,7 @@ describe("RequiredUpdateScreen", () => {
     ).toBeTruthy();
     expect(button("Try again")).toHaveProperty("disabled", false);
     expect(
-      screen.queryByRole("button", { name: "Download the installer" }),
+      screen.queryByRole("button", { name: "Download installer" }),
     ).toBeNull();
   });
 
@@ -147,7 +147,7 @@ describe("RequiredUpdateScreen", () => {
     expect(button("Downloading")).toHaveProperty("disabled", true);
     expect(screen.getByText("5 of 10 MB")).toBeTruthy();
     expect(
-      screen.queryByRole("button", { name: "Download the installer" }),
+      screen.queryByRole("button", { name: "Download installer" }),
     ).toBeNull();
   });
 
@@ -156,7 +156,7 @@ describe("RequiredUpdateScreen", () => {
 
     expect(
       screen.getByText(
-        "The installer is in /home/player/Downloads. Run it to update.",
+        "Installer saved to /home/player/Downloads. Run it to update.",
       ),
     ).toBeTruthy();
     expect(button("Update to 0.5.1")).toHaveProperty("disabled", false);
@@ -167,7 +167,7 @@ describe("RequiredUpdateScreen", () => {
 
     expect(
       screen.getByText(
-        "The package is in /home/player/Downloads. Install it over this launcher.",
+        "Package saved to /home/player/Downloads. Install it over this launcher.",
       ),
     ).toBeTruthy();
     expect(button("Download 0.5.1")).toHaveProperty("disabled", false);
@@ -179,7 +179,7 @@ describe("RequiredUpdateScreen", () => {
     expect(button("Download 0.5.1")).toBeTruthy();
     expect(screen.getByText("No space left.")).toBeTruthy();
     expect(
-      screen.queryByRole("button", { name: "Download the installer" }),
+      screen.queryByRole("button", { name: "Download installer" }),
     ).toBeNull();
   });
 });

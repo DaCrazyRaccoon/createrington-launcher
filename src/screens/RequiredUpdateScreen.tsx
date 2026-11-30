@@ -16,13 +16,13 @@ import { closeWindow } from "@/lib/window";
 import { Gate } from "@/screens/Gate";
 
 const REQUIRED_HINT =
-  "This version of the launcher is no longer supported. Update it to continue.";
-const CHECKING_LABEL = "Looking for the update";
+  "This version is no longer supported. Update to continue.";
+const CHECKING_LABEL = "Checking for updates";
 const NOT_FOUND_HINT =
-  "The update could not be found. Check your connection and try again.";
-const DOWNLOAD_LABEL = "Download the installer";
+  "Could not find the update. Check your connection and try again.";
+const DOWNLOAD_LABEL = "Download installer";
 const MANUAL_HINT =
-  "This launcher cannot replace itself. Install the downloaded package over it, then open it again.";
+  "This launcher cannot update itself. Install the downloaded package, then reopen the launcher.";
 
 interface RequiredUpdateScreenProps {
   info: LauncherInfo | null;
@@ -113,7 +113,7 @@ export function RequiredUpdateScreen({
         className="mb-1"
         onClick={() => closeWindow().catch(() => undefined)}
       >
-        Close the launcher
+        Close launcher
       </Button>
     </Gate>
   );

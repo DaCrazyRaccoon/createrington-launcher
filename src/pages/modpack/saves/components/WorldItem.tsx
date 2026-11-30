@@ -52,7 +52,7 @@ function chipsOf(world: WorldRow, minecraft: string | null): Chip[] {
     chips.push({
       text: "Unreadable",
       tone: "destructive",
-      hint: "Its level.dat could not be read",
+      hint: "Could not read level.dat",
     });
   }
   if (world.version) {
@@ -61,7 +61,7 @@ function chipsOf(world: WorldRow, minecraft: string | null): Chip[] {
         ? {
             text: world.version,
             tone: "primary",
-            hint: `Made in a newer Minecraft than this instance's ${minecraft}. It may not load.`,
+            hint: `Newer than this instance's Minecraft ${minecraft}. It may not load.`,
           }
         : { text: world.version, tone: "neutral" },
     );

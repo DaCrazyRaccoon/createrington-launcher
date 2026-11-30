@@ -64,9 +64,7 @@ describe("JoinServerDialog", () => {
         .filter((text) => text !== "Close"),
     ).toEqual(["Test pack", "Createrington"]);
     expect(
-      within(dialog).getByText(
-        "This server is in several instances. Choose the one to start.",
-      ),
+      within(dialog).getByText("Select the instance to start."),
     ).toBeTruthy();
   });
 
@@ -84,11 +82,11 @@ describe("JoinServerDialog", () => {
   test("asks what the shortcut starts when the pick is for a shortcut", () => {
     renderDialog("shortcut");
 
-    const dialog = screen.getByRole("dialog", { name: "Shortcut to Survival" });
+    const dialog = screen.getByRole("dialog", {
+      name: "Create shortcut to Survival",
+    });
     expect(
-      within(dialog).getByText(
-        "This server is in several instances. Choose the one the shortcut starts.",
-      ),
+      within(dialog).getByText("Select the instance the shortcut starts."),
     ).toBeTruthy();
   });
 

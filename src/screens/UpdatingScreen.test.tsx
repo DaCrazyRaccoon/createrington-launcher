@@ -45,7 +45,7 @@ describe("UpdatingScreen", () => {
     expect(
       screen.getByRole("heading", { name: "Updating to 0.5.1" }),
     ).toBeTruthy();
-    expect(bar().getAttribute("aria-valuetext")).toBe("Starting the download");
+    expect(bar().getAttribute("aria-valuetext")).toBe("Starting download");
     expect(bar().getAttribute("aria-valuenow")).toBe("0");
   });
 
@@ -56,7 +56,7 @@ describe("UpdatingScreen", () => {
 
     expect(screen.getByText("5 of 10 MB")).toBeTruthy();
     expect(bar().getAttribute("aria-valuenow")).toBe("50");
-    expect(lastSpoken().text).toBe("Downloading the update, 50 percent");
+    expect(lastSpoken().text).toBe("Downloading update, 50 percent");
   });
 
   test("counts megabytes only while the size of the update is unknown", () => {
@@ -71,9 +71,9 @@ describe("UpdatingScreen", () => {
       screenWith({ downloaded: 10 * MB, total: 10 * MB, whole: true }),
     );
 
-    expect(screen.getByText("Installing the update")).toBeTruthy();
+    expect(screen.getByText("Installing update")).toBeTruthy();
     expect(bar().getAttribute("aria-valuenow")).toBe("100");
-    expect(lastSpoken().text).toBe("Installing the update");
+    expect(lastSpoken().text).toBe("Installing update");
   });
 
   test("lets the player go on without the update while it downloads", async () => {
@@ -89,7 +89,7 @@ describe("UpdatingScreen", () => {
   test("offers no way out after a download whose size was never told", () => {
     renderWith(screenWith({ downloaded: 10 * MB, total: null, whole: true }));
 
-    expect(screen.getByText("Installing the update")).toBeTruthy();
+    expect(screen.getByText("Installing update")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Update later" })).toBeNull();
   });
 
@@ -105,8 +105,6 @@ describe("UpdatingScreen", () => {
     renderWith(screenWith(null));
 
     expect(screen.queryByText(/is available/)).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Open the log folder" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open logs" })).toBeNull();
   });
 });

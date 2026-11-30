@@ -158,17 +158,16 @@ export function ServersPage({ notice, onJoin }: ServersPageProps) {
           <DataTableScroller ref={scroller}>
             {servers.failed ? (
               <ErrorState error={servers.error} onRetry={servers.retry}>
-                The servers could not be read.
+                Could not load the servers.
               </ErrorState>
             ) : loading ? (
               <LoadingServerList />
             ) : rows !== null && rows.length === 0 ? (
               <EmptyState title="No servers yet">
-                A server you add in the game shows up here the next time you
-                open this page.
+                Add a server in the game to see it here.
               </EmptyState>
             ) : shown.length === 0 ? (
-              <EmptyState>Nothing matches.</EmptyState>
+              <EmptyState>No results</EmptyState>
             ) : (
               <ServerList
                 rows={shown}

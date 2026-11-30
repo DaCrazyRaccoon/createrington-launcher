@@ -34,10 +34,10 @@ pub enum GameError {
     Start(#[source] io::Error),
     #[error("The launcher lost track of the game.")]
     Wait(#[source] io::Error),
-    #[error("A world of this instance is still being changed. Play once it is done.")]
+    #[error("A world of this instance is still being changed. Try again when that is done.")]
     WorldInUse,
     /// An update of the launcher is being installed, which ends this launcher.
-    #[error("The launcher is about to restart for an update. Play once it is back.")]
+    #[error("The launcher is about to restart for an update. Try again after the restart.")]
     LauncherUpdating,
     #[error(transparent)]
     Target(#[from] TargetRefused),
@@ -77,9 +77,9 @@ fn pick_text_of(problem: &JavaProblem) -> String {
 
 fn launch_text_of(problem: &JavaProblem) -> String {
     match problem.java() {
-        Some(_) => format!("{problem} Pick another in Options."),
+        Some(_) => format!("{problem} Select another in Options."),
         None => format!(
-            "The Java picked for this instance cannot start it. {problem} Pick another in Options."
+            "The Java selected for this instance cannot start it. {problem} Select another in Options."
         ),
     }
 }
@@ -284,10 +284,10 @@ mod tests {
         assert_eq!(
             texts,
             [
-                "This program cannot start the game. The file is not there any more.",
-                "Java 17.0.15 is too old for this version of Minecraft, which asks for Java 21.",
-                "The Java picked for this instance cannot start it. The program did not answer as Java does. Pick another in Options.",
-                "Java 17.0.15 is too old for this version of Minecraft, which asks for Java 21. Pick another in Options.",
+                "This program cannot start the game. The file no longer exists.",
+                "Java 17.0.15 is too old for this version of Minecraft, which needs Java 21.",
+                "The Java selected for this instance cannot start it. The program does not respond like Java. Select another in Options.",
+                "Java 17.0.15 is too old for this version of Minecraft, which needs Java 21. Select another in Options.",
             ]
         );
     }
@@ -335,6 +335,6 @@ mod tests {
         )))
         .unwrap();
         assert_eq!(value["kind"], "post-exit");
-        assert_eq!(value["message"], "A quote is not closed.");
+        assert_eq!(value["message"], "Missing closing quote.");
     }
 }

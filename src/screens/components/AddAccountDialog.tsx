@@ -12,7 +12,7 @@ import { AlertDialogContent } from "@/components/ui/dialog";
 import { Muted } from "@/components/ui/muted";
 
 const BROWSER_HINT =
-  "Finish signing in in your browser, with the Microsoft account you want to add.";
+  "Continue in your browser with the Microsoft account you want to add.";
 
 interface AddAccountDialogProps {
   open: boolean;
@@ -31,12 +31,12 @@ export function AddAccountDialog({ open, onCancel }: AddAccountDialogProps) {
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Add an account</AlertDialogTitle>
+          <AlertDialogTitle>Add account</AlertDialogTitle>
           <AlertDialogDescription>{BROWSER_HINT}</AlertDialogDescription>
         </AlertDialogHeader>
         <Muted>
           <Spinner className="size-4 shrink-0" />
-          {step ? "Signing in" : "Waiting for the browser"}
+          {step ? "Signing in" : "Waiting for browser"}
         </Muted>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>

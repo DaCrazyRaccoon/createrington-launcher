@@ -9,22 +9,22 @@ export const GAME_SETTINGS = {
   },
   java: {
     name: "Java runtime",
-    hint: "Used by every instance that has no Java of its own",
+    hint: "Java used to run the game",
     words: ["JDK", "JRE", "version", "path"],
   },
   flags: {
     name: "Java arguments",
-    hint: "Used by every instance that has no arguments of its own",
+    hint: "Added after the launcher's own arguments",
     words: ["flags", "JVM", "options"],
   },
   environment: {
     name: "Environment variables",
-    hint: "NAME=value pairs for every instance that has no variables of its own",
+    hint: "NAME=value pairs set for the game",
     words: ["env"],
   },
   reset: {
     name: "Reset Java settings",
-    hint: "Back to the launcher's Java, no arguments and no variables",
+    hint: "Restores the default Java, arguments and variables",
     words: ["defaults", "Java"],
   },
   windowSize: {
@@ -39,17 +39,17 @@ export const GAME_SETTINGS = {
   },
   whilePlaying: {
     name: "When the game starts",
-    hint: "What the launcher does while the game runs",
+    hint: "What the launcher does while you play",
     words: ["minimise", "minimize", "close", "hide", "open"],
   },
   afterGame: {
     name: "When the game closes",
-    hint: "Bring the launcher back when it was minimised",
+    hint: "Restore the minimized launcher",
     words: ["restore", "exit"],
   },
   backups: {
     name: "Back up worlds when the game closes",
-    hint: "Zips every world you played into the instance's backups folder",
+    hint: "Zips every world you played into the backups folder",
     words: ["automatic", "saves", "zip"],
   },
   backupsKept: {

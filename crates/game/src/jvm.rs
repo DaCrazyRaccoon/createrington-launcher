@@ -10,7 +10,7 @@ const TAKES_A_VALUE: [&str; 9] = [
     "-p",
 ];
 
-const UNCLOSED_QUOTE: &str = "A quote is not closed.";
+const UNCLOSED_QUOTE: &str = "Missing closing quote.";
 const SECRET_WORDS: [&str; 4] = ["password", "passwd", "token", "secret"];
 const HIDDEN: &str = "***";
 
@@ -81,7 +81,7 @@ pub(crate) fn check_flags(flags: &[String]) -> Result<(), FlagRefused> {
         } else if !flag.starts_with('-') {
             format!("{flag} is not a flag. Flags start with a hyphen.")
         } else if flag.starts_with("-Xmx") || flag.starts_with("-Xms") {
-            format!("{flag} sets the memory. The memory slider does that.")
+            format!("{flag} sets the memory. Use the memory slider instead.")
         } else if ["-cp", "-classpath", "--class-path", "-jar"].contains(&name) {
             format!("{flag} names the game's files. The launcher does that.")
         } else if name == "-Djava.library.path" {
@@ -109,7 +109,7 @@ pub(crate) fn split_environment(text: &str) -> Result<Vec<(String, String)>, Env
                 .is_some_and(|first| first.is_ascii_alphabetic() || first == '_');
             if !starts_well || !characters.all(|c| c.is_ascii_alphanumeric() || c == '_') {
                 return Err(EnvironmentRefused(format!(
-                    "{entry} has no valid name. A name is letters, digits and underscores."
+                    "{entry} has no valid name. Use letters, digits and underscores."
                 )));
             }
             Ok((name.to_owned(), value.to_owned()))
@@ -137,11 +137,11 @@ mod tests {
             split_flags(r#"-Dfoo="bar -XX:+UseZGC"#)
                 .unwrap_err()
                 .to_string(),
-            "A quote is not closed."
+            "Missing closing quote."
         );
         assert_eq!(
             split_environment(r#"FOO="a b"#).unwrap_err().to_string(),
-            "A quote is not closed."
+            "Missing closing quote."
         );
     }
 
@@ -167,11 +167,11 @@ mod tests {
         };
         assert_eq!(
             refused("-XX:+UseStringDeduplication -Xmx4G"),
-            "-Xmx4G sets the memory. The memory slider does that."
+            "-Xmx4G sets the memory. Use the memory slider instead."
         );
         assert_eq!(
             refused("-Xms2G"),
-            "-Xms2G sets the memory. The memory slider does that."
+            "-Xms2G sets the memory. Use the memory slider instead."
         );
         assert_eq!(
             refused("-cp a.jar"),
@@ -225,15 +225,15 @@ mod tests {
         );
         assert_eq!(
             refused("1ST=x"),
-            "1ST=x has no valid name. A name is letters, digits and underscores."
+            "1ST=x has no valid name. Use letters, digits and underscores."
         );
         assert_eq!(
             refused("=x"),
-            "=x has no valid name. A name is letters, digits and underscores."
+            "=x has no valid name. Use letters, digits and underscores."
         );
         assert_eq!(
             refused("A-B=x"),
-            "A-B=x has no valid name. A name is letters, digits and underscores."
+            "A-B=x has no valid name. Use letters, digits and underscores."
         );
     }
 }

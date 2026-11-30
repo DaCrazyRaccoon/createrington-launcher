@@ -3,10 +3,10 @@ import { WEBVIEW_LATER, type CacheUsage } from "@/lib/troubleshooting";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 const CACHE_LINES: { name: string; of: (usage: CacheUsage) => number }[] = [
-  { name: "What the content sites said about projects", of: (u) => u.projects },
-  { name: "The web cache of the window", of: (u) => u.webview },
+  { name: "Project data", of: (u) => u.projects },
+  { name: "Web cache", of: (u) => u.webview },
   { name: "Leftover downloads", of: (u) => u.leftovers },
-  { name: "Thumbnails of screenshots and schematics", of: (u) => u.previews },
+  { name: "Thumbnails", of: (u) => u.previews },
 ];
 
 interface ClearCacheDialogProps {
@@ -25,8 +25,8 @@ export function ClearCacheDialog({
   return (
     <ConfirmDialog
       open={open}
-      title="Clear the cache?"
-      description={`The web cache is in use by the window, so it ${WEBVIEW_LATER}.`}
+      title="Clear cache?"
+      description={`The web cache is in use, so it ${WEBVIEW_LATER}.`}
       confirmLabel="Clear"
       tone="destructive"
       onClose={onClose}

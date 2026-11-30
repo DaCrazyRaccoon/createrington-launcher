@@ -213,7 +213,7 @@ describe("SidebarHead, the menu of instances", () => {
 
     await setup.user.clear(search);
     await setup.user.type(search, "zzz");
-    expect(within(menu).getByText("No instance matches")).toBeTruthy();
+    expect(within(menu).getByText("No results")).toBeTruthy();
 
     await setup.user.keyboard("{Escape}");
     const again = await opened(setup);

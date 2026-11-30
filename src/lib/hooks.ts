@@ -17,19 +17,19 @@ export const HOOK_ROWS: HookRow[] = [
   {
     hook: "pre-launch",
     name: "Pre-launch command",
-    hint: "Runs before the game starts. The launch waits for it, and a failure cancels the launch",
+    hint: "Runs before the game starts. A failure cancels the launch",
     example: 'git -C "$INST_DIR/saves" pull',
   },
   {
     hook: "wrapper",
     name: "Wrapper command",
-    hint: "The game is started through it: the wrapper, then Java with its arguments",
+    hint: "Command the game is started through",
     example: "gamemoderun",
   },
   {
     hook: "post-exit",
     name: "Post-exit command",
-    hint: "Runs once the game has closed",
+    hint: "Runs after the game closes",
     example: 'git -C "$INST_DIR/saves" commit -am "$INST_NAME"',
   },
 ];
@@ -44,14 +44,14 @@ export const HOOK_KEYS = {
 >;
 
 export const HOOK_VARIABLES: { name: string; meaning: string }[] = [
-  { name: "$INST_NAME", meaning: "The instance's name" },
-  { name: "$INST_ID", meaning: "The name of its folder" },
+  { name: "$INST_NAME", meaning: "Instance name" },
+  { name: "$INST_ID", meaning: "Folder name" },
   {
     name: "$INST_DIR",
-    meaning: "The full path of its folder, also as $INST_MC_DIR",
+    meaning: "Full path of the folder, also $INST_MC_DIR",
   },
-  { name: "$INST_JAVA", meaning: "The Java that starts the game" },
-  { name: "$INST_JAVA_ARGS", meaning: "The memory and the Java arguments" },
+  { name: "$INST_JAVA", meaning: "Java that runs the game" },
+  { name: "$INST_JAVA_ARGS", meaning: "Memory and Java arguments" },
 ];
 
 const NAMES: Record<Hook, string> = {
@@ -63,7 +63,7 @@ const NAMES: Record<Hook, string> = {
 const AFTERMATH: Record<Hook, string> = {
   "pre-launch": "The game was not started.",
   wrapper: "",
-  "post-exit": "The game itself ended as usual.",
+  "post-exit": "The game ended normally.",
 };
 
 export function hookFailureTitle(failure: HookFailure): string {

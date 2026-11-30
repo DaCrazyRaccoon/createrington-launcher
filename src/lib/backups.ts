@@ -26,11 +26,11 @@ function were(count: number): string {
 export function backupProblemText(made: BackupsMade, modpack: string): string {
   const problem = made.problem ?? "";
   if (made.worlds === 0 && made.failed === 0) {
-    return `Worlds of ${modpack} were not backed up. ${problem}`.trim();
+    return `Could not back up the worlds of ${modpack}. ${problem}`.trim();
   }
   const lost = `${worldsLabel(made.failed)} ${were(made.failed)} not`;
   if (made.worlds === 0) {
-    return `${worldsLabel(made.failed)} of ${modpack} ${were(made.failed)} not backed up. ${problem}`.trim();
+    return `Could not back up ${worldsLabel(made.failed)} of ${modpack}. ${problem}`.trim();
   }
   return `${worldsLabel(made.worlds)} of ${modpack} ${were(made.worlds)} backed up, ${lost}. ${problem}`.trim();
 }

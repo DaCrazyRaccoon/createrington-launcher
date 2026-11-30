@@ -49,7 +49,7 @@ export function InstancesFailedScreen({
           onClick={() => openDataFolder().catch(showFailure)}
         >
           <FolderOpen />
-          Open the data folder
+          Open data folder
         </Button>
       </div>
     </Gate>

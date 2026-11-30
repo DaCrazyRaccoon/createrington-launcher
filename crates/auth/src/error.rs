@@ -8,7 +8,7 @@ pub enum AuthError {
     NotConfigured,
     #[error("A sign-in is already waiting in your browser.")]
     InProgress,
-    #[error("Sign-in was cancelled.")]
+    #[error("Sign-in was canceled.")]
     Cancelled,
     #[error("Sign-in timed out. Try again and finish it in the browser window.")]
     TimedOut,
@@ -19,7 +19,7 @@ pub enum AuthError {
         error: String,
         description: Option<String>,
     },
-    #[error("The sign-in response could not be verified. Try again.")]
+    #[error("Could not verify the sign-in response. Try again.")]
     Redirect(RedirectError),
     #[error("Your sign-in has expired. Sign in again.")]
     SessionExpired,
@@ -29,7 +29,7 @@ pub enum AuthError {
     NotOwned,
     #[error("Could not reach the sign-in servers. Check your connection and try again.")]
     Network(#[source] reqwest::Error),
-    #[error("The sign-in servers answered in a form this launcher does not understand. Check for a launcher update.")]
+    #[error("The sign-in servers sent an unknown response. Check for a launcher update.")]
     Response(#[source] reqwest::Error),
     #[error("{service} answered with an unexpected error ({status}).")]
     Service { service: &'static str, status: u16 },
@@ -41,7 +41,7 @@ pub enum AuthError {
     Random,
     #[error("Could not reach Createrington. Try again in a moment.")]
     AppUnavailable,
-    #[error("Multiplayer is turned off for this account. Allow it in your Xbox privacy settings, then try again.")]
+    #[error("Multiplayer is disabled for this account. Allow it in your Xbox privacy settings and try again.")]
     MultiplayerDisabled,
     #[error("This Minecraft account is banned from multiplayer.")]
     MultiplayerBanned,
@@ -49,15 +49,17 @@ pub enum AuthError {
         "This version of the launcher is no longer supported. Update the launcher to continue."
     )]
     UpdateRequired,
-    #[error("That account is no longer signed in on this computer.")]
+    #[error("This account is no longer signed in on this computer.")]
     UnknownAccount,
     #[error("Wait for the downloads to finish before switching accounts.")]
     Downloading,
-    #[error("Microsoft cannot be reached and the last sign-in on this computer is more than a day old. Connect to the internet, then try again.")]
+    #[error("Could not reach Microsoft, and the last sign-in on this computer is more than a day old. Connect to the internet and try again.")]
     OfflineTooLong,
-    #[error("Minecraft did not take this skin. A skin is a PNG of 64 by 64 or 64 by 32 pixels.")]
+    #[error(
+        "Minecraft refused this skin. A skin must be a PNG file of 64 x 64 or 64 x 32 pixels."
+    )]
     SkinRefused,
-    #[error("Minecraft allows only a few skin changes in a short time. Try again in a minute.")]
+    #[error("Too many skin changes in a short time. Try again in a minute.")]
     SkinTooOften,
 }
 

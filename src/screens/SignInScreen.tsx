@@ -10,7 +10,7 @@ import { LoadingBar } from "@/screens/components/LoadingBar";
 
 const SIGN_IN_HINT =
   "Sign in with the Microsoft account you play Minecraft with.";
-const BROWSER_HINT = "Finish signing in in your browser.";
+const BROWSER_HINT = "Continue in your browser.";
 
 interface SignInScreenProps {
   session: Session;

@@ -211,7 +211,7 @@ async fn overrides_past_the_budget_fail_the_plan_naming_the_pack_and_the_entry()
     .to_string();
     assert_eq!(
         text,
-        "Createrington ships more than this launcher takes from one modpack: overrides/kubejs/startup.js takes its files past 4.0 GB."
+        "Createrington is too large for this launcher: overrides/kubejs/startup.js takes its files past 4.0 GB."
     );
 }
 

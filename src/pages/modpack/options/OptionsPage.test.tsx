@@ -118,7 +118,7 @@ describe("OptionsPage", () => {
     renderPage({ failed: true, error: new Error("x") });
 
     expect(screen.getByRole("alert").textContent).toContain(
-      "The options of this instance could not be read.",
+      "Could not load the options.",
     );
     expect(
       screen.getByRole("button", { name: "Open the game folder" }),

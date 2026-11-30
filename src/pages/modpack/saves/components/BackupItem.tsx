@@ -21,8 +21,8 @@ import {
   Working,
 } from "@/pages/modpack/saves/components/SaveRow";
 
-const NO_WORLD_HINT = "This zip holds no world";
-const AUTOMATIC_HINT = "Made by the launcher when the game closed";
+const NO_WORLD_HINT = "No world in this zip";
+const AUTOMATIC_HINT = "Created when the game closed";
 
 export function BackupItem({
   backup,

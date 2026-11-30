@@ -15,7 +15,7 @@ type QuietStage = "starting" | "installing" | "playing";
 
 const ANOTHER_GAME = {
   kind: "game-running",
-  message: "Another instance is being played.",
+  message: "Another instance is running.",
 };
 
 interface PendingRequestsInput {

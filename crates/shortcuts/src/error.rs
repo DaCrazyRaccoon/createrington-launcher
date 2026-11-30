@@ -8,16 +8,16 @@ use serde::Serialize;
 /// Why a shortcut could not be made. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
 pub enum ShortcutError {
-    #[error("Shortcuts cannot be made on this system.")]
+    #[error("Shortcuts are not supported on this system.")]
     Unsupported,
-    #[error("A shortcut cannot be saved there. Choose a name that ends in .{0}.")]
+    #[error("Could not save the shortcut there. Enter a name that ends in .{0}.")]
     Place(&'static str),
     /// The server or the world the shortcut was to start the game on cannot be started on.
     #[error(transparent)]
     Target(#[from] TargetRefused),
-    #[error("The launcher could not find its own program.")]
+    #[error("Could not find the launcher's own program.")]
     Program(#[source] io::Error),
-    #[error("The shortcut could not be saved.")]
+    #[error("Could not save the shortcut.")]
     Write(#[source] io::Error),
     /// Work off the async runtime never answered: it panicked, or the launcher is closing.
     #[error("Making the shortcut stopped unexpectedly. Try again.")]
@@ -103,7 +103,7 @@ mod tests {
         assert_eq!(failure.kind, ShortcutFailureKind::Place);
         assert_eq!(
             failure.message,
-            "A shortcut cannot be saved there. Choose a name that ends in .lnk."
+            "Could not save the shortcut there. Enter a name that ends in .lnk."
         );
         let value = serde_json::to_value(failure).unwrap();
         assert_eq!(value["kind"], "place");

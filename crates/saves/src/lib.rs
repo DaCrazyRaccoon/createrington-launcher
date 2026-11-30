@@ -593,7 +593,7 @@ fn kept_when_refused(
         stays.display()
     );
     Some(format!(
-        "The world that was replaced could not be moved to the recycle bin. It is kept in the saves folder as {}.",
+        "Could not move the replaced world to the recycle bin. It is kept in the saves folder as {}.",
         name_of(&stays)
     ))
 }

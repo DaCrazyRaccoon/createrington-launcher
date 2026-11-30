@@ -266,7 +266,7 @@ describe("optionsRefusalOf", () => {
   test("asks for a Java before Custom is saved without one", () => {
     expect(optionsRefusalOf({ ...VALUES, javaOwn: true })).toEqual({
       field: "java",
-      message: "Choose a Java, or switch back to Launcher",
+      message: "Select Java or switch back to Launcher",
     });
   });
 
