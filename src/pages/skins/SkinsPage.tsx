@@ -163,7 +163,7 @@ export function SkinsPage({ notice }: SkinsPageProps) {
             <div className="flex items-center gap-3">
               <Button variant="outline" size="sm" onClick={skins.choose}>
                 <FolderOpen />
-                Choose a file
+                Import
               </Button>
               <Button
                 variant="outline"
@@ -171,11 +171,11 @@ export function SkinsPage({ notice }: SkinsPageProps) {
                 onClick={() => setAsking(true)}
               >
                 <UserRound />
-                From a player
+                Import from player
               </Button>
               <Button variant="outline" size="sm" onClick={paintNew}>
                 <Plus />
-                New skin
+                New
               </Button>
             </div>
           </>
@@ -188,14 +188,14 @@ export function SkinsPage({ notice }: SkinsPageProps) {
           overlay={
             dragging && (
               <div className="border-primary bg-primary/5 text-foreground pointer-events-none absolute inset-2 flex items-center justify-center rounded-lg border border-dashed font-medium">
-                Drop a skin to keep it
+                Drop to import
               </div>
             )
           }
         >
           {skins.failed ? (
             <ErrorState error={skins.error} onRetry={skins.retry}>
-              Your skins could not be read.
+              Could not load your skins.
             </ErrorState>
           ) : (
             <div className="@container flex min-h-0 flex-1">
@@ -225,7 +225,7 @@ export function SkinsPage({ notice }: SkinsPageProps) {
               )}
               <div className="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-6 pt-4 pb-6">
                 <Group
-                  title="Your skins"
+                  title="My skins"
                   skins={own ?? []}
                   state={skins}
                   captionOf={nameOf}
@@ -258,7 +258,7 @@ export function SkinsPage({ notice }: SkinsPageProps) {
                 )}
                 {skins.trending.length > 0 && (
                   <Group
-                    title="Trending this week"
+                    title="Trending"
                     skins={skins.trending}
                     state={skins}
                     captionOf={(skin) => skin.caption ?? nameOf(skin)}
@@ -304,10 +304,10 @@ export function SkinsPage({ notice }: SkinsPageProps) {
       </ContextMenu>
       <ConfirmDialog
         open={removing !== null}
-        title="Remove this skin?"
+        title="Remove skin?"
         description={
           removing &&
-          `${nameOf(removing)} leaves the launcher. The skin on your account stays as it is.`
+          `${nameOf(removing)} is removed from the launcher. The skin on your account stays.`
         }
         confirmLabel="Remove"
         tone="destructive"
@@ -330,9 +330,9 @@ export function SkinsPage({ notice }: SkinsPageProps) {
           blocked={skins.blocked}
           busy={skins.wearing}
           sources={[
-            { title: "Your skins", skins: own ?? [] },
+            { title: "My skins", skins: own ?? [] },
             { title: "Default", skins: skins.defaults },
-            { title: "Trending this week", skins: skins.trending },
+            { title: "Trending", skins: skins.trending },
           ].filter((group) => group.skins.length > 0)}
           onKeep={(painted, name) =>
             skins.keepPainted(painted, name, painting.replaces).then((kept) => {

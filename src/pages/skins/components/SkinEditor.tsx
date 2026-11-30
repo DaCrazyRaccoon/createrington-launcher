@@ -150,7 +150,7 @@ export function SkinEditor({
           onClick={() => setTaking(true)}
         >
           <Combine />
-          Take a part from a skin
+          Copy parts
         </Button>
         <Hint
           text={EDITOR_KEYS.undo.label}
@@ -203,7 +203,7 @@ export function SkinEditor({
           onClick={() => onExport(painted(), name)}
         >
           <Download />
-          Save as PNG
+          Export
         </Button>
         <span className="flex-1" />
         <Button
@@ -214,7 +214,7 @@ export function SkinEditor({
             void onKeep(painted(), name).then(saved);
           }}
         >
-          Save to your skins
+          Save
         </Button>
         <Blocked reason={blocked}>
           <Button
@@ -227,7 +227,7 @@ export function SkinEditor({
               });
             }}
           >
-            Use this skin
+            Apply
           </Button>
         </Blocked>
       </footer>
@@ -239,10 +239,9 @@ export function SkinEditor({
       />
       <ConfirmDialog
         open={leaving}
-        title="Leave without saving?"
-        description="What you painted since the last save is lost."
-        confirmLabel="Leave"
-        cancelLabel="Keep painting"
+        title="Discard changes?"
+        description="Changes since the last save will be lost."
+        confirmLabel="Discard"
         tone="destructive"
         onClose={() => setLeaving(false)}
         onConfirm={onClose}

@@ -457,11 +457,11 @@ describe("taking parts of another skin", () => {
   });
 
   it("names what the button takes", () => {
-    expect(takenLabel(new Set())).toBe("Take a part");
-    expect(takenLabel(new Set([0]))).toBe("Take the head");
-    expect(takenLabel(new Set([2]))).toBe("Take the right arm");
-    expect(takenLabel(new Set([0, 1, 2]))).toBe("Take 3 parts");
-    expect(takenLabel(EVERY_PART)).toBe("Take the whole skin");
+    expect(takenLabel(new Set())).toBe("Copy parts");
+    expect(takenLabel(new Set([0]))).toBe("Copy head");
+    expect(takenLabel(new Set([2]))).toBe("Copy right arm");
+    expect(takenLabel(new Set([0, 1, 2]))).toBe("Copy 3 parts");
+    expect(takenLabel(EVERY_PART)).toBe("Copy all");
   });
 });
 
@@ -479,17 +479,17 @@ describe("the line under the stage", () => {
     const headBase: Focus = { shown: new Set([0]), layer: "base" };
 
     expect(hoverLine(pixels, regions, "pencil", [20, 20], 0, headBase)).toBe(
-      "Body is hidden. Show it to paint on it.",
+      "Body is hidden. Show it to paint.",
     );
     expect(hoverLine(pixels, regions, "pencil", [40, 8], 0, headBase)).toBe(
-      "The outer layer is hidden. Pick it to paint on it.",
+      "The outer layer is hidden. Select it to paint.",
     );
     expect(
       hoverLine(pixels, regions, "pencil", [8, 8], 0, {
         shown: EVERY_PART,
         layer: "outer",
       }),
-    ).toBe("The base layer is hidden. Pick it to paint on it.");
+    ).toBe("The base layer is hidden. Select it to paint.");
   });
 
   it("says that the base layer cannot be erased", () => {
@@ -506,7 +506,7 @@ describe("the line under the stage", () => {
       `Replace ${RED} on 1 pixel`,
     );
     expect(hoverLine(pixels, regions, "replace", [8, 8], 12, headOnly)).toBe(
-      `Replace ${RED} on 12 pixels of what is shown`,
+      `Replace ${RED} on 12 visible pixels`,
     );
     expect(hoverLine(pixels, regions, "replace", [9, 9], 0)).toBe(
       "Head, front",

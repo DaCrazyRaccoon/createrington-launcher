@@ -31,7 +31,7 @@ import { SkinTile } from "@/pages/skins/components/SkinTile";
 import type { SkinEditorState } from "@/pages/skins/hooks/use-skin-editor";
 import { useSkinSheet } from "@/pages/skins/hooks/use-skin-sheet";
 
-const NOT_FOUND = "The skin could not be read. Try again.";
+const NOT_FOUND = "Could not load the skin. Try again.";
 const DIMMED = 0.5;
 
 export interface SkinGroup {
@@ -105,10 +105,10 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
     <>
       <DialogTop stacked>
         <DialogTitle className="text-base font-semibold">
-          Take a part from a skin
+          Copy parts
         </DialogTitle>
         <DialogDescription>
-          Pick a skin, then the parts to put on the skin you are painting.
+          Select a skin and the parts to copy onto yours.
         </DialogDescription>
       </DialogTop>
       <div className="flex min-h-0 flex-1">
@@ -118,7 +118,7 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
               <Input
                 value={name}
                 aria-label="Player name"
-                placeholder="A player's name"
+                placeholder="Player name"
                 className="h-8"
                 maxLength={LONGEST_PLAYER_NAME}
                 spellCheck={false}
@@ -139,7 +139,7 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
                 disabled={asked === "" || asking}
                 onClick={find}
               >
-                {asking ? "Looking" : "Find"}
+                {asking ? "Searching" : "Search"}
               </Button>
             </div>
             <p
@@ -180,7 +180,7 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
             <SkinModel
               sheet={preview}
               variant={editor.variant}
-              label="The skin you are painting with the picked parts on it"
+              label="Your skin with the selected parts"
               spinning={spinning}
               onTouch={() => setSpinning(false)}
             />
@@ -195,7 +195,7 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
               ringed
               className="w-12"
               labelOf={(part) =>
-                `${parts.has(part) ? "Leave" : "Take"} the ${PART_NAMES[part].toLowerCase()}`
+                `${parts.has(part) ? "Deselect" : "Select"} the ${PART_NAMES[part].toLowerCase()}`
               }
               onPick={(part) =>
                 setParts((now) => {
@@ -206,7 +206,7 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
               }
             />
             <Choice
-              label="Layer to take"
+              label="Layer to copy"
               options={LAYERS}
               value={layer}
               className="min-w-0 flex-1 grid-cols-3"

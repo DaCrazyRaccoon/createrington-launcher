@@ -18,7 +18,7 @@ import {
 import { Field } from "@/components/filter-fields";
 import { AlertDialogContent } from "@/components/ui/dialog";
 
-const NOT_FOUND = "The skin could not be read. Try again.";
+const NOT_FOUND = "Could not load the skin. Try again.";
 
 interface AskProps {
   onFound: (player: PlayerSkin) => Promise<void>;
@@ -61,10 +61,10 @@ function AskForPlayer({ onFound, onClose }: AskProps) {
   return (
     <>
       <AlertDialogHeader>
-        <AlertDialogTitle>Skin of a player</AlertDialogTitle>
+        <AlertDialogTitle>Import from player</AlertDialogTitle>
         <AlertDialogDescription>
-          Type a Minecraft name. The skin opens in the editor as a copy, and
-          nothing changes for that player.
+          Enter a Minecraft name to open a copy of that player&apos;s skin in
+          the editor.
         </AlertDialogDescription>
       </AlertDialogHeader>
       <div className="flex flex-col gap-1.5">
@@ -105,7 +105,7 @@ function AskForPlayer({ onFound, onClose }: AskProps) {
             ask();
           }}
         >
-          {asking ? "Looking" : "Open in the editor"}
+          {asking ? "Searching" : "Open"}
         </AlertDialogAction>
       </AlertDialogFooter>
     </>
