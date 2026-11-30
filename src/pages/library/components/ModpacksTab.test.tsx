@@ -250,7 +250,7 @@ describe("ModpacksTab", () => {
     await user.click(screen.getByRole("tab", { name: "CurseForge" }));
 
     expect(screen.getByRole("alert").textContent).toContain(
-      "CurseForge is not available",
+      "CurseForge unavailable",
     );
     expect(
       screen.getByRole("textbox", {

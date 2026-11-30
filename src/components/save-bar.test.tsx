@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { SaveBar, type SaveBarDraft } from "@/components/save-bar";
 import { renderWith } from "@/test/render";
 
-const CHANGED = "You have unsaved changes";
+const CHANGED = "Unsaved changes";
 
 function draftWith(change: Partial<SaveBarDraft> = {}): SaveBarDraft {
   return {
@@ -43,7 +43,7 @@ describe("SaveBar", () => {
 
     expect(status().hasAttribute("inert")).toBe(false);
     expect(within(status()).getByText(CHANGED)).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Revert" }));
+    await user.click(screen.getByRole("button", { name: "Discard" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(revert).toHaveBeenCalledOnce();

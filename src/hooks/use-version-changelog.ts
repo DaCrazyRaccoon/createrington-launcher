@@ -20,7 +20,7 @@ export interface VersionChangelog {
 }
 
 const ASKED_FOR_CHANGELOGS: ProjectSource[] = ["curseforge"];
-const UNKNOWN_FAILURE = "The site could not be asked.";
+const UNKNOWN_FAILURE = "Could not load the changelog.";
 
 export function useVersionChangelog(): VersionChangelog {
   const [changelog, setChangelog] = useState<Changelog | null>(null);

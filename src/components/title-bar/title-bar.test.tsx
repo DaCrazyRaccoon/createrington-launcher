@@ -27,12 +27,12 @@ afterEach(() => {
 });
 
 describe("TitleBar with the launcher's own frame", () => {
-  test("names the launcher and minimises, maximises and closes the window", async () => {
+  test("names the launcher and minimizes, maximizes and closes the window", async () => {
     const { user, backend } = renderWith(<TitleBar />, WINDOW_COMMANDS);
 
     expect(screen.getByText("Createrington Launcher")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Minimise" }));
-    await user.click(screen.getByRole("button", { name: "Maximise" }));
+    await user.click(screen.getByRole("button", { name: "Minimize" }));
+    await user.click(screen.getByRole("button", { name: "Maximize" }));
     await user.click(screen.getByRole("button", { name: "Close" }));
 
     await waitFor(() =>
@@ -42,7 +42,7 @@ describe("TitleBar with the launcher's own frame", () => {
     expect(backend.argsOf("plugin:window|toggle_maximize")).toHaveLength(1);
   });
 
-  test("offers Restore once the window is maximised, and follows a resize", async () => {
+  test("offers Restore once the window is maximized, and follows a resize", async () => {
     const { backend } = renderWith(<TitleBar />, {
       "plugin:window|is_maximized": true,
     });
@@ -55,7 +55,7 @@ describe("TitleBar with the launcher's own frame", () => {
     });
 
     expect(
-      await screen.findByRole("button", { name: "Maximise" }),
+      await screen.findByRole("button", { name: "Maximize" }),
     ).toBeTruthy();
   });
 

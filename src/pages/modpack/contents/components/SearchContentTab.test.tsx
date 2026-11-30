@@ -128,7 +128,7 @@ describe("SearchContentTab", () => {
 
     await user.click(screen.getByRole("tab", { name: "CurseForge" }));
 
-    expect(screen.getByText("CurseForge is not available")).toBeTruthy();
+    expect(screen.getByText("CurseForge unavailable")).toBeTruthy();
     expect(
       screen.getByRole<HTMLInputElement>("textbox", {
         name: "Search the shaders on CurseForge",
@@ -144,6 +144,6 @@ describe("SearchContentTab", () => {
   test("says that nothing matches a search without results", async () => {
     renderSearch({ content_search: found() });
 
-    expect(await screen.findByText("Nothing matches.")).toBeTruthy();
+    expect(await screen.findByText("No results")).toBeTruthy();
   });
 });

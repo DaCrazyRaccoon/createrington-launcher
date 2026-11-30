@@ -22,7 +22,7 @@ export interface LauncherUpdate extends UpdateStanding {
   recheck: () => void;
 }
 
-const UNKNOWN_FAILURE = "The update could not be installed.";
+const UNKNOWN_FAILURE = "Could not install the update.";
 
 function failed(error: unknown): UpdateState {
   return {

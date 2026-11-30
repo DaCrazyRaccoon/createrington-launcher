@@ -103,11 +103,11 @@ export interface AfterFailure {
 }
 
 const UNKNOWN_FAILURES: Record<Retry, string> = {
-  action: "The game could not be started.",
-  release: "The release could not be installed.",
-  repair: "The game files could not be checked.",
-  remove: "The instance could not be removed.",
-  check: "The instance could not be checked.",
+  action: "Could not start the game.",
+  release: "Could not install the release.",
+  repair: "Could not check the game files.",
+  remove: "Could not remove the instance.",
+  check: "Could not check the instance.",
 };
 
 function manualFilesOf(error: unknown): ManualFile[] {

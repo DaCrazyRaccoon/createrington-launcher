@@ -10,7 +10,7 @@ vi.mock("@/lib/uiLog", async (original) => ({
   logError: vi.fn(),
 }));
 
-const PROBLEM = "The launcher ran into a problem. Close it and open it again.";
+const PROBLEM = "Something went wrong. Restart the launcher.";
 
 function Page({ broken }: { broken: boolean }) {
   if (broken) throw new Error("no such section");
@@ -82,9 +82,7 @@ describe("ErrorBoundary", () => {
       { logs_open: null },
     );
 
-    await user.click(
-      screen.getByRole("button", { name: "Open the log folder" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Open logs" }));
 
     await waitFor(() => expect(backend.argsOf("logs_open")).toHaveLength(1));
   });

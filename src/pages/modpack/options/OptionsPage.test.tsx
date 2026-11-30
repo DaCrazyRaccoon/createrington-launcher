@@ -217,7 +217,7 @@ describe("OptionsPage", () => {
 
     await user.click(choiceOf("Pre-launch command", "Custom"));
     await user.type(line, "sync.exe pull");
-    expect(screen.getByText("You have unsaved changes")).toBeTruthy();
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
     await user.click(choiceOf("Pre-launch command", "Launcher"));
 
     expect(line.value).toBe("");

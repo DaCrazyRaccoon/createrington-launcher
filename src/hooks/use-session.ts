@@ -72,7 +72,7 @@ function sayRanOut() {
       accounts.forEach((account) =>
         showFailure({
           kind: "session-expired",
-          message: `The sign-in of ${account.name} has expired. Add the account again to play as it.`,
+          message: `${account.name}'s sign-in expired. Add the account again.`,
         }),
       ),
     )

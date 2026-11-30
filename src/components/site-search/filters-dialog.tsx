@@ -79,7 +79,7 @@ function Categories({
     return (
       <p className="text-muted-foreground text-[13px]">
         {search.categoriesFailed
-          ? "Categories are not available."
+          ? "Could not load the categories."
           : "Loading categories"}
       </p>
     );
@@ -251,7 +251,7 @@ export function FiltersDialog({
             <div className="flex items-baseline justify-between">
               <span className="text-[13px] font-medium">Categories</span>
               <span className="text-muted-foreground text-xs tabular-nums">
-                {draft.categories.length} of {most} picked
+                {draft.categories.length} of {most} selected
               </span>
             </div>
             <Categories

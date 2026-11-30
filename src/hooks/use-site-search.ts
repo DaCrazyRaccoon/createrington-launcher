@@ -83,7 +83,7 @@ interface Shown<Hits> {
   hits: Hits;
 }
 
-const UNKNOWN_FAILURE = "The site could not be asked.";
+const UNKNOWN_FAILURE = "Could not load the results.";
 const NONE_ANSWERED: ReadonlyMap<string, never> = new Map<string, never>();
 const NONE_LISTED: ReadonlyMap<string, ContentCategory[]> = new Map();
 

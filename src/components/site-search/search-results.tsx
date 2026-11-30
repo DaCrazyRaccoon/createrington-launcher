@@ -55,7 +55,7 @@ export function SearchResults<Hit>({
       ) : search.results === null ? (
         <LoadingRows rows={loadingRows} wide={wide} />
       ) : search.results.projects.length === 0 ? (
-        <EmptyState>Nothing matches.</EmptyState>
+        <EmptyState>No results</EmptyState>
       ) : (
         <div className={cn(search.loading && "opacity-60")}>
           {search.results.projects.map(children)}

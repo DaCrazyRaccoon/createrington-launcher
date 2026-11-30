@@ -15,7 +15,7 @@ export interface Share {
 }
 
 const IDLE: ShareState = { status: "idle" };
-const UNKNOWN_FAILURE = "The log could not be shared.";
+const UNKNOWN_FAILURE = "Could not share the log.";
 
 export function useShare(request: () => Promise<string>): Share {
   const [state, setState] = useState<ShareState>(IDLE);

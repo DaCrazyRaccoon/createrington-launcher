@@ -265,7 +265,7 @@ describe("ImportTab, a modpack file", () => {
     );
 
     expect(screen.getByRole("alert").textContent).toContain(
-      "CurseForge is not available",
+      "CurseForge unavailable",
     );
     expect(screen.getByRole("button", { name: "Add" })).toHaveProperty(
       "disabled",

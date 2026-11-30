@@ -4,7 +4,7 @@ import { Save, Undo2 } from "lucide-react";
 import type { Draft } from "@/hooks/use-draft";
 import type { DraftValues } from "@/lib/draft";
 
-const CHANGED = "You have unsaved changes";
+const CHANGED = "Unsaved changes";
 const LIT = {
   outlineColor: "var(--primary)",
   backgroundColor: "color-mix(in oklab, var(--secondary) 80%, var(--primary))",
@@ -79,7 +79,7 @@ export function SaveBar({ draft, fade, className }: SaveBarProps) {
           onClick={draft.revert}
         >
           <Undo2 />
-          Revert
+          Discard
         </Button>
         <Button tone="primary" size="sm" loading={saving} onClick={draft.save}>
           <Save />
