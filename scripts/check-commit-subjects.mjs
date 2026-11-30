@@ -1,6 +1,6 @@
-// Fails on a commit subject that is not `type(scope): description` as
-// the readme sets it: one of four types, a known scope or none, a description
-// that starts in lowercase and ends without a period. With `--message <file>`
+// Fails on a commit subject that is not `type(scope): description`: one of
+// four types, a known scope or none, a description that starts in lowercase
+// and ends without a period. With `--message <file>`
 // it reads one commit message (what the commit-msg hook runs); with
 // `--range <from>..<to>` it reads every commit in the range but merges (what CI
 // runs over a pull request). Subjects git writes itself are let through.

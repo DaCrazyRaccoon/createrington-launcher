@@ -35,8 +35,8 @@ const RAW_COLOURS_ALLOWED = [
   },
 ];
 
-// Each import rule of the readme is ESLint's no-restricted-imports under its own
-// name, so a file can be let off one rule without restating the others.
+// Each import rule is ESLint's no-restricted-imports under its own name, so a
+// file can be let off one rule without restating the others.
 const restrictedImports = builtinRules.get("no-restricted-imports");
 const IMPORT_RULES = [
   "tauri-only-in-lib",
