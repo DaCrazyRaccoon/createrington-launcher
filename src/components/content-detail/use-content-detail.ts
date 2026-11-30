@@ -37,7 +37,8 @@ interface Failed {
   message: string;
 }
 
-const UNKNOWN_FAILURE = "Could not load the project.";
+const DETAILS_FAILURE = "Could not load the project.";
+const VERSIONS_FAILURE = "Could not load the versions.";
 const NONE_ANSWERED: ReadonlyMap<number, ListedVersions> = new Map();
 
 export function useContentDetail(
@@ -72,7 +73,7 @@ export function useContentDetail(
         if (!stale) setDetails(found);
       })
       .catch((error: unknown) => {
-        if (!stale) setDetailsFailure(failureText(error, UNKNOWN_FAILURE));
+        if (!stale) setDetailsFailure(failureText(error, DETAILS_FAILURE));
       });
     return () => {
       stale = true;
@@ -94,7 +95,7 @@ export function useContentDetail(
         if (stale) return;
         setVersionsFailure({
           key: versionsKey,
-          message: failureText(error, UNKNOWN_FAILURE),
+          message: failureText(error, VERSIONS_FAILURE),
         });
       });
     return () => {
