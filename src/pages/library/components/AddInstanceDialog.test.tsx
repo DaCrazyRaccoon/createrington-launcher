@@ -118,7 +118,7 @@ describe("AddInstanceDialog", () => {
     await openFeatured({ membership: "not-a-member" });
 
     expect(
-      screen.getByText("The Createrington modpacks are for members."),
+      screen.getByText("Createrington modpacks are for members only."),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Apply to join" })).toBeTruthy();
     expect(
@@ -130,7 +130,7 @@ describe("AddInstanceDialog", () => {
     await openFeatured({ membership: "banned" });
 
     expect(
-      screen.getByText("This player is banned from Createrington."),
+      screen.getByText("This account is banned from Createrington."),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Apply to join" })).toBeNull();
   });
@@ -139,7 +139,7 @@ describe("AddInstanceDialog", () => {
     await openFeatured({ featuredFailed: true });
 
     expect(
-      screen.getByText("The Createrington modpacks cannot be loaded right now"),
+      screen.getByText("Could not load the Createrington modpacks."),
     ).toBeTruthy();
   });
 
@@ -176,14 +176,14 @@ describe("AddInstanceDialog", () => {
     });
 
     expect(
-      await screen.findByText("The versions could not be read."),
+      await screen.findByText("Could not load the versions."),
     ).toBeTruthy();
     expect(create).toHaveProperty("disabled", true);
     backend.answer("minecraft_versions", ["1.21.1"]);
     await user.click(screen.getByRole("button", { name: "Try again" }));
 
     await waitFor(() => expect(create).toHaveProperty("disabled", false));
-    expect(screen.queryByText("The versions could not be read.")).toBeNull();
+    expect(screen.queryByText("Could not load the versions.")).toBeNull();
   });
 
   test("hands a created instance on", async () => {

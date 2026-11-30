@@ -43,7 +43,7 @@ export const IMPORT_KIND_LABELS: Record<ImportKind, string> = {
   options: "Options and keybinds",
   servers: "Server list",
   screenshots: "Screenshots",
-  packs: "Resource packs and shader packs",
+  packs: "Resource packs and shaders",
   maps: "Map data and waypoints",
   configs: "Mod configs",
   schematics: "Schematics",
@@ -54,7 +54,7 @@ export const IMPORT_KIND_LABELS: Record<ImportKind, string> = {
 };
 
 export const REPLACE_NOTE =
-  "Replacing removes that instance with its worlds, settings and screenshots once the import is done.";
+  "Replacing removes the old instance with its worlds, settings and screenshots after the import.";
 
 const UNTICKED: ImportKind[] = ["other"];
 const MS_PER_SECOND = 1000;
@@ -114,15 +114,9 @@ function namesLine(names: string[], count: number): string {
   return more > 0 ? `${shown} and ${more} more` : shown;
 }
 
-export function holdingLine(
-  holding: ImportHolding,
-  launcher: OtherLauncher,
-): string {
+export function holdingLine(holding: ImportHolding): string {
   if (!isPresent(holding)) {
-    if (holding.kind === "memory") return `Not set in ${IN_LAUNCHER[launcher]}`;
-    if (holding.kind === "mods")
-      return `None added in ${IN_LAUNCHER[launcher]}`;
-    return "None";
+    return holding.kind === "memory" ? "Not set" : "None";
   }
   const count = holding.count ?? 0;
   switch (holding.kind) {
@@ -131,16 +125,16 @@ export function holdingLine(
     case "screenshots":
       return counted(count, "picture");
     case "packs":
-      return `${counted(count, "resource pack")}, ${counted(holding.second, "shader pack")}`;
+      return `${counted(count, "resource pack")}, ${counted(holding.second, "shader")}`;
     case "schematics":
       return counted(count, "file");
     case "mods":
-      if (holding.count === null) return "The ones the modpack does not ship";
+      if (holding.count === null) return "Not in the modpack";
       return holding.off > 0
-        ? `Mods you added, ${holding.off} switched off`
-        : "Mods you added";
+        ? `Added by you, ${holding.off} disabled`
+        : "Added by you";
     case "memory":
-      return `${gigabytes(holding.memoryMb ?? 0)} of memory`;
+      return gigabytes(holding.memoryMb ?? 0);
     case "other":
     case "maps":
       return namesLine(holding.names, holding.entries.length);
@@ -189,26 +183,25 @@ export function packLine(found: FoundInstance): string {
 }
 
 export function becomesLine(found: FoundInstance): string {
-  const unchanged = `Nothing in ${IN_LAUNCHER[found.launcher]} changes.`;
+  const unchanged = `Nothing changes in ${IN_LAUNCHER[found.launcher]}.`;
   const pack = found.pack;
   if (pack) {
     const site = SITE_NAMES[pack.site] ?? pack.site;
-    return `The launcher installs ${packLine(found)} from ${site} as a new instance and copies what you tick into it. ${unchanged}`;
+    return `Installs ${packLine(found)} from ${site} as a new instance and copies what you select. ${unchanged}`;
   }
   const { loader, loaderVersion } = gameOfFound(found);
   const game = loader
     ? `${loaderLine(loader, loaderVersion)} for Minecraft ${found.minecraftVersion}`
     : `Minecraft ${found.minecraftVersion}`;
-  return `No modpack is linked to it, so the launcher makes a custom instance with ${game} and copies what you tick into it. ${unchanged}`;
+  return `Creates a custom instance with ${game} and copies what you select. ${unchanged}`;
 }
 
 export function existingLine(found: FoundInstance): string {
-  const from = `the one from ${IN_LAUNCHER[found.launcher]}`;
   const [only] = found.existing;
   if (found.existing.length === 1 && only) {
-    return `${only.name} is already in your library. Make a second copy of it, or replace it with ${from}?`;
+    return `${only.name} is already in your library. Import a new copy or replace it?`;
   }
-  return `${counted(found.existing.length, "instance")} of this modpack are already in your library. Make another copy, or replace one of them with ${from}?`;
+  return `${counted(found.existing.length, "instance")} of this modpack are already in your library. Import a new copy or replace one?`;
 }
 
 export function summaryLine(
@@ -219,10 +212,10 @@ export function summaryLine(
   if (ticked === 0) {
     return copiesOnly ? "Nothing to copy" : "Installs the modpack only";
   }
-  const copies = bytes === null ? "what you tick" : sizeLabel(bytes);
+  const copies = bytes === null ? "what you select" : sizeLabel(bytes);
   return copiesOnly
     ? `Copies ${copies}`
-    : `Installs the modpack, then copies ${copies}`;
+    : `Installs the modpack and copies ${copies}`;
 }
 
 export function lastPlayedLabel(seconds: number | null, now: Date): string {

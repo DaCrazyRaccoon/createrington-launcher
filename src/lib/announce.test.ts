@@ -59,9 +59,9 @@ describe("lines", () => {
   });
 
   it("keep a waiting line whole and leave out a percent that is unknown", () => {
-    const waiting = labelOnly("Waiting for another instance to finish");
+    const waiting = labelOnly("Waiting for another instance");
     expect(actionStage("Updating", waiting)).toBe(
-      "Updating, waiting for another instance to finish",
+      "Updating, waiting for another instance",
     );
     expect(actionShare(waiting)).toBeNull();
     expect(actionShare({ ...downloading, measuring: true })).toBeNull();

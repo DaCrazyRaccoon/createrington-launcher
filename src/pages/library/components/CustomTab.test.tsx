@@ -87,16 +87,16 @@ describe("CustomTab", () => {
     const none = renderTab(
       customWith({ loader: "quilt", loaderVersions: [], ready: false }),
     );
-    expect(choice("Loader version").textContent).toBe("Not available");
+    expect(choice("Loader version").textContent).toBe("Unavailable");
     expect(screen.queryByRole("alert")).toBeNull();
     none.unmount();
 
     const { user, custom } = renderTab(
       customWith({ loader: "quilt", loaderVersionsFailed: true, ready: false }),
     );
-    expect(choice("Loader version").textContent).toBe("Not available");
+    expect(choice("Loader version").textContent).toBe("Unavailable");
     expect(screen.getByRole("alert").textContent).toBe(
-      "The versions could not be read.",
+      "Could not load the versions.",
     );
 
     await user.click(screen.getByRole("button", { name: "Try again" }));

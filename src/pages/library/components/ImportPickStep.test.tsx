@@ -76,11 +76,11 @@ describe("ImportPickStep", () => {
     renderStep(LINKED, true);
 
     expect(
-      screen.getByText("Installs the modpack, then copies 4.9 GB"),
+      screen.getByText("Installs the modpack and copies 4.9 GB"),
     ).toBeTruthy();
     expect(
       screen.getByText(
-        /installs Cogs & Steam 2\.1\.0 from Modrinth as a new instance/,
+        /Installs Cogs & Steam 2\.1\.0 from Modrinth as a new instance/,
       ),
     ).toBeTruthy();
   });
@@ -113,13 +113,13 @@ describe("ImportPickStep", () => {
     await user.click(screen.getByRole("button", { name: "Import" }));
 
     const question = screen.getByRole("alertdialog", {
-      name: "You already have this modpack",
+      name: "Modpack already in library",
     });
     expect(question.textContent).toContain(
       "Cogs & Steam is already in your library.",
     );
     expect(question.textContent).toContain(
-      "Replacing removes that instance with its worlds",
+      "Replacing removes the old instance with its worlds",
     );
     expect(start).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "New copy" }));

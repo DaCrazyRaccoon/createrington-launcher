@@ -36,7 +36,7 @@ export interface Failed {
   message: string;
 }
 
-const ADD_FAILURE = "The modpack could not be added.";
+const ADD_FAILURE = "Could not install the modpack.";
 
 function searchedSiteOf(packSite: PackSite): ContentSite {
   return packSite === "createrington" ? "modrinth" : packSite;

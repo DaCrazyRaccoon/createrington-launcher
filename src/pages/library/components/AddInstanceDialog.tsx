@@ -54,11 +54,11 @@ const TABS: { id: AddTab; label: string }[] = [
 const PACK_WORDING: DetailWording = {
   installed: () => "In library",
   update: "Install",
-  nothing: "No version of this modpack is listed.",
-  unfit: "Not supported",
+  nothing: "No versions",
+  unfit: "Unsupported",
 };
 
-const INSTALL_FAILED = "The modpack could not be installed.";
+const INSTALL_FAILED = "Could not install the modpack.";
 
 function PackDetail({
   hit,
@@ -84,7 +84,7 @@ function PackDetail({
       wording={PACK_WORDING}
       versionLine={packVersionLine}
       leadStat={(newest) => ({
-        label: "Newest",
+        label: "Latest",
         value: `${fileVersion(newest, hit.name, null)} · ${packVersionLine(newest)}`,
       })}
       onBack={onBack}

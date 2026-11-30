@@ -41,9 +41,9 @@ export interface Importing {
   dismissFailure: () => void;
 }
 
-const SCAN_FAILED = "The instances could not be read.";
-const HOLDINGS_FAILED = "The instance could not be read.";
-const START_FAILED = "The import could not be started.";
+const SCAN_FAILED = "Could not load the instances.";
+const HOLDINGS_FAILED = "Could not load the instance.";
+const START_FAILED = "Could not start the import.";
 
 function newestLauncher(
   scans: Partial<Record<OtherLauncher, Scanned>>,

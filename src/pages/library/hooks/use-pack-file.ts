@@ -23,8 +23,8 @@ export interface PackFile {
   dismissFailure: () => void;
 }
 
-const READ_FAILURE = "The file could not be read.";
-const ADD_FAILURE = "The modpack could not be added.";
+const READ_FAILURE = "Could not read the file.";
+const ADD_FAILURE = "Could not import the modpack.";
 const NOT_A_PACK = "This file is not a modpack.";
 
 export function usePackFile(

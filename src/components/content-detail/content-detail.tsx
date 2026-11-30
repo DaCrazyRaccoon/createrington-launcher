@@ -77,7 +77,7 @@ const CONTENT_WORDING: DetailWording = {
   installed: (version) => (version ? `Installed ${version}` : "Installed"),
   update: "Update",
   nothing: "No compatible versions",
-  unfit: "Not available",
+  unfit: "Unavailable",
 };
 
 function fileNameOf(file: ContentFile): string {

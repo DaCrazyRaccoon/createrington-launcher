@@ -39,10 +39,6 @@ const LOADING_ROWS = 7;
 const NOTE =
   "NeoForge, Forge, Fabric and Quilt modpacks, Minecraft 1.19 and newer";
 
-function siteLabel(site: PackSite): string {
-  return SITES.find((known) => known.id === site)?.label ?? "";
-}
-
 function PackSiteDot({ site }: { site: PackSite }) {
   if (site === "createrington") {
     return (
@@ -90,7 +86,6 @@ export function ModpacksTab({
 
   const unavailable = noCurseforge && add.packSite === "curseforge";
   const searching = add.packSite !== "createrington" && !unavailable;
-  const label = siteLabel(add.packSite);
 
   return (
     <>
@@ -123,8 +118,8 @@ export function ModpacksTab({
         <SearchField
           autoFocus
           value={add.text}
-          label={`Search the modpacks on ${label}`}
-          placeholder={`Search the modpacks on ${label}`}
+          label="Search modpacks"
+          placeholder="Search modpacks"
           disabled={unavailable}
           onChange={add.setText}
           onSubmit={add.submit}

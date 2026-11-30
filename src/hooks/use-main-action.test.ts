@@ -139,7 +139,7 @@ describe("useMainAction for our pack", () => {
     await waitFor(() => expect(result.current.checked).toBe(true));
 
     expect(result.current.label).toBe("Update");
-    expect(result.current.summary).toBe("Update ready");
+    expect(result.current.summary).toBe("Update available");
   });
 
   test("installs, reports the release and then offers Play", async () => {
@@ -629,7 +629,7 @@ describe("useMainAction commands", () => {
     act(() => result.current.install("1.3.3"));
 
     expect(result.current.label).toBe("Installing");
-    await waitFor(() => expect(result.current.summary).toBe("Kept on 1.3.3"));
+    await waitFor(() => expect(result.current.summary).toBe("Pinned to 1.3.3"));
     expect(backend.argsOf("install_release")).toEqual([
       expect.objectContaining({ instance: "pack", version: "1.3.3" }),
     ]);

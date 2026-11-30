@@ -189,7 +189,7 @@ describe("useImport, the scan", () => {
 
     expect(result.current.scans.prism).toBe("failed");
     expect(result.current.shown).toBeNull();
-    expect(result.current.failure).toBe("The instances could not be read.");
+    expect(result.current.failure).toBe("Could not load the instances.");
 
     act(() => result.current.setSource("curseforge"));
 
@@ -256,7 +256,7 @@ describe("useImport, a picked instance", () => {
     act(() => result.current.pick(COGS));
 
     await waitFor(() =>
-      expect(result.current.failure).toBe("The instance could not be read."),
+      expect(result.current.failure).toBe("Could not load the instance."),
     );
     expect(result.current.holdings).toEqual(HELD);
     expect(result.current.sizes).toBeNull();
@@ -390,7 +390,7 @@ describe("useImport, the start", () => {
     act(() => result.current.start(null));
 
     await waitFor(() =>
-      expect(result.current.failure).toBe("The import could not be started."),
+      expect(result.current.failure).toBe("Could not start the import."),
     );
     expect(result.current.starting).toBe(false);
   });

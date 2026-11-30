@@ -185,8 +185,8 @@ const STEP_LABELS: Record<Step, string> = {
 };
 
 const WAITING_LABELS: Record<Waiting, string> = {
-  modpack: "Waiting for another instance to finish",
-  launcher: "Waiting for another launcher to finish",
+  modpack: "Waiting for another instance",
+  launcher: "Waiting for another launcher",
 };
 
 const ACTION_LABELS: Record<PackAction, string> = {
@@ -206,10 +206,10 @@ const BUSY_LABELS: Record<Purpose, string> = {
 
 const REFUSAL_LABELS: Record<Exclude<Refusal, null>, string> = {
   apply: "Apply to join",
-  banned: "Not available",
+  banned: "Unavailable",
 };
 
-export const BANNED_HINT = "This player is banned from Createrington";
+export const BANNED_HINT = "This account is banned from Createrington";
 export const PLAYING_HINT = "The game is running";
 export const BUSY_HINT = "The launcher is busy";
 const BACKING_UP = "Backing up";
@@ -284,8 +284,8 @@ export function summary(activity: Activity, pack: PackState | null): string {
   }
   if (!pack) return "";
   if (pack.action === "install") return "Not installed";
-  if (pack.action === "update") return "Update ready";
-  if (pack.kept) return `Kept on ${pack.installed}`;
+  if (pack.action === "update") return "Update available";
+  if (pack.kept) return `Pinned to ${pack.installed}`;
   if (pack.behind) return "Update available";
   return pack.latest ? "Up to date" : "Installed";
 }

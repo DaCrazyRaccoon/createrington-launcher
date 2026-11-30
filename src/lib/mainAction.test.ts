@@ -45,13 +45,13 @@ function pack(state: Partial<PackState>): PackState {
 describe("summary", () => {
   test("our pack behind the newest release is an update", () => {
     const state = pack({ action: "update", latest: "1.1.0", behind: true });
-    expect(summary(IDLE, state)).toBe("Update ready");
+    expect(summary(IDLE, state)).toBe("Update available");
     expect(buttonLabel(IDLE, state)).toBe("Update");
   });
 
   test("our pack kept on an older release says so", () => {
     const state = pack({ latest: "1.1.0", kept: true, behind: true });
-    expect(summary(IDLE, state)).toBe(`Kept on 1.0.0`);
+    expect(summary(IDLE, state)).toBe(`Pinned to 1.0.0`);
     expect(buttonLabel(IDLE, state)).toBe("Play");
   });
 
@@ -80,7 +80,7 @@ describe("settled", () => {
   test("an older release picked to keep stays kept", () => {
     const local = pack({ latest: null, kept: true });
     const before = pack({ latest: "1.1.0", behind: true });
-    expect(summary(IDLE, settled(local, before))).toBe("Kept on 1.0.0");
+    expect(summary(IDLE, settled(local, before))).toBe("Pinned to 1.0.0");
   });
 
   test("a release the window did not know as the newest is only installed until the app is asked", () => {
@@ -116,7 +116,7 @@ describe("refusalOf", () => {
   test("the door names the button while nothing runs", () => {
     const state = pack({ action: "install", installed: null });
     expect(buttonLabel(IDLE, state, "apply")).toBe("Apply to join");
-    expect(buttonLabel(IDLE, state, "banned")).toBe("Not available");
+    expect(buttonLabel(IDLE, state, "banned")).toBe("Unavailable");
     expect(buttonLabel(IDLE, state)).toBe("Install");
     const playing: Activity = {
       status: "playing",
@@ -231,14 +231,14 @@ describe("statusProgress", () => {
 
   test("a run that waits says whose install it waits for", () => {
     expect(statusProgress(status("modpack"))).toEqual({
-      label: "Waiting for another instance to finish",
+      label: "Waiting for another instance",
       done: 0,
       total: 0,
       filesDone: 0,
       filesTotal: 0,
     });
     expect(statusProgress(status("launcher")).label).toBe(
-      "Waiting for another launcher to finish",
+      "Waiting for another launcher",
     );
   });
 

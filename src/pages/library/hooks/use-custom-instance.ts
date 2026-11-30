@@ -32,7 +32,7 @@ export interface CustomInstance {
   dismissFailure: () => void;
 }
 
-const CREATE_FAILURE = "The instance could not be created.";
+const CREATE_FAILURE = "Could not create the instance.";
 const NONE_ANSWERED: ReadonlyMap<string, LoaderVersion[]> = new Map();
 
 function keyOf(loader: LoaderKind, minecraftVersion: string): string {

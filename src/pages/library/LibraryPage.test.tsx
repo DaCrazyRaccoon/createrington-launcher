@@ -102,7 +102,7 @@ describe("LibraryPage, the list", () => {
     const shelf = screen.getByRole("region", { name: "Installed" });
     expect(shelf.getAttribute("aria-busy")).toBe("true");
     expect(within(shelf).queryByRole("button")).toBeNull();
-    expect(screen.queryByText("The library is empty")).toBeNull();
+    expect(screen.queryByText("No instances yet")).toBeNull();
   });
 
   test("says in the words Rust gave that the instances could not be read, and asks again", async () => {
@@ -128,7 +128,7 @@ describe("LibraryPage, the list", () => {
     renderPage(PLAYED, { entries: null, failed: true, error: new Error("x") });
 
     expect(screen.getByRole("alert").textContent).toContain(
-      "The library could not be read.",
+      "Could not load the library.",
     );
   });
 });

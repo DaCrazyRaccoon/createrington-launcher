@@ -41,11 +41,9 @@ function launcherLabel(found: FoundInstance): string {
 
 function KindRow({
   holding,
-  found,
   importing,
 }: {
   holding: ImportHolding;
-  found: FoundInstance;
   importing: Importing;
 }) {
   const present = isPresent(holding);
@@ -68,7 +66,7 @@ function KindRow({
       <span className="flex min-w-0 flex-col gap-px">
         <span className="truncate leading-[18px] font-medium">{label}</span>
         <span className="text-muted-foreground truncate text-xs leading-4">
-          {holdingLine(holding, found.launcher)}
+          {holdingLine(holding)}
         </span>
       </span>
       <span className="text-muted-foreground w-16 text-right text-[13px] whitespace-nowrap tabular-nums">
@@ -158,7 +156,6 @@ export function ImportPickStep({
               <KindRow
                 key={holding.kind}
                 holding={holding}
-                found={found}
                 importing={importing}
               />
             ))

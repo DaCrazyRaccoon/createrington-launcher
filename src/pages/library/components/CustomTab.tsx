@@ -13,14 +13,14 @@ const LOADERS: { id: string; label: string }[] = [
   ...LOADER_KINDS.map((kind) => ({ id: kind, label: LOADER_NAMES[kind] })),
 ];
 
-const VERSIONS_FAILED = "The versions could not be read.";
+const VERSIONS_FAILED = "Could not load the versions.";
 
 function loaderVersionPlaceholder(custom: CustomInstance): string {
   if (custom.loader === null) return "None";
   if (custom.loaderVersions === null && !custom.loaderVersionsFailed) {
     return "Loading";
   }
-  return "Not available";
+  return "Unavailable";
 }
 
 export function CustomTab({
@@ -63,7 +63,7 @@ export function CustomTab({
             value={custom.minecraftVersion ?? ""}
             options={versions}
             placeholder={
-              custom.minecraftVersionsFailed ? "Not available" : "Loading"
+              custom.minecraftVersionsFailed ? "Unavailable" : "Loading"
             }
             disabled={custom.minecraftVersions === null}
             onChange={custom.setMinecraftVersion}

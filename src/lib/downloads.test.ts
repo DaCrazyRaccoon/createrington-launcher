@@ -279,7 +279,7 @@ describe("announced downloads", () => {
     await stopped;
     asked[0].refuse({
       kind: "cancelled",
-      message: "The install was cancelled.",
+      message: "The install was canceled.",
     });
     await expect(running).rejects.toMatchObject({ kind: "cancelled" });
     await expect(queued).rejects.toMatchObject({ kind: "cancelled" });
