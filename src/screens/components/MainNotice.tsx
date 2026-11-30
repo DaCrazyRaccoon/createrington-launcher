@@ -65,7 +65,7 @@ function ManualFiles({
             }}
           >
             <FolderOpen />
-            Folder
+            Files
           </Button>
         </li>
       ))}

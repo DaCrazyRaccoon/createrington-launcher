@@ -77,7 +77,7 @@ describe("ManualDownloadDialog", () => {
       screen.getByText("jei-1.21.1-neoforge-19.20.0.241.jar"),
     ).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Open page" }));
-    await user.click(screen.getByRole("button", { name: "Open folder" }));
+    await user.click(screen.getByRole("button", { name: "Files" }));
 
     await waitFor(() =>
       expect(backend.argsOf("content_folder_open")).toEqual([
