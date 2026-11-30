@@ -112,7 +112,7 @@ const stops = new Map<string, number>();
 
 const STOPPED: Failure = {
   kind: "cancelled",
-  message: "The install was cancelled.",
+  message: "The install was canceled.",
 };
 
 export function wasDropped(error: unknown): boolean {

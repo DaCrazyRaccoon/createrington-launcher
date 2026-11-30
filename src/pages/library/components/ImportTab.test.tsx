@@ -153,7 +153,7 @@ describe("ImportTab, the launchers", () => {
       within(plain).getByText("No linked modpack · Minecraft 1.21.1"),
     ).toBeTruthy();
     expect(within(plain).getByText("No worlds")).toBeTruthy();
-    expect(screen.getByText("2 instances in the Modrinth App")).toBeTruthy();
+    expect(screen.getByText("2 instances")).toBeTruthy();
 
     await user.click(plain);
 
@@ -163,11 +163,11 @@ describe("ImportTab, the launchers", () => {
   test("says why a launcher shows nothing: not installed, no instances, or no match", () => {
     const missing = renderTab(importingWith({ source: "curseforge" }));
     expect(
-      screen.getByText("The CurseForge app is not installed on this computer."),
+      screen.getByText("The CurseForge app is not installed."),
     ).toBeTruthy();
     expect(
       screen.getByRole("textbox", {
-        name: "Search the instances of the CurseForge app",
+        name: "Search instances",
       }),
     ).toHaveProperty("disabled", true);
     missing.unmount();
@@ -178,14 +178,14 @@ describe("ImportTab, the launchers", () => {
         shown: [],
       }),
     );
-    expect(screen.getByText("The Modrinth App has no instances.")).toBeTruthy();
+    expect(screen.getByText("No instances")).toBeTruthy();
     empty.unmount();
 
     renderTab(importingWith({ query: "sky", shown: [] }));
-    expect(screen.getByText("Nothing matches.")).toBeTruthy();
+    expect(screen.getByText("No results")).toBeTruthy();
     expect(
       screen.getByRole("textbox", {
-        name: "Search the instances of the Modrinth App",
+        name: "Search instances",
       }),
     ).toHaveProperty("disabled", false);
   });
@@ -195,7 +195,7 @@ describe("ImportTab, the launchers", () => {
 
     await user.type(
       screen.getByRole("textbox", {
-        name: "Search the instances of the Modrinth App",
+        name: "Search instances",
       }),
       "c",
     );
@@ -206,12 +206,12 @@ describe("ImportTab, the launchers", () => {
   test("shows the failure of the launcher and dismisses it there", async () => {
     const file = fileWith({ failure: "This file is not a modpack." });
     const { user, importing } = renderTab(
-      importingWith({ failure: "The instances could not be read." }),
+      importingWith({ failure: "Could not load the instances." }),
       file,
     );
 
     expect(screen.getByRole("alert").textContent).toBe(
-      "The instances could not be read.",
+      "Could not load the instances.",
     );
 
     await user.click(screen.getByRole("button", { name: "Dismiss" }));
@@ -226,12 +226,12 @@ describe("ImportTab, a modpack file", () => {
     const { user, file } = renderTab(importingWith({ source: "file" }));
 
     expect(screen.getByText("Drop a modpack file here")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Add" })).toHaveProperty(
+    expect(screen.getByRole("button", { name: "Import" })).toHaveProperty(
       "disabled",
       true,
     );
 
-    await user.click(screen.getByRole("button", { name: "Choose a file" }));
+    await user.click(screen.getByRole("button", { name: "Browse" }));
 
     expect(file.choose).toHaveBeenCalledTimes(1);
   });
@@ -248,7 +248,7 @@ describe("ImportTab, a modpack file", () => {
     ).toBeTruthy();
     expect(screen.getByText("C:/Downloads/atm.zip")).toBeTruthy();
 
-    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.click(screen.getByRole("button", { name: "Import" }));
     await user.click(
       screen.getByRole("button", { name: "Choose another file" }),
     );
@@ -267,7 +267,7 @@ describe("ImportTab, a modpack file", () => {
     expect(screen.getByRole("alert").textContent).toContain(
       "CurseForge unavailable",
     );
-    expect(screen.getByRole("button", { name: "Add" })).toHaveProperty(
+    expect(screen.getByRole("button", { name: "Import" })).toHaveProperty(
       "disabled",
       true,
     );
@@ -282,7 +282,7 @@ describe("ImportTab, a modpack file", () => {
     const { user, importing } = renderTab(
       importingWith({
         source: "file",
-        failure: "The instances could not be read.",
+        failure: "Could not load the instances.",
       }),
       file,
     );

@@ -135,7 +135,7 @@ test("tells a copy that failed, and keeps quiet about one the player stopped", a
   first.unmount();
   vi.mocked(showFailure).mockReset();
 
-  const stopped = { kind: "cancelled", message: "The install was cancelled." };
+  const stopped = { kind: "cancelled", message: "The install was canceled." };
   const second = renderDialog({ instance_duplicate: fails(stopped) });
   await second.user.click(duplicateButton());
 

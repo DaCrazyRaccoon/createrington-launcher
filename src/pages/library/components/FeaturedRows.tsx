@@ -16,9 +16,9 @@ export interface FeaturedFailure {
 }
 
 const LOADING_ROWS = 7;
-const UNAVAILABLE = "The Createrington modpacks cannot be loaded right now";
-const MEMBERS_ONLY = "The Createrington modpacks are for members.";
-const BANNED = "This player is banned from Createrington.";
+const UNAVAILABLE = "Could not load the Createrington modpacks.";
+const MEMBERS_ONLY = "Createrington modpacks are for members only.";
+const BANNED = "This account is banned from Createrington.";
 
 function MembersOnly({ membership }: { membership: Membership }) {
   return (
@@ -68,7 +68,7 @@ export function FeaturedRows({
   if (featured === null) return <LoadingRows rows={LOADING_ROWS} wide />;
   const shown = featured.filter((pack) => textMatches(search, pack.name));
   if (shown.length === 0) {
-    return <EmptyState>Nothing matches.</EmptyState>;
+    return <EmptyState>No results</EmptyState>;
   }
   return (
     <>

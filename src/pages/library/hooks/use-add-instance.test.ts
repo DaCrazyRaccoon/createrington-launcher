@@ -243,7 +243,7 @@ describe("useAddInstance, installing", () => {
     const { result, backend } = startInstalling({
       instance_add_pack_version: fails({
         kind: "cancelled",
-        message: "The install was cancelled.",
+        message: "The install was canceled.",
       }),
     });
 

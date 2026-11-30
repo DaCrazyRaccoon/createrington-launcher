@@ -30,15 +30,11 @@ import type { PackFile } from "@/pages/library/hooks/use-pack-file";
 const ROW = "grid-cols-[minmax(0,1fr)_5rem_4.5rem_1.5rem]";
 const LOADING_ROWS = 4;
 const NOT_INSTALLED: Record<OtherLauncher, string> = {
-  curseforge: "The CurseForge app is not installed on this computer.",
-  modrinth: "The Modrinth App is not installed on this computer.",
-  prism: "Prism Launcher is not installed on this computer.",
+  curseforge: "The CurseForge app is not installed.",
+  modrinth: "The Modrinth App is not installed.",
+  prism: "Prism Launcher is not installed.",
 };
-const NOTHING_FOUND: Record<OtherLauncher, string> = {
-  curseforge: "The CurseForge app has no instances.",
-  modrinth: "The Modrinth App has no instances.",
-  prism: "Prism Launcher has no instances.",
-};
+const NOTHING_FOUND = "No instances";
 
 function RailButton({
   label,
@@ -159,7 +155,6 @@ function LauncherPane({
 }) {
   const today = useToday();
   const scan = importing.scans[launcher];
-  const label = OTHER_LAUNCHERS.find(({ id }) => id === launcher)?.label;
   const notInstalled =
     scan !== undefined && scan !== "failed" && !scan.installed;
   const empty =
@@ -169,8 +164,8 @@ function LauncherPane({
       <div className="shrink-0 px-4 py-3">
         <SearchField
           value={importing.query}
-          label={`Search the instances of the ${label}`}
-          placeholder={`Search the instances of the ${label}`}
+          label="Search instances"
+          placeholder="Search instances"
           disabled={notInstalled || empty}
           onChange={importing.setQuery}
         />
@@ -181,9 +176,9 @@ function LauncherPane({
         ) : notInstalled ? (
           <EmptyState>{NOT_INSTALLED[launcher]}</EmptyState>
         ) : empty ? (
-          <EmptyState>{NOTHING_FOUND[launcher]}</EmptyState>
+          <EmptyState>{NOTHING_FOUND}</EmptyState>
         ) : importing.shown && importing.shown.length === 0 ? (
-          <EmptyState>Nothing matches.</EmptyState>
+          <EmptyState>No results</EmptyState>
         ) : (
           importing.shown?.map((found) => (
             <FoundRow
@@ -245,9 +240,7 @@ function FilePane({ file }: { file: PackFile }) {
       <span className="text-foreground font-medium">
         Drop a modpack file here
       </span>
-      <span className="text-[13px]">
-        A CurseForge .zip export or a Modrinth .mrpack file
-      </span>
+      <span className="text-[13px]">CurseForge .zip or Modrinth .mrpack</span>
       <Button
         variant="outline"
         size="sm"
@@ -255,7 +248,7 @@ function FilePane({ file }: { file: PackFile }) {
         disabled={file.reading}
         onClick={file.choose}
       >
-        Choose a file
+        Browse
       </Button>
     </div>
   );
@@ -265,8 +258,7 @@ function footerLine(importing: Importing, source: ImportSource | null): string {
   if (source === null || source === "file") return "";
   const scan = importing.scans[source];
   if (!scan || scan === "failed" || !scan.installed) return "";
-  const label = OTHER_LAUNCHERS.find(({ id }) => id === source)?.label;
-  return `${counted(scan.found.length, "instance")} in the ${label}`;
+  return counted(scan.found.length, "instance");
 }
 
 export function ImportTab({
@@ -334,11 +326,11 @@ export function ImportTab({
         {fromFile && (
           <Button
             size="sm"
-            className="w-17"
+            className="w-20"
             disabled={!file.preview || file.adding || unavailable}
             onClick={file.add}
           >
-            {file.adding ? <Spinner /> : "Add"}
+            {file.adding ? <Spinner /> : "Import"}
           </Button>
         )}
       </DialogBottom>

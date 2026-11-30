@@ -96,7 +96,7 @@ describe("invokeInTurn", () => {
     const later = invokeInTurn<string>("content_update", "a", undefined, true);
     asked[0].refuse({
       kind: "cancelled",
-      message: "The install was cancelled.",
+      message: "The install was canceled.",
     });
     await expect(running).rejects.toMatchObject({ kind: "cancelled" });
     await expect(waiting).rejects.toMatchObject({ kind: "cancelled" });
@@ -286,7 +286,7 @@ describe("wasDropped", () => {
   test("tells a run that a stop dropped while it waited from one that was cancelled while it ran", async () => {
     const cancelled = {
       kind: "cancelled",
-      message: "The install was cancelled.",
+      message: "The install was canceled.",
     };
     const running = invokeInTurn("content_update", "a", undefined, true);
     const waiting = invokeInTurn("content_install", "a", undefined, true);

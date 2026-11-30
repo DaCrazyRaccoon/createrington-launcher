@@ -59,12 +59,12 @@ const SHELF_TITLES: Record<ShelfId, string> = {
 };
 
 const EMPTY: Record<LibraryFilter, string> = {
-  all: "The library is empty",
-  updates: "Every instance is up to date",
+  all: "No instances yet",
+  updates: "Everything is up to date",
 };
 
-const NO_MATCH = "Nothing in the library matches the search";
-const UNREAD = "The library could not be read.";
+const NO_MATCH = "No results";
+const UNREAD = "Could not load the library.";
 const NOT_PLAYED = "Not played yet";
 const MS_PER_SECOND = 1000;
 

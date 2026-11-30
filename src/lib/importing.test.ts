@@ -95,10 +95,10 @@ describe("found instances", () => {
 
   it("say what they become", () => {
     expect(becomesLine(RAILS)).toBe(
-      "The launcher installs Createrington Rails 'n Sails 1.5.2 from CurseForge as a new instance and copies what you tick into it. Nothing in the CurseForge app changes.",
+      "Installs Createrington Rails 'n Sails 1.5.2 from CurseForge as a new instance and copies what you select. Nothing changes in the CurseForge app.",
     );
     expect(becomesLine(UNLINKED)).toBe(
-      "No modpack is linked to it, so the launcher makes a custom instance with NeoForge 21.1.222 for Minecraft 1.21.1 and copies what you tick into it. Nothing in the Modrinth App changes.",
+      "Creates a custom instance with NeoForge 21.1.222 for Minecraft 1.21.1 and copies what you select. Nothing changes in the Modrinth App.",
     );
   });
 
@@ -106,10 +106,10 @@ describe("found instances", () => {
     const one = { id: "a", name: "Rails 'n Sails", folder: "Rails 'n Sails" };
     const two = { ...one, id: "b", folder: "Rails 'n Sails (2)" };
     expect(existingLine({ ...RAILS, existing: [one] })).toBe(
-      "Rails 'n Sails is already in your library. Make a second copy of it, or replace it with the one from the CurseForge app?",
+      "Rails 'n Sails is already in your library. Import a new copy or replace it?",
     );
     expect(existingLine({ ...RAILS, existing: [one, two] })).toBe(
-      "2 instances of this modpack are already in your library. Make another copy, or replace one of them with the one from the CurseForge app?",
+      "2 instances of this modpack are already in your library. Import a new copy or replace one?",
     );
   });
 
@@ -143,39 +143,31 @@ describe("holdings", () => {
       count: 6,
       names: ["New World", "test", "world", "Another"],
     });
-    expect(holdingLine(worlds, "curseforge")).toBe(
+    expect(holdingLine(worlds)).toBe(
       "New World, test, world, Another and 2 more",
     );
     const packs = holding("packs", ["resourcepacks", "shaderpacks"], {
       count: 3,
       second: 1,
     });
-    expect(holdingLine(packs, "curseforge")).toBe(
-      "3 resource packs, 1 shader pack",
-    );
-    expect(holdingLine(holding("servers", []), "curseforge")).toBe("None");
-    expect(holdingLine(holding("mods", []), "curseforge")).toBe(
-      "None added in the CurseForge app",
-    );
+    expect(holdingLine(packs)).toBe("3 resource packs, 1 shader");
+    expect(holdingLine(holding("servers", []))).toBe("None");
+    expect(holdingLine(holding("mods", []))).toBe("None");
     const memory = holding("memory", [], { memoryMb: 8192 });
-    expect(holdingLine(memory, "modrinth")).toBe("8 GB of memory");
-    expect(
-      holdingLine(holding("memory", [], { memoryMb: 6000 }), "modrinth"),
-    ).toBe("5.9 GB of memory");
-    expect(
-      holdingLine(holding("memory", [], { memoryMb: 2560 }), "modrinth"),
-    ).toBe("2.5 GB of memory");
-    expect(holdingLine(holding("memory", []), "prism")).toBe(
-      "Not set in Prism Launcher",
+    expect(holdingLine(memory)).toBe("8 GB");
+    expect(holdingLine(holding("memory", [], { memoryMb: 6000 }))).toBe(
+      "5.9 GB",
     );
+    expect(holdingLine(holding("memory", [], { memoryMb: 2560 }))).toBe(
+      "2.5 GB",
+    );
+    expect(holdingLine(holding("memory", []))).toBe("Not set");
     const mods = holding("mods", ["mods"], { count: 219, off: 1 });
-    expect(holdingLine(mods, "modrinth")).toBe(
-      "Mods you added, 1 switched off",
-    );
+    expect(holdingLine(mods)).toBe("Added by you, 1 disabled");
     expect(holdingAmount(mods, null)).toBe("219 mods");
-    expect(
-      holdingLine(holding("mods", ["mods"], { count: null }), "modrinth"),
-    ).toBe("The ones the modpack does not ship");
+    expect(holdingLine(holding("mods", ["mods"], { count: null }))).toBe(
+      "Not in the modpack",
+    );
   });
 
   it("show their size once it is measured", () => {
@@ -221,9 +213,9 @@ describe("holdings", () => {
     );
     expect(copiedBytes(null, new Set<ImportKind>(["worlds"]))).toBeNull();
     expect(summaryLine(5_127_000_000, 2, false)).toBe(
-      "Installs the modpack, then copies 5.1 GB",
+      "Installs the modpack and copies 5.1 GB",
     );
-    expect(summaryLine(null, 2, true)).toBe("Copies what you tick");
+    expect(summaryLine(null, 2, true)).toBe("Copies what you select");
     expect(summaryLine(0, 0, true)).toBe("Nothing to copy");
   });
 });

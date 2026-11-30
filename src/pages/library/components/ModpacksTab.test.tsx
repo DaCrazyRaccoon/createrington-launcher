@@ -237,7 +237,7 @@ describe("ModpacksTab", () => {
     });
     expect(siteTabs()).toEqual([]);
     expect(
-      screen.getByRole("textbox", { name: "Search the modpacks on Modrinth" }),
+      screen.getByRole("textbox", { name: "Search modpacks" }),
     ).toBeTruthy();
   });
 
@@ -254,7 +254,7 @@ describe("ModpacksTab", () => {
     );
     expect(
       screen.getByRole("textbox", {
-        name: "Search the modpacks on CurseForge",
+        name: "Search modpacks",
       }),
     ).toHaveProperty("disabled", true);
     expect(screen.queryByText("Cogs & Steam")).toBeNull();

@@ -53,7 +53,7 @@ export function ExistingInstanceDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>You already have this modpack</AlertDialogTitle>
+          <AlertDialogTitle>Modpack already in library</AlertDialogTitle>
           <AlertDialogDescription>
             {shown ? existingLine(shown) : ""} {REPLACE_NOTE}
           </AlertDialogDescription>
@@ -61,7 +61,7 @@ export function ExistingInstanceDialog({
         {existing.length > 1 && (
           <Select value={picked} onValueChange={setPicked}>
             <SelectTrigger aria-label="Instance to replace" className="w-full">
-              <SelectValue placeholder="Pick the instance to replace" />
+              <SelectValue placeholder="Select an instance" />
             </SelectTrigger>
             <SelectContent>
               {existing.map((instance) => (
