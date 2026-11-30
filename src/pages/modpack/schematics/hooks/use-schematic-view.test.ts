@@ -60,7 +60,7 @@ describe("useSchematicView", () => {
     show({ file: "tower.nbt" });
 
     await waitFor(() =>
-      expect(result.current.failure).toBe("The schematic could not be shown."),
+      expect(result.current.failure).toBe("Could not load the schematic."),
     );
   });
 

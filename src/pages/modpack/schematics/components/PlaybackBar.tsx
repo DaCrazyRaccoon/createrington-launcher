@@ -27,21 +27,20 @@ interface PlaybackBarProps {
 interface Choice {
   kind: AnimationKind;
   label: string;
-  short: string;
 }
 
 const BUILDS: Choice[] = [
-  { kind: "layers", label: "Layer by layer", short: "Layers" },
-  { kind: "cannon", label: "Like the schematicannon", short: "Schematicannon" },
-  { kind: "material", label: "Material by material", short: "By material" },
-  { kind: "ripple", label: "Ripple from the centre", short: "Ripple" },
-  { kind: "scatter", label: "Scattered", short: "Scattered" },
+  { kind: "layers", label: "By layer" },
+  { kind: "cannon", label: "Schematicannon" },
+  { kind: "material", label: "By material" },
+  { kind: "ripple", label: "Ripple" },
+  { kind: "scatter", label: "Scattered" },
 ];
 
 const SHOWPIECES: Choice[] = [
-  { kind: "apart", label: "Take apart", short: "Take apart" },
-  { kind: "exploded", label: "Exploded view", short: "Exploded view" },
-  { kind: "sun", label: "Sun cycle", short: "Sun cycle" },
+  { kind: "apart", label: "Disassemble" },
+  { kind: "exploded", label: "Exploded view" },
+  { kind: "sun", label: "Sun cycle" },
 ];
 
 const CHOICES = [...BUILDS, ...SHOWPIECES];
@@ -104,12 +103,12 @@ export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
       <DropdownMenu open={choosing} onOpenChange={setChoosing}>
         <DropdownMenuTrigger asChild>
           <ViewerButton
-            label={chosen ? `Animation, ${chosen.short}` : "Animation"}
+            label={chosen ? `Animation, ${chosen.label}` : "Animation"}
             selected={choosing}
             className="text-foreground px-2"
             disabled={disabled}
           >
-            {chosen?.short}
+            {chosen?.label}
             <ChevronUp className="text-muted-foreground" />
           </ViewerButton>
         </DropdownMenuTrigger>

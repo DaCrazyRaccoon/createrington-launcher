@@ -110,7 +110,7 @@ export function SwapPicker({
           .map(({ block }) => block)
       : [];
     return [
-      { label: "Same kind", blocks: kin },
+      { label: "Similar blocks", blocks: kin },
       { label: "Other blocks", blocks: others },
     ].filter((group) => group.blocks.length > 0);
   }, [blocks, query, from.id]);
@@ -126,9 +126,9 @@ export function SwapPicker({
   }
 
   const footer = !query.trim()
-    ? "Search to find any other block"
+    ? "Search for more blocks"
     : groups.length === 0
-      ? "No block matches"
+      ? "No results"
       : null;
   const word = familyWord(from.id);
 
@@ -165,15 +165,15 @@ export function SwapPicker({
             className="flex flex-col items-start gap-0.5 font-normal"
           >
             <span className="text-[13px] leading-[17px]">
-              Swap the whole {word} family
+              Swap all {word} blocks
             </span>
             <span className="text-muted-foreground text-xs leading-4">
+              Includes{" "}
               {listNames(
                 members.map(
                   (member) => `${member.name} (${countLabel(member.count)})`,
                 ),
-              )}{" "}
-              too
+              )}
             </span>
           </Label>
         </div>

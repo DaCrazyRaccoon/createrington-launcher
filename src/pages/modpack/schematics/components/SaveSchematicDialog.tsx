@@ -74,7 +74,7 @@ export function SaveSchematicDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Save the schematic</AlertDialogTitle>
+          <AlertDialogTitle>Save schematic</AlertDialogTitle>
           <AlertDialogDescription>{shownSummary}</AlertDialogDescription>
         </AlertDialogHeader>
         <RadioGroup
@@ -94,11 +94,9 @@ export function SaveSchematicDialog({
           >
             <RadioGroupItem id="save-new" value="new" className="mt-0.5" />
             <span className="flex flex-col gap-0.5">
-              <span className="text-sm font-medium">
-                Save as a new schematic
-              </span>
+              <span className="text-sm font-medium">Save as new</span>
               <span className="text-muted-foreground text-[13px]">
-                Next to {shownFile}, which stays as it is.
+                Keeps {shownFile} unchanged.
               </span>
             </span>
           </Label>
@@ -119,7 +117,7 @@ export function SaveSchematicDialog({
             <span className="flex flex-col gap-0.5">
               <span className="text-sm font-medium">Overwrite {shownFile}</span>
               <span className="text-muted-foreground text-[13px]">
-                The original file is replaced.
+                Replaces the original file.
               </span>
             </span>
           </Label>

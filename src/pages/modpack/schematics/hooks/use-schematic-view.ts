@@ -12,7 +12,7 @@ export interface SchematicViewState {
   swapping: boolean;
 }
 
-const UNKNOWN_FAILURE = "The schematic could not be shown.";
+const UNKNOWN_FAILURE = "Could not load the schematic.";
 const NOTHING: SchematicViewState = {
   view: null,
   failure: null,

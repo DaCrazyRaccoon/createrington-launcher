@@ -1,16 +1,16 @@
 import type { CameraMode } from "@/pages/modpack/schematics/hooks/use-schematic-camera";
 
-const PICK_HINT = "Click a block to pick its material, right click to clear";
+const PICK_HINT = "Click a block to select its material, right-click to clear";
 
 const HINTS: Record<CameraMode, string> = {
-  orbit: "Drag to turn, scroll to zoom",
-  flight: "Click to take the controls",
-  walk: "Click to take the controls",
+  orbit: "Drag to rotate, scroll to zoom",
+  flight: "Click to start",
+  walk: "Click to start",
 };
 const HELD_HINTS: Record<CameraMode, string> = {
   orbit: "",
-  flight: "W A S D to move, Esc to let go",
-  walk: "W A S D to walk, Esc to let go",
+  flight: "W A S D to move, Esc to stop",
+  walk: "W A S D to walk, Esc to stop",
 };
 
 interface ViewerHintProps {

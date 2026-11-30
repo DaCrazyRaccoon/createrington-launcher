@@ -12,24 +12,24 @@ interface KeysPopoverProps {
 
 const MOVES: Record<CameraMode, KeyRow[]> = {
   orbit: [
-    { what: "Turn", keys: "Drag" },
+    { what: "Rotate", keys: "Drag" },
     { what: "Zoom", keys: "Scroll" },
   ],
   flight: [
-    { what: "Take the controls", keys: "Click" },
+    { what: "Start", keys: "Click" },
     { what: "Move", keys: "W A S D" },
     { what: "Up and down", keys: "Space, Shift" },
     { what: "Sprint", keys: "Ctrl" },
     { what: "Speed", keys: "Scroll" },
-    { what: "Let go", keys: "Esc" },
+    { what: "Stop", keys: "Esc" },
   ],
   walk: [
-    { what: "Take the controls", keys: "Click" },
+    { what: "Start", keys: "Click" },
     { what: "Walk", keys: "W A S D" },
     { what: "Jump", keys: "Space" },
     { what: "Sprint", keys: "Ctrl" },
     { what: "Sneak", keys: "Shift" },
-    { what: "Let go", keys: "Esc" },
+    { what: "Stop", keys: "Esc" },
   ],
 };
 

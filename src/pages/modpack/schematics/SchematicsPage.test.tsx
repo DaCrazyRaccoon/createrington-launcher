@@ -97,11 +97,7 @@ describe("SchematicsPage, the list", () => {
     expect(
       within(tileOf("house")).getByText("3 x 4 x 5 · 1,200 blocks"),
     ).toBeTruthy();
-    expect(
-      within(tileOf("broken")).getByText(
-        "Not a schematic the launcher can read",
-      ),
-    ).toBeTruthy();
+    expect(within(tileOf("broken")).getByText("Unreadable")).toBeTruthy();
     expect(tileOf("broken").disabled).toBe(true);
     expect(tileOf("tower").disabled).toBe(false);
   });
@@ -151,14 +147,14 @@ describe("SchematicsPage, the list", () => {
       screen.getByRole("textbox", { name: "Search the schematics" }),
       "n",
     );
-    expect(screen.getByText("No schematic matches the search")).toBeTruthy();
+    expect(screen.getByText("No results")).toBeTruthy();
     expect(screen.queryByText("No schematics yet")).toBeNull();
   });
 
   test("adds a schematic and opens the folder from the header", async () => {
     const { user, add, openFolder } = renderPage();
 
-    await user.click(screen.getByRole("button", { name: "Add" }));
+    await user.click(screen.getByRole("button", { name: "Import" }));
     await user.click(
       screen.getByRole("button", { name: "Open the schematics folder" }),
     );
