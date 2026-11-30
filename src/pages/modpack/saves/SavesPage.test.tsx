@@ -160,7 +160,7 @@ describe("SavesPage, the lists", () => {
     expect(screen.getByText("The Factory")).toBeTruthy();
 
     await user.type(search, "x");
-    expect(screen.getByText("Nothing matches.")).toBeTruthy();
+    expect(screen.getByText("No results")).toBeTruthy();
   });
 
   test("opens the folder of the tab that is shown", async () => {
@@ -245,7 +245,7 @@ describe("SavesPage, a world", () => {
     expect(within(alert).getByText("Delete New World?")).toBeTruthy();
     expect(
       within(alert).getByText(
-        "The world goes to the recycle bin. Its backup stays in the backups folder.",
+        "The world is moved to the recycle bin. Its backup is kept.",
       ),
     ).toBeTruthy();
     expect(remove).not.toHaveBeenCalled();

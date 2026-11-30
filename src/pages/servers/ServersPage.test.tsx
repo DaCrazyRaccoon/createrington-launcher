@@ -180,7 +180,7 @@ describe("ServersPage, the list", () => {
     await user.clear(search);
     await user.type(search, "skyblock");
     expect(shownNames()).toEqual([]);
-    expect(screen.getByText("Nothing matches.")).toBeTruthy();
+    expect(screen.getByText("No results")).toBeTruthy();
   });
 
   test("holds the place of the servers while they are read, without counts", () => {
@@ -312,7 +312,7 @@ describe("ServersPage, the menu of a row", () => {
       within(menu).getByRole("menuitem", { name: "Create shortcut" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "Shortcut to Creative",
+      name: "Create shortcut to Creative",
     });
     await user.click(within(dialog).getByRole("button", { name: "Test pack" }));
 

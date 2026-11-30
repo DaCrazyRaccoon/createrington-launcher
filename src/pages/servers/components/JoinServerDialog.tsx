@@ -26,13 +26,11 @@ interface JoinServerDialogProps {
 const COPY: Record<ServerPick, { title: string; description: string }> = {
   join: {
     title: "Join",
-    description:
-      "This server is in several instances. Choose the one to start.",
+    description: "Select the instance to start.",
   },
   shortcut: {
-    title: "Shortcut to",
-    description:
-      "This server is in several instances. Choose the one the shortcut starts.",
+    title: "Create shortcut to",
+    description: "Select the instance the shortcut starts.",
   },
 };
 

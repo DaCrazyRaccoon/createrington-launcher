@@ -144,8 +144,8 @@ export function ScreenshotViewer({
       </div>
       <ConfirmDialog
         open={confirming}
-        title="Delete this screenshot?"
-        description={`${screenshot.name} goes to the recycle bin.`}
+        title="Delete screenshot?"
+        description={`${screenshot.name} is moved to the recycle bin.`}
         confirmLabel="Delete"
         tone="destructive"
         onClose={() => setConfirming(false)}

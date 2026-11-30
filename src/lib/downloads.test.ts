@@ -79,7 +79,7 @@ describe("reasonOf", () => {
     expect(reasonOf(entry("failed", "pack-gone"))).toBe(
       "Modpack no longer offered",
     );
-    expect(reasonOf(entry("interrupted", null))).toBe("Launcher was closed");
+    expect(reasonOf(entry("interrupted", null))).toBe("Launcher closed");
   });
 
   test("says nothing for a failure it has no words for, and for a download that went well", () => {

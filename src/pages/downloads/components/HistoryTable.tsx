@@ -159,7 +159,7 @@ export function HistoryTable({
     >
       {downloads.failed && history.length === 0 ? (
         <ErrorState error={downloads.error} onRetry={downloads.retry}>
-          The downloads could not be read.
+          Could not load the downloads.
         </ErrorState>
       ) : !downloads.loading && history.length === 0 ? (
         <EmptyState>No downloads yet</EmptyState>

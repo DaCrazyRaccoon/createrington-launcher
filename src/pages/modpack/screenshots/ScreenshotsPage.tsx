@@ -119,7 +119,7 @@ export function ScreenshotsPage({
           <DataTableScroller ref={setScroller}>
             {screenshots.failed ? (
               <ErrorState error={screenshots.error} onRetry={screenshots.retry}>
-                The screenshots could not be read.
+                Could not load the screenshots.
               </ErrorState>
             ) : rows === null ? (
               <TileGridSkeleton>
@@ -129,8 +129,7 @@ export function ScreenshotsPage({
               </TileGridSkeleton>
             ) : rows.length === 0 ? (
               <EmptyState title="No screenshots yet">
-                Press F2 in the game to take one. It shows up here the next time
-                you open this page.
+                Press F2 in the game to take one.
               </EmptyState>
             ) : (
               <TileGrid scroller={scroller} items={rows} itemKey={nameOf}>

@@ -137,16 +137,16 @@ export function SavesPage({
       title: `Delete ${world.name}?`,
       description:
         count === 0
-          ? "The world goes to the recycle bin. It has no backup."
-          : `The world goes to the recycle bin. Its ${count === 1 ? "backup stays" : `${count} backups stay`} in the backups folder.`,
+          ? "The world is moved to the recycle bin. It has no backup."
+          : `The world is moved to the recycle bin. Its ${count === 1 ? "backup is" : `${count} backups are`} kept.`,
       confirm: () => void saves.remove(world.folder),
     });
   }
 
   function askDeleteBackup(backup: Backup) {
     setDeletion({
-      title: "Delete this backup?",
-      description: `${backup.file} goes to the recycle bin.`,
+      title: "Delete backup?",
+      description: `${backup.file} is moved to the recycle bin.`,
       confirm: () => void saves.removeBackup(backup.file),
     });
   }
@@ -223,26 +223,24 @@ export function SavesPage({
           <DataTableScroller ref={scroller}>
             {saves.failed ? (
               <ErrorState error={saves.error} onRetry={saves.retry}>
-                The worlds could not be read.
+                Could not load the worlds.
               </ErrorState>
             ) : loading ? (
               <LoadingRows />
             ) : total === 0 && onWorlds ? (
               <EmptyState title="No worlds yet">
-                Create one in the game under Singleplayer. It shows up here the
-                next time you open this page.
+                Create one in the game under Singleplayer.
               </EmptyState>
             ) : total === 0 ? (
               <EmptyState title="No backups yet">
-                Back up a world from its menu, or with Make Backup in the game's
-                Edit World screen.
+                Back up a world from its menu, or with Make Backup in the game.
               </EmptyState>
             ) : rows.length === 0 && !onWorlds && backupsOf && !search ? (
               <EmptyState title={`No backups of ${backupsOf.name} yet`}>
-                Back it up from its menu on the Worlds tab.
+                Back it up from its menu in Worlds.
               </EmptyState>
             ) : rows.length === 0 ? (
-              <EmptyState>Nothing matches.</EmptyState>
+              <EmptyState>No results</EmptyState>
             ) : (
               <SaveRows>
                 {onWorlds

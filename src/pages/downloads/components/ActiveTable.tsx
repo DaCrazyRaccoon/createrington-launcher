@@ -95,7 +95,7 @@ export function ActiveTable({ active, onCancel }: ActiveTableProps) {
   return (
     <DataTableScroller>
       {active.length === 0 ? (
-        <EmptyState>Nothing is downloading</EmptyState>
+        <EmptyState>No active downloads</EmptyState>
       ) : (
         <DataTable
           columns={columns}

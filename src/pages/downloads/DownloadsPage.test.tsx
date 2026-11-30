@@ -162,7 +162,7 @@ describe("DownloadsPage, in progress", () => {
 
     await user.click(screen.getByRole("tab", { name: /^In progress/ }));
 
-    expect(screen.getByText("Nothing is downloading")).toBeTruthy();
+    expect(screen.getByText("No active downloads")).toBeTruthy();
   });
 });
 
@@ -180,7 +180,7 @@ describe("DownloadsPage, completed", () => {
     expect(iris.getByText("Disk full")).toBeTruthy();
     const faithful = within(rowOf("Faithful"));
     expect(faithful.getByText("Interrupted")).toBeTruthy();
-    expect(faithful.getByText("Launcher was closed")).toBeTruthy();
+    expect(faithful.getByText("Launcher closed")).toBeTruthy();
   });
 
   test("holds the place of the downloads while they are read, without a count", () => {
