@@ -10,5 +10,4 @@ Cargo.lock
 !/.husky/
 !/.vscode/
 .infisical.json
-.pnpm-store
 crates/*/src/fixtures
