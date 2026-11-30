@@ -86,14 +86,14 @@ export function TitleBar({ navigation, children }: TitleBarProps) {
       {own && (
         <div className="flex">
           <IconButton
-            label="Minimise"
+            label="Minimize"
             className={WINDOW_BUTTON}
             onClick={() => minimizeWindow().catch(() => undefined)}
           >
             <Minus />
           </IconButton>
           <IconButton
-            label={maximized ? "Restore" : "Maximise"}
+            label={maximized ? "Restore" : "Maximize"}
             className={WINDOW_BUTTON}
             onClick={() => toggleMaximizeWindow().catch(() => undefined)}
           >
