@@ -237,14 +237,14 @@ describe("SettingsDialog", () => {
 
     expect(finished.getAttribute("aria-checked")).toBe("false");
     expect(isBarShown()).toBe(true);
-    expect(screen.getByText("You have unsaved changes")).toBeTruthy();
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
   });
 
-  test("Revert puts the saved value back and hides the bar", async () => {
+  test("Discard puts the saved value back and hides the bar", async () => {
     const { user, finished, backend } = await renderSettings();
     await user.click(finished);
 
-    await user.click(screen.getByRole("button", { name: "Revert" }));
+    await user.click(screen.getByRole("button", { name: "Discard" }));
 
     expect(finished.getAttribute("aria-checked")).toBe("true");
     expect(isBarShown()).toBe(false);

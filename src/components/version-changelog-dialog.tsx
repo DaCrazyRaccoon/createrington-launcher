@@ -78,7 +78,7 @@ export function VersionChangelogDialog({
             />
           ) : (
             <p className="text-muted-foreground">
-              The author wrote no changelog for this version.
+              No changelog for this version
             </p>
           )}
         </div>

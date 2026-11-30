@@ -66,8 +66,7 @@ function DuplicateInstance({
       <AlertDialogHeader>
         <AlertDialogTitle>Duplicate {instance.name}</AlertDialogTitle>
         <AlertDialogDescription>
-          The copy is an instance of its own with the same mods, config and
-          options. Nothing is downloaded again.
+          Creates a separate copy with the same mods, config and options.
         </AlertDialogDescription>
       </AlertDialogHeader>
       <Field label="Name">
@@ -98,7 +97,7 @@ function DuplicateInstance({
         <span className="flex min-w-0 flex-col gap-px">
           <span className="truncate leading-[18px] font-medium">{WORLDS}</span>
           <span className="text-muted-foreground truncate text-xs leading-4">
-            {none ? "This instance has none" : "With their backups"}
+            {none ? "No worlds" : "Including backups"}
           </span>
         </span>
         <span className="text-muted-foreground text-right text-[13px] whitespace-nowrap tabular-nums">

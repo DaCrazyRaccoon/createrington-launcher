@@ -10,7 +10,7 @@ import { getOpening, shownAfter, startView } from "@/lib/library";
 
 const UNLISTED: Failure = {
   kind: "unknown",
-  message: "The instances could not be read.",
+  message: "Could not load the instances.",
 };
 
 export interface Instances {

@@ -26,15 +26,13 @@ describe("FailureToast", () => {
     const onClose = vi.fn();
     const { user } = renderWith(
       <FailureToast
-        message="The log could not be shared."
-        action={{ label: "Open the log folder", onClick }}
+        message="Could not share the log."
+        action={{ label: "Open logs", onClick }}
         onClose={onClose}
       />,
     );
 
-    await user.click(
-      screen.getByRole("button", { name: "Open the log folder" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Open logs" }));
 
     expect(onClick).toHaveBeenCalledOnce();
     expect(onClose).not.toHaveBeenCalled();

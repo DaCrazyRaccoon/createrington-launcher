@@ -7,7 +7,7 @@ export interface Refusal<T extends DraftValues> {
   message: string;
 }
 
-const NOT_SAVED = "The settings could not be saved.";
+const NOT_SAVED = "Could not save the settings.";
 
 export function refusal<T extends DraftValues>(
   field: keyof T | null,

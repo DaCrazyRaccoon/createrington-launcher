@@ -5,7 +5,7 @@ import { listenerSet } from "./listeners";
 
 export type { CurseforgeAccess, KeyStatus };
 
-export const CURSEFORGE_UNAVAILABLE = "CurseForge is not available";
+export const CURSEFORGE_UNAVAILABLE = "CurseForge unavailable";
 export const CURSEFORGE_NEEDS_KEY =
   "CurseForge needs an API key. Add yours in Settings.";
 

@@ -100,7 +100,7 @@ describe("showFailure", () => {
 
   test("falls back to a generic line for anything else", () => {
     showFailure(new Error("boom"));
-    expect(shownMessage()).toBe("Something went wrong inside the launcher.");
+    expect(shownMessage()).toBe("Something went wrong.");
   });
 
   test("shows a message handed over as text", () => {
@@ -110,7 +110,7 @@ describe("showFailure", () => {
 
   test("runs its action and closes itself", () => {
     const download = vi.fn();
-    showFailure("The update could not be installed.", {
+    showFailure("Could not install the update.", {
       label: "Download the installer",
       onClick: download,
     });

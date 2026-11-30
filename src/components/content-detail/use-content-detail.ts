@@ -37,7 +37,7 @@ interface Failed {
   message: string;
 }
 
-const UNKNOWN_FAILURE = "The site could not be asked.";
+const UNKNOWN_FAILURE = "Could not load the project.";
 const NONE_ANSWERED: ReadonlyMap<number, ListedVersions> = new Map();
 
 export function useContentDetail(

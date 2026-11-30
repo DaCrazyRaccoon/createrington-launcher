@@ -97,7 +97,7 @@ test("says so when the instance has no worlds and asks for none", async () => {
     instance_duplicate_offer: { ...OFFER, worldsSize: 0 },
   });
 
-  expect(await screen.findByText("This instance has none")).toBeTruthy();
+  expect(await screen.findByText("No worlds")).toBeTruthy();
   expect(worlds().getAttribute("aria-checked")).toBe("false");
   expect(worlds().hasAttribute("disabled")).toBe(true);
 

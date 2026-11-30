@@ -16,7 +16,7 @@ import type { Finished } from "@/lib/mainAction";
 import { noticeOnDesktop, wantsNotice } from "@/lib/notices";
 
 const TOAST_MS = 6000;
-const UNKNOWN_FAILURE = "Something went wrong inside the launcher.";
+const UNKNOWN_FAILURE = "Something went wrong.";
 
 const NOTICED: Finished["purpose"][] = ["install", "update", "repair"];
 

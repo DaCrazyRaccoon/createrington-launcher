@@ -23,7 +23,7 @@ export function DetailDescription({
         className="text-foreground/85 max-w-[70ch]"
       />
     ) : (
-      <p className="text-muted-foreground">The project has no description.</p>
+      <p className="text-muted-foreground">No description</p>
     )
   ) : detail.detailsFailure ? (
     <Notice title={detail.detailsFailure}>

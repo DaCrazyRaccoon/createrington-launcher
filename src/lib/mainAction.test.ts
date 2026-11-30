@@ -436,11 +436,11 @@ describe("afterFailure", () => {
       ["action", "release", "repair", "remove", "check"] as const
     ).map((retry) => afterFailure(new Error("x"), retry, NOW).outcome);
     expect(sentences).toMatchObject([
-      { message: "The game could not be started.", retry: "action" },
-      { message: "The release could not be installed.", retry: "release" },
-      { message: "The game files could not be checked.", retry: "repair" },
-      { message: "The instance could not be removed.", retry: "check" },
-      { message: "The instance could not be checked.", retry: "check" },
+      { message: "Could not start the game.", retry: "action" },
+      { message: "Could not install the release.", retry: "release" },
+      { message: "Could not check the game files.", retry: "repair" },
+      { message: "Could not remove the instance.", retry: "check" },
+      { message: "Could not check the instance.", retry: "check" },
     ]);
   });
 
