@@ -50,10 +50,7 @@ export function ViewerActions({
           {shot ? <Check className="text-success" /> : <Camera />}
         </ViewerButton>
       </Hint>
-      <Hint
-        text={recording ? "Stop recording" : "Record a video"}
-        side="bottom"
-      >
+      <Hint text={recording ? "Stop recording" : "Record"} side="bottom">
         <ViewerButton
           label={recording ? "Stop recording" : "Record"}
           pressed={recording}

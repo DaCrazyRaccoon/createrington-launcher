@@ -235,7 +235,7 @@ export function WorldItem({
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => saves.openWorld(world.folder)}>
             <FolderOpen />
-            Open folder
+            Files
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={world.damaged}

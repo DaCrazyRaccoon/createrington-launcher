@@ -96,7 +96,7 @@ test("the help lists every action once, with the keys the table binds", () => {
     { what: "Play or pause", keys: "Space" },
     { what: "Layer down or up", keys: "[ ]" },
     { what: "Orbit, Fly, Walk", keys: "1 2 3" },
-    { what: "Drag, Pick", keys: "H V" },
+    { what: "Drag, Select", keys: "H V" },
     { what: "Lighting", keys: "L" },
     { what: "Capture", keys: "C" },
     { what: "Reset", keys: "R" },

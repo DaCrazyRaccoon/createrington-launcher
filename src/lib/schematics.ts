@@ -234,14 +234,14 @@ export function editedLabel(swaps: Swaps): string {
 
 export function fileNameProblem(stem: string): string | null {
   const name = stem.trim();
-  if (name === "") return "Give the schematic a name.";
+  if (name === "") return "Enter a name.";
   if (
     NOT_IN_A_FILE_NAME.test(name) ||
     name.startsWith(".") ||
     name.endsWith(".")
   )
-    return 'Leave out / \\ : * ? " < > | and dots at the ends.';
-  if (DEVICE_NAME.test(name)) return "Windows reserves this name.";
+    return 'Cannot contain / \\ : * ? " < > | or start or end with a dot.';
+  if (DEVICE_NAME.test(name)) return "This name is reserved by Windows.";
   return null;
 }
 

@@ -64,7 +64,7 @@ function isSamePick(a: Pick | null, b: Pick | null): boolean {
 const MIDDLE_BUTTON = 1;
 const RIGHT_BUTTON = 2;
 
-const CANNOT_DRAW = "This schematic could not be drawn.";
+const CANNOT_DRAW = "Could not draw the schematic.";
 
 export function SchematicCanvas({
   instance,
@@ -363,7 +363,7 @@ export function SchematicCanvas({
         </p>
       ) : !ready ? (
         <p className="text-muted-foreground absolute inset-0 grid place-items-center">
-          Loading the blocks
+          Loading blocks
         </p>
       ) : null}
       <ViewerToolbar

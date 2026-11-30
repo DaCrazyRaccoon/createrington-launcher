@@ -35,7 +35,7 @@ interface Viewing {
 }
 
 const LOADING_TILES = 6;
-const DAMAGED = "Not a schematic the launcher can read";
+const DAMAGED = "Unreadable";
 
 function fileOf(schematic: SchematicRow) {
   return schematic.file;
@@ -174,7 +174,7 @@ export function SchematicsPage({
               onClick={schematics.add}
             >
               <Plus />
-              Add
+              Import
             </Button>
           </>
         }
@@ -184,7 +184,7 @@ export function SchematicsPage({
           <DataTableScroller ref={setScroller}>
             {schematics.failed ? (
               <ErrorState error={schematics.error} onRetry={schematics.retry}>
-                The schematics could not be read.
+                Could not load the schematics.
               </ErrorState>
             ) : loading ? (
               <TileGridSkeleton>
@@ -194,11 +194,11 @@ export function SchematicsPage({
               </TileGridSkeleton>
             ) : rows !== null && rows.length === 0 ? (
               <EmptyState title="No schematics yet">
-                Save one in the game with Create's Schematic and Quill, or add a
-                .nbt file with Add.
+                Save one in the game with Create's Schematic and Quill, or
+                import a .nbt file.
               </EmptyState>
             ) : listed.length === 0 ? (
-              <EmptyState>No schematic matches the search</EmptyState>
+              <EmptyState>No results</EmptyState>
             ) : (
               <TileGrid
                 scroller={scroller}

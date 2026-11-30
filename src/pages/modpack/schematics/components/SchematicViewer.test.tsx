@@ -112,7 +112,7 @@ describe("SchematicViewer, a schematic that cannot be drawn", () => {
     renderViewer();
 
     expect(
-      await screen.findByText("This schematic could not be drawn."),
+      await screen.findByText("Could not draw the schematic."),
     ).toBeTruthy();
     expect(logError).toHaveBeenCalledWith(
       "error",

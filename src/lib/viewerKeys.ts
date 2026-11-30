@@ -72,7 +72,7 @@ export const VIEWER_KEYS: Record<ViewerAction, ViewerKey> = {
   flight: { key: "2", shown: "2", label: "Fly" },
   walk: { key: "3", shown: "3", label: "Walk" },
   drag: { key: "h", shown: "H", label: "Drag" },
-  pick: { key: "v", shown: "V", label: "Pick" },
+  pick: { key: "v", shown: "V", label: "Select" },
   lighting: { key: "l", shown: "L", label: "Lighting" },
   capture: { key: "c", shown: "C", label: "Capture" },
   reset: { key: "r", shown: "R", label: "Reset" },

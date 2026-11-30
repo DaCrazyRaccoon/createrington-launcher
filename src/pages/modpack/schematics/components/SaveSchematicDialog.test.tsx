@@ -46,9 +46,7 @@ describe("SaveSchematicDialog", () => {
     const { user, onSave } = renderDialog();
 
     expect(screen.getByText("Spruce Planks to Oak Planks.")).toBeTruthy();
-    expect(
-      screen.getByText("Next to house.nbt, which stays as it is."),
-    ).toBeTruthy();
+    expect(screen.getByText("Keeps house.nbt unchanged.")).toBeTruthy();
     expect(nameField().value).toBe("house (oak)");
 
     await user.click(button("Save"));
@@ -69,12 +67,14 @@ describe("SaveSchematicDialog", () => {
     const { user, onSave } = renderDialog();
 
     await user.clear(nameField());
-    expect(screen.getByText("Give the schematic a name.")).toBeTruthy();
+    expect(screen.getByText("Enter a name.")).toBeTruthy();
     expect(button("Save").disabled).toBe(true);
 
     await user.type(nameField(), "a:b{Enter}");
     expect(
-      screen.getByText('Leave out / \\ : * ? " < > | and dots at the ends.'),
+      screen.getByText(
+        'Cannot contain / \\ : * ? " < > | or start or end with a dot.',
+      ),
     ).toBeTruthy();
 
     await user.clear(nameField());

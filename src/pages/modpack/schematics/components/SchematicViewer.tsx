@@ -269,10 +269,9 @@ export function SchematicViewer({
       />
       <ConfirmDialog
         open={discarding !== null}
-        title="Discard the changes?"
-        description={`${editedLabel(swaps)} in ${schematic.name}, not saved yet.`}
+        title="Discard changes?"
+        description="Changes since the last save will be lost."
         confirmLabel="Discard"
-        cancelLabel="Keep editing"
         tone="destructive"
         onClose={() => setDiscarding(null)}
         onConfirm={() => {
@@ -283,7 +282,7 @@ export function SchematicViewer({
       <ConfirmDialog
         open={deleting}
         title={`Delete ${schematic.name}?`}
-        description="The schematic goes to the recycle bin."
+        description="The schematic is moved to the recycle bin."
         confirmLabel="Delete"
         tone="destructive"
         onClose={() => setDeleting(false)}

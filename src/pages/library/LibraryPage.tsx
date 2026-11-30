@@ -276,7 +276,7 @@ export function LibraryPage({
               }
             >
               <FolderOpen />
-              Open folder
+              Files
             </DropdownMenuItem>
             <DropdownMenuItem
               disabled={menuEntry.busy}

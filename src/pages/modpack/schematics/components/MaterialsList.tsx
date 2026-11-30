@@ -193,7 +193,7 @@ export function MaterialsList({
           </span>
         </Row>
         {swapped && was ? (
-          <Hint text={`Undo the swap of ${listNames(was)}`} side="left">
+          <Hint text="Undo swap" side="left">
             <IconButton
               label={`Undo the swap of ${listNames(was)}`}
               className={ROW_ACTION}
@@ -272,7 +272,7 @@ export function MaterialsList({
           {unlisted.length > 0 && (
             <>
               <Caption className="px-2 pt-4 pb-1.5">
-                Skipped by the schematicannon
+                Skipped by Schematicannon
               </Caption>
               <ul>{unlisted.map(row)}</ul>
             </>
@@ -302,7 +302,7 @@ export function MaterialsList({
                         Swap {choosing.name}
                       </span>
                       <span className="text-muted-foreground text-xs">
-                        Choose the block to swap
+                        Select a block
                       </span>
                     </div>
                     <CloseButton label="Close" onClick={close} />

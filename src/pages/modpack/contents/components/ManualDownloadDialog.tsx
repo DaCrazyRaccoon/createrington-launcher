@@ -135,7 +135,7 @@ export function ManualDownloadDialog({
                   }}
                 >
                   <FolderOpen />
-                  Open folder
+                  Files
                 </Button>
               }
             >
