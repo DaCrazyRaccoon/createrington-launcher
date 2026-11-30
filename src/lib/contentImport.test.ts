@@ -45,9 +45,9 @@ describe("addsAny", () => {
 describe("importSummary", () => {
   test("counts the added files against every picked one", () => {
     expect(importSummary([ADDED, INSTALLED, MODPACK])).toBe(
-      "1 of 3 files will be added",
+      "1 of 3 files will be imported",
     );
-    expect(importSummary([ADDED])).toBe("1 of 1 file will be added");
+    expect(importSummary([ADDED])).toBe("1 of 1 file will be imported");
   });
 
   test("says nothing before a file is picked", () => {

@@ -60,8 +60,8 @@ const TABS: { id: Kind; label: string }[] = [
 ];
 
 const ROW_WINDOW = { rowHeight: 57, headerHeight: 40, overscan: 8 };
-const STALE = "The list could not be refreshed and shows what it held before.";
-const UNCHECKED = "The updates could not be checked.";
+const STALE = "Could not refresh the list.";
+const UNCHECKED = "Could not check for updates.";
 
 function ListNotice({
   onRetry,
@@ -186,7 +186,7 @@ export function ContentsPage({
         wraps
         header={
           <TabbedHeader
-            title="Contents"
+            title="Content"
             tabs={TABS.map(({ id, label }, index) => (
               <UnderlineTab key={id} value={id}>
                 {label}
@@ -196,7 +196,7 @@ export function ContentsPage({
           >
             <SearchField
               value={search}
-              label="Search the contents"
+              label="Search content"
               className="flex-1"
               inputClassName="@min-[830px]:w-55"
               onChange={changeSearch}
@@ -217,15 +217,13 @@ export function ContentsPage({
         notice={shownNotice}
       >
         <PagePanel
-          label="Contents"
+          label="Content"
           overlay={
             dragging &&
             !adding && (
               <div className="border-primary bg-background/80 text-foreground pointer-events-none absolute inset-3 z-20 flex flex-col items-center justify-center gap-2.5 rounded-lg border border-dashed">
                 <FileUp className="text-primary size-9" />
-                <span className="font-medium">
-                  Drop to add mods, resource packs or shaders
-                </span>
+                <span className="font-medium">Drop to import</span>
               </div>
             )
           }
@@ -243,12 +241,12 @@ export function ContentsPage({
           <DataTableScroller ref={setScroller}>
             {contents.failed ? (
               <ErrorState error={contents.error} onRetry={contents.retry}>
-                The contents could not be read.
+                Could not load the content.
               </ErrorState>
             ) : !contents.loading && contents.items.length === 0 ? (
-              <EmptyState>Nothing is installed yet.</EmptyState>
+              <EmptyState>No content yet</EmptyState>
             ) : !contents.loading && shown.length === 0 ? (
-              <EmptyState>Nothing matches.</EmptyState>
+              <EmptyState>No results</EmptyState>
             ) : (
               <ContentTable
                 rows={shown}

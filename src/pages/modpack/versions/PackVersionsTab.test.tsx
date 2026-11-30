@@ -128,7 +128,7 @@ describe("PackVersionsTab", () => {
       retryAt: Date.now() + 90_000,
     });
 
-    expect(screen.getByText("The versions could not be read.")).toBeTruthy();
+    expect(screen.getByText("Could not load the versions.")).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Try again in 2 min" }),
     ).toBeTruthy();
@@ -145,6 +145,6 @@ describe("PackVersionsTab", () => {
     expect(screen.getByRole("alert").textContent).toContain(
       "CurseForge is busy.",
     );
-    expect(screen.queryByText("The versions could not be read.")).toBeNull();
+    expect(screen.queryByText("Could not load the versions.")).toBeNull();
   });
 });

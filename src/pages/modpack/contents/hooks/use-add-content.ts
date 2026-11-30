@@ -62,8 +62,8 @@ export interface AddContent
   installElsewhere: (file: ContentFile) => void;
 }
 
-const UNKNOWN_FAILURE = "The site could not be asked.";
-const INSTALL_FAILURE = "The content could not be installed.";
+const UNKNOWN_FAILURE = "Could not load the file.";
+const INSTALL_FAILURE = "Could not install the content.";
 const NONE_INSTALLED: ReadonlySet<string> = new Set();
 const IDLE: AddStep = { kind: "idle" };
 

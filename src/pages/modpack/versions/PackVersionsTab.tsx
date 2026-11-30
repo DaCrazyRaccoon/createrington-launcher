@@ -33,7 +33,7 @@ function rowOf(file: PackVersion, name: string): VersionRow<PackVersion> {
 }
 
 function olderNote(): string {
-  return "This is not the newest version. The launcher keeps it until you install the newest version again.";
+  return "This is not the latest version. It stays installed until you update.";
 }
 
 export function PackVersionsTab({
@@ -58,7 +58,7 @@ export function PackVersionsTab({
         newest={list.newest}
         installed={Boolean(action.installed)}
         busy={action.busy}
-        empty="No version of this modpack is listed."
+        empty="No versions"
         olderNote={olderNote}
         instead={
           unavailable && (

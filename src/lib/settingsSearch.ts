@@ -65,7 +65,7 @@ export const SETTINGS = {
     },
     onStart: {
       name: "Check for updates when an instance opens",
-      hint: "Otherwise content updates are looked for on the Contents page only",
+      hint: "Otherwise content updates are looked for on the Content page only",
       words: ["startup", "automatic", "content updates", "launcher opens"],
     },
     site: {

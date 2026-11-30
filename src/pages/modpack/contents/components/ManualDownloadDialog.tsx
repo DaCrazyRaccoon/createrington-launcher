@@ -79,17 +79,17 @@ export function ManualDownloadDialog({
     >
       <DialogContent className="text-sm" onInteractOutside={keepOpenOnTitleBar}>
         <DialogHeader className="pr-6">
-          <DialogTitle>Cannot download from {site}</DialogTitle>
+          <DialogTitle>Manual download</DialogTitle>
           <DialogDescription>
-            The author of {project.name} does not allow third-party launchers to
-            download this file.
+            The author of {project.name} has disabled third-party downloads for
+            this file.
           </DialogDescription>
         </DialogHeader>
         <PlannedFile project={project} file={file} />
         {twin && (
           <SiteNote site={twin.source}>
             <p className="min-w-0 flex-1">
-              The same file is available on {siteLabel(twin.source)}.
+              Also available on {siteLabel(twin.source)}.
             </p>
             <Button
               size="sm"
@@ -121,7 +121,7 @@ export function ManualDownloadDialog({
                 </Button>
               }
             >
-              Download the file from its {site} page
+              Download the file from {site}
             </Step>
             <Step
               number={2}
@@ -139,7 +139,7 @@ export function ManualDownloadDialog({
                 </Button>
               }
             >
-              Move it to the {folder} folder of this instance
+              Move it to the {folder} folder
             </Step>
             {replaced && (
               <Step number={3}>

@@ -68,7 +68,7 @@ describe("SearchContentTab", () => {
     const { backend } = renderSearch();
 
     expect(
-      screen.getByRole("textbox", { name: "Search the shaders on CurseForge" }),
+      screen.getByRole("textbox", { name: "Search shaders" }),
     ).toBeTruthy();
     await screen.findByText("Just Enough Items");
     expect(backend.argsOf("content_search")[0]).toMatchObject({
@@ -107,7 +107,7 @@ describe("SearchContentTab", () => {
       ),
     );
     expect(
-      screen.getByRole("textbox", { name: "Search the shaders on Modrinth" }),
+      screen.getByRole("textbox", { name: "Search shaders" }),
     ).toBeTruthy();
   });
 
@@ -131,7 +131,7 @@ describe("SearchContentTab", () => {
     expect(screen.getByText("CurseForge unavailable")).toBeTruthy();
     expect(
       screen.getByRole<HTMLInputElement>("textbox", {
-        name: "Search the shaders on CurseForge",
+        name: "Search shaders",
       }).disabled,
     ).toBe(true);
     expect(screen.queryByText("Just Enough Items")).toBeNull();

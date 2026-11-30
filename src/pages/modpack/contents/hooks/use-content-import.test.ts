@@ -121,7 +121,7 @@ describe("useContentImport, reading files", () => {
     backend.answer("content_import_plan", () => Promise.reject(new Error("x")));
     act(() => result.current.take([JADE_PATH]));
     await waitFor(() =>
-      expect(result.current.failure).toBe("The files could not be read."),
+      expect(result.current.failure).toBe("Could not read the files."),
     );
   });
 

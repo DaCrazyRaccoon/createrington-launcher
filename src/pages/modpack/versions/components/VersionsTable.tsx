@@ -112,7 +112,7 @@ export function VersionsTable<Source>({
     },
     {
       key: "loader",
-      header: "Mod loader",
+      header: "Loader",
       width: 112,
       grow: 2,
       cellClassName: "text-muted-foreground",
@@ -172,7 +172,7 @@ export function VersionsTable<Source>({
               retryAt={list.retryAt}
               onRetry={list.retry}
             >
-              The versions could not be read.
+              Could not load the versions.
             </ErrorState>
           ) : !list.loading && total === 0 ? (
             <EmptyState>{empty}</EmptyState>

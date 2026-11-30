@@ -20,8 +20,8 @@ export interface ContentImport {
   dismissFailure: () => void;
 }
 
-const READ_FAILURE = "The files could not be read.";
-const ADD_FAILURE = "The files could not be added.";
+const READ_FAILURE = "Could not read the files.";
+const ADD_FAILURE = "Could not import the files.";
 
 export interface ContentImportInput {
   instance: string;

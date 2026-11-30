@@ -88,15 +88,9 @@ describe("ChangelogDialog, the heading", () => {
   test("says that the first version has nothing to be compared with", () => {
     renderDialog(releaseWith({ previousVersion: null }, null));
 
-    expect(screen.getByText("The first version")).toBeTruthy();
-    expect(
-      screen.getByText(
-        "The first version. There is nothing to compare it with.",
-      ),
-    ).toBeTruthy();
-    expect(
-      screen.queryByText("No mod was added, updated or removed."),
-    ).toBeNull();
+    expect(screen.getByText("First version")).toBeTruthy();
+    expect(screen.getByText("No earlier version to compare with")).toBeTruthy();
+    expect(screen.queryByText("No mod changes")).toBeNull();
   });
 
   test("marks the version that is installed and the newest one", () => {
@@ -115,9 +109,7 @@ describe("ChangelogDialog, the changes", () => {
   test("says so when a version changed no mod", () => {
     renderDialog(releaseWith({}));
 
-    expect(
-      screen.getByText("No mod was added, updated or removed."),
-    ).toBeTruthy();
+    expect(screen.getByText("No mod changes")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: /^Added/ })).toBeNull();
   });
 
@@ -133,9 +125,7 @@ describe("ChangelogDialog, the changes", () => {
     expect(groupOf("Added").textContent).toContain("Added2");
     expect(within(groupOf("Removed")).getByText("optifine-1.0.0")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: /^Updated/ })).toBeNull();
-    expect(
-      screen.queryByText("No mod was added, updated or removed."),
-    ).toBeNull();
+    expect(screen.queryByText("No mod changes")).toBeNull();
   });
 
   test("shows only the part of the file name an update changed", () => {

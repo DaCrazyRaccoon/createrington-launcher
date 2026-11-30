@@ -57,7 +57,9 @@ describe("DeleteContentDialog", () => {
 
     expect(within(alert()).getByText("Delete Fabric API?")).toBeTruthy();
     expect(
-      within(alert()).getByText("fabric-api-0.100.jar is deleted for good."),
+      within(alert()).getByText(
+        "fabric-api-0.100.jar will be permanently deleted.",
+      ),
     ).toBeTruthy();
     expect(within(alert()).queryByText(/may stop working/)).toBeNull();
     expect(within(alert()).queryByRole("checkbox")).toBeNull();
@@ -120,7 +122,7 @@ describe("DeleteContentDialog", () => {
     });
 
     expect(
-      within(alert()).getByText("Only Sodium needed these. Delete them too?"),
+      within(alert()).getByText("Also delete these unused dependencies?"),
     ).toBeTruthy();
     const boxes = within(alert()).getAllByRole("checkbox");
     expect(boxes.map((box) => box.getAttribute("aria-checked"))).toEqual([
@@ -141,7 +143,7 @@ describe("DeleteContentDialog", () => {
     });
 
     expect(
-      within(alert()).getByText("Only Sodium needed this. Delete it too?"),
+      within(alert()).getByText("Also delete this unused dependency?"),
     ).toBeTruthy();
   });
 

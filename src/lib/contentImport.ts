@@ -44,7 +44,7 @@ export function addsAny(files: readonly ImportFile[]): boolean {
 export function importSummary(files: readonly ImportFile[] | null): string {
   if (!files || files.length === 0) return "";
   const added = files.filter((file) => file.verdict === "add").length;
-  return `${added} of ${counted(files.length, "file")} will be added`;
+  return `${added} of ${counted(files.length, "file")} will be imported`;
 }
 
 export function nameInFolder(path: string): string {

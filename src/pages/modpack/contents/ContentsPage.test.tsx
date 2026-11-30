@@ -201,7 +201,7 @@ describe("ContentsPage, the list", () => {
     await listening();
 
     expect(screen.getByRole("table").getAttribute("aria-busy")).toBe("true");
-    expect(screen.queryByText("Nothing is installed yet.")).toBeNull();
+    expect(screen.queryByText("No content yet")).toBeNull();
     expect(tab("All").textContent).toBe("All");
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Add" }).disabled,
@@ -236,11 +236,11 @@ describe("ContentsPage, the list", () => {
     expect(screen.getByText("notes.zip")).toBeTruthy();
 
     await user.click(tab("Shaders"));
-    expect(screen.getByText("Nothing matches.")).toBeTruthy();
+    expect(screen.getByText("No results")).toBeTruthy();
 
     await user.click(tab("All"));
     await user.type(
-      screen.getByRole("textbox", { name: "Search the contents" }),
+      screen.getByRole("textbox", { name: "Search content" }),
       "mezz",
     );
     expect(screen.getByText("Just Enough Items")).toBeTruthy();
@@ -251,8 +251,8 @@ describe("ContentsPage, the list", () => {
     renderPage({ contents: { items: [] } });
     await listening();
 
-    expect(screen.getByText("Nothing is installed yet.")).toBeTruthy();
-    expect(screen.queryByText("Nothing matches.")).toBeNull();
+    expect(screen.getByText("No content yet")).toBeTruthy();
+    expect(screen.queryByText("No results")).toBeNull();
   });
 
   test("keeps the list it held when a refresh failed, and says so", async () => {
@@ -260,9 +260,7 @@ describe("ContentsPage, the list", () => {
     await listening();
 
     const notice = screen.getByRole("status");
-    expect(notice.textContent).toContain(
-      "The list could not be refreshed and shows what it held before.",
-    );
+    expect(notice.textContent).toContain("Could not refresh the list.");
     expect(screen.getByText("Sodium")).toBeTruthy();
 
     await user.click(within(notice).getByRole("button", { name: "Try again" }));
@@ -281,7 +279,7 @@ describe("ContentsPage, the list", () => {
 
     const notice = screen.getByRole("status");
     expect(notice.textContent).toContain(
-      "The updates could not be checked. No connection.",
+      "Could not check for updates. No connection.",
     );
 
     await user.click(within(notice).getByRole("button", { name: "Try again" }));
@@ -404,9 +402,7 @@ describe("ContentsPage, adding", () => {
   test("offers to take files that are dragged over it", async () => {
     renderPage();
     await listening();
-    expect(
-      screen.queryByText("Drop to add mods, resource packs or shaders"),
-    ).toBeNull();
+    expect(screen.queryByText("Drop to import")).toBeNull();
 
     await act(() =>
       emit("tauri://drag-enter", {
@@ -414,14 +410,10 @@ describe("ContentsPage, adding", () => {
         position: { x: 1, y: 1 },
       }),
     );
-    expect(
-      screen.getByText("Drop to add mods, resource packs or shaders"),
-    ).toBeTruthy();
+    expect(screen.getByText("Drop to import")).toBeTruthy();
 
     await act(() => emit("tauri://drag-leave", null));
-    expect(
-      screen.queryByText("Drop to add mods, resource packs or shaders"),
-    ).toBeNull();
+    expect(screen.queryByText("Drop to import")).toBeNull();
   });
 
   test("takes no dropped files while the launcher does not manage the content", async () => {
@@ -435,8 +427,6 @@ describe("ContentsPage, adding", () => {
       }),
     );
 
-    expect(
-      screen.queryByText("Drop to add mods, resource packs or shaders"),
-    ).toBeNull();
+    expect(screen.queryByText("Drop to import")).toBeNull();
   });
 });

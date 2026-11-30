@@ -96,7 +96,7 @@ function DependencyRow({
           {icon}
           <span className="flex min-w-0 flex-col">
             {title}
-            {line(`${dependency.fileName}, download it from its page`)}
+            {line(`${dependency.fileName}, manual download`)}
           </span>
           <Button
             variant="ghost"
@@ -116,9 +116,9 @@ function DependencyRow({
           {icon}
           <span className="flex min-w-0 flex-col">
             {title}
-            {line("no file fits this instance")}
+            {line("No compatible versions")}
           </span>
-          <Muted>Not available</Muted>
+          <Muted>Unavailable</Muted>
         </div>
       );
   }
@@ -166,8 +166,7 @@ export function ConfirmationStep({
         <PlannedFile project={plan.project} file={plan.file} />
         <div className="flex flex-col gap-0.5">
           <p className="text-muted-foreground mb-1.5 text-[13px]">
-            {plan.project.name} works with these. Required ones are ticked,
-            untick anything you do not want.
+            Select the dependencies to install with {plan.project.name}.
           </p>
           {plan.dependencies.map((dependency) => (
             <DependencyRow
