@@ -64,7 +64,7 @@ function rowOf(name: string): HTMLElement {
 }
 
 describe("SearchContentTab", () => {
-  test("searches the kind and the site it names in its search field", async () => {
+  test("searches the kind its search field names, on the first site", async () => {
     const { backend } = renderSearch();
 
     expect(
@@ -107,7 +107,7 @@ describe("SearchContentTab", () => {
       ),
     );
     expect(
-      screen.getByRole("textbox", { name: "Search shaders" }),
+      screen.getByRole("tab", { name: "Modrinth", selected: true }),
     ).toBeTruthy();
   });
 
