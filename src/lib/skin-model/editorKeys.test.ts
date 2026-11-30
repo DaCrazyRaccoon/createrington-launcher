@@ -91,7 +91,7 @@ describe("the line under the stage when nothing is under the pointer", () => {
   });
 
   it("names what the swap makes large", () => {
-    expect(swapLabel("sheet")).toBe("Paint on the model, large");
-    expect(swapLabel("model")).toBe("Paint on the sheet, large");
+    expect(swapLabel("sheet")).toBe("Enlarge model");
+    expect(swapLabel("model")).toBe("Enlarge sheet");
   });
 });

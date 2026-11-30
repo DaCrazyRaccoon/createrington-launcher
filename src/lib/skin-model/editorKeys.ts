@@ -32,30 +32,30 @@ export const TOOLS: ToolRow[] = [
   { tool: "pencil", label: "Pencil", keys: "B" },
   { tool: "eraser", label: "Eraser", keys: "E" },
   { tool: "fill", label: "Fill", keys: "G" },
-  { tool: "pick", label: "Pick a colour", keys: "I" },
-  { tool: "replace", label: "Replace a colour everywhere", keys: "R" },
+  { tool: "pick", label: "Color picker", keys: "I" },
+  { tool: "replace", label: "Replace color", keys: "R" },
   { tool: "lighten", label: "Lighten", keys: "L" },
   { tool: "darken", label: "Darken", keys: "D" },
 ];
 
 export const EDITOR_KEYS = {
-  mirror: { label: "Mirror left and right", keys: "M" },
+  mirror: { label: "Mirror", keys: "M" },
   grid: { label: "Pixel grid", keys: "H" },
   undo: { label: "Undo", keys: "Ctrl Z" },
   redo: { label: "Redo", keys: "Ctrl Y" },
   zoomIn: { label: "Zoom in", keys: "+" },
   zoomOut: { label: "Zoom out", keys: "-" },
-  fit: { label: "Show all of it", keys: "0" },
-  swap: { label: "Swap the sheet and the model", keys: "V" },
-  apart: { label: "Take the player apart", keys: "X" },
+  fit: { label: "Fit to view", keys: "0" },
+  swap: { label: "Swap views", keys: "V" },
+  apart: { label: "Separate parts", keys: "X" },
 };
 
 export const ZOOM_STEP = 1.5;
 export const RESET_LABEL = "Reset rotation";
 export const PAN_HINT = "Scroll to zoom, hold Space and drag to move";
-export const MODEL_HINT = "Drag beside the player to turn, scroll to zoom";
-export const BESIDE_HINT = "Drag here to turn, scroll to zoom";
-export const ZOOMED_HINT = "Right button turns, hold Space and drag to move";
+export const MODEL_HINT = "Drag beside the player to rotate, scroll to zoom";
+export const BESIDE_HINT = "Drag here to rotate, scroll to zoom";
+export const ZOOMED_HINT = "Right drag to rotate, hold Space and drag to move";
 
 const SIMPLE: Record<string, EditorAction> = {
   m: { act: "mirror" },
@@ -82,9 +82,7 @@ export function editorActionOf(press: EditorPress): EditorAction | null {
 }
 
 export function swapLabel(stage: Surface): string {
-  return stage === "sheet"
-    ? "Paint on the model, large"
-    : "Paint on the sheet, large";
+  return stage === "sheet" ? "Enlarge model" : "Enlarge sheet";
 }
 
 export function restingLine(

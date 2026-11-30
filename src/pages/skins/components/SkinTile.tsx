@@ -30,7 +30,7 @@ export function SkinTile({
     <button
       type="button"
       aria-pressed={picked}
-      aria-label={worn ? `${label}, in use` : label}
+      aria-label={worn ? `${label}, applied` : label}
       className="group focus-ring flex min-w-0 flex-col gap-1.5 rounded-lg text-left outline-none"
       onClick={onPick}
       onContextMenu={onMenu}
@@ -60,7 +60,7 @@ export function SkinTile({
           {caption}
         </span>
         <span className="text-success h-4 text-[11.5px] leading-4">
-          {worn && "In use"}
+          {worn && "Applied"}
         </span>
       </span>
     </button>

@@ -41,7 +41,7 @@ function Swatches({
         <button
           key={colour}
           type="button"
-          aria-label={`Colour ${colour}`}
+          aria-label={`Color ${colour}`}
           aria-pressed={colour === picked}
           className={cn(SWATCH, size)}
           style={{ backgroundColor: colour }}
@@ -69,7 +69,7 @@ function SkinColours({ editor }: { editor: SkinEditorState }) {
   return (
     <div ref={box}>
       <Swatches
-        label="Colours of this skin"
+        label="Palette"
         colours={shownColours(editor.swatches, width)}
         picked={editor.colour}
         className="grid h-13 grid-cols-[repeat(auto-fill,1.5rem)] gap-1 overflow-hidden"
@@ -92,7 +92,7 @@ function ColourCode({ editor }: { editor: SkinEditorState }) {
   return (
     <input
       type="text"
-      aria-label="Colour code"
+      aria-label="Color code"
       value={typed ?? editor.colour}
       maxLength={7}
       spellCheck={false}
@@ -151,7 +151,7 @@ export function EditorSide({ editor, children }: EditorSideProps) {
           >
             <input
               type="color"
-              aria-label="Colour"
+              aria-label="Color"
               value={editor.colour}
               className="absolute inset-0 size-full cursor-pointer opacity-0"
               onChange={(event) => editor.setColour(event.target.value)}
@@ -159,7 +159,7 @@ export function EditorSide({ editor, children }: EditorSideProps) {
           </span>
           <ColourCode editor={editor} />
           <Swatches
-            label="Colours you used"
+            label="Recent colors"
             colours={editor.recent}
             picked={editor.colour}
             className="flex min-w-0 gap-1"

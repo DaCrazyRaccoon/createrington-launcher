@@ -40,7 +40,7 @@ export const PAINTED_SKIN_NAME = "My skin";
 export const LONGEST_SKIN_NAME = 40;
 export const LONGEST_PLAYER_NAME = 16;
 export const GAME_RUNNING_HINT = "Close the game to change your skin";
-export const OFFLINE_HINT = "Minecraft cannot be reached right now";
+export const OFFLINE_HINT = "Could not reach Minecraft";
 
 export function listSavedSkins(): Promise<SavedSkin[]> {
   return invoke<SavedSkin[]>("skins_saved");

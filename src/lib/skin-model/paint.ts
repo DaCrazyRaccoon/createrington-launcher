@@ -497,11 +497,11 @@ export function withPartsOf(
 }
 
 export function takenLabel(parts: ReadonlySet<number>): string {
-  if (parts.size === 0) return "Take a part";
-  if (parts.size === PART_COUNT) return "Take the whole skin";
-  if (parts.size > 1) return `Take ${parts.size} parts`;
+  if (parts.size === 0) return "Copy parts";
+  if (parts.size === PART_COUNT) return "Copy all";
+  if (parts.size > 1) return `Copy ${parts.size} parts`;
   const [only] = parts;
-  return `Take the ${PART_NAMES[only].toLowerCase()}`;
+  return `Copy ${PART_NAMES[only].toLowerCase()}`;
 }
 
 export function hoverLine(
@@ -515,16 +515,16 @@ export function hoverLine(
   const region = regionAt(regions, ...point);
   if (!region) return null;
   if (!focus.shown.has(region.part)) {
-    return `${PART_NAMES[region.part]} is hidden. Show it to paint on it.`;
+    return `${PART_NAMES[region.part]} is hidden. Show it to paint.`;
   }
   if (!isOpen(region, focus)) {
-    return `The ${region.outer ? "outer" : "base"} layer is hidden. Pick it to paint on it.`;
+    return `The ${region.outer ? "outer" : "base"} layer is hidden. Select it to paint.`;
   }
   if (tool === "eraser" && !region.outer) return ERASER_HINT;
   const colour = colourAt(pixels, ...point);
   if (tool === "replace" && colour && changing > 0) {
-    const where = isWhole(focus) ? "" : " of what is shown";
-    return `Replace ${colour} on ${counted(changing, "pixel")}${where}`;
+    const noun = isWhole(focus) ? "pixel" : "visible pixel";
+    return `Replace ${colour} on ${counted(changing, noun)}`;
   }
   return regionLabel(region);
 }

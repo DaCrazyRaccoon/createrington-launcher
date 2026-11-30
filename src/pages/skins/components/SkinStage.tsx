@@ -101,7 +101,7 @@ export function SkinStage({
             disabled={fits || wearing}
             onClick={onWear}
           >
-            {fits ? "In use" : wearing ? "Changing" : "Use this skin"}
+            {fits ? "Applied" : wearing ? "Applying" : "Apply"}
           </Button>
         </Blocked>
         <Button

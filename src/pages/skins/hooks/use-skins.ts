@@ -73,8 +73,8 @@ export interface Skins {
   exportPainted: (painted: Painted, name: string) => void;
 }
 
-const WORN_TITLE = "Skin changed";
-const WORN_TEXT = "The game shows it the next time you start it.";
+const WORN_TITLE = "Skin applied";
+const WORN_TEXT = "Shows the next time you start the game.";
 
 export function useSkins(): Skins {
   const { profile, session, library } = useInstance();
@@ -177,7 +177,7 @@ export function useSkins(): Skins {
     add(paths) {
       const path = paths.find(isSkinFile);
       if (path) added(path);
-      else showFailure({ message: "A skin is a PNG file." });
+      else showFailure({ message: "A skin must be a PNG file." });
     },
     remove(skin) {
       if (!skin.saved) return;
@@ -195,7 +195,7 @@ export function useSkins(): Skins {
       setWearing(true);
       return kept(painted, name, replaces)
         .then((skin) => {
-          showSaved("Skin saved", `${skin.name} is in your skins.`);
+          showSaved("Skin saved", skin.name);
           return skin;
         })
         .catch((error: unknown) => {
@@ -227,7 +227,7 @@ export function useSkins(): Skins {
         .then((path) => {
           if (!path) return;
           return exportSkin(path, painted.image).then(() =>
-            showSaved("Skin saved as a file", path),
+            showSaved("Skin exported", path),
           );
         })
         .catch(showFailure);

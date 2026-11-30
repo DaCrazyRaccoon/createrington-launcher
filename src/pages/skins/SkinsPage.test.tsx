@@ -138,28 +138,26 @@ describe("SkinsPage", () => {
     renderPage();
 
     await waitFor(() =>
-      expect(tilesOf("Your skins")).toEqual([
-        "Steve, in use",
+      expect(tilesOf("My skins")).toEqual([
+        "Steve, applied",
         "Winter coat",
         "New skin",
       ]),
     );
     await waitFor(() => expect(tilesOf("Default")).toEqual(["Steve", "Alex"]));
-    expect(tilesOf("Trending this week")).toEqual([
+    expect(tilesOf("Trending")).toEqual([
       "Trending skin, Worn by 30,559 players",
     ]);
     expect(title()).toBe("Steve");
-    expect(buttonOf("In use").disabled).toBe(true);
-    expect(within(stage()).getAllByText("In use")).toHaveLength(1);
+    expect(buttonOf("Applied").disabled).toBe(true);
+    expect(within(stage()).getAllByText("Applied")).toHaveLength(1);
   });
 
   test("hides the trending row when there is no list", async () => {
     renderPage({ offered: { ...OFFERED, trending: [] } });
 
     await waitFor(() => expect(tilesOf("Default")).toHaveLength(2));
-    expect(
-      screen.queryByRole("region", { name: "Trending this week" }),
-    ).toBeNull();
+    expect(screen.queryByRole("region", { name: "Trending" })).toBeNull();
   });
 
   test("puts a picked skin on the account with the arms it shows", async () => {
@@ -179,15 +177,11 @@ describe("SkinsPage", () => {
     expect(title()).toBe("Trending skin");
     expect(
       within(stage())
-        .getByRole("radio", { name: "Slim arms" })
+        .getByRole("radio", { name: "Slim" })
         .getAttribute("aria-checked"),
     ).toBe("true");
-    await user.click(
-      within(stage()).getByRole("radio", { name: "Classic arms" }),
-    );
-    await user.click(
-      within(stage()).getByRole("button", { name: "Use this skin" }),
-    );
+    await user.click(within(stage()).getByRole("radio", { name: "Classic" }));
+    await user.click(within(stage()).getByRole("button", { name: "Apply" }));
 
     await waitFor(() => expect(worn).toHaveBeenCalledExactlyOnceWith(wearing));
     expect(backend.argsOf("skin_wear")).toEqual([
@@ -206,20 +200,18 @@ describe("SkinsPage", () => {
     });
 
     await user.click(await screen.findByRole("button", { name: "Alex" }));
-    await user.click(
-      within(stage()).getByRole("button", { name: "Use this skin" }),
-    );
+    await user.click(within(stage()).getByRole("button", { name: "Apply" }));
 
     await waitFor(() => expect(showFailure).toHaveBeenCalledWith(refused));
     expect(worn).not.toHaveBeenCalled();
-    expect(buttonOf("Use this skin").disabled).toBe(false);
+    expect(buttonOf("Apply").disabled).toBe(false);
   });
 
   test("holds a change back while the game runs", async () => {
     const { user, backend } = renderPage({ playing: true });
 
     await user.click(await screen.findByRole("button", { name: "Alex" }));
-    const use = within(stage()).getByRole("button", { name: "Use this skin" });
+    const use = within(stage()).getByRole("button", { name: "Apply" });
     await user.click(use);
 
     expect(use.getAttribute("aria-disabled")).toBe("true");
@@ -234,12 +226,14 @@ describe("SkinsPage", () => {
     );
     await user.click(within(stage()).getByRole("button", { name: "Remove" }));
     const dialog = screen.getByRole("alertdialog");
-    expect(dialog.textContent).toContain("Winter coat leaves the launcher");
+    expect(dialog.textContent).toContain(
+      "Winter coat is removed from the launcher",
+    );
     backend.answer("skins_saved", []);
     await user.click(within(dialog).getByRole("button", { name: "Remove" }));
 
     await waitFor(() =>
-      expect(tilesOf("Your skins")).toEqual(["Steve, in use", "New skin"]),
+      expect(tilesOf("My skins")).toEqual(["Steve, applied", "New skin"]),
     );
     expect(backend.argsOf("skin_remove")).toEqual([{ id: WINTER.id }]);
   });
@@ -261,7 +255,7 @@ describe("SkinsPage", () => {
     await user.clear(nameField(stage()));
     await user.type(nameField(stage()), "Summer coat{Enter}");
 
-    await waitFor(() => expect(tilesOf("Your skins")).toContain("Summer coat"));
+    await waitFor(() => expect(tilesOf("My skins")).toContain("Summer coat"));
     expect(backend.argsOf("skin_rename")).toEqual([
       { id: WINTER.id, name: "Summer coat" },
     ]);
@@ -284,7 +278,7 @@ describe("SkinsPage", () => {
 
     expect(title()).toBe("Summer coat");
     taking.resolve({ ...WINTER, name: "Summer coat" });
-    await waitFor(() => expect(tilesOf("Your skins")).toContain("Winter coat"));
+    await waitFor(() => expect(tilesOf("My skins")).toContain("Winter coat"));
     await waitFor(() => expect(title()).toBe("Winter coat"));
 
     backend.answer("skin_rename", fails(refused));
@@ -341,9 +335,7 @@ describe("SkinsPage", () => {
       },
     });
 
-    await user.click(
-      await screen.findByRole("button", { name: "Choose a file" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Import" }));
 
     await waitFor(() => expect(title()).toBe("Mine"));
     expect(backend.argsOf("skin_add")).toEqual([
@@ -382,13 +374,9 @@ describe("SkinsPage", () => {
         .getAllByRole("button", { pressed: true })
         .map((tool) => tool.getAttribute("aria-label")),
     ).toEqual(["Pencil", "Pixel grid"]);
-    await user.click(
-      within(editor()).getByRole("button", { name: "Save to your skins" }),
-    );
+    await user.click(within(editor()).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(showSaved).toHaveBeenCalledOnce());
-    await user.click(
-      within(editor()).getByRole("button", { name: "Save to your skins" }),
-    );
+    await user.click(within(editor()).getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(backend.argsOf("skin_keep")).toHaveLength(2));
     expect(backend.argsOf("skin_keep")).toEqual([
@@ -419,12 +407,10 @@ describe("SkinsPage", () => {
     );
     await user.click(
       within(screen.getByRole("alertdialog")).getByRole("button", {
-        name: "Keep painting",
+        name: "Cancel",
       }),
     );
-    await user.click(
-      within(editor()).getByRole("button", { name: "Save to your skins" }),
-    );
+    await user.click(within(editor()).getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(backend.argsOf("skin_keep")).toEqual([
@@ -461,11 +447,11 @@ describe("SkinsPage", () => {
     });
 
     await user.click(
-      await screen.findByRole("button", { name: "From a player" }),
+      await screen.findByRole("button", { name: "Import from player" }),
     );
     const asking = screen.getByRole("alertdialog");
     const open = within(asking).getByRole("button", {
-      name: "Open in the editor",
+      name: "Open",
     });
     expect((open as HTMLButtonElement).disabled).toBe(true);
     await user.type(
@@ -479,12 +465,10 @@ describe("SkinsPage", () => {
     expect(nameField(editor()).value).toBe("Notch");
     expect(
       within(editor())
-        .getByRole("radio", { name: "Slim arms" })
+        .getByRole("radio", { name: "Slim" })
         .getAttribute("aria-checked"),
     ).toBe("true");
-    await user.click(
-      within(editor()).getByRole("button", { name: "Save to your skins" }),
-    );
+    await user.click(within(editor()).getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(backend.argsOf("skin_keep")).toEqual([
         { name: "Notch", variant: "slim", image: PAINTED, replaces: null },
@@ -502,14 +486,12 @@ describe("SkinsPage", () => {
     });
 
     await user.click(
-      await screen.findByRole("button", { name: "From a player" }),
+      await screen.findByRole("button", { name: "Import from player" }),
     );
     const asking = screen.getByRole("alertdialog");
     const field = within(asking).getByRole("textbox", { name: "Player name" });
     await user.type(field, "Nobody");
-    await user.click(
-      within(asking).getByRole("button", { name: "Open in the editor" }),
-    );
+    await user.click(within(asking).getByRole("button", { name: "Open" }));
 
     await within(asking).findByText("No player goes by that name.");
     expect(screen.queryByRole("dialog", { name: "Skin editor" })).toBeNull();
@@ -532,12 +514,8 @@ describe("SkinsPage", () => {
     );
     await user.click(within(stage()).getByRole("button", { name: "Edit" }));
     await screen.findByRole("dialog", { name: "Skin editor" });
-    await user.click(
-      within(editor()).getByRole("radio", { name: "Classic arms" }),
-    );
-    await user.click(
-      within(editor()).getByRole("button", { name: "Use this skin" }),
-    );
+    await user.click(within(editor()).getByRole("radio", { name: "Classic" }));
+    await user.click(within(editor()).getByRole("button", { name: "Apply" }));
 
     await waitFor(() => expect(worn).toHaveBeenCalledExactlyOnceWith(wearing));
     expect(backend.argsOf("skin_keep")).toEqual([
@@ -570,14 +548,10 @@ describe("SkinsPage", () => {
     await user.click(
       (await screen.findAllByRole("button", { name: "New skin" }))[0],
     );
-    await user.click(
-      within(editor()).getByRole("button", { name: "Use this skin" }),
-    );
+    await user.click(within(editor()).getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(showFailure).toHaveBeenCalledWith(refused));
     expect(worn).not.toHaveBeenCalled();
-    await user.click(
-      within(editor()).getByRole("button", { name: "Save to your skins" }),
-    );
+    await user.click(within(editor()).getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(backend.argsOf("skin_keep")).toHaveLength(2));
     expect(backend.argsOf("skin_keep")[1]).toEqual({
@@ -610,31 +584,27 @@ describe("SkinsPage", () => {
     await user.keyboard("m");
     expect(
       within(editor())
-        .getByRole("button", { name: "Mirror left and right" })
+        .getByRole("button", { name: "Mirror" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
 
-    await user.click(
-      within(editor()).getByRole("radio", { name: "Slim arms" }),
-    );
+    await user.click(within(editor()).getByRole("radio", { name: "Slim" }));
     await user.click(
       within(editor()).getByRole("button", { name: "Close the editor" }),
     );
     const asking = screen.getByRole("alertdialog");
-    expect(asking.textContent).toContain("Leave without saving?");
-    await user.click(
-      within(asking).getByRole("button", { name: "Keep painting" }),
-    );
+    expect(asking.textContent).toContain("Discard changes?");
+    await user.click(within(asking).getByRole("button", { name: "Cancel" }));
     expect(editor()).toBeDefined();
 
     await user.click(
       within(editor()).getByRole("button", { name: "Close the editor" }),
     );
     const asked = screen.getByRole("alertdialog");
-    within(asked).getByRole("button", { name: "Keep painting" }).focus();
+    within(asked).getByRole("button", { name: "Cancel" }).focus();
     await user.tab();
     expect(document.activeElement).toBe(
-      within(asked).getByRole("button", { name: "Leave" }),
+      within(asked).getByRole("button", { name: "Discard" }),
     );
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -645,7 +615,7 @@ describe("SkinsPage", () => {
     );
     await user.click(
       within(screen.getByRole("alertdialog")).getByRole("button", {
-        name: "Leave",
+        name: "Discard",
       }),
     );
     await waitFor(() =>
@@ -664,9 +634,7 @@ describe("SkinsPage", () => {
     await user.click(
       (await screen.findAllByRole("button", { name: "New skin" }))[0],
     );
-    await user.click(
-      within(editor()).getByRole("button", { name: "Save as PNG" }),
-    );
+    await user.click(within(editor()).getByRole("button", { name: "Export" }));
 
     await waitFor(() =>
       expect(backend.argsOf("skin_export")).toEqual([
@@ -751,7 +719,7 @@ describe("the skin editor", () => {
 
     expect(button("Undo").disabled).toBe(false);
     const used = within(editor()).getByRole("group", {
-      name: "Colours you used",
+      name: "Recent colors",
     });
     expect(within(used).getAllByRole("button")).toHaveLength(1);
     await user.click(button("Undo"));
@@ -764,7 +732,7 @@ describe("the skin editor", () => {
 
     await user.click(button("Show only the head"));
     await user.pointer({ target: sheet(), coords: at(20, 20) });
-    says("Body is hidden. Show it to paint on it.");
+    says("Body is hidden. Show it to paint.");
     await user.pointer([
       { keys: "[MouseLeft>]", target: sheet(), coords: at(20, 20) },
       { keys: "[/MouseLeft]", target: sheet() },
@@ -786,10 +754,10 @@ describe("the skin editor", () => {
 
     await user.click(within(editor()).getByRole("radio", { name: "Outer" }));
     await user.pointer({ target: sheet(), coords: at(10, 10) });
-    says("The base layer is hidden. Pick it to paint on it.");
+    says("The base layer is hidden. Select it to paint.");
     await user.click(within(editor()).getByRole("radio", { name: "Base" }));
     await user.pointer({ target: sheet(), coords: at(42, 10) });
-    says("The outer layer is hidden. Pick it to paint on it.");
+    says("The outer layer is hidden. Select it to paint.");
   });
 
   test("says that the eraser only works on the outer layer", async () => {
@@ -807,7 +775,7 @@ describe("the skin editor", () => {
     const { user } = renderPage();
     await open(user);
 
-    await user.click(button("Replace a colour everywhere"));
+    await user.click(button("Replace color"));
     await user.pointer({ target: sheet(), coords: at(10, 10) });
     says(`Replace ${GREY} on 384 pixels`);
     await user.pointer([
@@ -834,7 +802,7 @@ describe("the skin editor", () => {
     await user.keyboard("{/Alt}");
 
     const code = within(editor()).getByRole<HTMLInputElement>("textbox", {
-      name: "Colour code",
+      name: "Color code",
     });
     expect(code.value).toBe(GREY);
     expect(button("Pencil").getAttribute("aria-pressed")).toBe("true");
@@ -845,7 +813,7 @@ describe("the skin editor", () => {
     const { user } = renderPage();
     await open(user);
     const code = within(editor()).getByRole<HTMLInputElement>("textbox", {
-      name: "Colour code",
+      name: "Color code",
     });
 
     await user.clear(code);
@@ -860,7 +828,7 @@ describe("the skin editor", () => {
     const { user } = renderPage();
     await open(user);
 
-    await user.click(button("Mirror left and right"));
+    await user.click(button("Mirror"));
     await user.pointer({ target: sheet(), coords: at(10, 10) });
     await user.keyboard("[Space>]");
     await user.pointer([
@@ -871,9 +839,7 @@ describe("the skin editor", () => {
     await user.keyboard("[/Space]");
 
     expect(button("Undo").disabled).toBe(true);
-    expect(button("Mirror left and right").getAttribute("aria-pressed")).toBe(
-      "true",
-    );
+    expect(button("Mirror").getAttribute("aria-pressed")).toBe("true");
   });
 
   test("swaps the sheet and the model and speaks for the large one", async () => {
@@ -881,8 +847,8 @@ describe("the skin editor", () => {
     await open(user);
     says("Scroll to zoom, hold Space and drag to move");
 
-    await user.click(button("Swap the sheet and the model"));
-    says("Drag beside the player to turn, scroll to zoom");
+    await user.click(button("Swap views"));
+    says("Drag beside the player to rotate, scroll to zoom");
     await user.keyboard("v");
     says("Scroll to zoom, hold Space and drag to move");
   });
@@ -893,16 +859,16 @@ describe("the skin editor", () => {
       commands: { skin_of_player: looking.promise },
     });
     await open(user);
-    await user.click(button("Take a part from a skin"));
+    await user.click(button("Copy parts"));
     const dialog = await screen.findByRole("dialog", {
-      name: "Take a part from a skin",
+      name: "Copy parts",
     });
 
     await user.type(
       within(dialog).getByRole("textbox", { name: "Player name" }),
       "Notch",
     );
-    await user.click(within(dialog).getByRole("button", { name: "Find" }));
+    await user.click(within(dialog).getByRole("button", { name: "Search" }));
     await user.click(within(dialog).getByRole("button", { name: "Alex" }));
     looking.resolve({
       name: "Notch",
@@ -911,7 +877,7 @@ describe("the skin editor", () => {
       variant: "slim",
     });
 
-    await within(dialog).findByRole("button", { name: "Find" });
+    await within(dialog).findByRole("button", { name: "Search" });
     expect(
       within(dialog)
         .getByRole("button", { name: "Alex" })
@@ -923,27 +889,27 @@ describe("the skin editor", () => {
     const { user } = renderPage();
     await open(user);
 
-    await user.click(button("Take a part from a skin"));
+    await user.click(button("Copy parts"));
     const dialog = await screen.findByRole("dialog", {
-      name: "Take a part from a skin",
+      name: "Copy parts",
     });
     const take = await within(dialog).findByRole<HTMLButtonElement>("button", {
-      name: "Take the head",
+      name: "Copy head",
     });
     await user.click(
-      within(dialog).getByRole("button", { name: "Take the body" }),
+      within(dialog).getByRole("button", { name: "Select the body" }),
     );
-    expect(take.textContent).toBe("Take 2 parts");
+    expect(take.textContent).toBe("Copy 2 parts");
     await user.click(
-      within(dialog).getByRole("button", { name: "Leave the body" }),
+      within(dialog).getByRole("button", { name: "Deselect the body" }),
     );
     await user.click(
-      within(dialog).getByRole("button", { name: "Leave the head" }),
+      within(dialog).getByRole("button", { name: "Deselect the head" }),
     );
-    expect(take.textContent).toBe("Take a part");
+    expect(take.textContent).toBe("Copy parts");
     expect(take.disabled).toBe(true);
     await user.click(
-      within(dialog).getByRole("button", { name: "Take the head" }),
+      within(dialog).getByRole("button", { name: "Select the head" }),
     );
     await waitFor(() => expect(take.disabled).toBe(false));
     await user.click(take);
@@ -951,13 +917,11 @@ describe("the skin editor", () => {
     await waitFor(() => expect(button("Undo").disabled).toBe(false));
     await user.click(button("Close the editor"));
     expect(
-      within(screen.getByRole("alertdialog")).getByText(
-        "Leave without saving?",
-      ),
+      within(screen.getByRole("alertdialog")).getByText("Discard changes?"),
     ).toBeDefined();
     await user.click(
       within(screen.getByRole("alertdialog")).getByRole("button", {
-        name: "Keep painting",
+        name: "Cancel",
       }),
     );
     await user.click(button("Undo"));

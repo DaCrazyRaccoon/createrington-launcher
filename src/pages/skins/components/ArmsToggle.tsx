@@ -2,8 +2,8 @@ import type { SkinVariant } from "@/lib/skins";
 import { Choice, type ChoiceOption } from "@/pages/skins/components/Choice";
 
 const ARMS: ChoiceOption<SkinVariant>[] = [
-  { value: "classic", label: "Classic arms" },
-  { value: "slim", label: "Slim arms" },
+  { value: "classic", label: "Classic" },
+  { value: "slim", label: "Slim" },
 ];
 
 interface ArmsToggleProps {
