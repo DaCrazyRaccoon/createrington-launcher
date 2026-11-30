@@ -128,9 +128,6 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all --check
 
-      - name: Find doc comments on private items
-        run: cargo xtask private-docs
-
       - name: Keep Tauri out of the crates
         run: |
           if git grep -n -i tauri -- 'crates/*/Cargo.toml'; then

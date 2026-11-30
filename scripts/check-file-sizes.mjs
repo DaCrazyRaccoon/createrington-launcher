@@ -9,7 +9,7 @@ const KINDS = [
   {
     name: "Rust production file",
     limit: 1000,
-    paths: ["crates/*.rs", "src-tauri/*.rs", "xtask/*.rs"],
+    paths: ["crates/*.rs", "src-tauri/*.rs"],
     test: /(^|\/)tests?(\.rs$|\/)/,
   },
   {

@@ -15,7 +15,6 @@ const SCOPES = new Set([
   "core",
   "ci",
   "scripts",
-  "xtask",
   ...readdirSync(new URL("../crates", import.meta.url)),
 ]);
 const SUBJECT = /^([a-z]+)(?:\(([^)]*)\))?: (.*)$/;

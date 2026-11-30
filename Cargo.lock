@@ -6834,15 +6834,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "xtask"
-version = "0.5.8"
-dependencies = [
- "proc-macro2",
- "syn 2.0.119",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "yoke"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

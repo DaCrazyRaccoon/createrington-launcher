@@ -11,7 +11,6 @@ const FOLDERS = [
   "src",
   "src-tauri",
   "crates",
-  "xtask",
   "scripts",
   "eslint",
   "release-notes",
