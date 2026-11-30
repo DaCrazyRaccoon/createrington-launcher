@@ -42,7 +42,7 @@ export const SETTINGS = {
   account: settingsOf("account", {
     accounts: {
       name: "Microsoft accounts",
-      hint: "Instances, settings and playtime are shared by every account on this computer",
+      hint: "All accounts share instances, settings and playtime",
       words: ["sign out", "log out", "switch", "add", "Minecraft", "profile"],
     },
   }),
@@ -53,29 +53,29 @@ export const SETTINGS = {
     "post-exit": hookText("post-exit"),
     variables: {
       name: "Variables",
-      hint: "Commands run in the instance's folder, without a shell: a program and its arguments. They can use these variables, which they also get in their environment.",
+      hint: "Commands run in the instance folder, without a shell. These variables work in the command and in its environment.",
       words: [...HOOK_VARIABLES.map(({ name }) => name), ...HOOK_WORDS],
     },
   }),
   content: settingsOf("content", {
     releases: {
       name: "Content updates",
-      hint: "Which files count as a newer version of a mod, resource pack or shader",
+      hint: "Release types offered as updates",
       words: ["beta", "alpha", "release", "channel", "offered"],
     },
     onStart: {
       name: "Check for updates when an instance opens",
-      hint: "Otherwise content updates are looked for on the Content page only",
+      hint: "When off, updates are checked on the Content page only",
       words: ["startup", "automatic", "content updates", "launcher opens"],
     },
     site: {
       name: "Default source",
-      hint: "Where Add content and Add instance open",
+      hint: "Opened first in Add content and Add instance",
       words: [SITE_LABELS.curseforge, SITE_LABELS.modrinth, "site", "platform"],
     },
     createrington: {
       name: "Createrington",
-      hint: "The Createrington tab when adding an instance",
+      hint: "Createrington tab in Add instance",
       words: ["modpacks", ...SOURCE_WORDS],
     },
     curseforge: {
@@ -92,39 +92,39 @@ export const SETTINGS = {
   appearance: settingsOf("appearance", {
     theme: {
       name: "Theme",
-      hint: "Colours of the launcher",
+      hint: "Launcher colors",
       words: ["dark", "light", "system", "colour", "color", "mode"],
     },
     scale: {
       name: "Interface scale",
-      hint: "Size of text and controls in the launcher",
+      hint: "Size of text and controls",
       words: ["zoom", "font", "UI"],
     },
     motion: {
       name: "Reduce motion",
-      hint: "Animations and transitions in the launcher",
+      hint: "Fewer animations and transitions",
       words: ["animations", "accessibility"],
     },
     frame: {
       name: "System window frame",
-      hint: "Use the title bar of Windows or Linux instead of the launcher's own",
-      words: ["title bar", "decorations", "native"],
+      hint: "Use the title bar of the system",
+      words: ["title bar", "decorations", "native", "Windows", "Linux"],
     },
   }),
   preferences: settingsOf("preferences", {
     startPage: {
       name: "Start page",
-      hint: "What the launcher shows when it opens",
+      hint: "Page shown when the launcher opens",
       words: ["startup", "home", "library", "last opened"],
     },
     launcherUpdates: {
       name: "Launcher updates",
-      hint: "Install a new version when the launcher starts, or offer it in the sidebar",
+      hint: "Install updates automatically or ask first",
       words: ["automatic", "self-update", "version"],
     },
     releaseNotes: {
       name: "Release notes",
-      hint: "Open what changed after the launcher updates",
+      hint: "Show what changed after an update",
       words: ["changelog", "what's new"],
     },
     servers: {
@@ -144,14 +144,14 @@ export const SETTINGS = {
     },
     schematics: {
       name: "Schematics",
-      hint: "Shown only for instances that have schematics",
+      hint: "Only for instances with schematics",
       words: SIDEBAR_WORDS,
     },
   }),
   notifications: settingsOf("notifications", {
     desktop: {
       name: "Desktop notifications",
-      hint: "Show notifications outside the launcher while it is minimised or in the background",
+      hint: "Shown while the launcher is minimized or in the background",
       words: ["system", "toast"],
     },
     finished: {
@@ -178,44 +178,44 @@ export const SETTINGS = {
   integrations: settingsOf("integrations", {
     presence: {
       name: "Rich Presence",
-      hint: "Shows what you play on Discord",
+      hint: "Show what you play on Discord",
       words: ["status", "activity"],
     },
     modpack: {
-      name: "Show the instance on Discord",
-      hint: "Its name and icon",
+      name: "Show instance on Discord",
+      hint: "Instance name and icon",
       words: ["Rich Presence", "modpack"],
     },
     server: {
-      name: "Show the server on Discord",
-      hint: "The address of the server the launcher started the game on",
+      name: "Show server on Discord",
+      hint: "Address of the server you join from the launcher",
       words: ["Rich Presence", "IP"],
     },
     curseforgeKey: {
       name: "CurseForge API key",
-      hint: "Optional, to ask CurseForge directly",
+      hint: "Optional, for direct access to CurseForge",
       words: ["token"],
     },
   }),
   storage: settingsOf("storage", {
     usage: {
       name: "Usage",
-      hint: "How much space instances, Minecraft, Java, logs and the cache take",
+      hint: "Space used by instances, Minecraft, Java, logs and the cache",
       words: ["disk", "size"],
     },
     parallelDownloads: {
       name: "Parallel downloads",
-      hint: "How many files download at once",
+      hint: "Files downloaded at once",
       words: ["speed", "concurrent", "simultaneous"],
     },
     unused: {
       name: "Unused game files",
-      hint: "Minecraft versions, mod loaders and Java runtimes no instance runs on anymore. An instance that needs one again downloads it",
+      hint: "Minecraft versions, loaders and Java runtimes no instance uses. Downloaded again when needed",
       words: ["free up space", "clean", "remove"],
     },
     oldLogs: {
       name: "Old logs",
-      hint: "The launcher's earlier logs and the game's archived logs inside each instance's folder. The latest ones stay",
+      hint: "Earlier launcher logs and archived game logs. The latest are kept",
       words: ["free up space", "clean", "delete"],
     },
     cache: {
@@ -227,37 +227,37 @@ export const SETTINGS = {
   troubleshooting: settingsOf("troubleshooting", {
     logFolder: {
       name: "Log folder",
-      hint: "The launcher's own log files",
+      hint: "Launcher log files",
       words: ["logs", "open", "directory"],
     },
     dataFolder: {
       name: "Data folder",
-      hint: "Everything the launcher keeps: instances, Java, settings and the cache",
+      hint: "Instances, Java, settings and the cache",
       words: ["files", "location", "directory", "open"],
     },
     diagnostics: {
       name: "Diagnostic info",
-      hint: "Launcher, system, instances and logs, to paste or save",
+      hint: "Launcher, system, instance and log details",
       words: ["bug report", "copy", "save", "system", "diagnostics"],
     },
     verboseLogging: {
       name: "Verbose logging",
-      hint: "More detail in the launcher's log",
+      hint: "More detail in the launcher log",
       words: ["debug", "logs", "detail", "bug report"],
     },
     launcherLog: {
       name: "Launcher log",
-      hint: "Uploads the launcher's log to mclo.gs, where anyone with the link can read it",
+      hint: "Uploads the launcher log to mclo.gs, where anyone with the link can read it",
       words: ["bug report", "share", "logs"],
     },
     reinstallJava: {
       name: "Reinstall Java",
-      hint: "Removes the Java the launcher installed for itself. It is downloaded again the next time an instance starts or installs",
+      hint: "Removes the Java installed by the launcher. Downloaded again when needed",
       words: ["runtime", "repair"],
     },
     reset: {
       name: "Reset all settings",
-      hint: "Every setting goes back to its default. Each instance's own options, your accounts and your CurseForge key stay",
+      hint: "Restores all defaults. Instance options, accounts and the CurseForge key are kept",
       words: ["defaults", "factory"],
     },
   }),

@@ -34,7 +34,7 @@ interface StorageRowsProps {
 }
 
 function freedLine(bytes: number): string {
-  return bytes > 0 ? `${sizeLabel(bytes)} freed` : "Nothing was left to remove";
+  return bytes > 0 ? `${sizeLabel(bytes)} freed` : "Nothing to remove";
 }
 
 function Aside({ bytes }: { bytes: number | null }) {
@@ -147,7 +147,7 @@ export function StorageRows({ open, busy }: StorageRowsProps) {
       <ConfirmDialog
         open={confirmingUnused}
         title="Remove unused game files?"
-        description="No instance runs on these anymore. An instance that needs one again downloads it."
+        description="No instance uses these. They are downloaded again when needed."
         confirmLabel="Remove"
         tone="destructive"
         onClose={() => setConfirmingUnused(false)}
@@ -163,8 +163,8 @@ export function StorageRows({ open, busy }: StorageRowsProps) {
       </ConfirmDialog>
       <ConfirmDialog
         open={confirmingLogs}
-        title="Delete the old logs?"
-        description="The launcher's earlier logs and the game's archived logs are deleted for good. The latest ones stay."
+        title="Delete old logs?"
+        description="Earlier launcher logs and archived game logs will be permanently deleted. The latest are kept."
         confirmLabel="Delete"
         tone="destructive"
         onClose={() => setConfirmingLogs(false)}

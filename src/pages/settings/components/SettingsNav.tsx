@@ -91,7 +91,7 @@ export function SettingsNav({ sections, onFind }: SettingsNavProps) {
               </div>
             ) : found.length === 0 ? (
               <p className="px-2.5 py-2">
-                <Muted>No settings found</Muted>
+                <Muted>No results</Muted>
               </p>
             ) : (
               <div className="flex flex-col gap-3">

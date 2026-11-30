@@ -3,9 +3,9 @@ import { invoke } from "./invoke";
 
 export type { CacheUsage };
 
-export const WEBVIEW_LATER = "goes when the launcher starts next";
+export const WEBVIEW_LATER = "is cleared at the next launcher start";
 export const CACHE_HINT =
-  "What the content sites said about projects, the web cache of the window, leftover downloads and the thumbnails of screenshots and schematics";
+  "Project data, web cache, leftover downloads and thumbnails";
 
 export function cacheHint(usage: CacheUsage | null): string {
   return usage?.webviewClearing

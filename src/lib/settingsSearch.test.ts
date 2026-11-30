@@ -30,11 +30,7 @@ describe("searchSettings", () => {
     expect(names("discord")).toEqual([
       [
         "integrations",
-        [
-          "Rich Presence",
-          "Show the instance on Discord",
-          "Show the server on Discord",
-        ],
+        ["Rich Presence", "Show instance on Discord", "Show server on Discord"],
       ],
     ]);
   });

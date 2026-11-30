@@ -144,7 +144,7 @@ export function takeSetAsideSettings(): Promise<string | null> {
 }
 
 export function setAsideText(kept: string): string {
-  return `The launcher settings could not be read, so the defaults apply. The old file is kept as ${kept}.`;
+  return `Could not read the launcher settings, so the defaults apply. The old file is kept as ${kept}.`;
 }
 
 export function saveLauncherSettings(

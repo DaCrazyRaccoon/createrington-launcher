@@ -418,7 +418,7 @@ describe("SettingsDialog", () => {
 
     await user.click(button);
     const question = await screen.findByRole("alertdialog", {
-      name: "Delete the old logs?",
+      name: "Delete old logs?",
     });
     expect(backend.argsOf("logs_remove_old")).toHaveLength(0);
     await user.click(within(question).getByRole("button", { name: "Delete" }));

@@ -25,10 +25,10 @@ import { SettingAction, SettingRow } from "@/components/ui/setting-rows";
 
 const ROWS = GAME_SETTINGS;
 const LAUNCHER = "launcher";
-const JAVA_HINT = "The Java that starts the game";
+const JAVA_HINT = "Java used to run the game";
 const NOT_INSTALLED = "Installed with the modpack";
-const FLAGS_HINT = "Added after the launcher's own flags";
-const ENVIRONMENT_HINT = "NAME=value pairs the game starts with";
+const FLAGS_HINT = "Added after the launcher's own arguments";
+const ENVIRONMENT_HINT = "NAME=value pairs set for the game";
 
 interface JvmRowsProps {
   settings: JvmSettings;
@@ -120,7 +120,7 @@ export function JvmRows({ settings, form, disabled }: JvmRowsProps) {
       />
       <SettingRow
         name={ROWS.reset.name}
-        hint="Back to the launcher's Java, arguments and variables"
+        hint="Restores the launcher's Java, arguments and variables"
       >
         <SettingAction
           label={ROWS.reset.name}

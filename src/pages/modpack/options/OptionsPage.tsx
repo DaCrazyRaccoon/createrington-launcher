@@ -38,8 +38,8 @@ interface OptionsPageProps {
 
 const MEMORY = GAME_SETTINGS.memory.name;
 const REMOVE = "Remove instance";
-const PLAYING_HINT = "Another instance is being played";
-const UNREAD = "The options of this instance could not be read.";
+const PLAYING_HINT = "Another instance is running";
+const UNREAD = "Could not load the options.";
 
 export function OptionsPage({
   instance,
@@ -76,7 +76,7 @@ export function OptionsPage({
             <SettingsSection title="Content">
               <SettingRow
                 name="Content management"
-                hint="Add, update, switch off and delete content"
+                hint="Add, update, disable and delete content"
               >
                 <Switch
                   checked={values?.contentManagement === true}
@@ -94,7 +94,7 @@ export function OptionsPage({
             <SettingsSection title="Game">
               <OverrideRow
                 name={MEMORY}
-                hint="How much memory Minecraft may use in this instance"
+                hint="How much memory this instance may use"
                 own={values.memoryOwn}
                 disabled={action.playing}
                 onChoose={(own) => form.choose("memory", own)}
@@ -154,10 +154,7 @@ export function OptionsPage({
                 <FolderOpen />
               </SettingAction>
             </SettingRow>
-            <SettingRow
-              name="Duplicate"
-              hint="Makes a second instance with everything this one holds"
-            >
+            <SettingRow name="Duplicate" hint="Creates a copy of this instance">
               <SettingAction
                 label="Duplicate"
                 disabled={action.busy}
@@ -168,7 +165,7 @@ export function OptionsPage({
             </SettingRow>
             <SettingRow
               name="Repair"
-              hint="Checks every game file and downloads the damaged ones again"
+              hint="Checks game files and downloads damaged ones again"
             >
               <Blocked reason={repairBlocked ? PLAYING_HINT : null}>
                 <SettingAction
@@ -182,7 +179,7 @@ export function OptionsPage({
             </SettingRow>
             <SettingRow
               name="Game log"
-              hint="Uploads the log of your last game to mclo.gs, where anyone with the link can read it"
+              hint="Uploads the last game log to mclo.gs, where anyone with the link can read it"
             >
               <SettingAction
                 label="Share the game log"
@@ -198,7 +195,7 @@ export function OptionsPage({
           <SettingsSection>
             <SettingRow
               name={REMOVE}
-              hint="Deletes the instance with your worlds and settings"
+              hint="Deletes the instance with its worlds and settings"
             >
               <SettingAction
                 label={REMOVE}
@@ -225,7 +222,7 @@ export function OptionsPage({
       <ConfirmDialog
         open={confirmingRemoval}
         title={`Remove ${modpack.name}?`}
-        description="This deletes the game folder of the instance for good: its mods, your worlds, settings, screenshots and maps. Java and Minecraft stay installed."
+        description="The game folder will be permanently deleted, with its mods, worlds, settings, screenshots and maps. Java and Minecraft stay installed."
         confirmLabel="Remove"
         tone="destructive"
         onClose={() => setConfirmingRemoval(false)}

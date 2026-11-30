@@ -25,12 +25,12 @@ describe("cacheHint", () => {
     expect(cacheHint(null)).toBe(CACHE_HINT);
   });
 
-  test("adds that the web cache goes at the next start while it waits to be cleared", () => {
+  test("adds that the web cache is cleared at the next start while it waits", () => {
     expect(cacheHint(usage(true))).toBe(
       `${CACHE_HINT}. The web cache ${WEBVIEW_LATER}.`,
     );
     expect(cacheHint(usage(true))).toContain(
-      "The web cache goes when the launcher starts next.",
+      "The web cache is cleared at the next launcher start.",
     );
   });
 });

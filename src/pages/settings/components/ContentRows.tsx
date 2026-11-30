@@ -35,7 +35,7 @@ const SITE_SOURCES: { field: SiteField; setting: ContentSite }[] = [
   { field: "modrinthShown", setting: "modrinth" },
 ];
 
-const LAST_SITE_HINT = "Keep CurseForge or Modrinth shown";
+const LAST_SITE_HINT = "At least one site must be shown";
 
 export function ContentRows() {
   const { stored, draft } = useSettings().form;

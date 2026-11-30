@@ -8,16 +8,15 @@ export type { GameWindowSettings, WhilePlaying, WindowSize };
 export const GAMES_OWN_SIZE: WindowSize = { width: 854, height: 480 };
 
 export const WHILE_PLAYING: { value: WhilePlaying; label: string }[] = [
-  { value: "open", label: "Keep the launcher open" },
-  { value: "minimised", label: "Minimise the launcher" },
-  { value: "closed", label: "Close the launcher" },
+  { value: "open", label: "Keep open" },
+  { value: "minimised", label: "Minimize" },
+  { value: "closed", label: "Close" },
 ];
 
-export const SIZE_NOT_WHOLE =
-  "The width and height are whole numbers of pixels.";
+export const SIZE_NOT_WHOLE = "Width and height must be whole numbers.";
 
-export const SIZE_HINT = "Width and height the game opens with";
-const SIZE_HINT_FULLSCREEN = "Width and height after leaving fullscreen";
+export const SIZE_HINT = "Size the game opens with";
+const SIZE_HINT_FULLSCREEN = "Size after leaving fullscreen";
 
 export function sizeHintOf(fullscreen: boolean): string {
   return fullscreen ? SIZE_HINT_FULLSCREEN : SIZE_HINT;

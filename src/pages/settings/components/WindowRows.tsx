@@ -29,7 +29,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
 const ROWS = SETTINGS.game;
-const ONLY_MINIMISED = "Only when the launcher is minimised while playing";
+const ONLY_MINIMISED = "Only when the launcher is minimized while playing";
 
 function SizeRow() {
   const { form, overrides, playing } = useSettings();

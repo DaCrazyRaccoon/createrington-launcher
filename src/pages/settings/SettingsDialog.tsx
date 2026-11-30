@@ -57,10 +57,9 @@ import { Note } from "@/components/ui/note";
 const INSTANCES = "Instances";
 const LAUNCHER = "Launcher";
 const MAINTENANCE = "Maintenance";
-const GAME_PLAYING =
-  "Settings that apply when the game starts can change once it closes";
-const HOOKS_PLAYING = "Launch hooks can change once the game closes";
-const UNREAD = "The settings could not be read.";
+const GAME_PLAYING = "Close the game to change launch settings";
+const HOOKS_PLAYING = "Close the game to change launch hooks";
+const UNREAD = "Could not load the settings.";
 
 const SECTIONS: NavSection[] = [
   { id: "account", label: "Account", icon: UserRound },

@@ -101,7 +101,7 @@ export function AccountRows({
             }}
           >
             <UserPlus />
-            Add an account
+            Add account
           </Button>
         </Blocked>
       </SettingBlock>

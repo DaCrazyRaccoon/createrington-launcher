@@ -75,8 +75,8 @@ export function IntegrationsRows() {
       <ConfirmDialog
         open={confirmingServer}
         title={`${ROWS.server.name}?`}
-        description="The address of every server you join from the launcher goes on your Discord profile, where anyone who can see your activity reads it. That includes a private server or a friend's home IP."
-        confirmLabel="Confirm"
+        description="The address of every server you join from the launcher is visible to anyone who can see your Discord activity. That includes private servers and home IPs."
+        confirmLabel="Show"
         onClose={() => setConfirmingServer(false)}
         onConfirm={() => draft.change({ discordShowsServer: true })}
       />
