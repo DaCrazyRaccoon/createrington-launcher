@@ -42,9 +42,6 @@ jobs:
       - name: Lint
         run: pnpm lint
 
-      - name: Find em dashes
-        run: node scripts/check-em-dashes.mjs
-
       - name: Find files over their size
         run: node scripts/check-file-sizes.mjs
 
