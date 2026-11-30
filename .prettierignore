@@ -5,7 +5,10 @@ src-tauri/gen
 src-tauri/icons
 pnpm-lock.yaml
 Cargo.lock
-.local
+/.*/
+!/.gitea/
+!/.husky/
+!/.vscode/
 .infisical.json
 .pnpm-store
 crates/*/src/fixtures

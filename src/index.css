@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "tailwindcss" source("../src");
 @import "tw-animate-css";
 @import "@createrington/ui/styles/theme.css";
 @import "./light.css";
@@ -6,7 +6,6 @@
 @import "sonner/dist/styles.css";
 
 @source "../node_modules/@createrington/ui/dist";
-@source not "../.local";
 
 :root {
   --title-bar-height: 2.25rem;
