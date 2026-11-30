@@ -7,7 +7,6 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 import prettierPlugin from "eslint-plugin-prettier/recommended";
 import { defineConfig, globalIgnores } from "eslint/config";
-import noComments from "./eslint/no-comments.js";
 import noRawColours from "./eslint/no-raw-colours.js";
 
 // The only raw colours the launcher draws on purpose. Everything else comes
@@ -36,8 +35,8 @@ const RAW_COLOURS_ALLOWED = [
   },
 ];
 
-// Each import rule of the readme is ESLint's no-restricted-imports under its own
-// name, so a file can be let off one rule without restating the others.
+// Each import rule is ESLint's no-restricted-imports under its own name, so a
+// file can be let off one rule without restating the others.
 const restrictedImports = builtinRules.get("no-restricted-imports");
 const IMPORT_RULES = [
   "tauri-only-in-lib",
@@ -202,7 +201,6 @@ export default defineConfig([
       launcher: {
         rules: {
           "no-raw-colours": noRawColours,
-          "no-comments": noComments,
           ...Object.fromEntries(
             IMPORT_RULES.map((name) => [name, restrictedImports]),
           ),
@@ -212,7 +210,6 @@ export default defineConfig([
     },
     rules: {
       "launcher/no-raw-colours": ["error", { allow: RAW_COLOURS_ALLOWED }],
-      "launcher/no-comments": "error",
       "launcher/tauri-only-in-lib": [
         "error",
         {
@@ -302,10 +299,4 @@ export default defineConfig([
     files,
     rules: { "launcher/invoke-through-wrapper": "off" },
   })),
-  {
-    files: ["src/lib/generated/**"],
-    rules: {
-      "launcher/no-comments": "off",
-    },
-  },
 ]);
