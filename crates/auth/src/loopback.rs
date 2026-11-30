@@ -19,7 +19,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(5);
 
 const SUCCESS_PAGE: &str = "Almost there. You can close this tab and return to the launcher.";
 const FAILURE_PAGE: &str =
-    "Sign-in did not complete. Close this tab and try again from the launcher.";
+    "Could not complete the sign-in. Close this tab and try again from the launcher.";
 
 pub(crate) struct Loopback {
     listener: TcpListener,

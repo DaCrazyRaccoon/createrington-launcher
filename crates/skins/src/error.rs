@@ -7,31 +7,31 @@ use serde::Serialize;
 /// Why a skin could not be listed, kept or put on the account. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
 pub enum SkinsError {
-    #[error("Your skins could not be read.")]
+    #[error("Could not load your skins.")]
     Read(#[source] io::Error),
-    #[error("The skin could not be saved.")]
+    #[error("Could not save the skin.")]
     Save(#[source] io::Error),
-    #[error("The skin could not be removed.")]
+    #[error("Could not remove the skin.")]
     Remove(#[source] io::Error),
-    #[error("That file could not be read.")]
+    #[error("Could not read the file.")]
     File(#[source] io::Error),
-    #[error("That file is not a skin. A skin is a PNG of 64 by 64 or 64 by 32 pixels.")]
+    #[error("This file is not a skin. A skin must be a PNG file of 64 x 64 or 64 x 32 pixels.")]
     NotASkin,
-    #[error("There is no such skin.")]
+    #[error("This skin no longer exists.")]
     Unknown,
-    #[error("The skin could not be downloaded. Check your connection and try again.")]
+    #[error("Could not download the skin. Check your connection and try again.")]
     Download(#[source] reqwest::Error),
-    #[error("The skin you wear now could not be kept, so it was not replaced.")]
+    #[error("Could not save your current skin, so it was not replaced.")]
     KeepWorn(#[source] Box<SkinsError>),
-    #[error("No player goes by that name.")]
+    #[error("Could not find a player with this name.")]
     NoSuchPlayer,
-    #[error("That player has no skin of their own.")]
+    #[error("This player has no custom skin.")]
     NoPlayerSkin,
-    #[error("Minecraft is being asked too often right now. Try again in a minute.")]
+    #[error("Too many requests to Minecraft. Try again in a minute.")]
     AskedTooOften,
-    #[error("The game is running. Change your skin after you close it.")]
+    #[error("The game is running. Close it to change your skin.")]
     GameRunning,
-    #[error("Minecraft could not be reached. Check your connection and try again.")]
+    #[error("Could not reach Minecraft. Check your connection and try again.")]
     Unreachable(#[source] AuthError),
     /// Work off the async runtime never answered: it panicked, or the launcher is closing.
     #[error("Working on the skins stopped unexpectedly. Try again.")]
@@ -128,7 +128,7 @@ mod tests {
         assert_eq!(value["kind"], "not-a-skin");
         assert_eq!(
             value["message"],
-            "That file is not a skin. A skin is a PNG of 64 by 64 or 64 by 32 pixels."
+            "This file is not a skin. A skin must be a PNG file of 64 x 64 or 64 x 32 pixels."
         );
 
         let refused = SkinsFailure::from(SkinsError::from(AuthError::SkinTooOften));
@@ -144,7 +144,7 @@ mod tests {
         assert_eq!(error.kind(), SkinsFailureKind::KeepWorn);
         assert_eq!(
             error.to_string(),
-            "The skin you wear now could not be kept, so it was not replaced."
+            "Could not save your current skin, so it was not replaced."
         );
     }
 }

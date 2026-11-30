@@ -338,7 +338,7 @@ async fn override_where_a_folder_keeps_the_players_files_is_refused_and_the_rele
     assert_eq!(error.kind(), InstallFailureKind::InTheWay);
     assert_eq!(
         error.to_string(),
-        "The modpack puts a file at config/a, where this instance has a folder that still holds files. Move them out of that folder, then install again."
+        "The modpack adds a file at config/a, where this instance has a folder with files. Move them out of that folder and install again."
     );
     let read = |path: &str| std::fs::read(instance.join(path)).unwrap();
     assert_eq!(read("config/a/mine/notes.txt"), b"the player's");

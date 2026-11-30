@@ -73,8 +73,8 @@ pub(crate) async fn install_done(
     }
     let (notice, body) = match (result, purpose) {
         (Ok(_), _) => (Notice::Finished, format!("{name} is ready to play.")),
-        (Err(_), Purpose::Install) => (Notice::Failure, format!("The install of {name} failed.")),
-        (Err(_), Purpose::Repair) => (Notice::Failure, format!("The repair of {name} failed.")),
+        (Err(_), Purpose::Install) => (Notice::Failure, format!("Could not install {name}.")),
+        (Err(_), Purpose::Repair) => (Notice::Failure, format!("Could not repair {name}.")),
     };
     show(app, notice, &body).await;
 }

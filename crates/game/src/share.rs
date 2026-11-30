@@ -23,13 +23,13 @@ const WHOLE_READ_BYTES: u64 = 2 * MAX_BYTES as u64;
 /// Why a game log could not be shared. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
 pub enum ShareError {
-    #[error("There is no game log yet. Start the game once first.")]
+    #[error("No game log yet. Start the game first.")]
     NoLog,
     #[error("Could not read the game log.")]
     Read(#[source] io::Error),
     #[error("Could not reach the log service. Check your connection and try again.")]
     Network(#[source] reqwest::Error),
-    #[error("The log service did not take the log. Try again in a moment.")]
+    #[error("The log service did not accept the log. Try again in a moment.")]
     Refused,
 }
 

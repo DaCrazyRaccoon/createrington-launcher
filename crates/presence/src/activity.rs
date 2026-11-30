@@ -59,7 +59,7 @@ impl Page {
         match self {
             Self::Overview => "Browsing the modpack",
             Self::Versions => "Looking at versions",
-            Self::Contents => "Browsing contents",
+            Self::Contents => "Browsing content",
             Self::Options => "In the options",
             Self::Settings => "In the settings",
             Self::Downloads => "Looking at downloads",
@@ -302,7 +302,7 @@ mod tests {
         let browsing = shown_with(&Activity::browsing(&pack, Page::Contents), no_modpack);
         assert_eq!(
             browsing,
-            json!({ "state": "Browsing contents", "assets": launcher })
+            json!({ "state": "Browsing content", "assets": launcher })
         );
 
         let playing = shown_with(&Activity::playing(&pack, Some(SERVER)), no_server);
@@ -334,7 +334,7 @@ mod tests {
             .unwrap(),
             json!({
                 "details": "Createrington",
-                "state": "Browsing contents",
+                "state": "Browsing content",
                 "timestamps": { "start": 5 },
                 "assets": { "large_image": "launcher", "large_text": "Createrington Launcher" }
             })

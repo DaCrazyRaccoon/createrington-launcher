@@ -10,39 +10,39 @@ use crate::level::MAX_NAME_CHARS;
 /// Why the worlds or the backups could not be listed, or a change to one of them was not made. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
 pub enum SavesError {
-    #[error("The saves folder could not be read.")]
+    #[error("Could not read the saves folder.")]
     Folder(#[source] io::Error),
-    #[error("There is no such world.")]
+    #[error("This world no longer exists.")]
     UnknownWorld,
-    #[error("There is no such backup.")]
+    #[error("This backup no longer exists.")]
     UnknownBackup,
-    #[error("The world could not be read.")]
+    #[error("Could not read the world.")]
     Read(#[source] io::Error),
-    #[error("The world's level.dat could not be read.")]
+    #[error("Could not read the world's level.dat.")]
     Level(#[source] NbtError),
     #[error("The game is running. Close it before changing a world.")]
     GameRunning,
     #[error("Another world of this instance is still being changed.")]
     Busy,
-    #[error("A world name needs 1 to {MAX_NAME_CHARS} characters.")]
+    #[error("The world name must have 1 to {MAX_NAME_CHARS} characters.")]
     Name,
-    #[error("The backup could not be made. Check that the disk is not full.")]
+    #[error("Could not create the backup. Check that the disk is not full.")]
     BackUp(#[source] io::Error),
-    #[error("The backup is not a world the launcher can restore.")]
+    #[error("The launcher cannot restore a world from this backup.")]
     BadBackup(#[source] io::Error),
-    #[error("The backup could not be restored. Check that the disk is not full.")]
+    #[error("Could not restore the backup. Check that the disk is not full.")]
     Restore(#[source] io::Error),
-    #[error("The backup could not be restored, and the world it was to replace could not be put back. That world is in the saves folder as {folder}.")]
+    #[error("Could not restore the backup or put back the world it was to replace. That world is in the saves folder as {folder}.")]
     SetAside {
         folder: String,
         #[source]
         source: io::Error,
     },
-    #[error("The world could not be duplicated. Check that the disk is not full.")]
+    #[error("Could not duplicate the world. Check that the disk is not full.")]
     Copy(#[source] io::Error),
-    #[error("The world could not be renamed.")]
+    #[error("Could not rename the world.")]
     Write(#[source] io::Error),
-    #[error("It could not be moved to the recycle bin.")]
+    #[error("Could not move it to the recycle bin.")]
     Delete(#[source] io::Error),
     /// Work off the async runtime never answered: it panicked, or the launcher is closing.
     #[error("Working on the worlds stopped unexpectedly. Try again.")]
@@ -148,7 +148,7 @@ mod tests {
         assert_eq!(gone["kind"], "unknown-instance");
         assert_eq!(
             SavesError::Name.to_string(),
-            "A world name needs 1 to 32 characters."
+            "The world name must have 1 to 32 characters."
         );
 
         let waiting = SavesFailure::from(SavesError::SetAside {
@@ -158,7 +158,7 @@ mod tests {
         assert_eq!(waiting.kind, SavesFailureKind::Restore);
         assert_eq!(
             waiting.message,
-            "The backup could not be restored, and the world it was to replace could not be put back. That world is in the saves folder as .New World.replaced."
+            "Could not restore the backup or put back the world it was to replace. That world is in the saves folder as .New World.replaced."
         );
     }
 

@@ -13,33 +13,33 @@ use crate::structure::{StructureError, MAX_BLOCKS};
 /// Why the schematics could not be listed or shown, or a change to one of them was not made. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
 pub enum SchematicsError {
-    #[error("The schematics folder could not be read.")]
+    #[error("Could not read the schematics folder.")]
     Folder(#[source] io::Error),
-    #[error("There is no such schematic.")]
+    #[error("This schematic no longer exists.")]
     UnknownSchematic,
-    #[error("The schematic could not be read.")]
+    #[error("Could not read the schematic.")]
     Read(#[source] io::Error),
-    #[error("The file is not a schematic the launcher can read.")]
+    #[error("The launcher cannot read this file as a schematic.")]
     Damaged(#[source] StructureError),
     #[error("The schematic has more than {MAX_BLOCKS} blocks, too many to show.")]
     TooLarge,
     #[error("Install the modpack to see its blocks.")]
     NotInstalled,
-    #[error("The schematic could not be added. Check that the disk is not full.")]
+    #[error("Could not import the schematic. Check that the disk is not full.")]
     Import(#[source] io::Error),
-    #[error("It could not be moved to the recycle bin.")]
+    #[error("Could not move it to the recycle bin.")]
     Delete(#[source] io::Error),
-    #[error("The picture could not be read.")]
+    #[error("Could not read the picture.")]
     Picture,
-    #[error("The picture could not be kept. Check that the disk is not full.")]
+    #[error("Could not save the picture. Check that the disk is not full.")]
     Keep(#[source] io::Error),
     #[error(
-        "That name cannot be a file name. Leave out / \\ : * ? \" < > | and dots at the ends."
+        "This is not a valid file name. It cannot contain / \\ : * ? \" < > | or start or end with a dot."
     )]
     Name,
     #[error("A schematic with this name already exists.")]
     NameTaken,
-    #[error("The schematic could not be saved. Check that the disk is not full.")]
+    #[error("Could not save the schematic. Check that the disk is not full.")]
     Save(#[source] io::Error),
     /// Work off the async runtime never answered: it panicked, or the launcher is closing.
     #[error("Working on the schematics stopped unexpectedly. Try again.")]

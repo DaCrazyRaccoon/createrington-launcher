@@ -735,7 +735,7 @@ async fn a_java_picked_in_settings_that_cannot_start_the_game_yields_to_the_laun
         JavaSetting::Launcher { problem, .. } => {
             let problem = problem.unwrap();
             assert!(
-                problem.contains("instead of the one picked in Settings"),
+                problem.contains("instead of the one selected in Settings"),
                 "{problem}"
             );
         }
@@ -804,7 +804,7 @@ async fn the_java_picked_for_an_instance_starts_its_game_unless_it_is_too_old() 
         .unwrap_err();
     assert_eq!(
         refused.to_string(),
-        "Java 22.0.2 is too old for this version of Minecraft, which asks for Java 25. Pick another in Options."
+        "Java 22.0.2 is too old for this version of Minecraft, which needs Java 25. Select another in Options."
     );
     let too_old = JavaProblem::TooOld {
         java: fake_java_info(&picked, "22.0.2", 22),
@@ -881,7 +881,7 @@ async fn the_java_picked_in_settings_starts_the_games_it_fits_and_the_launchers_
         JavaSetting::Launcher {
             java: Some(fake_java_info(&profile.java, "21.0.8", 21)),
             problem: Some(
-                "Java 22.0.2 is too old for this version of Minecraft, which asks for Java 25. The launcher's own Java starts the game instead of the one picked in Settings."
+                "Java 22.0.2 is too old for this version of Minecraft, which needs Java 25. The launcher's own Java starts the game instead of the one selected in Settings."
                     .to_owned()
             ),
         }
@@ -1249,7 +1249,7 @@ async fn a_wrapper_that_cannot_be_started_is_named_instead_of_the_game() {
     assert!(
         failure
             .problem
-            .starts_with("The wrapper command could not be started: "),
+            .starts_with("Could not start the wrapper command: "),
         "{}",
         failure.problem
     );

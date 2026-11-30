@@ -9,13 +9,13 @@ use crate::Launcher;
 /// Why another launcher's instances could not be listed, or one of them not imported. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
 pub enum ImportError {
-    #[error("The instances of the {} could not be read.", .launcher.label())]
+    #[error("Could not load the instances of the {}.", .launcher.label())]
     Unreadable {
         launcher: Launcher,
         #[source]
         source: io::Error,
     },
-    #[error("This instance is no longer there. Look for it again.")]
+    #[error("This instance no longer exists. Look for it again.")]
     Gone,
     #[error(transparent)]
     Install(#[from] InstallError),
@@ -78,7 +78,7 @@ mod tests {
         assert_eq!(value["kind"], "unreadable");
         assert_eq!(
             value["message"],
-            "The instances of the Modrinth App could not be read."
+            "Could not load the instances of the Modrinth App."
         );
         let open = ImportFailure::from(InstallError::WorldOpen("CurseForge app".into()));
         let value = serde_json::to_value(open).unwrap();
