@@ -49,7 +49,7 @@ const SAVED: AvailableUpdate = {
 const NOT_FOUND =
   "Could not find the update. Check your connection and try again.";
 const MANUAL =
-  "This launcher cannot update itself. Install the downloaded package, then reopen it.";
+  "This launcher cannot update itself. Install the downloaded package, then reopen the launcher.";
 
 function renderScreen(change: Partial<LauncherUpdate>) {
   const update: LauncherUpdate = {

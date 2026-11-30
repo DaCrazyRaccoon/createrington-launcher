@@ -22,7 +22,7 @@ const NOT_FOUND_HINT =
   "Could not find the update. Check your connection and try again.";
 const DOWNLOAD_LABEL = "Download installer";
 const MANUAL_HINT =
-  "This launcher cannot update itself. Install the downloaded package, then reopen it.";
+  "This launcher cannot update itself. Install the downloaded package, then reopen the launcher.";
 
 interface RequiredUpdateScreenProps {
   info: LauncherInfo | null;
