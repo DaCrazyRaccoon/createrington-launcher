@@ -132,7 +132,7 @@ const pageOwnsItsFolder = [
 }));
 
 export default defineConfig([
-  globalIgnores(["dist", "target", "src-tauri", ".pnpm-store", ".local"]),
+  globalIgnores(["dist", "target", "src-tauri", ".*/"]),
   {
     files: ["**/*.{ts,tsx}"],
     extends: [
