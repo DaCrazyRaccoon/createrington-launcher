@@ -135,7 +135,7 @@ describe("AddContentDialog", () => {
 
     expect(
       await screen.findByRole("heading", {
-        name: "Cannot download from CurseForge",
+        name: "Manual download",
       }),
     ).toBeTruthy();
     expect(backend.argsOf("content_install")).toEqual([]);

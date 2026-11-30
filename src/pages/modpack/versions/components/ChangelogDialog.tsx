@@ -166,7 +166,7 @@ function subtitle(release: PackRelease): string {
   }
   if (date) return `Released ${date.toLocaleDateString()}`;
   if (previous) return `Changes since ${previous}`;
-  return "The first version";
+  return "First version";
 }
 
 export function ChangelogDialog({
@@ -214,13 +214,11 @@ export function ChangelogDialog({
           )}
           {changelog.previousVersion === null ? (
             <p className="text-muted-foreground text-xs">
-              The first version. There is nothing to compare it with.
+              No earlier version to compare with
             </p>
           ) : (
             !hasChanges(changelog) && (
-              <p className="text-muted-foreground text-xs">
-                No mod was added, updated or removed.
-              </p>
+              <p className="text-muted-foreground text-xs">No mod changes</p>
             )
           )}
           {GROUPS.map((group) => {

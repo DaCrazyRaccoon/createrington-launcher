@@ -3,7 +3,7 @@ import type { Page } from "./generated/Page";
 export const SECTION_LABELS = {
   overview: "Overview",
   versions: "Versions",
-  contents: "Contents",
+  contents: "Content",
   saves: "Saves",
   screenshots: "Screenshots",
   schematics: "Schematics",

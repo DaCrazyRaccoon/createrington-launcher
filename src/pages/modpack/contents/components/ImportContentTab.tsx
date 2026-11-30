@@ -24,7 +24,7 @@ const NOT_CONTENT: ReadonlySet<ImportFile["verdict"]> = new Set([
   "unreadable",
 ]);
 
-const BLOCKED_HINT = "Files can be added while the game is closed";
+const BLOCKED_HINT = "Close the game to import";
 
 function Verdict({ file }: { file: ImportFile }) {
   switch (file.verdict) {
@@ -55,11 +55,11 @@ function Verdict({ file }: { file: ImportFile }) {
         </Muted>
       );
     case "modpack":
-      return <Muted>A modpack, add it from the Library</Muted>;
+      return <Muted>Modpack, import it in the Library</Muted>;
     case "unsupported":
-      return <Muted>Not a mod, resource pack or shader</Muted>;
+      return <Muted>Unsupported</Muted>;
     case "unreadable":
-      return <Muted>Could not be read</Muted>;
+      return <Muted>Unreadable</Muted>;
   }
 }
 
@@ -123,7 +123,7 @@ function DropZone({
       <span className="text-foreground font-medium">
         Drop mods, resource packs or shaders here
       </span>
-      <span className="text-[13px]">.jar and .zip files, several at once</span>
+      <span className="text-[13px]">.jar and .zip files</span>
       <Button
         variant="outline"
         size="sm"
@@ -131,7 +131,7 @@ function DropZone({
         disabled={reading}
         onClick={onChoose}
       >
-        Choose files
+        Browse
       </Button>
     </div>
   );
@@ -169,12 +169,12 @@ export function ImportContentTab({
               onClick={importing.choose}
             >
               <Plus />
-              Choose more files
+              Add more
             </Button>
           </div>
           {dragging && (
             <div className="border-primary bg-primary/5 text-foreground pointer-events-none absolute inset-2 flex items-center justify-center rounded-lg border border-dashed font-medium">
-              Drop to add these files too
+              Drop to add more
             </div>
           )}
         </div>
@@ -211,11 +211,11 @@ export function ImportContentTab({
           <span>
             <Button
               size="sm"
-              className="w-17"
+              className="w-20"
               disabled={!importing.canAdd || importing.adding || blocked}
               onClick={importing.add}
             >
-              {importing.adding ? <Spinner /> : "Add"}
+              {importing.adding ? <Spinner /> : "Import"}
             </Button>
           </span>
         </Hint>

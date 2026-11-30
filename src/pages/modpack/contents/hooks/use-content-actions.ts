@@ -48,7 +48,7 @@ export interface ContentActions {
   dismissFailure: () => void;
 }
 
-const UNKNOWN_FAILURE = "The change could not be made.";
+const UNKNOWN_FAILURE = "Could not save the change.";
 
 export function useContentActions(
   instance: string,

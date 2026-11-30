@@ -91,9 +91,7 @@ describe("VersionsTab", () => {
     );
     const alert = screen.getByRole("alertdialog");
     expect(within(alert).getByText("Install 1.6.0?")).toBeTruthy();
-    expect(
-      within(alert).getByText(/The launcher keeps 1\.6\.0 until/),
-    ).toBeTruthy();
+    expect(within(alert).getByText(/1.6.0 stays pinned until/)).toBeTruthy();
     expect(action.install).not.toHaveBeenCalled();
     await user.click(within(alert).getByRole("button", { name: "Install" }));
 
@@ -123,8 +121,6 @@ describe("VersionsTab", () => {
   test("says that no version can be installed yet", () => {
     renderTab({ ...LIST, releases: [], pagination: null });
 
-    expect(
-      screen.getByText("No version of this modpack can be installed yet."),
-    ).toBeTruthy();
+    expect(screen.getByText("No versions yet")).toBeTruthy();
   });
 });

@@ -93,7 +93,7 @@ function rowOf(title: string): HTMLElement {
 }
 
 function addButton(): HTMLButtonElement {
-  return screen.getByRole("button", { name: "Add" });
+  return screen.getByRole("button", { name: "Import" });
 }
 
 describe("ImportContentTab", () => {
@@ -105,7 +105,7 @@ describe("ImportContentTab", () => {
     ).toBeTruthy();
     expect(addButton().disabled).toBe(true);
 
-    await user.click(screen.getByRole("button", { name: "Choose files" }));
+    await user.click(screen.getByRole("button", { name: "Browse" }));
 
     expect(choose).toHaveBeenCalledTimes(1);
   });
@@ -114,7 +114,7 @@ describe("ImportContentTab", () => {
     renderTab({ reading: true });
 
     expect(
-      screen.getByRole<HTMLButtonElement>("button", { name: "Choose files" })
+      screen.getByRole<HTMLButtonElement>("button", { name: "Browse" })
         .disabled,
     ).toBe(true);
   });
@@ -133,12 +133,12 @@ describe("ImportContentTab", () => {
     expect(within(rowOf("BSL")).queryByText(/^Replaces/)).toBeNull();
     expect(within(rowOf("Jade")).getByText("Installed")).toBeTruthy();
     expect(
-      within(rowOf("A pack")).getByText("A modpack, add it from the Library"),
+      within(rowOf("A pack")).getByText("Modpack, import it in the Library"),
     ).toBeTruthy();
     expect(
       within(rowOf("Copy")).getByText("Same as sodium-0.6.1.jar"),
     ).toBeTruthy();
-    expect(screen.getByText("2 of 5 files will be added")).toBeTruthy();
+    expect(screen.getByText("2 of 5 files will be imported")).toBeTruthy();
   });
 
   test("marks a file no site knows as custom, but not one that is no content", () => {
@@ -155,7 +155,7 @@ describe("ImportContentTab", () => {
     });
 
     await user.click(addButton());
-    await user.click(screen.getByRole("button", { name: "Choose more files" }));
+    await user.click(screen.getByRole("button", { name: "Add more" }));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(add).toHaveBeenCalledTimes(1);
@@ -198,10 +198,10 @@ describe("ImportContentTab", () => {
 
   test("says that files dragged over a filled list are added to it", () => {
     const still = renderTab({ files: [ADDED] });
-    expect(screen.queryByText("Drop to add these files too")).toBeNull();
+    expect(screen.queryByText("Drop to add more")).toBeNull();
     still.unmount();
 
     renderTab({ files: [ADDED] }, { dragging: true });
-    expect(screen.getByText("Drop to add these files too")).toBeTruthy();
+    expect(screen.getByText("Drop to add more")).toBeTruthy();
   });
 });

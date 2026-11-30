@@ -56,7 +56,7 @@ export function DeleteContentDialog({
     <ConfirmDialog
       open={deletion !== null}
       title={`Delete ${name}?`}
-      description={`${item.name} is deleted for good.`}
+      description={`${item.name} will be permanently deleted.`}
       confirmLabel="Delete"
       tone="destructive"
       onClose={onCancel}
@@ -75,8 +75,8 @@ export function DeleteContentDialog({
       {plan.onlyNeeded.length > 0 && (
         <div className="flex flex-col gap-0.5">
           <p className="text-muted-foreground mb-1.5 text-[13px]">
-            Only {name} needed {several ? "these" : "this"}. Delete{" "}
-            {several ? "them" : "it"} too?
+            Also delete{" "}
+            {several ? "these unused dependencies" : "this unused dependency"}?
           </p>
           {plan.onlyNeeded.map((path) => (
             <RowLabel key={path} className="h-9 gap-2.5 px-2">

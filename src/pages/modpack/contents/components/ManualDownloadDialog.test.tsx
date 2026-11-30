@@ -32,9 +32,7 @@ describe("ManualDownloadDialog", () => {
       onInstallElsewhere,
     );
 
-    expect(
-      screen.getByText("The same file is available on Modrinth."),
-    ).toBeTruthy();
+    expect(screen.getByText("Also available on Modrinth.")).toBeTruthy();
     await user.click(
       screen.getByRole("button", { name: "Install from Modrinth" }),
     );
@@ -57,7 +55,7 @@ describe("ManualDownloadDialog", () => {
     expect(screen.queryByRole("button", { name: /Install from/ })).toBeNull();
     expect(screen.queryByText("Or download it manually:")).toBeNull();
     expect(
-      screen.getByRole("heading", { name: "Cannot download from CurseForge" }),
+      screen.getByRole("heading", { name: "Manual download" }),
     ).toBeTruthy();
   });
 

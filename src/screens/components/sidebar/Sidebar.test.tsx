@@ -90,23 +90,23 @@ describe("Sidebar, the tooltip of a section", () => {
     expect(await tooltipOf(/^Saves/)).toBe("Saves");
   });
 
-  test("stays the name for Contents with updates on a collapsed sidebar", async () => {
+  test("stays the name for Content with updates on a collapsed sidebar", async () => {
     const { tooltipOf } = renderSidebar({ collapsed: true, contentUpdates: 3 });
 
-    expect(await tooltipOf(/^Contents/)).toBe("Contents");
+    expect(await tooltipOf(/^Content/)).toBe("Content");
   });
 
-  test("does not show for Contents with updates on an open sidebar", async () => {
+  test("does not show for Content with updates on an open sidebar", async () => {
     const { tooltipOf } = renderSidebar({ contentUpdates: 3 });
 
-    expect(await tooltipOf(/^Contents/)).toBeNull();
+    expect(await tooltipOf(/^Content/)).toBeNull();
   });
 
-  test("still tells a screen reader how many updates Contents has", () => {
+  test("still tells a screen reader how many updates Content has", () => {
     renderSidebar({ contentUpdates: 3 });
 
     expect(
-      screen.getByRole("button", { name: "Contents: 3 updates available" }),
+      screen.getByRole("button", { name: "Content: 3 updates available" }),
     ).toBeTruthy();
   });
 

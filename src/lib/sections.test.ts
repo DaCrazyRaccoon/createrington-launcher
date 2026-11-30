@@ -17,7 +17,7 @@ test("every section has a label", () => {
   expect(SECTIONS.map((section) => SECTION_LABELS[section])).toEqual([
     "Overview",
     "Versions",
-    "Contents",
+    "Content",
     "Saves",
     "Screenshots",
     "Schematics",

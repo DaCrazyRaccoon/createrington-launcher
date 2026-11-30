@@ -73,7 +73,7 @@ export function OptionsPage({
               {UNREAD}
             </ErrorState>
           ) : (
-            <SettingsSection title="Contents">
+            <SettingsSection title="Content">
               <SettingRow
                 name="Content management"
                 hint="Add, update, switch off and delete content"
