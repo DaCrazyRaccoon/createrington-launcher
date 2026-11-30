@@ -59,8 +59,8 @@ export function savedLine(update: AvailableUpdate | null): string | null {
   if (update?.state.status !== "saved") return null;
   const { folder } = update.state;
   return update.manual
-    ? `The package is in ${folder}. Install it over this launcher.`
-    : `The installer is in ${folder}. Run it to update.`;
+    ? `Package saved to ${folder}. Install it over this launcher.`
+    : `Installer saved to ${folder}. Run it to update.`;
 }
 
 export function failureOf(update: AvailableUpdate | null): string | null {
@@ -126,9 +126,9 @@ export function updateProgressLine(
   progress: UpdateDownload | null,
   saving = false,
 ): string {
-  if (!progress) return "Starting the download";
+  if (!progress) return "Starting download";
   if (isDownloaded(progress)) {
-    return saving ? "Saving the update" : "Installing the update";
+    return saving ? "Saving update" : "Installing update";
   }
   if (progress.total === null) return `${megabytes(progress.downloaded)} MB`;
   return `${megabytes(progress.downloaded)} of ${megabytes(progress.total)} MB`;

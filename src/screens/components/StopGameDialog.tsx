@@ -20,7 +20,7 @@ export function StopGameDialog({
     <ConfirmDialog
       open={target !== null}
       title={`Stop ${target?.name}?`}
-      description="The game is ended at once. Anything not saved since the last autosave is lost."
+      description="The game closes immediately. Progress since the last autosave will be lost."
       confirmLabel="Stop"
       tone="destructive"
       onClose={onClose}

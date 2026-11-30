@@ -143,7 +143,7 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
             </>
           ) : (
             <p className="text-muted-foreground text-center">
-              Nothing is downloading
+              No active downloads
             </p>
           )}
         </div>

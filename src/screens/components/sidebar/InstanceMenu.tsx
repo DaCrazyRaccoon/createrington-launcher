@@ -110,7 +110,7 @@ export function InstanceMenu({
           ))}
           {entries !== null && shown.length === 0 && (
             <li className="text-muted-foreground py-3 text-center">
-              No instance matches
+              No results
             </li>
           )}
           {entries === null && <li className="h-11" />}

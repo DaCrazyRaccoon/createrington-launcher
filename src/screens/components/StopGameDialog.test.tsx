@@ -22,7 +22,7 @@ describe("StopGameDialog", () => {
       name: "Stop Cogs & Steam?",
     });
     expect(alert.textContent).toContain(
-      "Anything not saved since the last autosave is lost.",
+      "Progress since the last autosave will be lost.",
     );
   });
 

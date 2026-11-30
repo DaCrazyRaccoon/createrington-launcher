@@ -78,7 +78,7 @@ describe("Downloads", () => {
 
     const panel = await opened(setup);
 
-    expect(within(panel).getByText("Nothing is downloading")).toBeTruthy();
+    expect(within(panel).getByText("No active downloads")).toBeTruthy();
     expect(within(panel).getByText("No downloads yet")).toBeTruthy();
   });
 

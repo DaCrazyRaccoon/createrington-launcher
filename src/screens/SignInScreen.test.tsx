@@ -13,7 +13,7 @@ vi.mock("@/components/toasts/show", () => ({ showFailure: vi.fn() }));
 
 const SIGN_IN_HINT =
   "Sign in with the Microsoft account you play Minecraft with.";
-const BROWSER_HINT = "Finish signing in in your browser.";
+const BROWSER_HINT = "Continue in your browser.";
 
 const NO_UPDATE: LauncherUpdate = {
   available: null,
@@ -157,9 +157,7 @@ describe("SignInScreen, signing in", () => {
 
     expect(bar().getAttribute("aria-valuenow")).toBe("0");
     expect(screen.queryByText(SIGN_IN_HINT)).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Open the log folder" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open logs" })).toBeNull();
   });
 
   test("fills the bar while the instance of a signed-in player is loaded", () => {

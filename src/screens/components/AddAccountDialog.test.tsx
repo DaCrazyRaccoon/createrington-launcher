@@ -18,13 +18,13 @@ describe("AddAccountDialog", () => {
     const { backend } = renderDialog(true);
     await waitFor(() => expect(backend.argsOf("auth_step")).toHaveLength(1));
 
-    const dialog = screen.getByRole("alertdialog", { name: "Add an account" });
-    expect(within(dialog).getByText("Waiting for the browser")).toBeTruthy();
+    const dialog = screen.getByRole("alertdialog", { name: "Add account" });
+    expect(within(dialog).getByText("Waiting for browser")).toBeTruthy();
 
     await act(() => emit("sign-in-step", "xbox-live"));
 
     expect(within(dialog).getByText("Signing in")).toBeTruthy();
-    expect(within(dialog).queryByText("Waiting for the browser")).toBeNull();
+    expect(within(dialog).queryByText("Waiting for browser")).toBeNull();
   });
 
   test("picks up a sign-in that is already under way", async () => {

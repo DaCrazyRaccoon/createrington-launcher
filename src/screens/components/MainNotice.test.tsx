@@ -81,14 +81,14 @@ describe("MainNotice", () => {
     });
 
     const alert = screen.getByRole("alert");
-    expect(within(alert).getByText("The game crashed")).toBeTruthy();
-    expect(alert.textContent).toContain("Minecraft ended with exit code 1.");
+    expect(within(alert).getByText("Game crashed")).toBeTruthy();
+    expect(alert.textContent).toContain("Minecraft exited with code 1.");
     expect(alert.textContent).toContain("mclo.gs");
     expect(
-      screen.queryByRole("button", { name: "Turn off arguments" }),
+      screen.queryByRole("button", { name: "Disable arguments" }),
     ).toBeNull();
     await user.click(button("Share log"));
-    await user.click(button("Open the log folder"));
+    await user.click(button("Open logs"));
     await user.click(button("Repair"));
 
     expect(share).toHaveBeenCalledOnce();
@@ -117,13 +117,13 @@ describe("MainNotice", () => {
     expect(button("Copy link")).toBeTruthy();
   });
 
-  test("offers to turn the Java arguments off when Java refused one of them", async () => {
+  test("offers to disable the Java arguments when Java rejected one of them", async () => {
     const { user, turnFlagsOff } = renderNotice({ outcome: FLAG_REFUSED });
 
     expect(screen.getByRole("alert").textContent).toContain(
-      "Java refused the argument -XX:+UseZGX",
+      "Java rejected the argument -XX:+UseZGX",
     );
-    await user.click(button("Turn off arguments"));
+    await user.click(button("Disable arguments"));
 
     expect(turnFlagsOff).toHaveBeenCalledOnce();
   });
@@ -131,7 +131,7 @@ describe("MainNotice", () => {
   test("has no arguments to turn off once none are in effect", () => {
     renderNotice({ outcome: FLAG_REFUSED, flags: "" });
 
-    expect(button("Turn off arguments").disabled).toBe(true);
+    expect(button("Disable arguments").disabled).toBe(true);
   });
 
   test("tells of a failed pre-launch command with what it printed and tries again", async () => {
@@ -168,7 +168,7 @@ describe("MainNotice", () => {
     });
 
     expect(screen.getByRole("alert").textContent).toContain(
-      "It timed out. The game itself ended as usual.",
+      "It timed out. The game ended normally.",
     );
     expect(screen.queryByRole("button")).toBeNull();
   });
@@ -211,7 +211,7 @@ describe("MainNotice", () => {
       commands: { link_open: null, content_folder_open: null },
     });
 
-    expect(screen.getByText("Some files need a manual download")).toBeTruthy();
+    expect(screen.getByText("Manual downloads required")).toBeTruthy();
     expect(screen.queryByText("Some files are blocked.")).toBeNull();
     expect(button("Open the page of faithful.zip").disabled).toBe(true);
     await user.click(button("Open the page of optifine.jar"));
@@ -245,7 +245,7 @@ describe("MainNotice", () => {
 
     renderNotice({ appReachable: false, outcome: CRASHED });
 
-    expect(screen.getByText("The game crashed")).toBeTruthy();
+    expect(screen.getByText("Game crashed")).toBeTruthy();
     expect(screen.queryByText("Could not reach Createrington")).toBeNull();
   });
 });
