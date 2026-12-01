@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@createrington/ui";
 import { Check, ChevronRight } from "lucide-react";
 import type { LibraryEntry } from "@/pages/library/hooks/use-library";
-import { textMatches } from "@/lib/format";
+import { percentLabel, textMatches } from "@/lib/format";
 import { InstanceIcon } from "@/components/instance-icon";
 import { StatusDot } from "@/components/status-dot";
 import { Hint } from "@/components/ui/hint";
@@ -26,11 +26,12 @@ const SEARCH_ABOVE = 6;
 
 function stateOf(entry: LibraryEntry): string {
   const summary = entry.summary;
-  const share = entry.progress;
-  if (share === null) return summary;
+  if (entry.progress === null) return summary;
+  const share = percentLabel(entry.progress / 100);
   return t({
-    message: `${summary} ${share}%`,
-    comment: "An instance's state and how far its install is, in percent",
+    message: `${summary} ${share}`,
+    comment:
+      "An instance's state and how far its install is, as in: Installing 40%",
   });
 }
 

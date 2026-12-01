@@ -2,7 +2,7 @@ import { i18n, type MessageDescriptor } from "@lingui/core";
 import { msg, plural, t } from "@lingui/core/macro";
 import { kindLabel } from "./contents/kinds";
 import { follow } from "./events";
-import { whenLabel } from "./format";
+import { percentLabel, whenLabel } from "./format";
 import type { ContentKind } from "./generated/ContentKind";
 import type { DownloadAction } from "./generated/DownloadAction";
 import type { DownloadEntry } from "./generated/DownloadEntry";
@@ -310,11 +310,11 @@ export function downloadsLabel(active: ActiveDownload[]): string {
         })
       : t`Downloads`;
   }
-  const share = percent(runs[0].progress);
+  const share = percentLabel(percent(runs[0].progress) / 100);
   if (waiting === 0) {
     return plural(running, {
-      one: `Downloads, # running, ${share}%`,
-      other: `Downloads, # running, ${share}%`,
+      one: `Downloads, # running, ${share}`,
+      other: `Downloads, # running, ${share}`,
     });
   }
   return t`Downloads, ${plural(running, {
@@ -323,5 +323,5 @@ export function downloadsLabel(active: ActiveDownload[]): string {
   })}, ${plural(waiting, {
     one: "# waiting",
     other: "# waiting",
-  })}, ${share}%`;
+  })}, ${share}`;
 }
