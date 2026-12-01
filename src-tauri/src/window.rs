@@ -1,6 +1,6 @@
 use std::sync::{Mutex, PoisonError};
 
-use launcher_game::{AfterGame, Game, InterfaceScale, Theme, WhilePlaying};
+use launcher_game::{AfterGame, Game, InterfaceScale, Language, Theme, WhilePlaying};
 use launcher_install::Layout;
 use tauri::{window::Color, AppHandle, LogicalSize, Manager, WebviewWindow};
 
@@ -27,8 +27,10 @@ fn choice_of(theme: Theme) -> &'static str {
     }
 }
 
-pub(crate) fn theme_script(theme: Theme, system_frame: bool) -> String {
+/// What the page is told before any of its scripts run: its colours, its frame and its language.
+pub(crate) fn start_script(theme: Theme, system_frame: bool, language: &Language) -> String {
     let choice = choice_of(theme);
+    let language = language.code();
     format!(
         r#"(() => {{
   const choice = "{choice}";
@@ -39,6 +41,8 @@ pub(crate) fn theme_script(theme: Theme, system_frame: bool) -> String {
     root.classList.toggle("oled", oled);
     root.dataset.themeChoice = choice;
     root.dataset.systemFrame = "{system_frame}";
+    root.dataset.language = "{language}";
+    root.lang = "{language}";
   }};
   if (document.documentElement) {{
     mark(document.documentElement);

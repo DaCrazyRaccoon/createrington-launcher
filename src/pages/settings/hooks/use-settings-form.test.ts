@@ -62,6 +62,7 @@ const STORED: LauncherValues = {
   interfaceScale: { percent: 100, min: 75, max: 150, step: 5 },
   reduceMotion: "system",
   theme: "dark",
+  language: "en",
 };
 
 const VERBOSE: LauncherValues = { ...STORED, verboseLogging: true };
