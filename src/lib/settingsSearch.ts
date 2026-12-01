@@ -98,6 +98,16 @@ export const SETTINGS = {
       hint: msg`Launcher colors`,
       words: ["dark", "light", "system", "colour", "color", "mode"],
     },
+    language: {
+      name: msg`Language`,
+      hint: msg`Text that is not translated yet stays in English`,
+      words: ["locale", "translation", "English"],
+    },
+    translate: {
+      name: msg`Help translate the launcher`,
+      hint: msg`Translations are written by the community on GitHub`,
+      words: ["contribute", "localization", "localisation", "language"],
+    },
     scale: {
       name: msg`Interface scale`,
       hint: msg`Size of text and controls`,

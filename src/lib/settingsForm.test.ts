@@ -63,6 +63,7 @@ const STORED: LauncherValues = {
   interfaceScale: { percent: 110, min: 75, max: 150, step: 5 },
   reduceMotion: "on",
   theme: "oled",
+  language: "en",
 };
 
 const RESHAPED = [

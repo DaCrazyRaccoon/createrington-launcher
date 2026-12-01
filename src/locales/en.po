@@ -336,6 +336,11 @@ msgstr "{more, plural, one {Update · {file} and # more} other {Update · {file}
 msgid "{name} · {instance}"
 msgstr "{name} · {instance}"
 
+#. A language and how much of the launcher is translated into it
+#: src/lib/languages.ts
+msgid "{name} ({share})"
+msgstr "{name} ({share})"
+
 #: src/lib/schematics.ts
 #: src/lib/skins.ts
 msgid "{name} (edited)"
@@ -2071,6 +2076,10 @@ msgstr "Head is hidden. Show it to paint."
 msgid "Height"
 msgstr "Height"
 
+#: src/lib/settingsSearch.ts
+msgid "Help translate the launcher"
+msgstr "Help translate the launcher"
+
 #: src/pages/modpack/schematics/components/PlaybackBar.tsx
 msgid "How far the animation is"
 msgstr "How far the animation is"
@@ -2446,6 +2455,10 @@ msgstr "Keys"
 #: src/lib/importing.ts
 msgid "KubeJS scripts"
 msgstr "KubeJS scripts"
+
+#: src/lib/settingsSearch.ts
+msgid "Language"
+msgstr "Language"
 
 #. Start page: the page that was open when the launcher closed
 #: src/pages/settings/components/PreferencesRows.tsx
@@ -3297,6 +3310,10 @@ msgstr "Open the schematics folder"
 #: src/pages/modpack/screenshots/ScreenshotsPage.tsx
 msgid "Open the screenshots folder"
 msgstr "Open the screenshots folder"
+
+#: src/pages/settings/components/AppearanceRows.tsx
+msgid "Open the translations on GitHub"
+msgstr "Open the translations on GitHub"
 
 #: src/lib/settingsSearch.ts
 msgid "Opened first in Add content and Add instance"
@@ -4621,6 +4638,10 @@ msgstr "System"
 msgid "System window frame"
 msgstr "System window frame"
 
+#: src/lib/settingsSearch.ts
+msgid "Text that is not translated yet stays in English"
+msgstr "Text that is not translated yet stays in English"
+
 #: src/App.tsx
 msgid "That instance is no longer installed."
 msgstr "That instance is no longer installed."
@@ -4781,6 +4802,10 @@ msgstr "top"
 #: src/pages/settings/components/UsageBreakdown.tsx
 msgid "Total"
 msgstr "Total"
+
+#: src/lib/settingsSearch.ts
+msgid "Translations are written by the community on GitHub"
+msgstr "Translations are written by the community on GitHub"
 
 #. Heading of the group of skins trending this week
 #: src/pages/skins/SkinsPage.tsx

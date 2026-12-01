@@ -13,7 +13,7 @@ use std::{convert::Infallible, path::PathBuf, sync::Arc};
 use launcher_auth::{system_vault, AccountsFile, Auth, Build, KeyringStore, MembershipFile};
 use launcher_content::{Categories, Changelogs, CurseforgeKey, Modrinth, Searches};
 use launcher_core::{config, crash::CrashNote, launch::LaunchRequest, startup::Startup};
-use launcher_game::{Game, LogShare, Mask, Settings, StartSettings, WindowSettings};
+use launcher_game::{Game, Language, LogShare, Mask, Settings, StartSettings, WindowSettings};
 use launcher_install::{AppHost, Installers, Instances, Layout, PackSites, ParallelDownloads};
 use launcher_presence::Presence;
 use launcher_saves::Saves;
@@ -152,6 +152,7 @@ fn open_windows(
     app: &App,
     layout: &Layout,
     settings: WindowSettings,
+    language: &Language,
     started_by_shortcut: bool,
 ) -> SetupResult<()> {
     let WindowSettings {
@@ -169,7 +170,7 @@ fn open_windows(
     for window in windows.iter().filter(|window| !window.create) {
         let built = WebviewWindowBuilder::from_config(app.handle(), window)?
             .data_directory(layout.webview())
-            .initialization_script(window::theme_script(theme, frame))
+            .initialization_script(window::start_script(theme, frame, language))
             .decorations(frame)
             // Hidden until it is scaled and minimized, or it shows for a frame at the wrong size.
             .visible(false)
@@ -267,7 +268,13 @@ pub fn run() {
                     found,
                 ));
             }
-            open_windows(app, &layout, start.window, launched.is_some())?;
+            open_windows(
+                app,
+                &layout,
+                start.window,
+                &start.language,
+                launched.is_some(),
+            )?;
             app.state::<Startup>().window_shown();
             let info = config::launcher_info();
             log::info!(

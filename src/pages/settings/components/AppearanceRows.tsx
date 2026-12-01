@@ -1,14 +1,29 @@
-import { Switch } from "@createrington/ui";
+import {
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Switch,
+} from "@createrington/ui";
 import { i18n, type MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+import { msg, t } from "@lingui/core/macro";
+import { ExternalLink } from "lucide-react";
 import { percentLabel } from "@/lib/format";
+import { LANGUAGES, languageShown } from "@/lib/language";
+import { languageLabel, TRANSLATIONS_PAGE } from "@/lib/languages";
 import type { ReduceMotion } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { Choices } from "@/pages/settings/components/Choices";
 import { ThemeCards } from "@/pages/settings/components/ThemeCards";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import type { SettingsValues } from "@/lib/settingsForm";
-import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
+import { openPage } from "@/components/open-page";
+import {
+  SettingAction,
+  SettingRow,
+  SettingsSection,
+} from "@/components/ui/setting-rows";
+import { Select } from "@/components/ui/select";
 import { ValueSlider } from "@/components/ui/value-slider";
 
 const ROWS = SETTINGS.appearance;
@@ -58,6 +73,35 @@ export function AppearanceRows() {
             value={values.theme}
             onChoose={(theme) => change({ theme })}
           />
+        </SettingRow>
+        <SettingRow setting={ROWS.language}>
+          <Select
+            value={languageShown(values.language)}
+            onValueChange={(language) => change({ language })}
+          >
+            <SelectTrigger
+              size="sm"
+              aria-label={i18n._(ROWS.language.name)}
+              className="w-44"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end">
+              {LANGUAGES.map((language) => (
+                <SelectItem key={language} value={language} lang={language}>
+                  {languageLabel(language)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </SettingRow>
+        <SettingRow setting={ROWS.translate}>
+          <SettingAction
+            label={t`Open the translations on GitHub`}
+            onClick={() => openPage(TRANSLATIONS_PAGE)}
+          >
+            <ExternalLink />
+          </SettingAction>
         </SettingRow>
         <SettingRow setting={ROWS.scale}>
           <ValueSlider

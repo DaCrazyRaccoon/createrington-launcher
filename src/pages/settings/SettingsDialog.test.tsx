@@ -78,6 +78,7 @@ const STORED: LauncherValues = {
   interfaceScale: { percent: 100, min: 75, max: 150, step: 5 },
   reduceMotion: "system",
   theme: "dark",
+  language: "en",
 };
 
 const PROFILE: Profile = {
@@ -268,6 +269,67 @@ describe("SettingsDialog", () => {
     saved.resolve({ ...STORED, finishedNotifications: false });
     await waitFor(() => expect(isBarShown()).toBe(false));
     expect(finished.getAttribute("aria-checked")).toBe("false");
+  });
+
+  test("Language lists every language with how far it is, and Save sends the picked one", async () => {
+    const { user, backend } = renderWith(<Settings section="appearance" />, {
+      launcher_settings_get: STORED,
+      curseforge_key_status: "none",
+      launcher_overrides_get: OVERRIDES,
+      launcher_settings_save: { ...STORED, language: "sk" },
+    });
+    const language = await screen.findByRole("combobox", { name: "Language" });
+    expect(language.textContent).toBe("English");
+
+    await user.click(language);
+    const options = within(screen.getByRole("listbox")).getAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "English",
+      expect.stringMatching(/^Čeština/),
+      expect.stringMatching(/^Deutsch/),
+      expect.stringMatching(/^Français/),
+      expect.stringMatching(/^Slovenčina/),
+    ]);
+    await user.click(options[4]);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(backend.argsOf("launcher_settings_save")).toEqual([
+        { change: { language: "sk" } },
+      ]),
+    );
+  });
+
+  test("Language shows English for a stored language this launcher has no texts for", async () => {
+    renderWith(<Settings section="appearance" />, {
+      launcher_settings_get: { ...STORED, language: "pt-BR" },
+      curseforge_key_status: "none",
+      launcher_overrides_get: OVERRIDES,
+    });
+
+    const language = await screen.findByRole("combobox", { name: "Language" });
+    expect(language.textContent).toBe("English");
+  });
+
+  test("Help translate opens the page where the translations are written", async () => {
+    const { user, backend } = renderWith(<Settings section="appearance" />, {
+      launcher_settings_get: STORED,
+      curseforge_key_status: "none",
+      launcher_overrides_get: OVERRIDES,
+      link_open: null,
+    });
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Open the translations on GitHub",
+      }),
+    );
+
+    expect(backend.argsOf("link_open")).toEqual([
+      {
+        url: "https://github.com/matejhozlar/createrington-launcher-localization",
+      },
+    ]);
   });
 
   test("a failed save keeps the change and names the problem", async () => {

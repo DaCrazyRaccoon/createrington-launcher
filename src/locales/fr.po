@@ -1,0 +1,5293 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-12-01 23:03+0100\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: fr\n"
+
+#: src/pages/modpack/contents/components/ImportContentTab.tsx
+msgid ".jar and .zip files"
+msgstr ""
+
+#: src/pages/skins/components/AddSkinDialog.tsx
+msgid ".png file"
+msgstr ""
+
+#. placeholder {0}: files.length
+#: src/lib/contentImport.ts
+msgid "{0, plural, one {{added} of # file will be imported} other {{added} of # files will be imported}}"
+msgstr ""
+
+#. placeholder {0}: progress.filesTotal
+#: src/lib/mainAction.ts
+msgid "{0, plural, one {{done} of # file} other {{done} of # files}}"
+msgstr ""
+
+#. placeholder {0}: preview.files
+#: src/pages/library/components/ImportTab.tsx
+msgid "{0, plural, one {{site} · {version} · {game} · # file} other {{site} · {version} · {game} · # files}}"
+msgstr ""
+
+#. placeholder {0}: schematic.blocks
+#: src/lib/schematics.ts
+msgid "{0, plural, one {{size} · # block} other {{size} · # blocks}}"
+msgstr ""
+
+#. placeholder {0}: from.count
+#: src/pages/modpack/schematics/components/SwapPicker.tsx
+msgid "{0, plural, one {# block} other {# blocks}}"
+msgstr ""
+
+#. placeholder {0}: scan.found.length
+#: src/pages/library/components/ImportTab.tsx
+msgid "{0, plural, one {# instance} other {# instances}}"
+msgstr ""
+
+#. placeholder {0}: holding.count
+#: src/lib/importing.ts
+msgid "{0, plural, one {# mod} other {# mods}}"
+msgstr ""
+
+#. placeholder {0}: skin.players
+#: src/lib/skins.ts
+msgid "{0, plural, one {# player} other {# players}}"
+msgstr ""
+
+#. placeholder {0}: made.worlds
+#: src/lib/backups.ts
+msgid "{0, plural, one {# world of {modpack}} other {# worlds of {modpack}}}"
+msgstr ""
+
+#. placeholder {0}: parts.size
+#: src/lib/skin-model/paintLabels.ts
+msgid "{0, plural, one {Copy # part} other {Copy # parts}}"
+msgstr ""
+
+#. placeholder {0}: skin.players
+#: src/lib/skins.ts
+msgid "{0, plural, one {Worn by # player} other {Worn by # players}}"
+msgstr ""
+
+#. Name of an icon button: its action (Play, Install, Stop) and the instance
+#: src/pages/library/components/PackActions.tsx
+msgid "{action} {name}"
+msgstr ""
+
+#: src/components/site-search/search-filters.tsx
+msgid "{active, plural, one {Filters, # active} other {Filters, # active}}"
+msgstr ""
+
+#: src/lib/saves.ts
+msgid "{amount, plural, one {# hour played} other {# hours played}}"
+msgstr ""
+
+#: src/lib/overview.ts
+msgid "{amount, plural, one {# hour} other {# hours}}"
+msgstr ""
+
+#: src/lib/saves.ts
+msgid "{amount, plural, one {# minute played} other {# minutes played}}"
+msgstr ""
+
+#: src/lib/overview.ts
+msgid "{amount, plural, one {# minute} other {# minutes}}"
+msgstr ""
+
+#: src/lib/memory.ts
+msgid "{amount} GB"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "{becomes} {unchanged}"
+msgstr ""
+
+#. A block and how many the schematic has of it
+#: src/pages/modpack/schematics/components/SwapPicker.tsx
+msgid "{block} ({count})"
+msgstr ""
+
+#. Schematic viewer: blocks placed so far, of all blocks
+#: src/lib/schematic/animation.ts
+msgid "{built} / {total}"
+msgstr ""
+
+#. The block swaps to save, as in: Oak Planks to Spruce Planks.
+#: src/pages/modpack/schematics/components/SchematicViewer.tsx
+msgid "{changes}."
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "{changing, plural, one {Replace {colour} on # pixel} other {Replace {colour} on # pixels}}"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "{changing, plural, one {Replace {colour} on # visible pixel} other {Replace {colour} on # visible pixels}}"
+msgstr ""
+
+#: src/screens/hooks/use-update-notices.ts
+msgid "{contentUpdates, plural, one {{modpack} has # content update.} other {{modpack} has # content updates.}}"
+msgstr ""
+
+#: src/screens/hooks/use-update-notices.ts
+msgid "{contentUpdates, plural, one {# update for {modpack}} other {# updates for {modpack}}}"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "{count, plural, =0 {No worlds} one {# world} other {# worlds}}"
+msgstr ""
+
+#: src/lib/backups.ts
+msgid "{count, plural, one {# backup} other {# backups}}"
+msgstr ""
+
+#: src/lib/schematics.ts
+msgid "{count, plural, one {# block edited} other {# blocks edited}}"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "{count, plural, one {# file} other {# files}}"
+msgstr ""
+
+#: src/screens/components/sidebar/SidebarHead.tsx
+msgid "{count, plural, one {# instance} other {# instances}}"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "{count, plural, one {# picture} other {# pictures}}"
+msgstr ""
+
+#: src/pages/downloads/components/SelectionBar.tsx
+msgid "{count, plural, one {# selected} other {# selected}}"
+msgstr ""
+
+#: src/screens/components/sidebar/Sidebar.tsx
+msgid "{count, plural, one {# update available} other {# updates available}}"
+msgstr ""
+
+#: src/lib/backups.ts
+msgid "{count, plural, one {# world} other {# worlds}}"
+msgstr ""
+
+#: src/lib/launcher.ts
+msgid "{count, plural, one {The launcher closed unexpectedly # time.} other {The launcher closed unexpectedly # times.}}"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "{count, plural, one {The world is moved to the recycle bin. Its backup is kept.} other {The world is moved to the recycle bin. Its # backups are kept.}}"
+msgstr ""
+
+#. The placeholder is a sentence that says why the game crashed
+#: src/screens/components/MainNotice.tsx
+msgid "{crash} Share log uploads the log of your last game to mclo.gs, where anyone with the link can read it."
+msgstr ""
+
+#: src/lib/format.ts
+msgid "{date}, {time}"
+msgstr ""
+
+#: src/lib/format.ts
+msgid "{day}, {time}"
+msgstr ""
+
+#: src/lib/update.ts
+msgid "{done} MB"
+msgstr ""
+
+#: src/lib/mainAction.ts
+#: src/lib/update.ts
+msgid "{done} of {total} MB"
+msgstr ""
+
+#: src/components/content-detail/detail-versions.tsx
+msgid "{downloads, plural, one {{shown} download} other {{shown} downloads}}"
+msgstr ""
+
+#: src/lib/backups.ts
+msgid "{failed, plural, one {Could not back up # world of {modpack}. {problem}} other {Could not back up # worlds of {modpack}. {problem}}}"
+msgstr ""
+
+#. Under the screenshot's date: its file name, then where it is in the list
+#: src/pages/modpack/screenshots/components/ScreenshotViewer.tsx
+msgid "{file} · {position} of {count}"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+#: src/pages/modpack/screenshots/components/ScreenshotViewer.tsx
+msgid "{file} is moved to the recycle bin."
+msgstr ""
+
+#: src/pages/modpack/contents/components/ConfirmationStep.tsx
+msgid "{fileCount, plural, one {# file, {size} to download} other {# files, {size} to download}}"
+msgstr ""
+
+#: src/pages/modpack/contents/components/DeleteContentDialog.tsx
+msgid "{fileName} will be permanently deleted."
+msgstr ""
+
+#: src/pages/modpack/contents/components/ConfirmationStep.tsx
+msgid "{fileName}, manual download"
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "{files} · {size}"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SchematicViewer.tsx
+msgid "{from} to {to}"
+msgstr ""
+
+#. An instance's game (Minecraft and loader version), then its state
+#: src/screens/components/sidebar/InstanceMenu.tsx
+msgid "{game} · {state}"
+msgstr ""
+
+#: src/lib/format.ts
+msgid "{gigabytes} GB"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "{instances, plural, one {# instance of this modpack is already in your library. Import a new copy or replace it?} other {# instances of this modpack are already in your library. Import a new copy or replace one?}}"
+msgstr ""
+
+#: src/lib/format.ts
+msgid "{kilobytes} KB"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "{kind} on {site}"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "{kind} on {site} for {target}"
+msgstr ""
+
+#. Spoken while an instance is busy: the action, then its step
+#: src/lib/announce.ts
+msgid "{label}, {shown}"
+msgstr ""
+
+#: src/pages/skins/components/SkinTile.tsx
+msgid "{label}, applied"
+msgstr ""
+
+#. A sidebar entry's name, then its state (Update launcher: Downloading)
+#: src/screens/components/sidebar/SidebarItem.tsx
+msgid "{label}: {note}"
+msgstr ""
+
+#: src/lib/loaders.ts
+msgid "{loader} · Minecraft {minecraftVersion}"
+msgstr ""
+
+#: src/lib/loaders.ts
+msgid "{loader} {loaderVersion} · Minecraft {minecraftVersion}"
+msgstr ""
+
+#. A loader and the Minecraft version it runs on: NeoForge 1.21.1
+#: src/lib/loaders.ts
+msgid "{loader} {minecraftVersion}"
+msgstr ""
+
+#: src/pages/modpack/saves/components/RenameWorldDialog.tsx
+msgid "{MAX_WORLD_NAME, plural, one {{length} of # character} other {{length} of # characters}}"
+msgstr ""
+
+#: src/lib/format.ts
+msgid "{megabytes} MB"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/ViewerHeader.tsx
+msgid "{meta} · {position} of {count}"
+msgstr ""
+
+#: src/pages/library/components/ImportPickStep.tsx
+#: src/pages/library/components/ImportTab.tsx
+msgid "{modpack} · {game}"
+msgstr ""
+
+#. A modpack's name and the version it can update to
+#: src/screens/hooks/use-update-notices.ts
+msgid "{modpack} {packUpdate}"
+msgstr ""
+
+#: src/screens/hooks/use-update-notices.ts
+msgid "{modpack} {packUpdate} is available."
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "{more, plural, one {{shown} and # more} other {{shown} and # more}}"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "{more, plural, one {Install · {file} and # more} other {Install · {file} and # more}}"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "{more, plural, one {Repair · {file} and # more} other {Repair · {file} and # more}}"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "{more, plural, one {Update · {file} and # more} other {Update · {file} and # more}}"
+msgstr ""
+
+#: src/lib/javaOptions.ts
+msgid "{name} · {instance}"
+msgstr ""
+
+#. A language and how much of the launcher is translated into it
+#: src/lib/languages.ts
+msgid "{name} ({share})"
+msgstr ""
+
+#: src/lib/schematics.ts
+#: src/lib/skins.ts
+msgid "{name} (edited)"
+msgstr ""
+
+#: src/lib/loaders.ts
+msgid "{name} {version}"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ContentRowControls.tsx
+msgid "{name} enabled"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "{name} is already in your library. Import a new copy or replace it?"
+msgstr ""
+
+#: src/pages/skins/SkinsPage.tsx
+msgid "{name} is removed from the launcher. The skin on your account stays."
+msgstr ""
+
+#: src/pages/skins/SkinsPage.tsx
+msgid "{name}, {note}"
+msgstr ""
+
+#: src/pages/skins/components/SkinStage.tsx
+msgid "{name}, shown from all sides"
+msgstr ""
+
+#: src/hooks/use-session.ts
+msgid "{name}'s sign-in expired. Add the account again."
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "{off, plural, one {Added by you, # disabled} other {Added by you, # disabled}}"
+msgstr ""
+
+#: src/screens/components/sidebar/Sidebar.tsx
+msgid "{offeredVersion} is available"
+msgstr ""
+
+#. Players online out of the most the server takes
+#: src/lib/servers.ts
+msgid "{online}/{max}"
+msgstr ""
+
+#: src/pages/settings/components/OwnValues.tsx
+msgid "{owners, plural, one {# instance uses its own value} other {# instances use their own value}}"
+msgstr ""
+
+#. Skin editor: the body part and its face under the pointer
+#: src/lib/skin-model/paintLabels.ts
+msgid "{part}, {face}"
+msgstr ""
+
+#. Skin editor: the body part and its face under the pointer
+#: src/lib/skin-model/paintLabels.ts
+msgid "{part}, {face}, outer layer"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "{picked, plural, one {# of {most} selected} other {# of {most} selected}}"
+msgstr ""
+
+#. Accessible name of a world's button: the button's label (Play, Install, Update), then the world's name
+#: src/pages/modpack/saves/components/WorldItem.tsx
+msgid "{playLabel} {worldName}"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/ViewerHeader.tsx
+#: src/screens/components/ReleaseNotesDialog.tsx
+msgid "{position} of {count}"
+msgstr ""
+
+#: src/lib/hooks.ts
+msgid "{problem} The game ended normally."
+msgstr ""
+
+#: src/lib/hooks.ts
+msgid "{problem} The game was not started."
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "{resourcePacks, plural, one {# resource pack} other {# resource packs}}, {shaders, plural, one {# shader} other {# shaders}}"
+msgstr ""
+
+#: src/lib/schematics.ts
+msgid "{rest} and {last}"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "{running, plural, one {Downloads, # running, {share}} other {Downloads, # running, {share}}}"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "{site} modpack"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "{site} modpack {version}"
+msgstr ""
+
+#: src/pages/settings/components/StorageRows.tsx
+msgid "{size} freed"
+msgstr ""
+
+#. Playback speed, as in 2x
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "{speed}x"
+msgstr ""
+
+#: src/lib/announce.ts
+msgid "{stage}, {share} percent"
+msgstr ""
+
+#: src/pages/library/components/ContinueBanner.tsx
+msgid "{summary} · {game}"
+msgstr ""
+
+#. An instance's state and how far its install is, as in: Installing 40%
+#: src/screens/components/sidebar/InstanceMenu.tsx
+msgid "{summary} {share}"
+msgstr ""
+
+#: src/pages/modpack/versions/components/Paginator.tsx
+msgid "{total, plural, one {Showing {start}-{end} of # version} other {Showing {start}-{end} of # versions}}"
+msgstr ""
+
+#: src/pages/modpack/versions/components/Paginator.tsx
+msgid "{total, plural, one {Showing # version} other {Showing # versions}}"
+msgstr ""
+
+#: src/pages/modpack/contents/components/DeleteContentDialog.tsx
+msgid "{unused, plural, one {Also delete this unused dependency?} other {Also delete these unused dependencies?}}"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "{waiting, plural, one {Downloads, # waiting} other {Downloads, # waiting}}"
+msgstr ""
+
+#: src/lib/backups.ts
+msgid "{worlds, plural, one {# world of {modpack} was backed up} other {# worlds of {modpack} were backed up}}, {failed, plural, one {# world was not} other {# worlds were not}}. {problem}"
+msgstr ""
+
+#: src/pages/modpack/contents/components/DeleteContentDialog.tsx
+msgid "<0>{first} and {second}</0> require it and may stop working without it."
+msgstr ""
+
+#: src/pages/modpack/contents/components/DeleteContentDialog.tsx
+msgid "<0>{first}, {second} and {third}</0> require it and may stop working without it."
+msgstr ""
+
+#: src/pages/modpack/contents/components/DeleteContentDialog.tsx
+msgid "<0>{first}, {second}, {third} and {fourth}</0> require it and may stop working without it."
+msgstr ""
+
+#: src/pages/modpack/contents/components/DeleteContentDialog.tsx
+msgid "<0>{first}</0> requires it and may stop working without it."
+msgstr ""
+
+#: src/pages/modpack/contents/components/DeleteContentDialog.tsx
+msgid "<0>{more, plural, one {{first}, {second}, {third} and # more} other {{first}, {second}, {third} and # more}}</0> require it and may stop working without it."
+msgstr ""
+
+#: src/components/content-detail/detail-gallery.tsx
+msgid "A picture of the project at full size"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SaveSchematicDialog.tsx
+msgid "A schematic with this name already exists."
+msgstr ""
+
+#: src/pages/skins/hooks/use-skins.ts
+msgid "A skin must be a PNG file."
+msgstr ""
+
+#: src/pages/skins/components/AddSkinDialog.tsx
+#: src/pages/skins/components/TakePartDialog.tsx
+msgid "A trending skin"
+msgstr ""
+
+#: src/pages/modpack/saves/components/SaveRow.tsx
+msgid "A world is being changed"
+msgstr ""
+
+#: src/pages/settings/SettingsDialog.tsx
+msgid "Account"
+msgstr ""
+
+#: src/components/ui/data-table-rows.tsx
+#: src/pages/library/components/PackTable.tsx
+#: src/pages/modpack/contents/components/ContentTable.tsx
+msgid "Actions"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ContentRowControls.tsx
+#: src/pages/modpack/saves/components/SaveRow.tsx
+msgid "Actions for {name}"
+msgstr ""
+
+#. Marks the account that is signed in now
+#: src/pages/settings/components/AccountRows.tsx
+msgid "Active"
+msgstr ""
+
+#. Button: adds an instance
+#: src/pages/library/LibraryPage.tsx
+#: src/pages/modpack/contents/ContentsPage.tsx
+#: src/pages/skins/SkinsPage.tsx
+msgid "Add"
+msgstr ""
+
+#: src/pages/servers/ServersPage.tsx
+msgid "Add a server in the game to see it here."
+msgstr ""
+
+#: src/pages/settings/components/AccountRows.tsx
+#: src/screens/components/AddAccountDialog.tsx
+msgid "Add account"
+msgstr ""
+
+#: src/pages/modpack/contents/components/AddContentDialog.tsx
+msgid "Add content"
+msgstr ""
+
+#: src/pages/library/components/AddInstanceDialog.tsx
+msgid "Add instance"
+msgstr ""
+
+#: src/pages/modpack/contents/components/AddContentDialog.tsx
+msgid "Add mods, resource packs and shaders from files on this computer"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ImportContentTab.tsx
+msgid "Add more"
+msgstr ""
+
+#: src/pages/skins/components/AddSkinDialog.tsx
+msgid "Add skin"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "Add, update, disable and delete content"
+msgstr ""
+
+#. Heading of the changes a release added
+#: src/pages/modpack/versions/components/ChangelogDialog.tsx
+#: src/screens/components/ReleaseNotesDialog.tsx
+msgid "Added"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "Added after the launcher's own arguments"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Added by you"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Added mods"
+msgstr ""
+
+#: src/pages/servers/ServersPage.tsx
+msgid "Address copied"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Address of the server you join from the launcher"
+msgstr ""
+
+#: src/lib/saves.ts
+msgid "Adventure"
+msgstr ""
+
+#. The Minecraft block
+#: src/pages/modpack/schematics/components/SchematicViewer.tsx
+msgid "Air"
+msgstr ""
+
+#. Tab: every kind of content
+#: src/pages/modpack/contents/ContentsPage.tsx
+msgctxt "Content kinds tab"
+msgid "All"
+msgstr ""
+
+#. Filter: every instance
+#: src/pages/library/components/LibraryToolbar.tsx
+msgctxt "Instances filter"
+msgid "All"
+msgstr ""
+
+#. Tab: every server
+#: src/pages/servers/ServersPage.tsx
+msgctxt "Servers tab"
+msgid "All"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "All accounts share instances, settings and playtime"
+msgstr ""
+
+#: src/screens/components/Downloads.tsx
+msgid "All downloads"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "All rights reserved"
+msgstr ""
+
+#: src/pages/settings/components/TroubleshootingRows.tsx
+msgid "All settings are back to their defaults"
+msgstr ""
+
+#: src/lib/contents/versions.ts
+msgid "Alpha"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ManualDownloadDialog.tsx
+msgid "Also available on {twinSite}."
+msgstr ""
+
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "Animation"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "Animation, {animation}"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "Another instance is running"
+msgstr ""
+
+#: src/screens/hooks/use-pending-requests.ts
+msgid "Another instance is running."
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgctxt "Environment"
+msgid "Any"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgctxt "Loader"
+msgid "Any"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgctxt "Minecraft version"
+msgid "Any"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "Any license"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "Any time"
+msgstr ""
+
+#: src/pages/settings/SettingsDialog.tsx
+msgid "Appearance"
+msgstr ""
+
+#. Button state: this skin is on the account
+#. Under a skin tile: this skin is on the account
+#: src/pages/skins/components/SkinStage.tsx
+#: src/pages/skins/components/SkinTile.tsx
+msgid "Applied"
+msgstr ""
+
+#. Button: put this skin on the account
+#. Button: put this skin on the account
+#: src/components/site-search/filters-dialog.tsx
+#: src/pages/skins/components/SkinEditor.tsx
+#: src/pages/skins/components/SkinStage.tsx
+msgid "Apply"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "Apply <0>({total})</0>"
+msgstr ""
+
+#: src/lib/mainAction.ts
+#: src/pages/library/components/FeaturedRows.tsx
+msgid "Apply to join"
+msgstr ""
+
+#. Button state: the skin is being put on the account
+#: src/pages/skins/components/SkinStage.tsx
+msgid "Applying"
+msgstr ""
+
+#: src/pages/skins/components/ArmsToggle.tsx
+msgid "Arms"
+msgstr ""
+
+#: src/pages/settings/components/PreferencesRows.tsx
+msgid "Ask first"
+msgstr ""
+
+#: src/pages/settings/components/ContentRows.tsx
+msgid "At least one site must be shown"
+msgstr ""
+
+#. Tag of a backup the launcher made by itself
+#: src/pages/modpack/saves/components/BackupItem.tsx
+msgctxt "Backup tag"
+msgid "Automatic"
+msgstr ""
+
+#. Launcher updates install without asking
+#: src/pages/settings/components/PreferencesRows.tsx
+msgctxt "Launcher updates"
+msgid "Automatic"
+msgstr ""
+
+#. Face of a body part in the skin editor
+#: src/lib/skin-model/paintLabels.ts
+msgid "back"
+msgstr ""
+
+#: src/components/title-bar/title-bar.tsx
+msgid "Back"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "Back it up from its menu in Worlds."
+msgstr ""
+
+#: src/pages/library/components/ImportPickStep.tsx
+msgid "Back to the instances"
+msgstr ""
+
+#: src/components/content-detail/content-detail.tsx
+#: src/pages/modpack/contents/components/ConfirmationStep.tsx
+msgid "Back to the results"
+msgstr ""
+
+#: src/pages/modpack/saves/components/WorldItem.tsx
+msgid "Back up"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "Back up a world from its menu, or with Make Backup in the game."
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "Back up worlds when the game closes"
+msgstr ""
+
+#: src/lib/saves.ts
+msgid "Backed up {day}"
+msgstr ""
+
+#: src/lib/mainAction.ts
+#: src/pages/modpack/saves/components/SaveRow.tsx
+msgid "Backing up"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+#: src/pages/modpack/saves/components/WorldItem.tsx
+#: src/pages/modpack/saves/SavesPage.tsx
+#: src/pages/settings/components/BackupRows.tsx
+msgid "Backups"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "Backups of {backupsOfName}"
+msgstr ""
+
+#. Skin layer: the one under the outer layer
+#: src/lib/skin-model/paintLabels.ts
+msgid "Base"
+msgstr ""
+
+#: src/lib/contents/versions.ts
+msgid "Beta"
+msgstr ""
+
+#. Tile: start from an empty skin
+#: src/pages/skins/components/AddSkinDialog.tsx
+msgid "Blank"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Body"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Body is hidden. Show it to paint."
+msgstr ""
+
+#. Skin layers: the base and the outer one
+#: src/lib/skin-model/paintLabels.ts
+msgid "Both"
+msgstr ""
+
+#. Face of a body part in the skin editor
+#: src/lib/skin-model/paintLabels.ts
+msgid "bottom"
+msgstr ""
+
+#. Button: picks a modpack file
+#: src/components/java-select.tsx
+#: src/pages/library/components/ImportTab.tsx
+#: src/pages/modpack/contents/components/ImportContentTab.tsx
+#: src/pages/skins/components/AddSkinDialog.tsx
+msgid "Browse"
+msgstr ""
+
+#: src/pages/library/components/AddInstanceDialog.tsx
+msgid "Browse modpacks, import an instance of another launcher or a modpack file, or set up an instance of your own"
+msgstr ""
+
+#: src/pages/settings/components/TroubleshootingRows.tsx
+msgid "Bug report"
+msgstr ""
+
+#. Heading of the animations that build the schematic
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "Build"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "By layer"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "By material"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+#: src/pages/settings/components/UsageBreakdown.tsx
+msgid "Cache"
+msgstr ""
+
+#: src/pages/settings/components/StorageRows.tsx
+msgid "Cache cleared"
+msgstr ""
+
+#: src/components/duplicate-instance-dialog.tsx
+#: src/components/site-search/filters-dialog.tsx
+#: src/components/ui/confirm-dialog.tsx
+#: src/pages/downloads/components/ActiveTable.tsx
+#: src/pages/library/components/CustomTab.tsx
+#: src/pages/library/components/ExistingInstanceDialog.tsx
+#: src/pages/library/components/ImportPickStep.tsx
+#: src/pages/library/components/ImportTab.tsx
+#: src/pages/modpack/contents/components/ConfirmationStep.tsx
+#: src/pages/modpack/contents/components/ImportContentTab.tsx
+#: src/pages/modpack/overview/components/ActionBar.tsx
+#: src/pages/modpack/saves/components/RenameWorldDialog.tsx
+#: src/pages/modpack/saves/components/RestoreBackupDialog.tsx
+#: src/pages/modpack/schematics/components/SaveSchematicDialog.tsx
+#: src/pages/skins/components/AddSkinDialog.tsx
+#: src/pages/skins/components/TakePartDialog.tsx
+#: src/screens/components/AddAccountDialog.tsx
+#: src/screens/components/Downloads.tsx
+#: src/screens/SignInScreen.tsx
+msgid "Cancel"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Canceled"
+msgstr ""
+
+#: src/lib/schematics.ts
+msgid "Cannot contain / \\ : * ? \" < > | or start or end with a dot."
+msgstr ""
+
+#. Button: takes a picture of the schematic
+#: src/lib/viewerKeys.ts
+msgid "Capture"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "Categories"
+msgstr ""
+
+#. Heading of the changes a release made
+#: src/screens/components/ReleaseNotesDialog.tsx
+msgid "Changed"
+msgstr ""
+
+#: src/components/content-detail/detail-versions.tsx
+#: src/pages/modpack/versions/components/VersionsTable.tsx
+msgid "Changelog"
+msgstr ""
+
+#: src/components/content-detail/detail-versions.tsx
+msgid "Changelog of {version}"
+msgstr ""
+
+#: src/pages/modpack/versions/components/ChangelogDialog.tsx
+msgid "Changes since {previous}"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SchematicViewer.tsx
+#: src/pages/skins/components/SkinEditor.tsx
+msgid "Changes since the last save will be lost."
+msgstr ""
+
+#: src/pages/modpack/saves/components/RenameWorldDialog.tsx
+msgid "Changes the name in the game. The folder stays {folder}."
+msgstr ""
+
+#. Tag of a world with cheats on
+#: src/pages/modpack/saves/components/WorldItem.tsx
+msgid "Cheats"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Check for updates when an instance opens"
+msgstr ""
+
+#. Status of a server the launcher has not heard from yet
+#: src/lib/mainAction.ts
+#: src/pages/servers/components/ServerList.tsx
+msgid "Checking"
+msgstr ""
+
+#: src/screens/RequiredUpdateScreen.tsx
+msgid "Checking for updates"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "Checks game files and downloads damaged ones again"
+msgstr ""
+
+#: src/pages/library/components/ImportTab.tsx
+msgid "Choose another file"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "Cinematic camera"
+msgstr ""
+
+#. Arms of a skin, four pixels wide
+#: src/pages/skins/components/ArmsToggle.tsx
+msgid "Classic"
+msgstr ""
+
+#. Button: clears the cache
+#: src/pages/settings/components/ClearCacheDialog.tsx
+msgid "Clear"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "Clear all"
+msgstr ""
+
+#: src/pages/settings/components/ClearCacheDialog.tsx
+msgid "Clear cache?"
+msgstr ""
+
+#: src/components/ui/search-field.tsx
+msgid "Clear search"
+msgstr ""
+
+#: src/pages/downloads/components/SelectionBar.tsx
+msgid "Clear selection"
+msgstr ""
+
+#: src/pages/settings/components/StorageRows.tsx
+msgid "Clear the cache"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/KeysPopover.tsx
+msgctxt "Mouse gesture"
+msgid "Click"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/ViewerHint.tsx
+msgid "Click a block to select its material, right-click to clear"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/ViewerHint.tsx
+msgid "Click to start"
+msgstr ""
+
+#. Where a mod runs
+#: src/components/site-search/filters-dialog.tsx
+msgid "Client"
+msgstr ""
+
+#. What the launcher does while the game runs: closes itself
+#: src/components/title-bar/title-bar.tsx
+#: src/components/toasts/toast-card.tsx
+#: src/lib/gameWindow.ts
+#: src/pages/modpack/contents/components/ManualDownloadDialog.tsx
+#: src/pages/modpack/schematics/components/MaterialsList.tsx
+#: src/pages/modpack/schematics/components/SwapPicker.tsx
+#: src/pages/modpack/schematics/components/ViewerHeader.tsx
+#: src/pages/modpack/screenshots/components/ScreenshotViewer.tsx
+#: src/pages/settings/SettingsDialog.tsx
+msgid "Close"
+msgstr ""
+
+#: src/screens/RequiredUpdateScreen.tsx
+msgid "Close launcher"
+msgstr ""
+
+#: src/pages/skins/components/SkinEditor.tsx
+msgid "Close the editor"
+msgstr ""
+
+#: src/pages/settings/SettingsDialog.tsx
+msgid "Close the game to change launch hooks"
+msgstr ""
+
+#: src/pages/settings/SettingsDialog.tsx
+msgid "Close the game to change launch settings"
+msgstr ""
+
+#: src/lib/skins.ts
+msgid "Close the game to change your skin"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ImportContentTab.tsx
+msgid "Close the game to import"
+msgstr ""
+
+#: src/screens/components/sidebar/Sidebar.tsx
+msgid "Collapse or open the sidebar"
+msgstr ""
+
+#: src/pages/skins/components/EditorSide.tsx
+msgid "Color"
+msgstr ""
+
+#: src/pages/skins/components/EditorSide.tsx
+msgid "Color {colour}"
+msgstr ""
+
+#: src/pages/skins/components/EditorSide.tsx
+msgid "Color code"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Color picker"
+msgstr ""
+
+#: src/lib/hooks.ts
+msgid "Command the game is started through"
+msgstr ""
+
+#: src/pages/settings/components/HooksRows.tsx
+msgid "Commands"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Commands run in the instance folder, without a shell. These variables work in the command and in its environment."
+msgstr ""
+
+#. Tab: the downloads that ended
+#: src/lib/downloads.ts
+#: src/pages/downloads/DownloadsPage.tsx
+msgid "Completed"
+msgstr ""
+
+#. Section of an instance: its mods, resource packs and shaders
+#: src/lib/sections.ts
+#: src/pages/modpack/contents/ContentsPage.tsx
+#: src/pages/modpack/options/OptionsPage.tsx
+#: src/pages/settings/SettingsDialog.tsx
+msgid "Content"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "Content management"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Content updates"
+msgstr ""
+
+#: src/screens/hooks/use-update-notices.ts
+msgid "Content updates available"
+msgstr ""
+
+#: src/screens/components/AddAccountDialog.tsx
+msgid "Continue in your browser with the Microsoft account you want to add."
+msgstr ""
+
+#: src/screens/SignInScreen.tsx
+msgid "Continue in your browser."
+msgstr ""
+
+#: src/pages/library/components/ContinueBanner.tsx
+msgid "Continue playing · {played}"
+msgstr ""
+
+#: src/components/log-share-result.tsx
+#: src/pages/modpack/screenshots/components/ScreenshotViewer.tsx
+#: src/pages/settings/components/TroubleshootingRows.tsx
+msgid "Copied"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Copies {size}"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Copies what you select"
+msgstr ""
+
+#: src/pages/modpack/screenshots/components/ScreenshotViewer.tsx
+msgid "Copy"
+msgstr ""
+
+#: src/pages/servers/ServersPage.tsx
+msgid "Copy address"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Copy all"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Copy body"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Copy head"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Copy left arm"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Copy left leg"
+msgstr ""
+
+#: src/components/log-share-result.tsx
+msgid "Copy link"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+#: src/pages/skins/components/SkinEditor.tsx
+#: src/pages/skins/components/TakePartDialog.tsx
+msgid "Copy parts"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Copy right arm"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Copy right leg"
+msgstr ""
+
+#: src/pages/modpack/saves/components/WorldItem.tsx
+msgid "Copy seed"
+msgstr ""
+
+#: src/pages/settings/components/TroubleshootingRows.tsx
+msgid "Copy the diagnostic info"
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "Copying"
+msgstr ""
+
+#: src/lib/backups.ts
+msgid "Could not back up the worlds of {modpack}. {problem}"
+msgstr ""
+
+#: src/pages/modpack/contents/ContentsPage.tsx
+msgid "Could not check for updates."
+msgstr ""
+
+#: src/pages/modpack/contents/ContentsPage.tsx
+msgid "Could not check for updates. {reason}"
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "Could not check the game files."
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "Could not check the instance."
+msgstr ""
+
+#: src/pages/library/hooks/use-custom-instance.ts
+msgid "Could not create the instance."
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SchematicCanvas.tsx
+msgid "Could not draw the schematic."
+msgstr ""
+
+#: src/screens/RequiredUpdateScreen.tsx
+msgid "Could not find the update. Check your connection and try again."
+msgstr ""
+
+#: src/pages/modpack/contents/hooks/use-content-import.ts
+msgid "Could not import the files."
+msgstr ""
+
+#: src/pages/library/hooks/use-pack-file.ts
+msgid "Could not import the modpack."
+msgstr ""
+
+#: src/pages/modpack/contents/hooks/use-add-content.ts
+msgid "Could not install the content."
+msgstr ""
+
+#: src/pages/library/components/AddInstanceDialog.tsx
+#: src/pages/library/hooks/use-add-instance.ts
+msgid "Could not install the modpack."
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "Could not install the release."
+msgstr ""
+
+#: src/hooks/use-launcher-update.ts
+msgid "Could not install the update."
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "Could not load the categories."
+msgstr ""
+
+#: src/hooks/use-version-changelog.ts
+msgid "Could not load the changelog."
+msgstr ""
+
+#: src/pages/modpack/contents/ContentsPage.tsx
+msgid "Could not load the content."
+msgstr ""
+
+#: src/pages/library/components/FeaturedRows.tsx
+msgid "Could not load the Createrington modpacks."
+msgstr ""
+
+#: src/pages/downloads/components/HistoryTable.tsx
+msgid "Could not load the downloads."
+msgstr ""
+
+#: src/pages/modpack/contents/hooks/use-add-content.ts
+msgid "Could not load the file."
+msgstr ""
+
+#: src/pages/library/hooks/use-import.ts
+msgid "Could not load the instance."
+msgstr ""
+
+#: src/hooks/use-instances.ts
+#: src/pages/library/hooks/use-import.ts
+msgid "Could not load the instances."
+msgstr ""
+
+#: src/pages/library/LibraryPage.tsx
+msgid "Could not load the library."
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "Could not load the options."
+msgstr ""
+
+#: src/components/content-detail/use-content-detail.ts
+msgid "Could not load the project."
+msgstr ""
+
+#: src/hooks/use-site-search.ts
+msgid "Could not load the results."
+msgstr ""
+
+#: src/pages/modpack/schematics/hooks/use-schematic-view.ts
+msgid "Could not load the schematic."
+msgstr ""
+
+#: src/pages/modpack/schematics/SchematicsPage.tsx
+msgid "Could not load the schematics."
+msgstr ""
+
+#: src/pages/modpack/screenshots/ScreenshotsPage.tsx
+msgid "Could not load the screenshots."
+msgstr ""
+
+#: src/pages/servers/ServersPage.tsx
+msgid "Could not load the servers."
+msgstr ""
+
+#: src/pages/settings/SettingsDialog.tsx
+msgid "Could not load the settings."
+msgstr ""
+
+#: src/pages/skins/components/AddSkinDialog.tsx
+#: src/pages/skins/components/TakePartDialog.tsx
+msgid "Could not load the skin. Try again."
+msgstr ""
+
+#: src/components/content-detail/use-content-detail.ts
+#: src/pages/library/components/CustomTab.tsx
+#: src/pages/modpack/versions/components/VersionsTable.tsx
+msgid "Could not load the versions."
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "Could not load the worlds."
+msgstr ""
+
+#: src/pages/skins/SkinsPage.tsx
+msgid "Could not load your skins."
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Could not place files"
+msgstr ""
+
+#: src/screens/components/MainNotice.tsx
+msgid "Could not reach Createrington"
+msgstr ""
+
+#: src/lib/skins.ts
+msgid "Could not reach Minecraft"
+msgstr ""
+
+#: src/pages/modpack/saves/components/WorldItem.tsx
+msgid "Could not read level.dat"
+msgstr ""
+
+#: src/pages/library/hooks/use-pack-file.ts
+msgid "Could not read the file."
+msgstr ""
+
+#: src/pages/modpack/contents/hooks/use-content-import.ts
+msgid "Could not read the files."
+msgstr ""
+
+#: src/lib/settings.ts
+msgid "Could not read the launcher settings, so the defaults apply. The old file is kept as {kept}."
+msgstr ""
+
+#: src/pages/modpack/contents/ContentsPage.tsx
+msgid "Could not refresh the list."
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "Could not remove the instance."
+msgstr ""
+
+#: src/pages/modpack/contents/hooks/use-content-actions.ts
+msgid "Could not save the change."
+msgstr ""
+
+#: src/lib/draft.ts
+msgid "Could not save the settings."
+msgstr ""
+
+#: src/hooks/use-share.ts
+msgid "Could not share the log."
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "Could not start the game."
+msgstr ""
+
+#: src/pages/library/hooks/use-import.ts
+msgid "Could not start the import."
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Could not write files"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "Counting results"
+msgstr ""
+
+#: src/pages/library/components/CustomTab.tsx
+#: src/pages/skins/components/AddSkinDialog.tsx
+msgid "Create"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "Create one in the game under Singleplayer."
+msgstr ""
+
+#: src/pages/library/LibraryPage.tsx
+#: src/pages/modpack/saves/components/WorldItem.tsx
+#: src/pages/servers/ServersPage.tsx
+msgid "Create shortcut"
+msgstr ""
+
+#: src/pages/servers/components/JoinServerDialog.tsx
+msgid "Create shortcut to {server}"
+msgstr ""
+
+#: src/components/content-detail/content-detail.tsx
+msgid "Created"
+msgstr ""
+
+#: src/pages/modpack/saves/components/BackupItem.tsx
+msgid "Created when the game closed"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Createrington"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Createrington error"
+msgstr ""
+
+#: src/pages/library/components/FeaturedRows.tsx
+msgid "Createrington modpacks are for members only."
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Createrington tab in Add instance"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Createrington unreachable"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "Creates a copy of this instance"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Creates a custom instance with {loaderWithVersion} for Minecraft {minecraftVersion} and copies what you select."
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Creates a custom instance with Minecraft {minecraftVersion} and copies what you select."
+msgstr ""
+
+#: src/components/duplicate-instance-dialog.tsx
+msgid "Creates a separate copy with the same mods, config and options."
+msgstr ""
+
+#: src/lib/saves.ts
+msgid "Creative"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "CurseForge"
+msgstr ""
+
+#: src/pages/library/components/ImportTab.tsx
+msgid "CurseForge .zip or Modrinth .mrpack"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "CurseForge API key"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "CurseForge app"
+msgstr ""
+
+#: src/lib/curseforge.ts
+msgid "CurseForge needs an API key. Add yours in Settings."
+msgstr ""
+
+#: src/pages/settings/components/CurseforgeKeyRow.tsx
+msgid "CurseForge refused this key"
+msgstr ""
+
+#: src/lib/curseforge.ts
+msgid "CurseForge unavailable"
+msgstr ""
+
+#. Tab of the Add instance dialog: set up your own instance
+#: src/pages/library/components/AddInstanceDialog.tsx
+msgctxt "Add instance tab"
+msgid "Custom"
+msgstr ""
+
+#. The player added this content, the modpack did not bring it
+#. The player added this content, the modpack did not bring it
+#: src/pages/modpack/contents/components/ContentTable.tsx
+#: src/pages/modpack/contents/components/ImportContentTab.tsx
+msgctxt "Content origin"
+msgid "Custom"
+msgstr ""
+
+#. The instance sets a value of its own
+#: src/pages/modpack/options/components/OverrideRow.tsx
+msgctxt "Instance setting source"
+msgid "Custom"
+msgstr ""
+
+#. Theme
+#: src/pages/settings/components/ThemeCards.tsx
+msgid "Dark"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Darken"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Data folder"
+msgstr ""
+
+#. Heading of the group of skins Minecraft comes with
+#: src/pages/skins/SkinsPage.tsx
+msgid "Default"
+msgstr ""
+
+#: src/lib/skins.ts
+msgid "Default skin"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Default source"
+msgstr ""
+
+#. Button: deletes the old logs
+#: src/pages/modpack/contents/components/ContentRowControls.tsx
+#: src/pages/modpack/contents/components/DeleteContentDialog.tsx
+#: src/pages/modpack/saves/components/BackupItem.tsx
+#: src/pages/modpack/saves/components/WorldItem.tsx
+#: src/pages/modpack/saves/SavesPage.tsx
+#: src/pages/modpack/schematics/components/SchematicViewer.tsx
+#: src/pages/modpack/schematics/components/ViewerHeader.tsx
+#: src/pages/modpack/screenshots/components/ScreenshotViewer.tsx
+#: src/pages/settings/components/StorageRows.tsx
+msgid "Delete"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ContentRowControls.tsx
+msgid "Delete {name}"
+msgstr ""
+
+#: src/pages/modpack/contents/components/DeleteContentDialog.tsx
+#: src/pages/modpack/schematics/components/SchematicViewer.tsx
+msgid "Delete {name}?"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "Delete {worldName}?"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "Delete backup?"
+msgstr ""
+
+#: src/pages/settings/components/StorageRows.tsx
+msgid "Delete old logs?"
+msgstr ""
+
+#: src/pages/modpack/screenshots/components/ScreenshotViewer.tsx
+msgid "Delete screenshot?"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ManualDownloadDialog.tsx
+msgid "Delete the old file, <0>{replaced}</0>"
+msgstr ""
+
+#: src/pages/settings/components/StorageRows.tsx
+msgid "Delete the old logs"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "Deletes the instance with its worlds and settings"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Deselect the body"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Deselect the head"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Deselect the left arm"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Deselect the left leg"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Deselect the right arm"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Deselect the right leg"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Desktop notifications"
+msgstr ""
+
+#. Release channel of the launcher
+#: src/lib/launcher.ts
+msgid "dev"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Diagnostic info"
+msgstr ""
+
+#: src/pages/settings/components/TroubleshootingRows.tsx
+msgid "Diagnostic info saved"
+msgstr ""
+
+#: src/screens/hooks/use-crash-notice.ts
+msgid "Diagnostics"
+msgstr ""
+
+#: src/screens/components/MainNotice.tsx
+msgid "Disable arguments"
+msgstr ""
+
+#: src/pages/modpack/versions/components/ChangelogDialog.tsx
+msgid "Disabled"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "Disassemble"
+msgstr ""
+
+#: src/components/save-bar.tsx
+#: src/pages/modpack/schematics/components/SchematicViewer.tsx
+#: src/pages/modpack/schematics/components/ViewerHeader.tsx
+#: src/pages/skins/components/SkinEditor.tsx
+msgid "Discard"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SchematicViewer.tsx
+#: src/pages/skins/components/SkinEditor.tsx
+msgid "Discard changes?"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Disk full"
+msgstr ""
+
+#: src/components/content-detail/failure-strip.tsx
+#: src/components/site-search/search-results.tsx
+#: src/pages/library/components/CustomTab.tsx
+#: src/pages/library/components/ImportPickStep.tsx
+#: src/pages/library/components/ImportTab.tsx
+#: src/pages/modpack/contents/components/ImportContentTab.tsx
+#: src/pages/modpack/contents/ContentsPage.tsx
+msgid "Dismiss"
+msgstr ""
+
+#. Button: downloads the launcher's update
+#. Button: downloads the launcher's update
+#: src/screens/hooks/use-update-notices.ts
+msgid "Download"
+msgstr ""
+
+#: src/screens/RequiredUpdateScreen.tsx
+msgid "Download {version}"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Download failed"
+msgstr ""
+
+#: src/screens/RequiredUpdateScreen.tsx
+msgid "Download installer"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Download refused"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ManualDownloadDialog.tsx
+msgid "Download the file from {site}"
+msgstr ""
+
+#: src/screens/components/sidebar/Sidebar.tsx
+msgid "Download update"
+msgstr ""
+
+#: src/pages/settings/components/TroubleshootingRows.tsx
+msgid "Downloaded again when an instance needs it"
+msgstr ""
+
+#: src/lib/mainAction.ts
+#: src/screens/components/sidebar/Sidebar.tsx
+#: src/screens/Gate.tsx
+#: src/screens/RequiredUpdateScreen.tsx
+msgid "Downloading"
+msgstr ""
+
+#: src/lib/announce.ts
+msgid "Downloading update"
+msgstr ""
+
+#: src/lib/downloads.ts
+#: src/pages/downloads/DownloadsPage.tsx
+#: src/screens/components/Downloads.tsx
+msgid "Downloads"
+msgstr ""
+
+#: src/components/content-detail/content-detail.tsx
+msgctxt "Project stat"
+msgid "Downloads"
+msgstr ""
+
+#: src/components/site-search/search-filters.tsx
+msgctxt "Sort order"
+msgid "Downloads"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Downloads, {running, plural, one {# running} other {# running}}, {waiting, plural, one {# waiting} other {# waiting}}, {share}"
+msgstr ""
+
+#. What a click does in the schematic viewer: moves the view
+#: src/lib/viewerKeys.ts
+msgid "Drag"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/KeysPopover.tsx
+msgctxt "Mouse gesture"
+msgid "Drag"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Drag beside the player to rotate, scroll to zoom"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Drag here to rotate, scroll to zoom"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/ViewerHint.tsx
+msgid "Drag to rotate, scroll to zoom"
+msgstr ""
+
+#: src/lib/viewerKeys.ts
+msgid "Drag, Select"
+msgstr ""
+
+#: src/pages/library/components/ImportTab.tsx
+msgid "Drop a modpack file here"
+msgstr ""
+
+#: src/pages/skins/components/AddSkinDialog.tsx
+msgid "Drop a skin file here"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ImportContentTab.tsx
+msgid "Drop mods, resource packs or shaders here"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ImportContentTab.tsx
+msgid "Drop to add more"
+msgstr ""
+
+#: src/pages/modpack/contents/ContentsPage.tsx
+#: src/pages/skins/SkinsPage.tsx
+msgid "Drop to import"
+msgstr ""
+
+#. Button: makes the copy
+#. Menu item: copies the instance
+#: src/components/duplicate-instance-dialog.tsx
+#: src/pages/library/LibraryPage.tsx
+#: src/pages/modpack/saves/components/WorldItem.tsx
+msgid "Duplicate"
+msgstr ""
+
+#. Option that copies the instance
+#: src/pages/modpack/options/OptionsPage.tsx
+msgctxt "Option name"
+msgid "Duplicate"
+msgstr ""
+
+#: src/components/duplicate-instance-dialog.tsx
+msgid "Duplicate {instanceName}"
+msgstr ""
+
+#: src/pages/modpack/saves/components/SaveRow.tsx
+msgid "Duplicating"
+msgstr ""
+
+#: src/pages/settings/components/StorageRows.tsx
+msgid "Earlier launcher logs and archived game logs will be permanently deleted. The latest are kept."
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Earlier launcher logs and archived game logs. The latest are kept"
+msgstr ""
+
+#: src/pages/skins/components/SkinStage.tsx
+#: src/pages/skins/SkinsPage.tsx
+msgid "Edit"
+msgstr ""
+
+#: src/pages/skins/components/SkinEditor.tsx
+msgid "Edit skin"
+msgstr ""
+
+#: src/lib/rich-text/html.ts
+msgid "Embedded page on {host}"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Enlarge model"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Enlarge sheet"
+msgstr ""
+
+#: src/lib/schematics.ts
+msgid "Enter a name."
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "Environment"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "Environment variables"
+msgstr ""
+
+#: src/pages/settings/components/TypedRow.tsx
+msgid "Environment variables on"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Eraser"
+msgstr ""
+
+#: src/pages/library/LibraryPage.tsx
+msgid "Everything is up to date"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "Exploded view"
+msgstr ""
+
+#: src/pages/skins/components/SkinEditor.tsx
+msgid "Export"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Failed"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Failed installs"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Fewer animations and transitions"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "File already exists"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "File mismatch"
+msgstr ""
+
+#. Button: opens the folder the file goes into
+#. Button: opens the instance's folder
+#. Button: opens the saves or backups folder
+#. Button: opens the screenshots folder
+#. Button: shows the screenshot in its folder
+#. Menu item: opens the instance's folder
+#. Menu item: opens the world's folder
+#: src/pages/library/LibraryPage.tsx
+#: src/pages/modpack/contents/components/ManualDownloadDialog.tsx
+#: src/pages/modpack/options/OptionsPage.tsx
+#: src/pages/modpack/saves/components/WorldItem.tsx
+#: src/pages/modpack/saves/SavesPage.tsx
+#: src/pages/modpack/schematics/components/ViewerHeader.tsx
+#: src/pages/modpack/schematics/SchematicsPage.tsx
+#: src/pages/modpack/screenshots/components/ScreenshotViewer.tsx
+#: src/pages/modpack/screenshots/ScreenshotsPage.tsx
+#: src/screens/components/MainNotice.tsx
+msgid "Files"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Files downloaded at once"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Files in the way"
+msgstr ""
+
+#. Skin editor tool: fills an area
+#: src/lib/skin-model/editorKeys.ts
+msgid "Fill"
+msgstr ""
+
+#: src/pages/library/components/LibraryToolbar.tsx
+msgid "Filter"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+#: src/components/site-search/search-filters.tsx
+msgid "Filters"
+msgstr ""
+
+#. Column: when a download ended
+#: src/pages/downloads/components/HistoryTable.tsx
+msgid "Finished"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Finished installs"
+msgstr ""
+
+#: src/pages/modpack/versions/components/ChangelogDialog.tsx
+msgid "First version"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Fit to view"
+msgstr ""
+
+#. Heading of the bugs a release fixed
+#: src/screens/components/ReleaseNotesDialog.tsx
+msgid "Fixed"
+msgstr ""
+
+#. Camera mode of the schematic viewer
+#: src/lib/viewerKeys.ts
+msgid "Fly"
+msgstr ""
+
+#: src/lib/hooks.ts
+msgid "Folder name"
+msgstr ""
+
+#: src/pages/modpack/saves/components/BackupItem.tsx
+msgid "Folder: {folder}"
+msgstr ""
+
+#: src/pages/settings/components/TroubleshootingRows.tsx
+msgid "Folders"
+msgstr ""
+
+#: src/components/content-detail/content-detail.tsx
+msgid "Followers"
+msgstr ""
+
+#: src/components/content-detail/detail-versions.tsx
+msgid "For {label}, newest first"
+msgstr ""
+
+#: src/pages/modpack/contents/components/SearchContentTab.tsx
+msgid "For {target}"
+msgstr ""
+
+#: src/components/title-bar/title-bar.tsx
+msgid "Forward"
+msgstr ""
+
+#: src/pages/settings/components/StorageRows.tsx
+msgid "Free up space"
+msgstr ""
+
+#. Face of a body part in the skin editor
+#: src/lib/skin-model/paintLabels.ts
+msgid "front"
+msgstr ""
+
+#: src/lib/hooks.ts
+msgid "Full path of the folder, also $INST_MC_DIR"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "Fullscreen"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "Game"
+msgstr ""
+
+#: src/screens/components/MainNotice.tsx
+msgid "Game crashed"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Game crashes"
+msgstr ""
+
+#: src/components/toasts/show.ts
+msgid "Game files repaired"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "Game folder"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "Game log"
+msgstr ""
+
+#: src/pages/modpack/versions/components/Paginator.tsx
+msgid "Go to next page"
+msgstr ""
+
+#: src/pages/modpack/versions/components/Paginator.tsx
+msgid "Go to previous page"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "GPL 3.0 or later"
+msgstr ""
+
+#. View as tiles
+#: src/pages/library/components/LibraryToolbar.tsx
+msgid "Grid"
+msgstr ""
+
+#: src/pages/modpack/saves/components/WorldItem.tsx
+msgid "Hardcore"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Head"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Head is hidden. Show it to paint."
+msgstr ""
+
+#: src/components/window-size-fields.tsx
+msgid "Height"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Help translate the launcher"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "How far the animation is"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "How much memory Minecraft may use"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "How much memory this instance may use"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/ViewerToolbar.tsx
+msgid "How to move"
+msgstr ""
+
+#. Tab: add a skin from a file
+#: src/pages/modpack/contents/components/AddContentDialog.tsx
+#: src/pages/modpack/contents/components/ImportContentTab.tsx
+#: src/pages/modpack/schematics/SchematicsPage.tsx
+#: src/pages/skins/components/AddSkinDialog.tsx
+msgid "Import"
+msgstr ""
+
+#. Button: starts the import
+#. Button: starts the import
+#: src/pages/library/components/ImportPickStep.tsx
+#: src/pages/library/components/ImportTab.tsx
+msgctxt "button"
+msgid "Import"
+msgstr ""
+
+#. Tab of the Add instance dialog: import from elsewhere
+#: src/pages/library/components/AddInstanceDialog.tsx
+msgctxt "tab"
+msgid "Import"
+msgstr ""
+
+#: src/pages/library/components/ImportPickStep.tsx
+#: src/pages/library/components/ImportTab.tsx
+msgid "Import {name}"
+msgstr ""
+
+#: src/pages/skins/components/AddSkinDialog.tsx
+msgid "Import a skin file, open the skin of a player, or start a new skin"
+msgstr ""
+
+#. Label of the list of launchers and the modpack file
+#: src/pages/library/components/ImportTab.tsx
+msgid "Import from"
+msgstr ""
+
+#. Heading of the changes a release improved
+#: src/screens/components/ReleaseNotesDialog.tsx
+msgid "Improved"
+msgstr ""
+
+#. Tag of the world the running game has open
+#: src/pages/modpack/saves/components/WorldItem.tsx
+msgid "In game"
+msgstr ""
+
+#: src/pages/library/components/AddInstanceDialog.tsx
+#: src/pages/library/components/FeaturedRows.tsx
+#: src/pages/library/components/ModpacksTab.tsx
+msgid "In library"
+msgstr ""
+
+#: src/components/content-detail/detail-header.tsx
+#: src/pages/modpack/contents/components/ConfirmationStep.tsx
+#: src/pages/modpack/contents/components/ImportContentTab.tsx
+#: src/pages/modpack/contents/components/SearchContentTab.tsx
+msgid "In modpack"
+msgstr ""
+
+#: src/pages/downloads/DownloadsPage.tsx
+msgid "In progress"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SwapPicker.tsx
+msgid "Includes {included}"
+msgstr ""
+
+#: src/components/duplicate-instance-dialog.tsx
+msgid "Including backups"
+msgstr ""
+
+#. Button: installs the modpack
+#. Button: installs the modpack
+#. Button: installs the modpack
+#: src/components/content-detail/detail-header.tsx
+#: src/components/content-detail/detail-versions.tsx
+#: src/lib/mainAction.ts
+#: src/pages/library/components/AddInstanceDialog.tsx
+#: src/pages/library/components/FeaturedRows.tsx
+#: src/pages/library/components/ModpacksTab.tsx
+#: src/pages/modpack/contents/components/ConfirmationStep.tsx
+#: src/pages/modpack/contents/components/SearchContentTab.tsx
+#: src/pages/modpack/versions/components/VersionsTable.tsx
+msgid "Install"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Install · {file}"
+msgstr ""
+
+#: src/pages/library/components/FeaturedRows.tsx
+#: src/pages/library/components/ModpacksTab.tsx
+#: src/pages/modpack/contents/components/ConfirmationStep.tsx
+#: src/pages/modpack/contents/components/SearchContentTab.tsx
+msgid "Install {name}"
+msgstr ""
+
+#: src/pages/modpack/versions/components/VersionsTable.tsx
+msgid "Install {olderVersion}?"
+msgstr ""
+
+#: src/components/content-detail/detail-versions.tsx
+msgid "Install {version}"
+msgstr ""
+
+#: src/components/content-detail/detail-header.tsx
+msgid "Install {version} of {name}"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ManualDownloadDialog.tsx
+msgid "Install from {twinSite}"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Install updates automatically or ask first"
+msgstr ""
+
+#. Install status
+#: src/components/content-detail/content-detail.tsx
+#: src/components/version-changelog-dialog.tsx
+#: src/lib/mainAction.ts
+#: src/pages/modpack/contents/components/ImportContentTab.tsx
+#: src/pages/modpack/contents/components/SearchContentTab.tsx
+#: src/pages/modpack/versions/components/VersionBadges.tsx
+msgid "Installed"
+msgstr ""
+
+#. Heading of the shelf of installed instances
+#: src/pages/library/LibraryPage.tsx
+msgctxt "Library shelf"
+msgid "Installed"
+msgstr ""
+
+#. Install status
+#: src/components/content-detail/content-detail.tsx
+msgid "Installed {version}"
+msgstr ""
+
+#: src/pages/modpack/options/components/JvmRows.tsx
+msgid "Installed with the modpack"
+msgstr ""
+
+#: src/lib/update.ts
+msgid "Installer saved to {folder}. Run it to update."
+msgstr ""
+
+#: src/components/install-status.tsx
+#: src/lib/mainAction.ts
+#: src/pages/library/hooks/use-library.ts
+msgid "Installing"
+msgstr ""
+
+#: src/lib/announce.ts
+#: src/lib/update.ts
+msgid "Installing update"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Installs {modpack} from {site} as a new instance and copies what you select."
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Installs the modpack and copies {size}"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Installs the modpack and copies what you select"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Installs the modpack only"
+msgstr ""
+
+#: src/pages/library/LibraryPage.tsx
+msgid "Instance"
+msgstr ""
+
+#: src/components/toasts/show.ts
+msgid "Instance checked"
+msgstr ""
+
+#: src/components/duplicate-instance-dialog.tsx
+msgid "Instance duplicated"
+msgstr ""
+
+#: src/components/duplicate-instance-dialog.tsx
+#: src/lib/hooks.ts
+msgid "Instance name"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Instance name and icon"
+msgstr ""
+
+#: src/components/toasts/show.ts
+msgid "Instance removed"
+msgstr ""
+
+#: src/pages/library/components/ExistingInstanceDialog.tsx
+msgid "Instance to replace"
+msgstr ""
+
+#. Group of settings sections that apply to every instance
+#: src/pages/settings/components/UsageBreakdown.tsx
+#: src/pages/settings/SettingsDialog.tsx
+#: src/screens/components/sidebar/InstanceMenu.tsx
+msgid "Instances"
+msgstr ""
+
+#: src/screens/InstancesFailedScreen.tsx
+msgid "Instances unavailable"
+msgstr ""
+
+#: src/pages/settings/components/OverriddenRow.tsx
+msgid "Instances with their own environment variables"
+msgstr ""
+
+#: src/pages/settings/components/OverriddenRow.tsx
+msgid "Instances with their own fullscreen setting"
+msgstr ""
+
+#: src/pages/settings/components/OverriddenRow.tsx
+msgid "Instances with their own Java arguments"
+msgstr ""
+
+#: src/pages/settings/components/OverriddenRow.tsx
+msgid "Instances with their own Java runtime"
+msgstr ""
+
+#: src/pages/settings/components/OverriddenRow.tsx
+msgid "Instances with their own memory allocation"
+msgstr ""
+
+#: src/pages/settings/components/OverriddenRow.tsx
+msgid "Instances with their own number of kept backups"
+msgstr ""
+
+#: src/pages/settings/components/OverriddenRow.tsx
+msgid "Instances with their own post-exit command"
+msgstr ""
+
+#: src/pages/settings/components/OverriddenRow.tsx
+msgid "Instances with their own pre-launch command"
+msgstr ""
+
+#: src/pages/settings/components/OverriddenRow.tsx
+msgid "Instances with their own setting for backing up worlds"
+msgstr ""
+
+#: src/pages/settings/components/OverriddenRow.tsx
+msgid "Instances with their own window size"
+msgstr ""
+
+#: src/pages/settings/components/OverriddenRow.tsx
+msgid "Instances with their own wrapper command"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Instances, Java, settings and the cache"
+msgstr ""
+
+#: src/pages/settings/SettingsDialog.tsx
+msgid "Integrations"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Interface scale"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Interrupted"
+msgstr ""
+
+#: src/components/content-detail/content-detail.tsx
+msgid "Issues"
+msgstr ""
+
+#: src/lib/jvm.ts
+msgid "Java {version} by {vendor}"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "Java arguments"
+msgstr ""
+
+#: src/pages/settings/components/TypedRow.tsx
+msgid "Java arguments on"
+msgstr ""
+
+#: src/lib/crash.ts
+msgid "Java rejected the argument {flag} (exit code {code}). Disable arguments to start without them, or fix it in Options."
+msgstr ""
+
+#: src/lib/crash.ts
+msgid "Java rejected the argument {flag}. Disable arguments to start without them, or fix it in Options."
+msgstr ""
+
+#: src/lib/crash.ts
+msgid "Java rejected the arguments it was started with (exit code {code}). Disable arguments to start without them, or fix them in Options."
+msgstr ""
+
+#: src/lib/crash.ts
+msgid "Java rejected the arguments it was started with. Disable arguments to start without them, or fix them in Options."
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "Java runtime"
+msgstr ""
+
+#: src/pages/settings/components/UsageBreakdown.tsx
+msgid "Java runtimes"
+msgstr ""
+
+#: src/lib/hooks.ts
+msgid "Java that runs the game"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "Java used to run the game"
+msgstr ""
+
+#: src/pages/settings/components/TroubleshootingRows.tsx
+msgid "Java will be reinstalled"
+msgstr ""
+
+#: src/pages/servers/components/ServerList.tsx
+#: src/pages/servers/ServersPage.tsx
+msgid "Join"
+msgstr ""
+
+#: src/pages/servers/components/JoinServerDialog.tsx
+msgid "Join {server}"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/KeysPopover.tsx
+msgid "Jump"
+msgstr ""
+
+#. What the launcher does while the game runs: stays open
+#: src/lib/gameWindow.ts
+msgid "Keep open"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "Keep the last"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SaveSchematicDialog.tsx
+msgid "Keeps {shownFile} unchanged."
+msgstr ""
+
+#. Button: shows the keys of the schematic viewer
+#: src/pages/modpack/schematics/components/KeysPopover.tsx
+msgid "Keys"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "KubeJS scripts"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Language"
+msgstr ""
+
+#. Start page: the page that was open when the launcher closed
+#: src/pages/settings/components/PreferencesRows.tsx
+msgid "Last opened"
+msgstr ""
+
+#: src/pages/library/components/PackTable.tsx
+#: src/pages/modpack/overview/OverviewPage.tsx
+msgid "Last played"
+msgstr ""
+
+#. Label of the newest version of a modpack
+#: src/pages/library/components/AddInstanceDialog.tsx
+#: src/pages/modpack/versions/components/VersionBadges.tsx
+msgid "Latest"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+#: src/pages/settings/SettingsDialog.tsx
+msgid "Launch hooks"
+msgstr ""
+
+#. Takes the value from the launcher settings
+#: src/pages/modpack/options/components/OverrideRow.tsx
+msgctxt "Instance setting source"
+msgid "Launcher"
+msgstr ""
+
+#. Group of settings sections about the launcher itself
+#: src/pages/settings/SettingsDialog.tsx
+msgctxt "Settings group"
+msgid "Launcher"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Launcher closed"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Launcher colors"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Launcher log"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Launcher log files"
+msgstr ""
+
+#: src/screens/hooks/use-update-notices.ts
+msgid "Launcher update available"
+msgstr ""
+
+#: src/screens/hooks/use-update-notices.ts
+msgid "Launcher update downloaded"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Launcher updates"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Launcher, system, instance and log details"
+msgstr ""
+
+#: src/lib/jvm.ts
+msgid "Launcher's Java"
+msgstr ""
+
+#: src/pages/library/components/ImportTab.tsx
+msgid "Launchers"
+msgstr ""
+
+#: src/pages/skins/components/EditorSide.tsx
+msgid "Layer"
+msgstr ""
+
+#: src/lib/schematic/animation.ts
+msgid "Layer {layer} / {layers}"
+msgstr ""
+
+#: src/lib/viewerKeys.ts
+msgid "Layer down"
+msgstr ""
+
+#: src/lib/viewerKeys.ts
+msgid "Layer down or up"
+msgstr ""
+
+#: src/pages/skins/components/TakePartDialog.tsx
+msgid "Layer to copy"
+msgstr ""
+
+#: src/lib/viewerKeys.ts
+msgid "Layer up"
+msgstr ""
+
+#. Face of a body part in the skin editor
+#: src/lib/skin-model/paintLabels.ts
+msgid "left"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Left arm"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Left arm is hidden. Show it to paint."
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Left leg"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Left leg is hidden. Show it to paint."
+msgstr ""
+
+#: src/pages/settings/components/ClearCacheDialog.tsx
+msgid "Leftover downloads"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "LGPL 3.0 or later"
+msgstr ""
+
+#: src/pages/library/LibraryPage.tsx
+#: src/pages/settings/components/PreferencesRows.tsx
+#: src/screens/components/sidebar/InstanceMenu.tsx
+#: src/screens/components/sidebar/Sidebar.tsx
+#: src/screens/components/sidebar/SidebarHead.tsx
+msgid "Library"
+msgstr ""
+
+#: src/components/content-detail/content-detail.tsx
+#: src/components/site-search/filters-dialog.tsx
+msgid "License"
+msgstr ""
+
+#. Theme
+#: src/pages/settings/components/ThemeCards.tsx
+msgid "Light"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Lighten"
+msgstr ""
+
+#: src/lib/viewerKeys.ts
+msgid "Lighting"
+msgstr ""
+
+#. View as rows
+#: src/pages/library/components/LibraryToolbar.tsx
+msgid "List"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+#: src/pages/library/components/CustomTab.tsx
+#: src/pages/modpack/versions/components/VersionsTable.tsx
+msgid "Loader"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Loader setup failed"
+msgstr ""
+
+#: src/pages/library/components/CustomTab.tsx
+msgid "Loader version"
+msgstr ""
+
+#: src/pages/settings/components/UsageBreakdown.tsx
+msgid "Loaders"
+msgstr ""
+
+#: src/pages/library/components/CustomTab.tsx
+msgid "Loading"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SchematicCanvas.tsx
+msgid "Loading blocks"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "Loading categories"
+msgstr ""
+
+#: src/lib/loading.ts
+msgid "Loading resources"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Log folder"
+msgstr ""
+
+#: src/pages/settings/components/UsageBreakdown.tsx
+msgid "Logs"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "Loop"
+msgstr ""
+
+#: src/pages/settings/SettingsDialog.tsx
+msgid "Maintenance"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ManualDownloadDialog.tsx
+msgid "Manual download"
+msgstr ""
+
+#: src/screens/components/MainNotice.tsx
+msgid "Manual downloads required"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Map data and waypoints"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/MaterialsList.tsx
+msgid "Materials"
+msgstr ""
+
+#: src/components/title-bar/title-bar.tsx
+msgid "Maximize"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Memory"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "Memory allocation"
+msgstr ""
+
+#: src/lib/hooks.ts
+msgid "Memory and Java arguments"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Microsoft accounts"
+msgstr ""
+
+#. Settings section of the game; the name of the game
+#: src/pages/settings/SettingsDialog.tsx
+msgid "Minecraft"
+msgstr ""
+
+#: src/lib/loaders.ts
+msgid "Minecraft {minecraftVersion}"
+msgstr ""
+
+#: src/lib/custom.ts
+msgid "Minecraft {minecraftVersion} with {loaderWithVersion}"
+msgstr ""
+
+#: src/lib/contents/versions.ts
+msgid "Minecraft {version} and {loader}"
+msgstr ""
+
+#: src/lib/crash.ts
+msgid "Minecraft exited with code {code}."
+msgstr ""
+
+#: src/lib/crash.ts
+msgid "Minecraft ran out of memory (exit code {code}). Allocate more in Options."
+msgstr ""
+
+#: src/lib/crash.ts
+msgid "Minecraft ran out of memory. Allocate more in Options."
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+#: src/pages/library/components/CustomTab.tsx
+msgid "Minecraft version"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Minecraft versions, loaders and Java runtimes no instance uses. Downloaded again when needed"
+msgstr ""
+
+#: src/lib/crash.ts
+msgid "Minecraft was stopped from outside."
+msgstr ""
+
+#: src/pages/settings/components/UsageBreakdown.tsx
+msgid "Minecraft, libraries and assets"
+msgstr ""
+
+#. What the launcher does while the game runs: minimizes itself
+#: src/components/title-bar/title-bar.tsx
+#: src/lib/gameWindow.ts
+msgid "Minimize"
+msgstr ""
+
+#. Skin editor toggle: paints the other side of the player too
+#: src/lib/skin-model/editorKeys.ts
+msgid "Mirror"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Mod"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Mod configs"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+#: src/lib/modpacks.ts
+msgid "Modpack"
+msgstr ""
+
+#. This content came with the modpack
+#: src/pages/modpack/contents/components/ContentTable.tsx
+msgctxt "Content origin"
+msgid "Modpack"
+msgstr ""
+
+#: src/pages/library/components/ExistingInstanceDialog.tsx
+msgid "Modpack already in library"
+msgstr ""
+
+#: src/pages/library/components/ImportTab.tsx
+msgid "Modpack file"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Modpack file missing"
+msgstr ""
+
+#: src/components/toasts/show.ts
+msgid "Modpack installed"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Modpack no longer offered"
+msgstr ""
+
+#: src/screens/hooks/use-update-notices.ts
+msgid "Modpack update available"
+msgstr ""
+
+#: src/components/toasts/show.ts
+msgid "Modpack updated"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ImportContentTab.tsx
+msgid "Modpack, import it in the Library"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+#: src/pages/library/components/AddInstanceDialog.tsx
+msgid "Modpacks"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Modpacks on {site}"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Modpacks on {site} for {target}"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Modrinth"
+msgstr ""
+
+#. Name of a launcher
+#: src/lib/importing.ts
+msgid "Modrinth App"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Mods"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Mods on {site}"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Mods on {site} for {target}"
+msgstr ""
+
+#: src/lib/contentImport.ts
+msgid "Mods, resource packs and shaders"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Mods, resource packs, shaders and modpacks from CurseForge"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Mods, resource packs, shaders and modpacks from Modrinth"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "More detail in the launcher log"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/KeysPopover.tsx
+msgid "Move"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ManualDownloadDialog.tsx
+msgid "Move it to the {folder} folder"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/MaterialsList.tsx
+msgid "Moving parts, built by hand"
+msgstr ""
+
+#: src/lib/skins.ts
+msgid "My skin"
+msgstr ""
+
+#: src/pages/skins/SkinsPage.tsx
+msgid "My skins"
+msgstr ""
+
+#. Column of the library table
+#: src/components/duplicate-instance-dialog.tsx
+#: src/pages/downloads/components/ActiveTable.tsx
+#: src/pages/downloads/components/HistoryTable.tsx
+#: src/pages/library/components/CustomTab.tsx
+#: src/pages/library/components/PackTable.tsx
+#: src/pages/modpack/contents/components/ContentTable.tsx
+#: src/pages/modpack/schematics/components/SaveSchematicDialog.tsx
+msgid "Name"
+msgstr ""
+
+#. Sort order: by name
+#: src/pages/library/components/LibraryToolbar.tsx
+msgctxt "Sort order"
+msgid "Name"
+msgstr ""
+
+#: src/pages/skins/components/SkinName.tsx
+msgid "Name of the skin"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "NAME=value pairs set for the game"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Needs manual download"
+msgstr ""
+
+#: src/pages/library/components/ModpacksTab.tsx
+msgid "NeoForge, Forge, Fabric and Quilt modpacks, Minecraft 1.19 and newer"
+msgstr ""
+
+#. Tab: start a new skin
+#: src/pages/skins/components/AddSkinDialog.tsx
+msgid "New"
+msgstr ""
+
+#: src/pages/library/components/ExistingInstanceDialog.tsx
+msgid "New copy"
+msgstr ""
+
+#: src/lib/skins.ts
+msgid "New skin"
+msgstr ""
+
+#: src/pages/modpack/saves/components/WorldItem.tsx
+msgid "Newer than this instance's Minecraft {instanceVersion}. It may not load."
+msgstr ""
+
+#: src/components/site-search/search-filters.tsx
+msgctxt "Sort order"
+msgid "Newest"
+msgstr ""
+
+#: src/components/content-detail/detail-versions.tsx
+msgid "Newest first"
+msgstr ""
+
+#: src/components/paging-footer.tsx
+#: src/screens/components/ReleaseNotesDialog.tsx
+msgid "Next"
+msgstr ""
+
+#: src/components/content-detail/detail-gallery.tsx
+msgid "Next picture"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SchematicViewer.tsx
+msgid "Next schematic"
+msgstr ""
+
+#: src/pages/modpack/screenshots/components/ScreenshotViewer.tsx
+msgid "Next screenshot"
+msgstr ""
+
+#: src/pages/downloads/components/ActiveTable.tsx
+#: src/screens/components/Downloads.tsx
+msgid "No active downloads"
+msgstr ""
+
+#: src/pages/modpack/saves/components/WorldItem.tsx
+msgid "No backup"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "No backups of {backupsOfName} yet"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "No backups yet"
+msgstr ""
+
+#: src/components/version-changelog-dialog.tsx
+msgid "No changelog for this version"
+msgstr ""
+
+#: src/components/content-detail/content-detail.tsx
+#: src/pages/modpack/contents/components/ConfirmationStep.tsx
+msgid "No compatible versions"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "No connection"
+msgstr ""
+
+#: src/pages/modpack/contents/ContentsPage.tsx
+msgid "No content yet"
+msgstr ""
+
+#: src/components/content-detail/detail-description.tsx
+msgid "No description"
+msgstr ""
+
+#: src/pages/downloads/components/HistoryTable.tsx
+#: src/screens/components/Downloads.tsx
+msgid "No downloads yet"
+msgstr ""
+
+#: src/pages/modpack/versions/components/ChangelogDialog.tsx
+msgid "No earlier version to compare with"
+msgstr ""
+
+#: src/pages/settings/components/StorageRows.tsx
+msgid "No instance uses these. They are downloaded again when needed."
+msgstr ""
+
+#: src/pages/library/components/ImportTab.tsx
+msgid "No instances"
+msgstr ""
+
+#: src/pages/library/LibraryPage.tsx
+msgid "No instances yet"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "No Java for this system"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "No linked modpack"
+msgstr ""
+
+#: src/pages/modpack/versions/components/ChangelogDialog.tsx
+msgid "No mod changes"
+msgstr ""
+
+#: src/lib/servers.ts
+msgid "No players"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "No release yet"
+msgstr ""
+
+#: src/components/site-search/search-results.tsx
+#: src/pages/library/components/FeaturedRows.tsx
+#: src/pages/library/components/ImportTab.tsx
+#: src/pages/library/LibraryPage.tsx
+#: src/pages/modpack/contents/ContentsPage.tsx
+#: src/pages/modpack/saves/SavesPage.tsx
+#: src/pages/modpack/schematics/components/SwapPicker.tsx
+#: src/pages/modpack/schematics/SchematicsPage.tsx
+#: src/pages/servers/ServersPage.tsx
+#: src/pages/settings/components/SettingsNav.tsx
+#: src/screens/components/sidebar/InstanceMenu.tsx
+msgid "No results"
+msgstr ""
+
+#: src/pages/modpack/schematics/SchematicsPage.tsx
+msgid "No schematics yet"
+msgstr ""
+
+#: src/pages/modpack/screenshots/ScreenshotsPage.tsx
+msgid "No screenshots yet"
+msgstr ""
+
+#: src/pages/servers/ServersPage.tsx
+msgid "No servers yet"
+msgstr ""
+
+#: src/pages/library/components/AddInstanceDialog.tsx
+#: src/pages/modpack/versions/PackVersionsTab.tsx
+msgid "No versions"
+msgstr ""
+
+#: src/pages/modpack/versions/VersionsTab.tsx
+msgid "No versions yet"
+msgstr ""
+
+#: src/pages/modpack/saves/components/BackupItem.tsx
+msgid "No world in this zip"
+msgstr ""
+
+#: src/components/duplicate-instance-dialog.tsx
+msgid "No worlds"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "No worlds yet"
+msgstr ""
+
+#. Nothing of this kind to import
+#: src/lib/importing.ts
+msgctxt "Import holding"
+msgid "None"
+msgstr ""
+
+#. An instance sets no value of its own here
+#: src/lib/settings.ts
+msgctxt "Instance setting value"
+msgid "None"
+msgstr ""
+
+#. No loader version to pick
+#: src/pages/library/components/CustomTab.tsx
+msgctxt "Loader version"
+msgid "None"
+msgstr ""
+
+#. No mod loader
+#: src/pages/library/components/CustomTab.tsx
+msgctxt "Mod loader"
+msgid "None"
+msgstr ""
+
+#: src/pages/modpack/saves/components/BackupItem.tsx
+msgid "Not a world"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Not in the modpack"
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "Not installed"
+msgstr ""
+
+#: src/lib/importing.ts
+#: src/pages/library/LibraryPage.tsx
+#: src/pages/modpack/saves/components/WorldItem.tsx
+msgid "Not played yet"
+msgstr ""
+
+#. No memory setting to import
+#: src/lib/importing.ts
+msgid "Not set"
+msgstr ""
+
+#: src/lib/storage.ts
+msgid "Nothing"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Nothing changes in Prism Launcher."
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Nothing changes in the CurseForge app."
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Nothing changes in the Modrinth App."
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Nothing to copy"
+msgstr ""
+
+#: src/pages/settings/components/StorageRows.tsx
+msgid "Nothing to remove"
+msgstr ""
+
+#: src/pages/settings/SettingsDialog.tsx
+msgid "Notifications"
+msgstr ""
+
+#. State of a switch an instance sets
+#: src/lib/settings.ts
+msgid "Off"
+msgstr ""
+
+#. Reduce motion is off
+#: src/pages/settings/components/AppearanceRows.tsx
+msgctxt "Reduce motion"
+msgid "Off"
+msgstr ""
+
+#. Tab: the servers that do not answer
+#: src/pages/servers/components/ServerList.tsx
+#: src/pages/servers/ServersPage.tsx
+msgid "Offline"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Old logs"
+msgstr ""
+
+#: src/pages/settings/components/StorageRows.tsx
+msgid "Old logs deleted"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "Older automatic backups of a world are deleted"
+msgstr ""
+
+#. Theme: black for OLED screens
+#: src/pages/settings/components/ThemeCards.tsx
+msgid "OLED"
+msgstr ""
+
+#. State of a switch an instance sets
+#: src/lib/settings.ts
+msgid "On"
+msgstr ""
+
+#. Reduce motion is on
+#: src/pages/settings/components/AppearanceRows.tsx
+msgctxt "Reduce motion"
+msgid "On"
+msgstr ""
+
+#. Tab: the servers that answer
+#: src/pages/servers/components/ServerList.tsx
+#: src/pages/servers/ServersPage.tsx
+msgid "Online"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Only for instances with schematics"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Only the outer layer can be erased"
+msgstr ""
+
+#: src/pages/settings/components/WindowRows.tsx
+msgid "Only when the launcher is minimized while playing"
+msgstr ""
+
+#. Button: opens the instance
+#. Button: opens the skin of the named player in the editor
+#: src/pages/library/components/ContinueBanner.tsx
+#: src/pages/skins/components/AddSkinDialog.tsx
+msgid "Open"
+msgstr ""
+
+#: src/pages/library/components/PackTile.tsx
+msgid "Open {name}"
+msgstr ""
+
+#: src/screens/InstancesFailedScreen.tsx
+msgid "Open data folder"
+msgstr ""
+
+#: src/components/error-boundary.tsx
+#: src/screens/components/MainNotice.tsx
+#: src/screens/Gate.tsx
+msgid "Open logs"
+msgstr ""
+
+#: src/components/content-detail/content-detail.tsx
+msgid "Open on {siteName}"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ConfirmationStep.tsx
+#: src/pages/modpack/contents/components/ManualDownloadDialog.tsx
+msgid "Open page"
+msgstr ""
+
+#: src/components/curseforge-unavailable.tsx
+msgid "Open Settings"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "Open source only"
+msgstr ""
+
+#: src/screens/components/MainNotice.tsx
+msgid "Open the {folder} folder"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "Open the backups folder"
+msgstr ""
+
+#: src/pages/settings/components/TroubleshootingRows.tsx
+msgid "Open the data folder"
+msgstr ""
+
+#: src/components/site-search/project-row.tsx
+msgid "Open the detail of {name}"
+msgstr ""
+
+#: src/pages/settings/components/UsageBreakdown.tsx
+msgid "Open the folder of {name}"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "Open the game folder"
+msgstr ""
+
+#: src/pages/settings/components/TroubleshootingRows.tsx
+msgid "Open the log folder"
+msgstr ""
+
+#: src/screens/components/MainNotice.tsx
+msgid "Open the page of {fileName}"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ConfirmationStep.tsx
+msgid "Open the page of {name}"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "Open the saves folder"
+msgstr ""
+
+#: src/pages/modpack/schematics/SchematicsPage.tsx
+msgid "Open the schematic {name}"
+msgstr ""
+
+#: src/pages/modpack/schematics/SchematicsPage.tsx
+msgid "Open the schematics folder"
+msgstr ""
+
+#: src/pages/modpack/screenshots/ScreenshotsPage.tsx
+msgid "Open the screenshots folder"
+msgstr ""
+
+#: src/pages/settings/components/AppearanceRows.tsx
+msgid "Open the translations on GitHub"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Opened first in Add content and Add instance"
+msgstr ""
+
+#: src/pages/skins/components/AddSkinDialog.tsx
+msgid "Opens a copy of the player's skin in the editor"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ConfirmationStep.tsx
+msgid "Optional"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Optional, for direct access to CurseForge"
+msgstr ""
+
+#: src/lib/sections.ts
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "Options"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Options and keybinds"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ManualDownloadDialog.tsx
+msgid "Or download it manually:"
+msgstr ""
+
+#. Camera mode of the schematic viewer
+#: src/lib/viewerKeys.ts
+msgid "Orbit"
+msgstr ""
+
+#: src/lib/viewerKeys.ts
+msgid "Orbit, Fly, Walk"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ContentTable.tsx
+msgid "Origin"
+msgstr ""
+
+#. Kind of a download that is not a modpack, mod, resource pack or shader
+#: src/lib/downloads.ts
+msgid "Other"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SwapPicker.tsx
+msgid "Other blocks"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Other files"
+msgstr ""
+
+#. Skin layer: the one over the base layer
+#: src/lib/skin-model/paintLabels.ts
+msgid "Outer"
+msgstr ""
+
+#: src/components/content-detail/content-detail.tsx
+#: src/lib/sections.ts
+msgid "Overview"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SaveSchematicDialog.tsx
+msgid "Overwrite"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SaveSchematicDialog.tsx
+msgid "Overwrite {shownFile}"
+msgstr ""
+
+#: src/lib/update.ts
+msgid "Package saved to {folder}. Install it over this launcher."
+msgstr ""
+
+#. Button: opens the file's page on its site
+#: src/screens/components/MainNotice.tsx
+msgid "Page"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Page shown when the launcher opens"
+msgstr ""
+
+#: src/pages/skins/components/EditorSide.tsx
+msgid "Palette"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Parallel downloads"
+msgstr ""
+
+#: src/pages/skins/components/PartFigure.tsx
+msgid "Parts of the player"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "Past 3 months"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "Past month"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "Past week"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "Past year"
+msgstr ""
+
+#: src/pages/settings/components/CurseforgeKeyRow.tsx
+msgid "Paste your key"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "Pause"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Pencil"
+msgstr ""
+
+#: src/pages/skins/components/AddSkinDialog.tsx
+msgid "Pick a starting point"
+msgstr ""
+
+#: src/pages/library/components/ImportPickStep.tsx
+msgid "Pick what comes along from the CurseForge app"
+msgstr ""
+
+#: src/pages/library/components/ImportPickStep.tsx
+msgid "Pick what comes along from the Modrinth App"
+msgstr ""
+
+#: src/pages/library/components/ImportPickStep.tsx
+msgid "Pick what comes along from the Prism Launcher"
+msgstr ""
+
+#: src/pages/skins/components/SkinStage.tsx
+msgid "Picked skin"
+msgstr ""
+
+#: src/components/content-detail/detail-gallery.tsx
+msgid "Picture {number} of {count}"
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "Pinned to {version}"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Pixel grid"
+msgstr ""
+
+#. Button in a toast: starts the game
+#: src/components/toasts/show.ts
+#: src/lib/mainAction.ts
+#: src/pages/modpack/saves/SavesPage.tsx
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "Play"
+msgstr ""
+
+#: src/lib/viewerKeys.ts
+msgid "Play or pause"
+msgstr ""
+
+#: src/pages/modpack/overview/OverviewPage.tsx
+msgid "Played"
+msgstr ""
+
+#: src/lib/saves.ts
+msgid "Played under a minute"
+msgstr ""
+
+#. Tab: add the skin of another player, found by name
+#: src/pages/skins/components/AddSkinDialog.tsx
+msgid "Player"
+msgstr ""
+
+#: src/pages/skins/components/AddSkinDialog.tsx
+#: src/pages/skins/components/TakePartDialog.tsx
+msgid "Player name"
+msgstr ""
+
+#: src/lib/hooks.ts
+msgid "Post-exit command"
+msgstr ""
+
+#: src/pages/settings/components/TypedRow.tsx
+msgid "Post-exit command on"
+msgstr ""
+
+#: src/lib/hooks.ts
+msgid "Pre-launch command"
+msgstr ""
+
+#: src/pages/settings/components/TypedRow.tsx
+msgid "Pre-launch command on"
+msgstr ""
+
+#: src/pages/settings/SettingsDialog.tsx
+msgid "Preferences"
+msgstr ""
+
+#: src/lib/downloads.ts
+#: src/lib/mainAction.ts
+msgid "Preparing"
+msgstr ""
+
+#: src/pages/modpack/screenshots/ScreenshotsPage.tsx
+msgid "Press F2 in the game to take one."
+msgstr ""
+
+#. Release channel of the launcher
+#: src/lib/launcher.ts
+msgid "preview"
+msgstr ""
+
+#: src/components/paging-footer.tsx
+#: src/screens/components/ReleaseNotesDialog.tsx
+msgid "Previous"
+msgstr ""
+
+#: src/components/content-detail/detail-gallery.tsx
+msgid "Previous picture"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SchematicViewer.tsx
+msgid "Previous schematic"
+msgstr ""
+
+#: src/pages/modpack/screenshots/components/ScreenshotViewer.tsx
+msgid "Previous screenshot"
+msgstr ""
+
+#. Name of a launcher
+#: src/lib/importing.ts
+msgid "Prism Launcher"
+msgstr ""
+
+#: src/pages/library/components/ImportTab.tsx
+msgid "Prism Launcher is not installed."
+msgstr ""
+
+#. Release channel of the launcher
+#: src/lib/launcher.ts
+msgid "production"
+msgstr ""
+
+#: src/pages/downloads/components/ActiveTable.tsx
+msgid "Progress"
+msgstr ""
+
+#: src/pages/settings/components/ClearCacheDialog.tsx
+msgid "Project data"
+msgstr ""
+
+#: src/lib/troubleshooting.ts
+msgid "Project data, web cache, leftover downloads and thumbnails"
+msgstr ""
+
+#: src/lib/troubleshooting.ts
+msgid "Project data, web cache, leftover downloads and thumbnails. The web cache is cleared at the next launcher start."
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Queued"
+msgstr ""
+
+#: src/pages/skins/components/EditorSide.tsx
+msgid "Recent colors"
+msgstr ""
+
+#: src/pages/library/components/LibraryToolbar.tsx
+msgid "Recently played"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/ViewerActions.tsx
+msgid "Record"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SchematicCanvas.tsx
+msgid "Recording"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Redo"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Reduce motion"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+#: src/pages/servers/ServersPage.tsx
+msgid "Refresh"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "Refresh the backups"
+msgstr ""
+
+#: src/pages/servers/ServersPage.tsx
+msgid "Refresh the servers"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "Refresh the worlds"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Reinstall Java"
+msgstr ""
+
+#. Release type of a file
+#: src/lib/contents/versions.ts
+msgid "Release"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+#: src/screens/components/ReleaseNotesDialog.tsx
+msgid "Release notes"
+msgstr ""
+
+#: src/screens/components/sidebar/AccountMenu.tsx
+msgid "Release notes of version {version}"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Release types offered as updates"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Release unavailable"
+msgstr ""
+
+#: src/pages/modpack/versions/components/VersionsTable.tsx
+msgid "Released"
+msgstr ""
+
+#: src/components/version-changelog-dialog.tsx
+msgid "Released {date}"
+msgstr ""
+
+#: src/pages/modpack/versions/components/ChangelogDialog.tsx
+#: src/screens/components/ReleaseNotesDialog.tsx
+msgid "Released {day}"
+msgstr ""
+
+#: src/pages/modpack/versions/components/ChangelogDialog.tsx
+msgid "Released {day}, changes since {previous}"
+msgstr ""
+
+#: src/pages/settings/components/ContentRows.tsx
+msgid "Releases and betas"
+msgstr ""
+
+#: src/pages/settings/components/ContentRows.tsx
+msgid "Releases only"
+msgstr ""
+
+#: src/pages/settings/components/ContentRows.tsx
+msgid "Releases, betas and alphas"
+msgstr ""
+
+#: src/components/site-search/search-filters.tsx
+msgctxt "Sort order"
+msgid "Relevance"
+msgstr ""
+
+#. Button: removes the instance
+#. Button: removes the unused game files
+#: src/pages/downloads/components/HistoryTable.tsx
+#: src/pages/downloads/DownloadsPage.tsx
+#: src/pages/modpack/options/OptionsPage.tsx
+#: src/pages/settings/components/StorageRows.tsx
+#: src/pages/skins/components/SkinStage.tsx
+#: src/pages/skins/SkinsPage.tsx
+msgid "Remove"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "Remove {modpackName}?"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "Remove instance"
+msgstr ""
+
+#: src/pages/skins/SkinsPage.tsx
+msgid "Remove skin?"
+msgstr ""
+
+#: src/pages/settings/components/CurseforgeKeyRow.tsx
+msgid "Remove the CurseForge API key"
+msgstr ""
+
+#: src/pages/settings/components/StorageRows.tsx
+msgid "Remove the unused game files"
+msgstr ""
+
+#: src/pages/settings/components/StorageRows.tsx
+msgid "Remove unused game files?"
+msgstr ""
+
+#. Heading of what a release removed
+#: src/pages/modpack/versions/components/ChangelogDialog.tsx
+#: src/screens/components/ReleaseNotesDialog.tsx
+msgid "Removed"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Removes the Java installed by the launcher. Downloaded again when needed"
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "Removing"
+msgstr ""
+
+#: src/pages/modpack/saves/components/RenameWorldDialog.tsx
+#: src/pages/modpack/saves/components/WorldItem.tsx
+#: src/pages/skins/SkinsPage.tsx
+msgid "Rename"
+msgstr ""
+
+#: src/pages/modpack/saves/components/RenameWorldDialog.tsx
+msgid "Rename {worldName}"
+msgstr ""
+
+#. Button: repairs the instance's files
+#: src/pages/modpack/versions/components/VersionsTable.tsx
+#: src/screens/components/MainNotice.tsx
+msgid "Repair"
+msgstr ""
+
+#. Option that checks the game files and fixes them
+#: src/pages/modpack/options/OptionsPage.tsx
+msgctxt "Option name"
+msgid "Repair"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Repair · {file}"
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "Repairing"
+msgstr ""
+
+#. Button: replaces the existing instance with the import
+#. Button: restores a backup in place of its world
+#: src/pages/library/components/ExistingInstanceDialog.tsx
+#: src/pages/modpack/saves/components/RestoreBackupDialog.tsx
+msgid "Replace"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Replace color"
+msgstr ""
+
+#: src/components/toasts/show.ts
+msgid "Replaced custom content: {files}"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ImportContentTab.tsx
+msgid "Replaces {replaced}"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SaveSchematicDialog.tsx
+msgid "Replaces the original file."
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Replacing removes the old instance with its worlds, settings and screenshots after the import."
+msgstr ""
+
+#: src/pages/modpack/contents/components/ConfirmationStep.tsx
+msgid "Required"
+msgstr ""
+
+#. Button: puts the window size back to the game's own
+#. Button: resets all settings
+#: src/lib/viewerKeys.ts
+#: src/pages/settings/components/TroubleshootingRows.tsx
+#: src/pages/settings/components/WindowRows.tsx
+msgid "Reset"
+msgstr ""
+
+#. Heading of the section that resets Java or the settings
+#: src/pages/settings/components/TroubleshootingRows.tsx
+msgctxt "section heading"
+msgid "Reset"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Reset all settings"
+msgstr ""
+
+#: src/pages/settings/components/TroubleshootingRows.tsx
+msgid "Reset all settings?"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "Reset Java settings"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Reset rotation"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Resource pack"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Resource packs"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Resource packs and shaders"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Resource packs on {site}"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Resource packs on {site} for {target}"
+msgstr ""
+
+#. Title bar button: brings the maximized window back to its size
+#: src/components/title-bar/title-bar.tsx
+#: src/pages/modpack/saves/components/BackupItem.tsx
+#: src/pages/modpack/saves/components/RestoreBackupDialog.tsx
+msgid "Restore"
+msgstr ""
+
+#: src/pages/modpack/saves/components/BackupItem.tsx
+msgid "Restore {name}"
+msgstr ""
+
+#: src/pages/modpack/saves/components/RestoreBackupDialog.tsx
+msgid "Restore {name}?"
+msgstr ""
+
+#: src/pages/modpack/saves/components/RestoreBackupDialog.tsx
+msgid "Restore copy"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "Restore the minimized launcher"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Restores all defaults. Instance options, accounts and the CurseForge key are kept"
+msgstr ""
+
+#: src/pages/settings/components/TroubleshootingRows.tsx
+msgid "Restores all defaults. Instance options, accounts and the CurseForge key are kept."
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "Restores the default Java, arguments and variables"
+msgstr ""
+
+#: src/pages/modpack/options/components/JvmRows.tsx
+msgid "Restores the launcher's Java, arguments and variables"
+msgstr ""
+
+#: src/pages/modpack/saves/components/SaveRow.tsx
+msgid "Restoring"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Rich Presence"
+msgstr ""
+
+#. Face of a body part in the skin editor
+#: src/lib/skin-model/paintLabels.ts
+msgid "right"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Right arm"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Right arm is hidden. Show it to paint."
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Right drag to rotate, hold Space and drag to move"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Right leg"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Right leg is hidden. Show it to paint."
+msgstr ""
+
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "Ripple"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/KeysPopover.tsx
+msgid "Rotate"
+msgstr ""
+
+#: src/lib/mainAction.ts
+#: src/pages/library/hooks/use-library.ts
+msgid "Running"
+msgstr ""
+
+#: src/lib/hooks.ts
+msgid "Runs after the game closes"
+msgstr ""
+
+#: src/lib/hooks.ts
+msgid "Runs before the game starts. A failure cancels the launch"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ImportContentTab.tsx
+msgid "Same as {twin}"
+msgstr ""
+
+#: src/components/save-bar.tsx
+#: src/pages/modpack/schematics/components/SaveSchematicDialog.tsx
+#: src/pages/modpack/schematics/components/ViewerHeader.tsx
+#: src/pages/skins/components/SkinEditor.tsx
+msgid "Save"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SaveSchematicDialog.tsx
+msgid "Save as new"
+msgstr ""
+
+#: src/pages/modpack/schematics/SchematicsPage.tsx
+msgid "Save one in the game with Create's Schematic and Quill, or import a .nbt file."
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SaveSchematicDialog.tsx
+msgid "Save schematic"
+msgstr ""
+
+#: src/pages/settings/components/TroubleshootingRows.tsx
+msgid "Save the diagnostic info"
+msgstr ""
+
+#: src/pages/modpack/schematics/hooks/use-schematic-capture.ts
+msgid "Saved to Screenshots"
+msgstr ""
+
+#: src/pages/modpack/schematics/hooks/use-canvas-recording.ts
+msgid "Saved to Videos"
+msgstr ""
+
+#. Section of an instance: its saved worlds and their backups
+#: src/lib/sections.ts
+#: src/lib/settingsSearch.ts
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "Saves"
+msgstr ""
+
+#: src/lib/announce.ts
+#: src/lib/update.ts
+msgid "Saving update"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "Scattered"
+msgstr ""
+
+#: src/lib/schematics.ts
+msgid "Schematic"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SchematicViewer.tsx
+msgid "Schematic {name}"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SchematicViewer.tsx
+msgid "Schematic saved"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "Schematicannon"
+msgstr ""
+
+#: src/lib/importing.ts
+#: src/lib/sections.ts
+#: src/lib/settingsSearch.ts
+#: src/pages/modpack/schematics/SchematicsPage.tsx
+msgid "Schematics"
+msgstr ""
+
+#: src/screens/Gate.tsx
+msgid "Screenshot by MindHardt"
+msgstr ""
+
+#: src/pages/modpack/screenshots/components/ScreenshotViewer.tsx
+#: src/pages/modpack/screenshots/ScreenshotsPage.tsx
+msgid "Screenshot from {when}"
+msgstr ""
+
+#: src/lib/importing.ts
+#: src/lib/sections.ts
+#: src/lib/settingsSearch.ts
+#: src/pages/modpack/screenshots/ScreenshotsPage.tsx
+msgid "Screenshots"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Screenshots and videos of the open instance"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/KeysPopover.tsx
+msgctxt "Mouse gesture"
+msgid "Scroll"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Scroll to zoom, hold Space and drag to move"
+msgstr ""
+
+#. Button: look up a player by name
+#: src/components/ui/search-field.tsx
+#: src/pages/skins/components/TakePartDialog.tsx
+msgid "Search"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Search {kind}"
+msgstr ""
+
+#: src/pages/modpack/contents/components/AddContentDialog.tsx
+msgid "Search {site} and install content into the instance"
+msgstr ""
+
+#: src/pages/modpack/contents/ContentsPage.tsx
+msgid "Search content"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SwapPicker.tsx
+msgid "Search for more blocks"
+msgstr ""
+
+#: src/pages/library/components/ImportTab.tsx
+msgid "Search instances"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+#: src/pages/library/components/ModpacksTab.tsx
+msgid "Search modpacks"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Search mods"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Search resource packs"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Search shaders"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "Search the backups"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SwapPicker.tsx
+msgid "Search the blocks"
+msgstr ""
+
+#: src/screens/components/sidebar/InstanceMenu.tsx
+msgid "Search the instances"
+msgstr ""
+
+#: src/pages/library/LibraryPage.tsx
+msgid "Search the library"
+msgstr ""
+
+#: src/pages/modpack/schematics/SchematicsPage.tsx
+msgid "Search the schematics"
+msgstr ""
+
+#: src/pages/servers/ServersPage.tsx
+msgid "Search the servers"
+msgstr ""
+
+#: src/pages/settings/components/SettingsNav.tsx
+msgid "Search the settings"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "Search the worlds"
+msgstr ""
+
+#. Button while a player is being looked up by name
+#: src/pages/skins/components/TakePartDialog.tsx
+msgid "Searching"
+msgstr ""
+
+#: src/screens/components/sidebar/Sidebar.tsx
+msgid "Sections of this instance"
+msgstr ""
+
+#: src/pages/modpack/saves/components/WorldItem.tsx
+msgid "Seed copied"
+msgstr ""
+
+#. What a click does in the schematic viewer: picks a block
+#: src/lib/viewerKeys.ts
+msgid "Select"
+msgstr ""
+
+#: src/pages/downloads/components/HistoryTable.tsx
+msgid "Select {name}"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/MaterialsList.tsx
+msgid "Select a block"
+msgstr ""
+
+#: src/pages/skins/components/TakePartDialog.tsx
+msgid "Select a skin and the parts to copy onto yours."
+msgstr ""
+
+#: src/pages/downloads/components/HistoryTable.tsx
+msgid "Select all"
+msgstr ""
+
+#: src/pages/library/components/ExistingInstanceDialog.tsx
+msgid "Select an instance"
+msgstr ""
+
+#: src/components/java-select.tsx
+#: src/lib/jvm.ts
+msgid "Select Java"
+msgstr ""
+
+#: src/lib/optionsForm.ts
+msgid "Select Java or switch back to Launcher"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Select the body"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ConfirmationStep.tsx
+msgid "Select the dependencies to install with {name}."
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Select the head"
+msgstr ""
+
+#: src/pages/servers/components/JoinServerDialog.tsx
+msgid "Select the instance the shortcut starts."
+msgstr ""
+
+#: src/pages/servers/components/JoinServerDialog.tsx
+msgid "Select the instance to start."
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Select the left arm"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Select the left leg"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Select the right arm"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Select the right leg"
+msgstr ""
+
+#: src/pages/downloads/DownloadsPage.tsx
+msgid "Selected downloads"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Separate parts"
+msgstr ""
+
+#. Where a mod runs
+#: src/components/site-search/filters-dialog.tsx
+#: src/pages/servers/ServersPage.tsx
+msgid "Server"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Server error"
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "Server list"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+#: src/pages/servers/ServersPage.tsx
+#: src/screens/components/sidebar/Sidebar.tsx
+msgid "Servers"
+msgstr ""
+
+#: src/pages/settings/components/SettingsNav.tsx
+#: src/pages/settings/SettingsDialog.tsx
+#: src/screens/components/sidebar/Sidebar.tsx
+msgid "Settings"
+msgstr ""
+
+#: src/pages/settings/components/UsageBreakdown.tsx
+msgid "Settings and history"
+msgstr ""
+
+#: src/pages/settings/SettingsDialog.tsx
+msgid "Settings of the launcher"
+msgstr ""
+
+#: src/pages/settings/components/TroubleshootingRows.tsx
+msgid "Settings reset"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Shader"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Shaders"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Shaders on {site}"
+msgstr ""
+
+#: src/lib/contents/kinds.ts
+msgid "Shaders on {site} for {target}"
+msgstr ""
+
+#: src/screens/components/MainNotice.tsx
+msgid "Share log"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "Share the game log"
+msgstr ""
+
+#: src/pages/settings/components/TroubleshootingRows.tsx
+msgid "Share the launcher log"
+msgstr ""
+
+#: src/screens/components/MainNotice.tsx
+msgid "Sharing"
+msgstr ""
+
+#: src/components/toasts/show.ts
+msgid "Shortcut created"
+msgstr ""
+
+#. Button in a toast: opens the saved screenshot
+#. Button in a toast: shows the saved video in its folder
+#. Button: shows the server on Discord
+#: src/pages/modpack/schematics/hooks/use-canvas-recording.ts
+#: src/pages/modpack/schematics/hooks/use-schematic-capture.ts
+#: src/pages/settings/components/IntegrationsRows.tsx
+msgid "Show"
+msgstr ""
+
+#: src/pages/skins/components/ModelCanvas.tsx
+msgid "Show all"
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "Show every backup"
+msgstr ""
+
+#: src/pages/modpack/saves/components/BackupItem.tsx
+#: src/pages/modpack/schematics/components/ViewerHeader.tsx
+#: src/pages/modpack/screenshots/components/ScreenshotViewer.tsx
+msgid "Show in folder"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Show instance on Discord"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Show only the body"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Show only the head"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Show only the left arm"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Show only the left leg"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Show only the right arm"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Show only the right leg"
+msgstr ""
+
+#: src/components/content-detail/detail-gallery.tsx
+msgid "Show picture {number} of {count}"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Show server on Discord"
+msgstr ""
+
+#: src/pages/settings/components/IntegrationsRows.tsx
+msgid "Show server on Discord?"
+msgstr ""
+
+#: src/pages/skins/components/ModelCanvas.tsx
+msgid "Show the whole player"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Show what changed after an update"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Show what you play on Discord"
+msgstr ""
+
+#: src/pages/settings/components/NotificationsRows.tsx
+msgid "Shown only as a desktop notification"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Shown while the launcher is minimized or in the background"
+msgstr ""
+
+#: src/pages/skins/hooks/use-skins.ts
+msgid "Shows the next time you start the game."
+msgstr ""
+
+#: src/pages/settings/components/PreferencesRows.tsx
+msgid "Sidebar"
+msgstr ""
+
+#: src/screens/SignInScreen.tsx
+msgid "Sign in with Microsoft"
+msgstr ""
+
+#: src/screens/SignInScreen.tsx
+msgid "Sign in with the Microsoft account you play Minecraft with."
+msgstr ""
+
+#: src/screens/components/sidebar/AccountMenu.tsx
+msgid "Sign out"
+msgstr ""
+
+#: src/pages/settings/components/AccountRows.tsx
+msgid "Sign out {name}"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Signed out"
+msgstr ""
+
+#: src/lib/loading.ts
+#: src/screens/components/AddAccountDialog.tsx
+msgid "Signing in"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SwapPicker.tsx
+msgid "Similar blocks"
+msgstr ""
+
+#: src/pages/library/components/ModpacksTab.tsx
+#: src/pages/modpack/contents/components/SearchContentTab.tsx
+msgid "Site"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Site unreachable"
+msgstr ""
+
+#: src/lib/gameWindow.ts
+msgid "Size after leaving fullscreen"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Size of text and controls"
+msgstr ""
+
+#: src/lib/gameWindow.ts
+msgid "Size the game opens with"
+msgstr ""
+
+#: src/lib/skins.ts
+#: src/pages/skins/SkinsPage.tsx
+msgid "Skin"
+msgstr ""
+
+#: src/pages/skins/hooks/use-skins.ts
+msgid "Skin applied"
+msgstr ""
+
+#: src/pages/skins/components/SkinEditor.tsx
+msgid "Skin editor"
+msgstr ""
+
+#: src/pages/skins/hooks/use-skins.ts
+msgid "Skin exported"
+msgstr ""
+
+#: src/pages/skins/hooks/use-skins.ts
+msgid "Skin saved"
+msgstr ""
+
+#: src/pages/skins/SkinsPage.tsx
+#: src/screens/components/sidebar/Sidebar.tsx
+msgid "Skins"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/MaterialsList.tsx
+msgid "Skipped by Schematicannon"
+msgstr ""
+
+#. Arms of a skin, three pixels wide
+#: src/pages/skins/components/ArmsToggle.tsx
+msgid "Slim"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/KeysPopover.tsx
+msgid "Sneak"
+msgstr ""
+
+#: src/components/toasts/show.ts
+msgid "Something went wrong."
+msgstr ""
+
+#: src/components/error-boundary.tsx
+msgid "Something went wrong. Restart the launcher."
+msgstr ""
+
+#: src/components/site-search/search-filters.tsx
+msgid "Sort"
+msgstr ""
+
+#: src/components/site-search/search-filters.tsx
+msgid "Sort by Downloads"
+msgstr ""
+
+#: src/components/site-search/search-filters.tsx
+msgid "Sort by Newest"
+msgstr ""
+
+#: src/components/site-search/search-filters.tsx
+msgid "Sort by Relevance"
+msgstr ""
+
+#: src/components/site-search/search-filters.tsx
+msgid "Sort by Updated"
+msgstr ""
+
+#. Source code
+#: src/components/content-detail/content-detail.tsx
+msgid "Source"
+msgstr ""
+
+#: src/pages/settings/components/ContentRows.tsx
+msgid "Sources"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Space used by instances, Minecraft, Java, logs and the cache"
+msgstr ""
+
+#: src/lib/saves.ts
+msgid "Spectator"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/KeysPopover.tsx
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "Speed"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "Speed {speed}x"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/KeysPopover.tsx
+msgid "Sprint"
+msgstr ""
+
+#: src/pages/servers/components/ServerList.tsx
+msgid "Star {name}"
+msgstr ""
+
+#: src/pages/servers/ServersPage.tsx
+msgid "Starred"
+msgstr ""
+
+#. Keys list: a click starts flying or walking
+#: src/pages/modpack/schematics/components/KeysPopover.tsx
+msgid "Start"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Start page"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "Start the game in fullscreen"
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "Starting"
+msgstr ""
+
+#: src/lib/update.ts
+msgid "Starting download"
+msgstr ""
+
+#. Column of the library table
+#: src/pages/downloads/components/HistoryTable.tsx
+#: src/pages/library/components/PackTable.tsx
+msgid "Status"
+msgstr ""
+
+#. Button: stops the running game
+#: src/lib/mainAction.ts
+#: src/pages/library/hooks/use-library.ts
+#: src/screens/components/StopGameDialog.tsx
+msgid "Stop"
+msgstr ""
+
+#. Keys list: Esc stops flying or walking
+#: src/pages/modpack/schematics/components/KeysPopover.tsx
+msgctxt "Keys list"
+msgid "Stop"
+msgstr ""
+
+#: src/screens/components/StopGameDialog.tsx
+msgid "Stop {name}?"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/ViewerActions.tsx
+msgid "Stop recording"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Stopped unexpectedly"
+msgstr ""
+
+#: src/pages/settings/SettingsDialog.tsx
+msgid "Storage"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/PlaybackBar.tsx
+msgid "Sun cycle"
+msgstr ""
+
+#: src/lib/saves.ts
+msgid "Survival"
+msgstr ""
+
+#. Button: swaps a block for another
+#: src/pages/modpack/schematics/components/MaterialsList.tsx
+msgid "Swap"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/MaterialsList.tsx
+#: src/pages/modpack/schematics/components/SwapPicker.tsx
+msgid "Swap {name}"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SwapPicker.tsx
+msgid "Swap all {word} blocks"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Swap views"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/MaterialsList.tsx
+msgid "Swapped from {wasNames}"
+msgstr ""
+
+#. Button: makes this account the active one
+#: src/pages/settings/components/AccountRows.tsx
+msgid "Switch"
+msgstr ""
+
+#. Reduce motion follows the system setting
+#: src/pages/settings/components/AppearanceRows.tsx
+msgctxt "Reduce motion"
+msgid "System"
+msgstr ""
+
+#. Theme that follows the system setting
+#: src/pages/settings/components/ThemeCards.tsx
+msgctxt "Theme"
+msgid "System"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "System window frame"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Text that is not translated yet stays in English"
+msgstr ""
+
+#: src/App.tsx
+msgid "That instance is no longer installed."
+msgstr ""
+
+#: src/pages/settings/components/IntegrationsRows.tsx
+msgid "The address of every server you join from the launcher is visible to anyone who can see your Discord activity. That includes private servers and home IPs."
+msgstr ""
+
+#: src/pages/modpack/contents/components/ManualDownloadDialog.tsx
+msgid "The author of {name} has disabled third-party downloads for this file."
+msgstr ""
+
+#: src/pages/modpack/saves/components/RestoreBackupDialog.tsx
+msgid "The backup is from {when}. It is restored as a new world."
+msgstr ""
+
+#: src/pages/modpack/saves/components/RestoreBackupDialog.tsx
+msgid "The backup is from {when}. Restore it as a copy, or replace {worldName}. Replacing moves the current world to the recycle bin."
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "The base layer is hidden. Select it to paint."
+msgstr ""
+
+#: src/pages/library/components/ImportTab.tsx
+msgid "The CurseForge app is not installed."
+msgstr ""
+
+#: src/screens/components/StopGameDialog.tsx
+msgid "The game closes immediately. Progress since the last autosave will be lost."
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "The game folder will be permanently deleted, with its mods, worlds, settings, screenshots and maps. Java and Minecraft stay installed."
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "The game is running"
+msgstr ""
+
+#: src/lib/instances.ts
+msgid "The install was canceled."
+msgstr ""
+
+#: src/lib/launcher.ts
+msgid "The launcher closed unexpectedly last time."
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "The launcher is busy"
+msgstr ""
+
+#: src/pages/library/components/ImportTab.tsx
+msgid "The Modrinth App is not installed."
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "The outer layer is hidden. Select it to paint."
+msgstr ""
+
+#: src/lib/hooks.ts
+msgid "The post-exit command failed"
+msgstr ""
+
+#: src/lib/hooks.ts
+msgid "The pre-launch command failed"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SchematicViewer.tsx
+msgid "The schematic is moved to the recycle bin."
+msgstr ""
+
+#: src/pages/modpack/versions/VersionsTab.tsx
+msgid "The server runs the latest release, so you may not be able to join. {version} stays pinned until you install the latest release."
+msgstr ""
+
+#: src/pages/skins/components/TextureCanvas.tsx
+msgid "The skin as a flat picture, to paint on"
+msgstr ""
+
+#: src/pages/skins/components/ModelCanvas.tsx
+msgid "The skin on a player, to paint on"
+msgstr ""
+
+#: src/lib/troubleshooting.ts
+msgid "The web cache is cleared at the next launcher start"
+msgstr ""
+
+#: src/lib/troubleshooting.ts
+msgid "The web cache is in use, so it is cleared at the next launcher start."
+msgstr ""
+
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "The world is moved to the recycle bin. It has no backup."
+msgstr ""
+
+#: src/lib/hooks.ts
+msgid "The wrapper command failed"
+msgstr ""
+
+#: src/screens/components/MainNotice.tsx
+msgid "Their authors have disabled third-party downloads. Download each file from its page into the listed folder, then try again."
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Theme"
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "This account is banned from Createrington"
+msgstr ""
+
+#: src/pages/library/components/FeaturedRows.tsx
+msgid "This account is banned from Createrington."
+msgstr ""
+
+#: src/pages/library/hooks/use-pack-file.ts
+msgid "This file is not a modpack."
+msgstr ""
+
+#: src/pages/modpack/versions/PackVersionsTab.tsx
+msgid "This is not the latest version. It stays installed until you update."
+msgstr ""
+
+#: src/screens/RequiredUpdateScreen.tsx
+msgid "This launcher cannot update itself. Install the downloaded package, then reopen the launcher."
+msgstr ""
+
+#: src/lib/schematics.ts
+msgid "This name is reserved by Windows."
+msgstr ""
+
+#: src/screens/RequiredUpdateScreen.tsx
+msgid "This version is no longer supported. Update to continue."
+msgstr ""
+
+#: src/pages/settings/components/ClearCacheDialog.tsx
+msgid "Thumbnails"
+msgstr ""
+
+#: src/lib/format.ts
+msgid "today"
+msgstr ""
+
+#: src/lib/format.ts
+msgid "Today"
+msgstr ""
+
+#: src/pages/skins/components/EditorRail.tsx
+msgid "Tools"
+msgstr ""
+
+#. Face of a body part in the skin editor
+#: src/lib/skin-model/paintLabels.ts
+msgid "top"
+msgstr ""
+
+#: src/pages/settings/components/UsageBreakdown.tsx
+msgid "Total"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Translations are written by the community on GitHub"
+msgstr ""
+
+#. Heading of the group of skins trending this week
+#: src/pages/skins/SkinsPage.tsx
+msgid "Trending"
+msgstr ""
+
+#: src/pages/skins/components/SkinStage.tsx
+msgid "Trending skin"
+msgstr ""
+
+#: src/pages/settings/SettingsDialog.tsx
+msgid "Troubleshooting"
+msgstr ""
+
+#: src/components/content-detail/detail-description.tsx
+#: src/components/content-detail/detail-versions.tsx
+#: src/lib/failure.ts
+#: src/pages/library/components/CustomTab.tsx
+#: src/pages/modpack/contents/ContentsPage.tsx
+#: src/screens/components/MainNotice.tsx
+#: src/screens/InstancesFailedScreen.tsx
+#: src/screens/RequiredUpdateScreen.tsx
+#: src/screens/SignInScreen.tsx
+msgid "Try again"
+msgstr ""
+
+#: src/lib/failure.ts
+msgid "Try again in {minutes} min"
+msgstr ""
+
+#: src/lib/failure.ts
+msgid "Try again in {seconds} s"
+msgstr ""
+
+#: src/screens/components/MainNotice.tsx
+#: src/screens/InstancesFailedScreen.tsx
+msgid "Trying again"
+msgstr ""
+
+#: src/pages/settings/components/IntegrationsRows.tsx
+msgid "Turn on Rich Presence first"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Turn the left arm"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Turn the left leg"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Turn the right arm"
+msgstr ""
+
+#: src/lib/skin-model/paintLabels.ts
+msgid "Turn the right leg"
+msgstr ""
+
+#: src/pages/downloads/components/ActiveTable.tsx
+#: src/pages/downloads/components/HistoryTable.tsx
+msgid "Type"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ConfirmationStep.tsx
+msgid "Unavailable"
+msgstr ""
+
+#. Main button of a modpack that a banned account cannot install
+#: src/lib/mainAction.ts
+msgctxt "Main button"
+msgid "Unavailable"
+msgstr ""
+
+#. A version that cannot be installed in this instance
+#: src/components/content-detail/content-detail.tsx
+msgctxt "Version"
+msgid "Unavailable"
+msgstr ""
+
+#. No versions could be loaded
+#. No versions could be loaded
+#: src/pages/library/components/CustomTab.tsx
+msgctxt "Version list"
+msgid "Unavailable"
+msgstr ""
+
+#: src/lib/overview.ts
+msgid "Under a minute"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Undo"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/MaterialsList.tsx
+msgid "Undo swap"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/MaterialsList.tsx
+msgid "Undo the swap of {wasNames}"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Unexpected response"
+msgstr ""
+
+#. A size that could not be measured
+#: src/pages/settings/components/UsageBreakdown.tsx
+msgid "Unknown"
+msgstr ""
+
+#. Caption of a schematic file that cannot be read
+#: src/pages/modpack/contents/components/ImportContentTab.tsx
+#: src/pages/modpack/saves/components/WorldItem.tsx
+#: src/pages/modpack/schematics/SchematicsPage.tsx
+msgid "Unreadable"
+msgstr ""
+
+#: src/components/save-bar.tsx
+msgid "Unsaved changes"
+msgstr ""
+
+#: src/pages/servers/components/ServerList.tsx
+msgid "Unstar {name}"
+msgstr ""
+
+#. A modpack version the launcher cannot install
+#: src/pages/library/components/AddInstanceDialog.tsx
+#: src/pages/modpack/contents/components/ImportContentTab.tsx
+msgid "Unsupported"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Unused game files"
+msgstr ""
+
+#: src/pages/settings/components/StorageRows.tsx
+msgid "Unused game files removed"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/KeysPopover.tsx
+msgid "Up and down"
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "Up to date"
+msgstr ""
+
+#. Button: installs the launcher's update
+#. Button: installs the newest version
+#. Button: installs the offered launcher update
+#. Button: updates the modpack
+#. Button: updates the modpack
+#: src/components/content-detail/content-detail.tsx
+#: src/lib/mainAction.ts
+#: src/pages/modpack/versions/components/VersionsTable.tsx
+#: src/screens/Gate.tsx
+#: src/screens/hooks/use-update-notices.ts
+msgid "Update"
+msgstr ""
+
+#: src/lib/downloads.ts
+msgid "Update · {file}"
+msgstr ""
+
+#: src/lib/mainAction.ts
+#: src/screens/components/sidebar/Sidebar.tsx
+msgid "Update available"
+msgstr ""
+
+#: src/screens/UpdatingScreen.tsx
+msgid "Update later"
+msgstr ""
+
+#: src/screens/components/sidebar/Sidebar.tsx
+msgid "Update launcher"
+msgstr ""
+
+#: src/screens/RequiredUpdateScreen.tsx
+msgid "Update required"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ContentRowControls.tsx
+#: src/screens/RequiredUpdateScreen.tsx
+msgid "Update to {version}"
+msgstr ""
+
+#: src/pages/modpack/versions/components/ChangelogDialog.tsx
+msgid "Updated"
+msgstr ""
+
+#: src/components/content-detail/content-detail.tsx
+msgctxt "Project stat"
+msgid "Updated"
+msgstr ""
+
+#: src/components/site-search/search-filters.tsx
+msgctxt "Sort order"
+msgid "Updated"
+msgstr ""
+
+#: src/components/site-search/filters-dialog.tsx
+msgid "Updated within"
+msgstr ""
+
+#. Filter: instances with an update
+#. Heading of the shelf of instances with an update
+#: src/pages/library/components/LibraryToolbar.tsx
+#: src/pages/library/LibraryPage.tsx
+#: src/pages/settings/components/ContentRows.tsx
+#: src/pages/settings/components/PreferencesRows.tsx
+msgid "Updates"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Updates available"
+msgstr ""
+
+#: src/lib/mainAction.ts
+#: src/pages/modpack/contents/components/ContentTable.tsx
+#: src/screens/components/sidebar/Sidebar.tsx
+#: src/screens/Gate.tsx
+#: src/screens/RequiredUpdateScreen.tsx
+msgid "Updating"
+msgstr ""
+
+#: src/screens/UpdatingScreen.tsx
+msgid "Updating to {version}"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "Uploads the last game log to mclo.gs, where anyone with the link can read it"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Uploads the launcher log to mclo.gs, where anyone with the link can read it"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Usage"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Use the title bar of the system"
+msgstr ""
+
+#. The launcher's version
+#: src/pages/settings/SettingsDialog.tsx
+#: src/screens/components/sidebar/AccountMenu.tsx
+msgid "v{version}"
+msgstr ""
+
+#. Launcher version and release channel, at the bottom of the window
+#: src/pages/settings/SettingsDialog.tsx
+#: src/screens/Gate.tsx
+msgid "v{version} · {channel}"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Variables"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Verbose logging"
+msgstr ""
+
+#. Column of the library table
+#: src/pages/library/components/PackTable.tsx
+#: src/pages/modpack/contents/components/ContentTable.tsx
+#: src/pages/modpack/overview/OverviewPage.tsx
+#: src/pages/modpack/versions/components/VersionsTable.tsx
+msgid "Version"
+msgstr ""
+
+#: src/screens/Gate.tsx
+msgid "Version {offeredVersion} is available"
+msgstr ""
+
+#: src/pages/modpack/versions/components/ChangelogDialog.tsx
+#: src/screens/hooks/use-update-notices.ts
+msgid "Version {version}"
+msgstr ""
+
+#: src/screens/hooks/use-update-notices.ts
+msgid "Version {version} of the launcher is available."
+msgstr ""
+
+#: src/components/content-detail/content-detail.tsx
+#: src/lib/sections.ts
+#: src/pages/modpack/versions/components/VersionsTable.tsx
+msgid "Versions"
+msgstr ""
+
+#. Button: opens the instance's content updates
+#: src/pages/library/components/LibraryToolbar.tsx
+#: src/screens/hooks/use-update-notices.ts
+msgid "View"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/ViewerHint.tsx
+msgid "W A S D to move, Esc to stop"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/ViewerHint.tsx
+msgid "W A S D to walk, Esc to stop"
+msgstr ""
+
+#: src/pages/settings/components/AccountRows.tsx
+#: src/screens/components/sidebar/AccountMenu.tsx
+msgid "Wait for the downloads to finish"
+msgstr ""
+
+#: src/pages/settings/components/BusyButton.tsx
+msgid "Wait for the game and downloads to finish"
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "Waiting for another instance"
+msgstr ""
+
+#: src/lib/mainAction.ts
+msgid "Waiting for another launcher"
+msgstr ""
+
+#: src/screens/components/AddAccountDialog.tsx
+msgid "Waiting for browser"
+msgstr ""
+
+#. Camera mode of the schematic viewer
+#: src/lib/viewerKeys.ts
+msgid "Walk"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/KeysPopover.tsx
+msgctxt "Keys list"
+msgid "Walk"
+msgstr ""
+
+#: src/pages/settings/components/ClearCacheDialog.tsx
+msgid "Web cache"
+msgstr ""
+
+#: src/components/content-detail/content-detail.tsx
+msgid "What {site} says about {name}, and its versions"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/ViewerToolbar.tsx
+msgid "What a click does"
+msgstr ""
+
+#: src/pages/library/components/ImportPickStep.tsx
+msgid "What comes along"
+msgstr ""
+
+#: src/pages/modpack/contents/components/ConfirmationStep.tsx
+msgid "What comes along with {name}"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "What the launcher does while you play"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "When an install, update or repair fails while the launcher is in the background"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "When an install, update or repair finishes"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "When off, updates are checked on the Content page only"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "When the game closes"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "When the game crashes while the launcher is in the background"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "When the game starts"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "When the launcher, an instance or its content has a newer version"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/SaveSchematicDialog.tsx
+msgid "Where to save"
+msgstr ""
+
+#: src/pages/settings/components/WindowRows.tsx
+msgid "While playing"
+msgstr ""
+
+#: src/components/window-size-fields.tsx
+msgid "Width"
+msgstr ""
+
+#: src/lib/gameWindow.ts
+msgid "Width and height must be whole numbers."
+msgstr ""
+
+#: src/components/content-detail/content-detail.tsx
+msgid "Wiki"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+#: src/pages/settings/components/WindowRows.tsx
+msgid "Window"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "Window size"
+msgstr ""
+
+#: src/pages/modpack/saves/components/BackupItem.tsx
+msgid "World deleted"
+msgstr ""
+
+#: src/pages/modpack/saves/components/RenameWorldDialog.tsx
+msgid "World name"
+msgstr ""
+
+#: src/components/duplicate-instance-dialog.tsx
+#: src/lib/importing.ts
+#: src/pages/modpack/saves/SavesPage.tsx
+msgid "Worlds"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Worlds and backups of the open instance"
+msgstr ""
+
+#: src/components/toasts/show.ts
+msgid "Worlds backed up"
+msgstr ""
+
+#: src/pages/modpack/options/OptionsPage.tsx
+msgid "Worlds, screenshots, resource packs and shaders"
+msgstr ""
+
+#: src/lib/hooks.ts
+msgid "Wrapper command"
+msgstr ""
+
+#: src/pages/settings/components/TypedRow.tsx
+msgid "Wrapper command on"
+msgstr ""
+
+#: src/lib/format.ts
+msgid "yesterday"
+msgstr ""
+
+#: src/lib/format.ts
+msgid "Yesterday"
+msgstr ""
+
+#: src/lib/settingsSearch.ts
+msgid "Your servers and who is online"
+msgstr ""
+
+#: src/pages/skins/components/TakePartDialog.tsx
+msgid "Your skin with the selected parts"
+msgstr ""
+
+#: src/lib/gameSettings.ts
+msgid "Zips every world you played into the backups folder"
+msgstr ""
+
+#: src/pages/modpack/schematics/components/KeysPopover.tsx
+msgid "Zoom"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Zoom in"
+msgstr ""
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Zoom out"
+msgstr ""
