@@ -1,5 +1,6 @@
 import { availableParallelism } from "node:os";
 import path from "node:path";
+import { lingui } from "@lingui/vite-plugin";
 import { defineConfig } from "vitest/config";
 
 // More workers do not shorten the suite and make its heaviest tests time out.
@@ -22,12 +23,14 @@ const WITH_DOM = [
 ];
 
 export default defineConfig({
+  plugins: [lingui({ macroTransform: true })],
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
   test: {
+    setupFiles: ["src/test/language.ts"],
     maxWorkers: Math.max(1, Math.min(MOST_WORKERS, availableParallelism() - 1)),
     projects: [
       {

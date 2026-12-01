@@ -1,3 +1,5 @@
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "@/App";
@@ -7,6 +9,7 @@ import { Toasts } from "@/components/toasts/toasts";
 import { guardAgainstBrowser } from "@/lib/browserGuard";
 import { chooseFrame, followWindowFrame } from "@/lib/frame";
 import { followKeyboardFocus } from "@/lib/keyboardFocus";
+import { loadEnglish } from "@/lib/language";
 import { chooseMotion, followSystemMotion } from "@/lib/motion";
 import { getLauncherSettings } from "@/lib/settings";
 import { chooseTheme, followSystemTheme } from "@/lib/theme";
@@ -15,6 +18,7 @@ import { followCloseRequests } from "@/lib/window";
 import "@/index.css";
 
 logUncaught();
+loadEnglish();
 if (import.meta.env.PROD) guardAgainstBrowser();
 followKeyboardFocus();
 followSystemMotion();
@@ -31,10 +35,12 @@ getLauncherSettings()
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
-    <Toasts />
-    <Announcer />
+    <I18nProvider i18n={i18n}>
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+      <Toasts />
+      <Announcer />
+    </I18nProvider>
   </React.StrictMode>,
 );

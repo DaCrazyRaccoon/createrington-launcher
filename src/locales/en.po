@@ -1,0 +1,44 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-12-01 21:01+0100\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: en\n"
+
+#: src/lib/format.ts
+msgid "{date}, {time}"
+msgstr "{date}, {time}"
+
+#: src/lib/format.ts
+msgid "{day}, {time}"
+msgstr "{day}, {time}"
+
+#: src/lib/format.ts
+msgid "{gigabytes} GB"
+msgstr "{gigabytes} GB"
+
+#: src/lib/format.ts
+msgid "{kilobytes} KB"
+msgstr "{kilobytes} KB"
+
+#: src/lib/format.ts
+msgid "{megabytes} MB"
+msgstr "{megabytes} MB"
+
+#: src/lib/format.ts
+msgid "today"
+msgstr "today"
+
+#: src/lib/format.ts
+msgid "Today"
+msgstr "Today"
+
+#: src/lib/format.ts
+msgid "yesterday"
+msgstr "yesterday"
+
+#: src/lib/format.ts
+msgid "Yesterday"
+msgstr "Yesterday"
