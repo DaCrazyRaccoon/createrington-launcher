@@ -186,8 +186,8 @@ function BlankTile({
     >
       <span
         className={cn(
-          "border-border relative aspect-[3/4] rounded-lg border border-dashed transition-colors group-hover:bg-hover",
-          picked && "border-primary ring-primary ring-1",
+          "border-border relative aspect-[3/4] rounded-lg border transition-colors group-hover:bg-hover",
+          picked ? "border-primary ring-primary ring-1" : "border-dashed",
         )}
       >
         <SkinFigure
@@ -215,7 +215,7 @@ function NewTab({
   return (
     <>
       <div className="@container min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        <Field label="Start from">
+        <Field label="Pick a starting point">
           <div className={TILES}>
             <BlankTile picked={base === null} onPick={() => setBase(null)} />
             {bases.map((skin) => (
