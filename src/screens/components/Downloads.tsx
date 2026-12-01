@@ -177,7 +177,7 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
           className="h-8 w-full justify-center gap-1 text-[13px] font-medium [&_svg]:size-3.5"
           onClick={showAll}
         >
-          Show all downloads
+          All downloads
           <ChevronRight className="text-muted-foreground" />
         </Row>
       </PopoverContent>
