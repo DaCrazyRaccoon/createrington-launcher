@@ -19,6 +19,7 @@ import { ViewerShell } from "@/components/viewer-shell/viewer-shell";
 interface ScreenshotViewerProps {
   screenshot: ScreenshotRow;
   label: string;
+  when: string;
   position: number;
   count: number;
   onStep: (to: number) => void;
@@ -33,6 +34,7 @@ const STEP_BUTTON = "w-12 [&_svg]:size-7";
 export function ScreenshotViewer({
   screenshot,
   label,
+  when,
   position,
   count,
   onStep,
@@ -48,7 +50,7 @@ export function ScreenshotViewer({
   const hasNext = position < count;
   const copied = copiedOf === screenshot.name;
   const file = screenshot.name;
-  const picture = t`Screenshot from ${label}`;
+  const picture = t`Screenshot from ${when}`;
 
   async function copy() {
     if (busy) return;

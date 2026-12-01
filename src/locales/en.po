@@ -2266,16 +2266,12 @@ msgid "Instances unavailable"
 msgstr "Instances unavailable"
 
 #: src/pages/settings/components/OverriddenRow.tsx
-msgid "Instances with their own back up worlds when the game closes"
-msgstr "Instances with their own back up worlds when the game closes"
-
-#: src/pages/settings/components/OverriddenRow.tsx
 msgid "Instances with their own environment variables"
 msgstr "Instances with their own environment variables"
 
 #: src/pages/settings/components/OverriddenRow.tsx
-msgid "Instances with their own fullscreen"
-msgstr "Instances with their own fullscreen"
+msgid "Instances with their own fullscreen setting"
+msgstr "Instances with their own fullscreen setting"
 
 #: src/pages/settings/components/OverriddenRow.tsx
 msgid "Instances with their own Java arguments"
@@ -2286,12 +2282,12 @@ msgid "Instances with their own Java runtime"
 msgstr "Instances with their own Java runtime"
 
 #: src/pages/settings/components/OverriddenRow.tsx
-msgid "Instances with their own keep the last"
-msgstr "Instances with their own keep the last"
-
-#: src/pages/settings/components/OverriddenRow.tsx
 msgid "Instances with their own memory allocation"
 msgstr "Instances with their own memory allocation"
+
+#: src/pages/settings/components/OverriddenRow.tsx
+msgid "Instances with their own number of kept backups"
+msgstr "Instances with their own number of kept backups"
 
 #: src/pages/settings/components/OverriddenRow.tsx
 msgid "Instances with their own post-exit command"
@@ -2300,6 +2296,10 @@ msgstr "Instances with their own post-exit command"
 #: src/pages/settings/components/OverriddenRow.tsx
 msgid "Instances with their own pre-launch command"
 msgstr "Instances with their own pre-launch command"
+
+#: src/pages/settings/components/OverriddenRow.tsx
+msgid "Instances with their own setting for backing up worlds"
+msgstr "Instances with their own setting for backing up worlds"
 
 #: src/pages/settings/components/OverriddenRow.tsx
 msgid "Instances with their own window size"
@@ -3930,8 +3930,8 @@ msgstr "Screenshot by MindHardt"
 
 #: src/pages/modpack/screenshots/components/ScreenshotViewer.tsx
 #: src/pages/modpack/screenshots/ScreenshotsPage.tsx
-msgid "Screenshot from {label}"
-msgstr "Screenshot from {label}"
+msgid "Screenshot from {when}"
+msgstr "Screenshot from {when}"
 
 #: src/lib/importing.ts
 #: src/lib/sections.ts

@@ -5,7 +5,7 @@ import { FolderOpen } from "lucide-react";
 import type { Screenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import { useToday } from "@/hooks/use-today";
 import { dateOf, type ScreenshotRow } from "@/lib/screenshots";
-import { whenLabel } from "@/lib/format";
+import { whenInSentence, whenLabel } from "@/lib/format";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
@@ -38,15 +38,17 @@ function nameOf(screenshot: ScreenshotRow) {
 function Tile({
   screenshot,
   label,
+  when,
   onOpen,
 }: {
   screenshot: ScreenshotRow;
   label: string;
+  when: string;
   onOpen: () => void;
 }) {
   return (
     <PictureTile
-      label={t`Screenshot from ${label}`}
+      label={t`Screenshot from ${when}`}
       caption={label}
       picture={
         <TilePicture
@@ -92,6 +94,8 @@ export function ScreenshotsPage({
   const shown = shownIndex(viewing, rows);
   const labelOf = (screenshot: ScreenshotRow) =>
     whenLabel(dateOf(screenshot), now);
+  const whenOf = (screenshot: ScreenshotRow) =>
+    whenInSentence(dateOf(screenshot), now);
   const view = (index: number) => {
     if (rows?.[index]) setViewing({ name: rows[index].name, index });
   };
@@ -141,6 +145,7 @@ export function ScreenshotsPage({
                   <Tile
                     screenshot={screenshot}
                     label={labelOf(screenshot)}
+                    when={whenOf(screenshot)}
                     onOpen={() => view(index)}
                   />
                 )}
@@ -154,6 +159,7 @@ export function ScreenshotsPage({
           key={instance}
           screenshot={rows[shown]}
           label={labelOf(rows[shown])}
+          when={whenOf(rows[shown])}
           position={shown + 1}
           count={rows.length}
           onStep={view}
