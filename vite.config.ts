@@ -17,8 +17,8 @@ export default defineConfig(() => ({
   build: {
     rolldownOptions: {
       output: {
-        // In the entry the catalogue costs 47 kB of its budget; loaded by a
-        // dynamic import it delays the first frame by about 150 ms.
+        // In the entry the catalogue costs 47 kB of its budget. As a chunk
+        // of its own the page preloads it next to the entry.
         codeSplitting: {
           groups: [{ name: "english", test: /locales.en[.]po/ }],
         },
