@@ -14,6 +14,17 @@ export default defineConfig(() => ({
       "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        // In the entry the catalogue costs 47 kB of its budget; loaded by a
+        // dynamic import it delays the first frame by about 150 ms.
+        codeSplitting: {
+          groups: [{ name: "english", test: /locales.en[.]po/ }],
+        },
+      },
+    },
+  },
   clearScreen: false,
   server: {
     port: 1420,

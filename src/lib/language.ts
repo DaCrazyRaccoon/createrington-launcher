@@ -1,16 +1,13 @@
 import { i18n } from "@lingui/core";
+import { messages } from "@/locales/en.po";
+import { pseudoOf } from "./pseudo";
 
 const SOURCE_LANGUAGE = "en";
 
-export async function loadLanguage(): Promise<void> {
-  const { messages } = await import("@/locales/en.po");
-  if (import.meta.env.DEV && import.meta.env.VITE_PSEUDO === "1") {
-    const { pseudoOf } = await import("./pseudo");
-    i18n.loadAndActivate({
-      locale: SOURCE_LANGUAGE,
-      messages: pseudoOf(messages),
-    });
-    return;
-  }
-  i18n.loadAndActivate({ locale: SOURCE_LANGUAGE, messages });
+export function loadLanguage() {
+  const pseudo = import.meta.env.DEV && import.meta.env.VITE_PSEUDO === "1";
+  i18n.loadAndActivate({
+    locale: SOURCE_LANGUAGE,
+    messages: pseudo ? pseudoOf(messages) : messages,
+  });
 }
