@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatter } from "@lingui/format-po";
+import { problemsOf } from "./locale-problems.mjs";
 
 // Extracts the texts of the window into src/locales: en.po is the English as
 // the source has it, every other .po holds the same texts with what people
@@ -23,41 +24,6 @@ function kept() {
   return new Map(
     files.map((name) => [name, readFileSync(join(folder, name), "utf8")]),
   );
-}
-
-function namesOf(text) {
-  return [...text.matchAll(/\{\s*([A-Za-z0-9_]+)/g)].map((found) => found[1]);
-}
-
-function tagsOf(text) {
-  return [...text.matchAll(/<\/?([0-9]+)\/?>/g)].map((found) => found[0]);
-}
-
-function linksOf(text) {
-  return [...text.matchAll(/(https?:\/\/|www\.)[^\s"<>]+/gi)].map(
-    (found) => found[0],
-  );
-}
-
-const sorted = (values) => [...new Set(values)].sort().join(", ");
-
-function problemsOf(entry) {
-  const { message, translation } = entry;
-  const problems = [];
-  if (sorted(namesOf(message)) !== sorted(namesOf(translation))) {
-    problems.push(
-      `the values differ: ${sorted(namesOf(translation)) || "none"} for ${sorted(namesOf(message)) || "none"}`,
-    );
-  }
-  if (tagsOf(message).sort().join() !== tagsOf(translation).sort().join()) {
-    problems.push("the elements (<0>, </0>) differ from the English");
-  }
-  const known = new Set(linksOf(message));
-  const added = linksOf(translation).filter((link) => !known.has(link));
-  if (added.length > 0) {
-    problems.push(`an address the English does not have: ${added.join(", ")}`);
-  }
-  return problems;
 }
 
 async function read(name) {
@@ -94,7 +60,7 @@ for (const name of translations) {
       ? 0
       : Math.floor((translated.length * 100) / entries.length);
   for (const entry of translated) {
-    for (const problem of problemsOf(entry)) {
+    for (const problem of problemsOf(entry.message, entry.translation)) {
       problems.push(`${name}: "${entry.message}": ${problem}`);
     }
   }
