@@ -2,12 +2,12 @@ import { i18n, type Messages } from "@lingui/core";
 import { messages as english } from "@/locales/en.po";
 import type { Language } from "./generated/Language";
 import { pseudoOf } from "./pseudo";
-import { reloadWindow } from "./window";
+import { reloadWindowWith } from "./window";
 
 export type { Language };
 
 export const SOURCE_LANGUAGE: Language = "en";
-const PICKED_KEY = "language";
+const PICKED = "language";
 const CATALOGUE = /([^/]+)[.]po$/;
 
 const catalogues = import.meta.glob<{ messages: Messages }>([
@@ -26,7 +26,7 @@ export const LANGUAGES: Language[] = [SOURCE_LANGUAGE, ...loaders.keys()];
 
 export function languageAsked(): Language {
   return (
-    window.sessionStorage.getItem(PICKED_KEY) ??
+    new URLSearchParams(window.location.search).get(PICKED) ??
     document.documentElement.dataset.language ??
     SOURCE_LANGUAGE
   );
@@ -54,6 +54,5 @@ export function loadLanguage(): Promise<void> | null {
 
 export function chooseLanguage(language: Language) {
   if (language === languageAsked()) return;
-  window.sessionStorage.setItem(PICKED_KEY, language);
-  reloadWindow();
+  reloadWindowWith(PICKED, language);
 }

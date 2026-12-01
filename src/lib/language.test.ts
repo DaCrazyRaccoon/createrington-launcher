@@ -6,9 +6,13 @@ import {
   LANGUAGES,
   loadLanguage,
 } from "./language";
-import { reloadWindow } from "./window";
+import { reloadWindowWith } from "./window";
 
-vi.mock("./window", () => ({ reloadWindow: vi.fn() }));
+vi.mock("./window", () => ({
+  reloadWindowWith: vi.fn((name: string, value: string) =>
+    window.history.replaceState(null, "", `?${name}=${value}`),
+  ),
+}));
 vi.mock("@/locales/en.po", () => ({
   messages: { close: "Close", open: "Open" },
 }));
@@ -19,10 +23,10 @@ function startedIn(language: string) {
 }
 
 afterEach(() => {
-  window.sessionStorage.clear();
+  window.history.replaceState(null, "", window.location.pathname);
   delete document.documentElement.dataset.language;
   i18n.loadAndActivate({ locale: "en", messages: {} });
-  vi.mocked(reloadWindow).mockClear();
+  vi.mocked(reloadWindowWith).mockClear();
 });
 
 describe("LANGUAGES", () => {
@@ -41,7 +45,7 @@ describe("languageAsked", () => {
     startedIn("cs");
     expect(languageAsked()).toBe("cs");
 
-    window.sessionStorage.setItem("language", "sk");
+    window.history.replaceState(null, "", "?language=sk");
     expect(languageAsked()).toBe("sk");
   });
 });
@@ -80,7 +84,7 @@ describe("chooseLanguage", () => {
 
     chooseLanguage("sk");
 
-    expect(reloadWindow).not.toHaveBeenCalled();
+    expect(reloadWindowWith).not.toHaveBeenCalled();
   });
 
   test("reloads the window once for a newly picked language", () => {
@@ -88,7 +92,8 @@ describe("chooseLanguage", () => {
     chooseLanguage("sk");
 
     expect(languageAsked()).toBe("sk");
-    expect(reloadWindow).toHaveBeenCalledTimes(1);
+    expect(reloadWindowWith).toHaveBeenCalledTimes(1);
+    expect(reloadWindowWith).toHaveBeenCalledWith("language", "sk");
   });
 
   test("goes back to English from a language the launcher started with", () => {
@@ -97,6 +102,6 @@ describe("chooseLanguage", () => {
     chooseLanguage("en");
 
     expect(languageAsked()).toBe("en");
-    expect(reloadWindow).toHaveBeenCalledTimes(1);
+    expect(reloadWindowWith).toHaveBeenCalledTimes(1);
   });
 });
