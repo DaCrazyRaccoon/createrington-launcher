@@ -107,9 +107,7 @@ export function SkinsPage({ notice }: SkinsPageProps) {
   const [naming, setNaming] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [painting, setPainting] = useState<Painting | null>(null);
-  const dragging = useFileDrop(painting === null, (paths) => {
-    if (skins.add(paths)) setAdding(false);
-  });
+  const dragging = useFileDrop(painting === null && !adding, skins.add);
   const { picked, own } = skins;
 
   function keptAs(kept: SavedSkin) {
@@ -167,8 +165,7 @@ export function SkinsPage({ notice }: SkinsPageProps) {
           label="Skins"
           sunken
           overlay={
-            dragging &&
-            !adding && (
+            dragging && (
               <div className="border-primary bg-primary/5 text-foreground pointer-events-none absolute inset-2 flex items-center justify-center rounded-lg border border-dashed font-medium">
                 Drop to import
               </div>
@@ -301,7 +298,9 @@ export function SkinsPage({ notice }: SkinsPageProps) {
       />
       <AddSkinDialog
         open={adding}
-        dragging={dragging}
+        onDrop={(paths) => {
+          if (skins.add(paths)) setAdding(false);
+        }}
         onChoose={() => {
           void skins.choose().then((chosen) => {
             if (chosen) setAdding(false);

@@ -398,6 +398,24 @@ describe("SkinsPage", () => {
     ]);
   });
 
+  test("takes no dropped file while it asks for a player", async () => {
+    const { user, backend } = renderPage({ commands: { skin_add: WINTER } });
+    const dialog = await adding(user, "Player");
+    await listening();
+
+    await act(() =>
+      emit("tauri://drag-drop", {
+        paths: ["C:\\skins\\Coat.png"],
+        position: { x: 1, y: 1 },
+      }),
+    );
+    await listening();
+
+    expect(addDialog()).toBe(dialog);
+    expect(backend.argsOf("skin_add")).toEqual([]);
+    expect(screen.queryByText("Drop to import")).toBeNull();
+  });
+
   test("starts an empty skin with the arms picked for it", async () => {
     const { user } = renderPage();
 

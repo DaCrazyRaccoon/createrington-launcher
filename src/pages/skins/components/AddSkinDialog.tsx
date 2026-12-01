@@ -9,6 +9,7 @@ import {
   Spinner,
 } from "@createrington/ui";
 import { FileUp } from "lucide-react";
+import { useFileDrop } from "@/hooks/use-file-drop";
 import { failureText } from "@/lib/failure";
 import {
   getPlayerSkin,
@@ -34,8 +35,8 @@ const TABS: { id: AddTab; label: string }[] = [
 ];
 
 interface AddProps {
-  dragging: boolean;
   onChoose: () => void;
+  onDrop: (paths: string[]) => void;
   onFound: (player: PlayerSkin) => Promise<void>;
   onNew: (variant: SkinVariant) => void;
   onClose: () => void;
@@ -46,10 +47,11 @@ interface AddSkinDialogProps extends AddProps {
 }
 
 function ImportTab({
-  dragging,
   onChoose,
+  onDrop,
   onClose,
-}: Pick<AddProps, "dragging" | "onChoose" | "onClose">) {
+}: Pick<AddProps, "onChoose" | "onDrop" | "onClose">) {
+  const dragging = useFileDrop(true, onDrop);
   return (
     <>
       <div
@@ -190,7 +192,7 @@ function NewTab({ onNew, onClose }: Pick<AddProps, "onNew" | "onClose">) {
   );
 }
 
-function AddSkin({ dragging, onChoose, onFound, onNew, onClose }: AddProps) {
+function AddSkin({ onChoose, onDrop, onFound, onNew, onClose }: AddProps) {
   const [tab, setTab] = useState<AddTab>("import");
   return (
     <>
@@ -210,7 +212,7 @@ function AddSkin({ dragging, onChoose, onFound, onNew, onClose }: AddProps) {
         </Tabs>
       </DialogTop>
       {tab === "import" ? (
-        <ImportTab dragging={dragging} onChoose={onChoose} onClose={onClose} />
+        <ImportTab onChoose={onChoose} onDrop={onDrop} onClose={onClose} />
       ) : tab === "player" ? (
         <PlayerTab onFound={onFound} onClose={onClose} />
       ) : (
