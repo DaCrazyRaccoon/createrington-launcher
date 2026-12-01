@@ -46,8 +46,16 @@ export const NO_JVM_EXTRAS: JvmExtras = {
   environmentOn: false,
 };
 
+const SWITCHES: Record<TypedField, TypedSwitch> = {
+  extraFlags: "extraFlagsOn",
+  environment: "environmentOn",
+  preLaunch: "preLaunchOn",
+  wrapper: "wrapperOn",
+  postExit: "postExitOn",
+};
+
 export function switchOf(field: TypedField): TypedSwitch {
-  return `${field}On`;
+  return SWITCHES[field];
 }
 
 export function sizePatchOf(

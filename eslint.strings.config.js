@@ -48,7 +48,6 @@ export default [
             "^Arrow(Left|Right|Up|Down)$",
             "^(Apache|L?GPL|MPL|CC0) [0-9.]+$",
             "^T[0-9]{2}:",
-            "^On$",
             "Component stack:",
             "^(Minecraft|CurseForge|Modrinth|NeoForge|Forge|Fabric|Quilt|Java|Discord|Createrington|Microsoft|Xbox|Createrington Launcher)$",
           ],
