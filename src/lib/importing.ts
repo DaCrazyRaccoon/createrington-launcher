@@ -1,6 +1,6 @@
-import { i18n, type MessageDescriptor } from "@lingui/core";
+import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural, t } from "@lingui/core/macro";
-import { dayLabel, sizeLabel, textMatches } from "./format";
+import { dayLabel, listLabel, sizeLabel, textMatches } from "./format";
 import type { FoundInstance } from "./generated/FoundInstance";
 import type { ImportHolding } from "./generated/ImportHolding";
 import type { ImportKind } from "./generated/ImportKind";
@@ -112,12 +112,8 @@ export function tickedAtFirst(holdings: ImportHolding[]): Set<ImportKind> {
   );
 }
 
-function listOf(names: string[]): string {
-  return new Intl.ListFormat(i18n.locale, { type: "unit" }).format(names);
-}
-
 function namesLine(names: string[], count: number): string {
-  const shown = listOf(names);
+  const shown = listLabel(names);
   const more = count - names.length;
   if (more <= 0) return shown;
   return plural(more, {
@@ -166,7 +162,7 @@ export function holdingLine(holding: ImportHolding): string {
     case "maps":
       return namesLine(holding.names, holding.entries.length);
     default:
-      return listOf(holding.entries);
+      return listLabel(holding.entries);
   }
 }
 

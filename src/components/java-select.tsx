@@ -5,6 +5,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@createrington/ui";
+import { t } from "@lingui/core/macro";
 import { Select } from "@/components/ui/select";
 import type { JavaOption } from "@/lib/javaOptions";
 import { chooseJavaFile } from "@/lib/jvm";
@@ -12,7 +13,6 @@ import { showFailure } from "@/components/toasts/show";
 
 const LAUNCHER = "launcher";
 const PICK = "pick";
-const CHOOSE_JAVA = "Select Java";
 
 interface JavaSelectProps {
   label: string;
@@ -53,7 +53,7 @@ export function JavaSelect({
       }}
     >
       <SelectTrigger size="sm" aria-label={label} className={className}>
-        <SelectValue placeholder={CHOOSE_JAVA} />
+        <SelectValue placeholder={t`Select Java`} />
       </SelectTrigger>
       <SelectContent align={align}>
         {launcherLabel && (
@@ -65,7 +65,7 @@ export function JavaSelect({
           </SelectItem>
         ))}
         {(launcherLabel || options.length > 0) && <SelectSeparator />}
-        <SelectItem value={PICK}>Browse</SelectItem>
+        <SelectItem value={PICK}>{t`Browse`}</SelectItem>
       </SelectContent>
     </Select>
   );

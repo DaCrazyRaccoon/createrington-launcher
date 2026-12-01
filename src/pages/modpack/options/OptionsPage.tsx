@@ -1,4 +1,5 @@
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { useState } from "react";
 import { Switch } from "@createrington/ui";
 import { Copy, FolderOpen, Share2, Trash2, Wrench } from "lucide-react";
@@ -38,9 +39,6 @@ interface OptionsPageProps {
 }
 
 const MEMORY = GAME_SETTINGS.memory.name;
-const REMOVE = "Remove instance";
-const PLAYING_HINT = "Another instance is running";
-const UNREAD = "Could not load the options.";
 
 export function OptionsPage({
   instance,
@@ -58,6 +56,16 @@ export function OptionsPage({
   const [confirmingRemoval, setConfirmingRemoval] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   const chooseCustom = (customMb: number) => draft.change({ customMb });
+  const remove = t`Remove instance`;
+  const duplicate = t({
+    message: "Duplicate",
+    comment: "Option that copies the instance",
+  });
+  const repair = t({
+    message: "Repair",
+    comment: "Option that checks the game files and fixes them",
+  });
+  const modpackName = modpack.name;
 
   return (
     <div
@@ -65,24 +73,24 @@ export function OptionsPage({
       data-bar={draft.changed || draft.saving ? "shown" : "hidden"}
     >
       <section
-        aria-label="Options"
+        aria-label={t`Options`}
         className="bg-card border-border relative min-h-0 flex-1 overflow-y-auto border-t"
       >
         <div className="flex max-w-175 flex-col gap-5 px-6 pt-5 pb-5 group-data-[bar=shown]/bar:pb-22">
           {form.failed ? (
             <ErrorState error={form.error} onRetry={form.retry}>
-              {UNREAD}
+              {t`Could not load the options.`}
             </ErrorState>
           ) : (
-            <SettingsSection title="Content">
+            <SettingsSection title={t`Content`}>
               <SettingRow
-                name="Content management"
-                hint="Add, update, disable and delete content"
+                name={t`Content management`}
+                hint={t`Add, update, disable and delete content`}
               >
                 <Switch
                   checked={values?.contentManagement === true}
                   disabled={!values}
-                  aria-label="Content management"
+                  aria-label={t`Content management`}
                   onCheckedChange={(on) =>
                     draft.change({ contentManagement: on })
                   }
@@ -92,10 +100,10 @@ export function OptionsPage({
           )}
 
           {stored && values && (
-            <SettingsSection title="Game">
+            <SettingsSection title={t`Game`}>
               <OverrideRow
                 name={i18n._(MEMORY)}
-                hint="How much memory this instance may use"
+                hint={t`How much memory this instance may use`}
                 own={values.memoryOwn}
                 disabled={action.playing}
                 onChoose={(own) => form.choose("memory", own)}
@@ -118,7 +126,7 @@ export function OptionsPage({
           )}
 
           {stored && values && (
-            <SettingsSection title="Window">
+            <SettingsSection title={t`Window`}>
               <WindowRows
                 settings={stored.window}
                 form={form}
@@ -128,13 +136,13 @@ export function OptionsPage({
           )}
 
           {stored && values && (
-            <SettingsSection title="Backups">
+            <SettingsSection title={t`Backups`}>
               <BackupRows settings={stored.backups} form={form} />
             </SettingsSection>
           )}
 
           {stored && values && (
-            <SettingsSection title="Launch hooks">
+            <SettingsSection title={t`Launch hooks`}>
               <HooksRows
                 settings={stored.hooks}
                 form={form}
@@ -143,21 +151,24 @@ export function OptionsPage({
             </SettingsSection>
           )}
 
-          <SettingsSection title="Files">
+          <SettingsSection title={t`Files`}>
             <SettingRow
-              name="Game folder"
-              hint="Worlds, screenshots, resource packs and shaders"
+              name={t`Game folder`}
+              hint={t`Worlds, screenshots, resource packs and shaders`}
             >
               <SettingAction
-                label="Open the game folder"
+                label={t`Open the game folder`}
                 onClick={() => openInstanceFolder(instance).catch(showFailure)}
               >
                 <FolderOpen />
               </SettingAction>
             </SettingRow>
-            <SettingRow name="Duplicate" hint="Creates a copy of this instance">
+            <SettingRow
+              name={duplicate}
+              hint={t`Creates a copy of this instance`}
+            >
               <SettingAction
-                label="Duplicate"
+                label={duplicate}
                 disabled={action.busy}
                 onClick={() => setDuplicating(true)}
               >
@@ -165,12 +176,14 @@ export function OptionsPage({
               </SettingAction>
             </SettingRow>
             <SettingRow
-              name="Repair"
-              hint="Checks game files and downloads damaged ones again"
+              name={repair}
+              hint={t`Checks game files and downloads damaged ones again`}
             >
-              <Blocked reason={repairBlocked ? PLAYING_HINT : null}>
+              <Blocked
+                reason={repairBlocked ? t`Another instance is running` : null}
+              >
                 <SettingAction
-                  label="Repair"
+                  label={repair}
                   disabled={action.busy}
                   onClick={action.repair}
                 >
@@ -179,11 +192,11 @@ export function OptionsPage({
               </Blocked>
             </SettingRow>
             <SettingRow
-              name="Game log"
-              hint="Uploads the last game log to mclo.gs, where anyone with the link can read it"
+              name={t`Game log`}
+              hint={t`Uploads the last game log to mclo.gs, where anyone with the link can read it`}
             >
               <SettingAction
-                label="Share the game log"
+                label={t`Share the game log`}
                 loading={share.state.status === "sharing"}
                 onClick={share.share}
               >
@@ -195,11 +208,11 @@ export function OptionsPage({
 
           <SettingsSection>
             <SettingRow
-              name={REMOVE}
-              hint="Deletes the instance with its worlds and settings"
+              name={remove}
+              hint={t`Deletes the instance with its worlds and settings`}
             >
               <SettingAction
-                label={REMOVE}
+                label={remove}
                 tone="destructive"
                 disabled={action.busy}
                 onClick={() => setConfirmingRemoval(true)}
@@ -222,9 +235,12 @@ export function OptionsPage({
       />
       <ConfirmDialog
         open={confirmingRemoval}
-        title={`Remove ${modpack.name}?`}
-        description="The game folder will be permanently deleted, with its mods, worlds, settings, screenshots and maps. Java and Minecraft stay installed."
-        confirmLabel="Remove"
+        title={t`Remove ${modpackName}?`}
+        description={t`The game folder will be permanently deleted, with its mods, worlds, settings, screenshots and maps. Java and Minecraft stay installed.`}
+        confirmLabel={t({
+          message: "Remove",
+          comment: "Button: removes the instance",
+        })}
         tone="destructive"
         onClose={() => setConfirmingRemoval(false)}
         onConfirm={action.remove}

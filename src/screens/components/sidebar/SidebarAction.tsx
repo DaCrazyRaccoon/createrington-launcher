@@ -2,6 +2,7 @@ import { i18n } from "@lingui/core";
 import { Button, cn, Progress } from "@createrington/ui";
 import { Download, ExternalLink, Play, Square } from "lucide-react";
 import type { MainAction } from "@/hooks/use-main-action";
+import { percentLabel } from "@/lib/format";
 import { BANNED_HINT, percent, PLAYING_HINT } from "@/lib/mainAction";
 import { Hint } from "@/components/ui/hint";
 
@@ -29,7 +30,7 @@ export function SidebarAction({
     return (
       <div className="text-muted-foreground flex h-11 items-center justify-center gap-2 px-2 text-xs tabular-nums">
         {!collapsed && <Progress value={done} className="h-1.5 flex-1" />}
-        <span>{done}%</span>
+        <span>{percentLabel(done / 100)}</span>
       </div>
     );
   }

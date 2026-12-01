@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useEffect, useRef, useState } from "react";
 import {
   Button,
@@ -10,6 +11,7 @@ import {
 import { ChevronRight, Download } from "lucide-react";
 import type { Downloads as DownloadsView } from "@/hooks/use-downloads";
 import { detailOf, downloadsLabel } from "@/lib/downloads";
+import { percentLabel } from "@/lib/format";
 import { percent, progressFigures } from "@/lib/mainAction";
 import { DownloadIcon, StatusBadge } from "@/components/download-tiles";
 import { Hint } from "@/components/ui/hint";
@@ -67,7 +69,7 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <Hint text="Downloads" side="bottom" when={() => !open}>
+      <Hint text={t`Downloads`} side="bottom" when={() => !open}>
         <PopoverTrigger asChild>
           <IconButton
             ref={trigger}
@@ -88,7 +90,7 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
                 className="h-1 w-9 shrink-0"
               />
               <span className="text-foreground/85 w-8 shrink-0 text-right tabular-nums">
-                {meter.done}%
+                {percentLabel(meter.done / 100)}
               </span>
             </span>
             <Download />
@@ -98,13 +100,13 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
       <PopoverContent
         ref={panel}
         data-title-bar
-        aria-label="Downloads"
+        aria-label={t`Downloads`}
         align="end"
         sideOffset={6}
         collisionPadding={8}
         className="bg-card flex w-90 flex-col gap-1 rounded-lg p-2 text-sm"
       >
-        <p className="px-1.5 pt-0.5 font-semibold">Downloads</p>
+        <p className="px-1.5 pt-0.5 font-semibold">{t`Downloads`}</p>
         <div className="flex h-25 flex-col justify-center gap-2 px-1.5">
           {first ? (
             <>
@@ -129,7 +131,7 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
                     className="mb-1"
                     onClick={() => downloads.cancel(first.instance)}
                   >
-                    Cancel
+                    {t`Cancel`}
                   </Button>
                 )}
               </div>
@@ -145,7 +147,7 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
             </>
           ) : (
             <p className="text-muted-foreground text-center">
-              No active downloads
+              {t`No active downloads`}
             </p>
           )}
         </div>
@@ -169,7 +171,9 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
             </li>
           ))}
           {recent.length === 0 && (
-            <li className="text-muted-foreground m-auto">No downloads yet</li>
+            <li className="text-muted-foreground m-auto">
+              {t`No downloads yet`}
+            </li>
           )}
         </ul>
         <div aria-hidden className="bg-border -mx-2 h-px" />
@@ -177,7 +181,7 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
           className="h-8 w-full justify-center gap-1 text-[13px] font-medium [&_svg]:size-3.5"
           onClick={showAll}
         >
-          All downloads
+          {t`All downloads`}
           <ChevronRight className="text-muted-foreground" />
         </Row>
       </PopoverContent>

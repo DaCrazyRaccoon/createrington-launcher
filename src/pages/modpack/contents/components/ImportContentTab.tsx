@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { Button, cn, Spinner } from "@createrington/ui";
 import { Check, FileUp, Plus } from "lucide-react";
 import { KIND_OF_FOLDER, kindLabel } from "@/lib/contents";
@@ -24,42 +25,44 @@ const NOT_CONTENT: ReadonlySet<ImportFile["verdict"]> = new Set([
   "unreadable",
 ]);
 
-const BLOCKED_HINT = "Close the game to import";
-
 function Verdict({ file }: { file: ImportFile }) {
   switch (file.verdict) {
-    case "add":
+    case "add": {
+      const replaced = file.replaces ? nameInFolder(file.replaces) : null;
       return (
         <span className="flex flex-col items-end text-[13px] whitespace-nowrap">
           <span>{kindLabel(KIND_OF_FOLDER[file.folder])}</span>
-          {file.replaces && (
+          {replaced && (
             <span className="text-muted-foreground max-w-64 truncate text-xs">
-              Replaces {nameInFolder(file.replaces)}
+              {t`Replaces ${replaced}`}
             </span>
           )}
         </span>
       );
+    }
     case "installed":
       return (
         <Muted>
           <Check className="text-success size-3.5" />
-          Installed
+          {t`Installed`}
         </Muted>
       );
     case "in-modpack":
-      return <Muted>In modpack</Muted>;
-    case "twice":
+      return <Muted>{t`In modpack`}</Muted>;
+    case "twice": {
+      const twin = file.of;
       return (
         <Muted>
-          <span className="max-w-64 truncate">Same as {file.of}</span>
+          <span className="max-w-64 truncate">{t`Same as ${twin}`}</span>
         </Muted>
       );
+    }
     case "modpack":
-      return <Muted>Modpack, import it in the Library</Muted>;
+      return <Muted>{t`Modpack, import it in the Library`}</Muted>;
     case "unsupported":
-      return <Muted>Unsupported</Muted>;
+      return <Muted>{t`Unsupported`}</Muted>;
     case "unreadable":
-      return <Muted>Unreadable</Muted>;
+      return <Muted>{t`Unreadable`}</Muted>;
   }
 }
 
@@ -87,7 +90,7 @@ function FileRow({ file }: { file: ImportFile }) {
               <SitePill site={project.source} />
             ) : (
               !NOT_CONTENT.has(file.verdict) && (
-                <Pill tone="primary">Custom</Pill>
+                <Pill tone="primary">{t`Custom`}</Pill>
               )
             )}
             <span className="truncate">
@@ -121,9 +124,9 @@ function DropZone({
     >
       {reading ? <Spinner className="size-9" /> : <FileUp className="size-9" />}
       <span className="text-foreground font-medium">
-        Drop mods, resource packs or shaders here
+        {t`Drop mods, resource packs or shaders here`}
       </span>
-      <span className="text-[13px]">.jar and .zip files</span>
+      <span className="text-[13px]">{t`.jar and .zip files`}</span>
       <Button
         variant="outline"
         size="sm"
@@ -131,7 +134,7 @@ function DropZone({
         disabled={reading}
         onClick={onChoose}
       >
-        Browse
+        {t`Browse`}
       </Button>
     </div>
   );
@@ -169,12 +172,12 @@ export function ImportContentTab({
               onClick={importing.choose}
             >
               <Plus />
-              Add more
+              {t`Add more`}
             </Button>
           </div>
           {dragging && (
             <div className="border-primary bg-primary/5 text-foreground pointer-events-none absolute inset-2 flex items-center justify-center rounded-lg border border-dashed font-medium">
-              Drop to add more
+              {t`Drop to add more`}
             </div>
           )}
         </div>
@@ -195,7 +198,7 @@ export function ImportContentTab({
               size="sm"
               onClick={importing.dismissFailure}
             >
-              Dismiss
+              {t`Dismiss`}
             </Button>
           </Notice>
         </DialogNotice>
@@ -205,9 +208,13 @@ export function ImportContentTab({
           {importSummary(files)}
         </p>
         <Button variant="outline" size="sm" onClick={onClose}>
-          Cancel
+          {t`Cancel`}
         </Button>
-        <Hint text={BLOCKED_HINT} side="top" when={() => blocked}>
+        <Hint
+          text={t`Close the game to import`}
+          side="top"
+          when={() => blocked}
+        >
           <span>
             <Button
               size="sm"
@@ -215,7 +222,7 @@ export function ImportContentTab({
               disabled={!importing.canAdd || importing.adding || blocked}
               onClick={importing.add}
             >
-              {importing.adding ? <Spinner /> : "Import"}
+              {importing.adding ? <Spinner /> : t`Import`}
             </Button>
           </span>
         </Hint>

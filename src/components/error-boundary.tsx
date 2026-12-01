@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { t } from "@lingui/core/macro";
 import { Button } from "@createrington/ui";
 import { FolderOpen } from "lucide-react";
 import { openLogFolder } from "@/lib/logs";
@@ -38,14 +39,14 @@ export class ErrorBoundary extends Component<
       <div className="bg-background text-foreground flex h-full flex-col">
         <TitleBar />
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 text-sm">
-          <p>Something went wrong. Restart the launcher.</p>
+          <p>{t`Something went wrong. Restart the launcher.`}</p>
           <Button
             variant="outline"
             size="sm"
             onClick={() => openLogFolder().catch(showFailure)}
           >
             <FolderOpen />
-            Open logs
+            {t`Open logs`}
           </Button>
         </div>
       </div>

@@ -8,6 +8,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { VIEWER_KEYS } from "@/lib/viewerKeys";
 import { Hint } from "@/components/ui/hint";
 import { SegmentTab, Tabs } from "@/components/ui/tabs";
@@ -56,7 +57,7 @@ export function ViewerToolbar({
     <div className="absolute top-2 left-2 flex items-center gap-1.5">
       <Tabs value={mode} className="contents" onValueChange={onMode}>
         <TabsList
-          aria-label="How to move"
+          aria-label={t`How to move`}
           className="bg-background/85 h-8 p-0.5 ring-1 ring-edge"
         >
           {MODES.map(({ id, icon: Icon }) => (
@@ -80,7 +81,7 @@ export function ViewerToolbar({
       </Tabs>
       <Tabs value={tool} className="contents" onValueChange={onTool}>
         <TabsList
-          aria-label="What a click does"
+          aria-label={t`What a click does`}
           className="bg-background/85 h-8 p-0.5 ring-1 ring-edge"
         >
           {TOOLS.map(({ id, icon: Icon }) => (

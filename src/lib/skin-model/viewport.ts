@@ -1,4 +1,4 @@
-import { numberLabel } from "../format";
+import { percentLabel } from "../format";
 import type { Point } from "./paint";
 import { SHEET_SIDE } from "./parts";
 
@@ -16,11 +16,6 @@ export interface Size {
 export const MOST_SCALE = 48;
 export const GRID_FROM_SCALE = 6;
 const MARGIN = 16;
-const SHARE: Intl.NumberFormatOptions = {
-  style: "percent",
-  maximumFractionDigits: 0,
-  useGrouping: false,
-};
 
 function fitScaleOf({ width, height }: Size): number {
   return Math.max(1, (Math.min(width, height) - 2 * MARGIN) / SHEET_SIDE);
@@ -84,6 +79,10 @@ export function pixelAt(view: View, [atX, atY]: Point): Point | null {
   return inside ? [x, y] : null;
 }
 
+export function shareLabel(share: number): string {
+  return percentLabel(share);
+}
+
 export function zoomLabel(view: View, size: Size): string {
-  return numberLabel(view.scale / fitScaleOf(size), SHARE);
+  return shareLabel(view.scale / fitScaleOf(size));
 }

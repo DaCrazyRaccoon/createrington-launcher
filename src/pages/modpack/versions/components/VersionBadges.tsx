@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { Pill } from "@/components/ui/pill";
 
 interface VersionBadgesProps {
@@ -13,8 +14,8 @@ export function VersionBadges({
 }: VersionBadgesProps) {
   return (
     <>
-      {version === installed && <Pill tone="success">Installed</Pill>}
-      {version === latest && <Pill tone="primary">Latest</Pill>}
+      {version === installed && <Pill tone="success">{t`Installed`}</Pill>}
+      {version === latest && <Pill tone="primary">{t`Latest`}</Pill>}
     </>
   );
 }

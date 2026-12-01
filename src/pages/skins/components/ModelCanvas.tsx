@@ -1,4 +1,5 @@
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import {
   useEffect,
   useRef,
@@ -9,7 +10,7 @@ import {
 import { Button, cn } from "@createrington/ui";
 import { RotateCcw, Ungroup } from "lucide-react";
 import { EDITOR_KEYS, RESET_LABEL } from "@/lib/skin-model/editorKeys";
-import { PART_NAMES, type Point } from "@/lib/skin-model/paint";
+import { showOnlyLabel, turnLabel, type Point } from "@/lib/skin-model/paint";
 import { LIMBS, PART_COUNT, partsOf } from "@/lib/skin-model/parts";
 import { pixelUnder } from "@/lib/skin-model/picking";
 import { aimUnder, rayThrough, type Spot } from "@/lib/skin-model/pose";
@@ -50,8 +51,8 @@ interface ModelCanvasProps {
 
 function partLabel(editor: SkinEditorState, part: number): string {
   return editor.shown.size === 1 && editor.shown.has(part)
-    ? "Show the whole player"
-    : `Show only the ${i18n._(PART_NAMES[part]).toLowerCase()}`;
+    ? t`Show the whole player`
+    : showOnlyLabel(part);
 }
 
 export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
@@ -243,7 +244,7 @@ export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
         <canvas
           ref={canvas}
           role="img"
-          aria-label="The skin on a player, to paint on"
+          aria-label={t`The skin on a player, to paint on`}
           className={cn(
             "absolute inset-0 size-full",
             aimed && !moving
@@ -267,7 +268,7 @@ export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
               dots.current[part] = dot;
             }}
             type="button"
-            aria-label={`Turn the ${i18n._(PART_NAMES[part]).toLowerCase()}`}
+            aria-label={turnLabel(part)}
             className="border-primary bg-background focus-ring absolute top-0 left-0 size-3.5 cursor-grab rounded-full border-2 opacity-0 transition-opacity outline-none"
             style={DOT_PLACE}
             onPointerDown={(event) => {
@@ -339,7 +340,7 @@ export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
               holder.current?.focus();
             }}
           >
-            Show all
+            {t`Show all`}
           </Button>
         )}
       </div>

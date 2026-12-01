@@ -1,5 +1,6 @@
 import { Switch } from "@createrington/ui";
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import { keptLabel } from "@/lib/backups";
@@ -18,7 +19,7 @@ export function BackupRows() {
   const chooseKept = (count: number) => draft.change({ backupsKept: count });
 
   return (
-    <SettingsSection title="Backups">
+    <SettingsSection title={t`Backups`}>
       <OverriddenRow
         setting={ROWS.backups}
         owners={ownersOf(overrides?.backupsOnExit, switchText)}

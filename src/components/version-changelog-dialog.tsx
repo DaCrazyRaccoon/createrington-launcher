@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import {
   Dialog,
   DialogDescription,
@@ -31,7 +32,7 @@ export function VersionChangelogDialog({
   const { file } = changelog;
   const date = formatDate(file.publishedAt);
   const subtitle = [
-    date ? `Released ${date}` : null,
+    date ? t`Released ${date}` : null,
     file.fileName,
     sizeLabel(file.size),
   ]
@@ -56,7 +57,7 @@ export function VersionChangelogDialog({
             <Pill tone={releaseTypeTone(file.releaseType)}>
               {releaseTypeLabel(file.releaseType)}
             </Pill>
-            {installed && <Pill tone="neutral">Installed</Pill>}
+            {installed && <Pill tone="neutral">{t`Installed`}</Pill>}
           </DialogTitle>
           <DialogDescription className="truncate">{subtitle}</DialogDescription>
         </DialogTop>
@@ -78,7 +79,7 @@ export function VersionChangelogDialog({
             />
           ) : (
             <p className="text-muted-foreground">
-              No changelog for this version
+              {t`No changelog for this version`}
             </p>
           )}
         </div>

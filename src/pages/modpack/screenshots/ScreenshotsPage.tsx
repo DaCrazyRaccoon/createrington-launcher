@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useState, type ReactNode } from "react";
 import { Button, Skeleton } from "@createrington/ui";
 import { FolderOpen } from "lucide-react";
@@ -45,7 +46,7 @@ function Tile({
 }) {
   return (
     <PictureTile
-      label={`Screenshot from ${label}`}
+      label={t`Screenshot from ${label}`}
       caption={label}
       picture={
         <TilePicture
@@ -100,26 +101,29 @@ export function ScreenshotsPage({
       <TitledPage
         header={
           <>
-            <h1 className="text-base font-semibold">Screenshots</h1>
+            <h1 className="text-base font-semibold">{t`Screenshots`}</h1>
             <div className="flex-1" />
             <Button
               variant="outline"
               size="sm"
-              aria-label="Open the screenshots folder"
+              aria-label={t`Open the screenshots folder`}
               onClick={screenshots.openFolder}
             >
               <FolderOpen />
-              Files
+              {t({
+                message: "Files",
+                comment: "Button: opens the screenshots folder",
+              })}
             </Button>
           </>
         }
         notice={notice}
       >
-        <PagePanel label="Screenshots">
+        <PagePanel label={t`Screenshots`}>
           <DataTableScroller ref={setScroller}>
             {screenshots.failed ? (
               <ErrorState error={screenshots.error} onRetry={screenshots.retry}>
-                Could not load the screenshots.
+                {t`Could not load the screenshots.`}
               </ErrorState>
             ) : rows === null ? (
               <TileGridSkeleton>
@@ -128,8 +132,8 @@ export function ScreenshotsPage({
                 ))}
               </TileGridSkeleton>
             ) : rows.length === 0 ? (
-              <EmptyState title="No screenshots yet">
-                Press F2 in the game to take one.
+              <EmptyState title={t`No screenshots yet`}>
+                {t`Press F2 in the game to take one.`}
               </EmptyState>
             ) : (
               <TileGrid scroller={scroller} items={rows} itemKey={nameOf}>

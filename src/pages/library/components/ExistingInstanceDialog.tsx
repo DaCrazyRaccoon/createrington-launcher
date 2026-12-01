@@ -1,4 +1,5 @@
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { useState } from "react";
 import {
   AlertDialog,
@@ -54,15 +55,18 @@ export function ExistingInstanceDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Modpack already in library</AlertDialogTitle>
+          <AlertDialogTitle>{t`Modpack already in library`}</AlertDialogTitle>
           <AlertDialogDescription>
             {shown ? existingLine(shown) : ""} {i18n._(REPLACE_NOTE)}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {existing.length > 1 && (
           <Select value={picked} onValueChange={setPicked}>
-            <SelectTrigger aria-label="Instance to replace" className="w-full">
-              <SelectValue placeholder="Select an instance" />
+            <SelectTrigger
+              aria-label={t`Instance to replace`}
+              className="w-full"
+            >
+              <SelectValue placeholder={t`Select an instance`} />
             </SelectTrigger>
             <SelectContent>
               {existing.map((instance) => (
@@ -74,15 +78,18 @@ export function ExistingInstanceDialog({
           </Select>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>{t`Cancel`}</AlertDialogCancel>
           <AlertDialogAction
             tone="destructive"
             disabled={replaced === NONE}
             onClick={() => onReplace(replaced)}
           >
-            Replace
+            {t({
+              message: "Replace",
+              comment: "Button: replaces the existing instance with the import",
+            })}
           </AlertDialogAction>
-          <AlertDialogAction onClick={onCopy}>New copy</AlertDialogAction>
+          <AlertDialogAction onClick={onCopy}>{t`New copy`}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

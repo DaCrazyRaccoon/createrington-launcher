@@ -5,6 +5,7 @@ import {
   MOST_SCALE,
   pannedBy,
   pixelAt,
+  shareLabel,
   zoomedAt,
   zoomLabel,
 } from "./viewport";
@@ -12,6 +13,11 @@ import {
 const ROOM = { width: 672, height: 352 };
 
 describe("the view of the sheet", () => {
+  it("prints a zoom as a whole percentage", () => {
+    expect(shareLabel(1)).toBe("100%");
+    expect(shareLabel(1.234)).toBe("123%");
+  });
+
   it("starts with the whole sheet in the middle of the room", () => {
     const view = fittedTo(ROOM);
 

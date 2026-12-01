@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -10,9 +11,6 @@ import {
 import { useSignInStep } from "@/screens/hooks/use-sign-in-step";
 import { AlertDialogContent } from "@/components/ui/dialog";
 import { Muted } from "@/components/ui/muted";
-
-const BROWSER_HINT =
-  "Continue in your browser with the Microsoft account you want to add.";
 
 interface AddAccountDialogProps {
   open: boolean;
@@ -31,15 +29,17 @@ export function AddAccountDialog({ open, onCancel }: AddAccountDialogProps) {
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Add account</AlertDialogTitle>
-          <AlertDialogDescription>{BROWSER_HINT}</AlertDialogDescription>
+          <AlertDialogTitle>{t`Add account`}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {t`Continue in your browser with the Microsoft account you want to add.`}
+          </AlertDialogDescription>
         </AlertDialogHeader>
         <Muted>
           <Spinner className="size-4 shrink-0" />
-          {step ? "Signing in" : "Waiting for browser"}
+          {step ? t`Signing in` : t`Waiting for browser`}
         </Muted>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>{t`Cancel`}</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

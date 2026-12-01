@@ -1,4 +1,5 @@
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { useState } from "react";
 import {
   Button,
@@ -23,6 +24,7 @@ import {
   summaryLine,
   type FoundInstance,
   type ImportHolding,
+  type OtherLauncher,
 } from "@/lib/importing";
 import { gameDetails } from "@/lib/loaders";
 import { ContentIcon } from "@/components/content-tiles";
@@ -39,6 +41,17 @@ const KIND_ROWS = 12;
 function launcherLabel(found: FoundInstance): string {
   const other = OTHER_LAUNCHERS.find(({ id }) => id === found.launcher);
   return other ? i18n._(other.label) : "";
+}
+
+function pickWhatComesFrom(launcher: OtherLauncher): string {
+  switch (launcher) {
+    case "curseforge":
+      return t`Pick what comes along from the CurseForge app`;
+    case "modrinth":
+      return t`Pick what comes along from the Modrinth App`;
+    case "prism":
+      return t`Pick what comes along from the Prism Launcher`;
+  }
 }
 
 function KindRow({
@@ -109,6 +122,9 @@ export function ImportPickStep({
   const [asking, setAsking] = useState(false);
   const holdings = importing.holdings;
   const bytes = copiedBytes(importing.sizes, importing.ticked);
+  const name = found.name;
+  const modpack = packLine(found);
+  const game = gameDetails(gameOfFound(found));
 
   function start(replaces: string | null) {
     setAsking(false);
@@ -118,7 +134,7 @@ export function ImportPickStep({
     <>
       <DialogTop>
         <IconButton
-          label="Back to the instances"
+          label={t`Back to the instances`}
           className="-ml-2.5 size-8 [&_svg]:size-[18px]"
           disabled={importing.starting}
           onClick={importing.back}
@@ -126,10 +142,10 @@ export function ImportPickStep({
           <ChevronLeft />
         </IconButton>
         <DialogTitle className="ml-1 truncate text-base font-semibold">
-          Import {found.name}
+          {t`Import ${name}`}
         </DialogTitle>
         <DialogDescription className="sr-only">
-          Pick what comes along from the {launcherLabel(found)}
+          {pickWhatComesFrom(found.launcher)}
         </DialogDescription>
       </DialogTop>
       <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 py-4">
@@ -137,18 +153,14 @@ export function ImportPickStep({
           icon={<ContentIcon sources={[found.iconUrl]} className="size-9" />}
           name={found.name}
           aside={launcherLabel(found)}
-          line={
-            <span className="truncate">
-              {packLine(found)} · {gameDetails(gameOfFound(found))}
-            </span>
-          }
+          line={<span className="truncate">{t`${modpack} · ${game}`}</span>}
         />
         <p className="text-muted-foreground text-[13px] leading-5">
           {becomesLine(found)}
         </p>
         <div
           role="group"
-          aria-label="What comes along"
+          aria-label={t`What comes along`}
           className="grid grid-cols-2 gap-x-4 gap-y-1"
         >
           {holdings === null ? (
@@ -172,7 +184,7 @@ export function ImportPickStep({
               size="sm"
               onClick={importing.dismissFailure}
             >
-              Dismiss
+              {t`Dismiss`}
             </Button>
           </Notice>
         </DialogNotice>
@@ -184,7 +196,7 @@ export function ImportPickStep({
             : summaryLine(bytes, importing.ticked.size, !found.installs)}
         </p>
         <Button variant="outline" size="sm" onClick={onClose}>
-          Cancel
+          {t`Cancel`}
         </Button>
         <Button
           size="sm"
@@ -194,7 +206,15 @@ export function ImportPickStep({
             found.existing.length > 0 ? setAsking(true) : start(null)
           }
         >
-          {importing.starting ? <Spinner /> : "Import"}
+          {importing.starting ? (
+            <Spinner />
+          ) : (
+            t({
+              message: "Import",
+              context: "button",
+              comment: "Button: starts the import",
+            })
+          )}
         </Button>
       </DialogBottom>
       <ExistingInstanceDialog

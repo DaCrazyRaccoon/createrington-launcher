@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { numberLabel } from "../format";
+import { numberLabel, percentLabel } from "../format";
 import { clamp01, smoothstep, type Vec3 } from "./vectors";
 
 export type BuildOrder =
@@ -39,11 +39,6 @@ const SUN_ARC = 0.84;
 const SUN_SIDEWAYS = 0.35;
 const FIRST_HOUR = 6;
 const DAY_HOURS = 12;
-const SHARE: Intl.NumberFormatOptions = {
-  style: "percent",
-  maximumFractionDigits: 0,
-  useGrouping: false,
-};
 
 export interface Standing {
   built: number;
@@ -256,7 +251,7 @@ export function playbackLabel(
     const hours = String(Math.floor(minutes / 60)).padStart(2, "0");
     return `${hours}:${String(minutes % 60).padStart(2, "0")}`;
   }
-  if (standing === null) return numberLabel(progress, SHARE);
+  if (standing === null) return percentLabel(progress);
   const { layer, layers } = standing;
   if (isLayered(kind)) return t`Layer ${layer} / ${layers}`;
   const built = numberLabel(standing.built);

@@ -1,3 +1,4 @@
+import { plural, t } from "@lingui/core/macro";
 import {
   Button,
   Checkbox,
@@ -12,7 +13,7 @@ import { RowLabel } from "@/components/ui/row";
 import { Check, ChevronLeft, ExternalLink } from "lucide-react";
 import type { Confirmation } from "@/pages/modpack/contents/hooks/use-add-content";
 import { type ContentFile, type PlannedDependency } from "@/lib/contents";
-import { counted, sizeLabel } from "@/lib/format";
+import { sizeLabel } from "@/lib/format";
 import { openPage as open } from "@/components/open-page";
 import { ContentIcon, PlannedFile } from "@/components/content-tiles";
 
@@ -52,7 +53,7 @@ function DependencyRow({
   const line = (text: string) => (
     <span className="text-muted-foreground flex h-5 min-w-0 items-center gap-1.5 text-xs">
       <Pill tone={dependency.required ? "primary" : "neutral"}>
-        {dependency.required ? "Required" : "Optional"}
+        {dependency.required ? t`Required` : t`Optional`}
       </Pill>
       <span className="truncate">{text}</span>
     </span>
@@ -64,7 +65,7 @@ function DependencyRow({
         <RowLabel className={grid}>
           <Checkbox
             checked={chosen}
-            aria-label={`Install ${name}`}
+            aria-label={t`Install ${name}`}
             onCheckedChange={() => onToggle(dependency.projectId)}
           />
           {icon}
@@ -86,29 +87,31 @@ function DependencyRow({
             {title}
             {line(dependency.path.slice(dependency.path.indexOf("/") + 1))}
           </span>
-          <Muted>In modpack</Muted>
+          <Muted>{t`In modpack`}</Muted>
         </div>
       );
-    case "manual":
+    case "manual": {
+      const fileName = dependency.fileName;
       return (
         <div className={grid}>
           <span />
           {icon}
           <span className="flex min-w-0 flex-col">
             {title}
-            {line(`${dependency.fileName}, manual download`)}
+            {line(t`${fileName}, manual download`)}
           </span>
           <Button
             variant="ghost"
             size="xs"
-            aria-label={`Open the page of ${name}`}
+            aria-label={t`Open the page of ${name}`}
             onClick={() => open(dependency.pageUrl)}
           >
             <ExternalLink />
-            Open page
+            {t`Open page`}
           </Button>
         </div>
       );
+    }
     case "unfit":
       return (
         <div className={grid}>
@@ -116,9 +119,9 @@ function DependencyRow({
           {icon}
           <span className="flex min-w-0 flex-col">
             {title}
-            {line("No compatible versions")}
+            {line(t`No compatible versions`)}
           </span>
-          <Muted>Unavailable</Muted>
+          <Muted>{t`Unavailable`}</Muted>
         </div>
       );
   }
@@ -145,28 +148,31 @@ export function ConfirmationStep({
     }
   }
   const bytes = files.reduce((sum, file) => sum + file.size, 0);
+  const name = plan.project.name;
+  const fileCount = files.length;
+  const size = sizeLabel(bytes);
   return (
     <>
       <DialogTop>
         <IconButton
-          label="Back to the results"
+          label={t`Back to the results`}
           className="-ml-2.5 size-8 [&_svg]:size-[18px]"
           onClick={onBack}
         >
           <ChevronLeft />
         </IconButton>
         <DialogTitle className="ml-1 text-base font-semibold">
-          Install {plan.project.name}
+          {t`Install ${name}`}
         </DialogTitle>
         <DialogDescription className="sr-only">
-          What comes along with {plan.project.name}
+          {t`What comes along with ${name}`}
         </DialogDescription>
       </DialogTop>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
         <PlannedFile project={plan.project} file={plan.file} />
         <div className="flex flex-col gap-0.5">
           <p className="text-muted-foreground mb-1.5 text-[13px]">
-            Select the dependencies to install with {plan.project.name}.
+            {t`Select the dependencies to install with ${name}.`}
           </p>
           {plan.dependencies.map((dependency) => (
             <DependencyRow
@@ -180,13 +186,16 @@ export function ConfirmationStep({
       </div>
       <DialogBottom>
         <p className="text-muted-foreground mr-auto text-xs tabular-nums">
-          {counted(files.length, "file")}, {sizeLabel(bytes)} to download
+          {plural(fileCount, {
+            one: `# file, ${size} to download`,
+            other: `# files, ${size} to download`,
+          })}
         </p>
         <Button variant="outline" size="sm" onClick={onBack}>
-          Cancel
+          {t`Cancel`}
         </Button>
         <Button size="sm" disabled={blocked} onClick={onInstall}>
-          Install
+          {t`Install`}
         </Button>
       </DialogBottom>
     </>

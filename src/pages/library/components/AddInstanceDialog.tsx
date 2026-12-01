@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { Dialog, DialogDescription, DialogTitle } from "@createrington/ui";
 import type { Membership } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
@@ -45,20 +47,26 @@ interface AddInstanceDialogProps {
 
 type AddTab = "modpacks" | "import" | "custom";
 
-const TABS: { id: AddTab; label: string }[] = [
-  { id: "modpacks", label: "Modpacks" },
-  { id: "import", label: "Import" },
-  { id: "custom", label: "Custom" },
+const TABS: { id: AddTab; label: MessageDescriptor }[] = [
+  { id: "modpacks", label: msg`Modpacks` },
+  {
+    id: "import",
+    label: msg({
+      message: "Import",
+      context: "tab",
+      comment: "Tab of the Add instance dialog: import from elsewhere",
+    }),
+  },
+  {
+    id: "custom",
+    label: msg({
+      message: "Custom",
+      comment: "Tab of the Add instance dialog: set up your own instance",
+    }),
+  },
 ];
 
-const PACK_WORDING: DetailWording = {
-  installed: () => "In library",
-  update: "Install",
-  nothing: "No versions",
-  unfit: "Unsupported",
-};
-
-const INSTALL_FAILED = "Could not install the modpack.";
+const INSTALL_FAILED = msg`Could not install the modpack.`;
 
 function PackDetail({
   hit,
@@ -70,6 +78,15 @@ function PackDetail({
   onBack: () => void;
 }) {
   const key = projectKey(hit);
+  const wording: DetailWording = {
+    installed: () => t`In library`,
+    update: t({ message: "Install", comment: "Button: installs the modpack" }),
+    nothing: t`No versions`,
+    unfit: t({
+      message: "Unsupported",
+      comment: "A modpack version the launcher cannot install",
+    }),
+  };
   return (
     <ContentDetail
       key={key}
@@ -81,10 +98,13 @@ function PackDetail({
         add.installFailure?.key === key ? add.installFailure.message : null
       }
       refreshKey={null}
-      wording={PACK_WORDING}
+      wording={wording}
       versionLine={packVersionLine}
       leadStat={(newest) => ({
-        label: "Latest",
+        label: t({
+          message: "Latest",
+          comment: "Label of the newest version of a modpack",
+        }),
         value: `${fileVersion(newest, hit.name, null)} · ${packVersionLine(newest)}`,
       })}
       onBack={onBack}
@@ -128,7 +148,7 @@ function AddInstanceBody({
       .catch((error: unknown) =>
         setFailed({
           slug: pack.slug,
-          message: failureText(error, INSTALL_FAILED),
+          message: failureText(error, i18n._(INSTALL_FAILED)),
         }),
       )
       .finally(() => setCreating(null));
@@ -154,17 +174,16 @@ function AddInstanceBody({
     <>
       <DialogTop>
         <DialogTitle className="text-base font-semibold">
-          Add instance
+          {t`Add instance`}
         </DialogTitle>
         <DialogDescription className="sr-only">
-          Browse modpacks, import an instance of another launcher or a modpack
-          file, or set up an instance of your own
+          {t`Browse modpacks, import an instance of another launcher or a modpack file, or set up an instance of your own`}
         </DialogDescription>
         <Tabs value={tab} className="contents" onValueChange={setTab}>
           <UnderlineTabsList className="ml-7">
             {TABS.map(({ id, label }) => (
               <UnderlineTab key={id} value={id}>
-                {label}
+                {i18n._(label)}
               </UnderlineTab>
             ))}
           </UnderlineTabsList>

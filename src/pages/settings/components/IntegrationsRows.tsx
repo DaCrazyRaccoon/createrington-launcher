@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Switch } from "@createrington/ui";
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { CurseforgeKeyRow } from "@/pages/settings/components/CurseforgeKeyRow";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { SETTINGS } from "@/lib/settingsSearch";
@@ -9,7 +10,6 @@ import { Blocked } from "@/components/ui/blocked";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
 const ROWS = SETTINGS.integrations;
-const PRESENCE_OFF = "Turn on Rich Presence first";
 
 interface PresenceSwitchProps {
   presence: boolean;
@@ -25,7 +25,7 @@ function PresenceSwitch({
   onChange,
 }: PresenceSwitchProps) {
   return (
-    <Blocked reason={presence ? null : PRESENCE_OFF} wrapped>
+    <Blocked reason={presence ? null : t`Turn on Rich Presence first`} wrapped>
       <Switch checked={checked} aria-label={label} onCheckedChange={onChange} />
     </Blocked>
   );
@@ -75,9 +75,12 @@ export function IntegrationsRows() {
       </SettingsSection>
       <ConfirmDialog
         open={confirmingServer}
-        title={`${i18n._(ROWS.server.name)}?`}
-        description="The address of every server you join from the launcher is visible to anyone who can see your Discord activity. That includes private servers and home IPs."
-        confirmLabel="Show"
+        title={t`Show server on Discord?`}
+        description={t`The address of every server you join from the launcher is visible to anyone who can see your Discord activity. That includes private servers and home IPs.`}
+        confirmLabel={t({
+          message: "Show",
+          comment: "Button: shows the server on Discord",
+        })}
         onClose={() => setConfirmingServer(false)}
         onConfirm={() => draft.change({ discordShowsServer: true })}
       />

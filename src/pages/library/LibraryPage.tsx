@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from "react";
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { Button, DropdownMenuItem } from "@createrington/ui";
 import { Copy, FolderOpen, Plus, SquareArrowOutUpRight } from "lucide-react";
 import { useInstance } from "@/hooks/use-instance";
@@ -53,19 +55,25 @@ const SHELVES: Record<LibraryFilter, ShelfId[]> = {
   updates: ["updates"],
 };
 
-const SHELF_TITLES: Record<ShelfId, string> = {
-  installed: "Installed",
-  updates: "Updates",
+const SHELF_TITLES: Record<ShelfId, MessageDescriptor> = {
+  installed: msg({
+    message: "Installed",
+    comment: "Heading of the shelf of installed instances",
+  }),
+  updates: msg({
+    message: "Updates",
+    comment: "Heading of the shelf of instances with an update",
+  }),
 };
 
-const EMPTY: Record<LibraryFilter, string> = {
-  all: "No instances yet",
-  updates: "Everything is up to date",
+const EMPTY: Record<LibraryFilter, MessageDescriptor> = {
+  all: msg`No instances yet`,
+  updates: msg`Everything is up to date`,
 };
 
-const NO_MATCH = "No results";
-const UNREAD = "Could not load the library.";
-const NOT_PLAYED = "Not played yet";
+const NO_MATCH = msg`No results`;
+const UNREAD = msg`Could not load the library.`;
+const NOT_PLAYED = msg`Not played yet`;
 const MS_PER_SECOND = 1000;
 
 export function LibraryPage({
@@ -103,7 +111,7 @@ export function LibraryPage({
 
   function playedLabel(at: number | null): string {
     return at === null
-      ? NOT_PLAYED
+      ? i18n._(NOT_PLAYED)
       : whenLabel(new Date(at * MS_PER_SECOND), now);
   }
 
@@ -178,11 +186,11 @@ export function LibraryPage({
     <TitledPage
       header={
         <>
-          <h1 className="text-base font-semibold">Library</h1>
+          <h1 className="text-base font-semibold">{t`Library`}</h1>
           <div className="flex-1" />
           <SearchField
             value={search}
-            label="Search the library"
+            label={t`Search the library`}
             className="w-55"
             onChange={setSearch}
           />
@@ -193,13 +201,13 @@ export function LibraryPage({
             onClick={() => setAdding(true)}
           >
             <Plus />
-            Add
+            {t({ message: "Add", comment: "Button: adds an instance" })}
           </Button>
         </>
       }
       notice={notice}
     >
-      <PagePanel label="Library">
+      <PagePanel label={t`Library`}>
         <DataTableScroller>
           {recent && (
             <ContinueBanner
@@ -222,24 +230,26 @@ export function LibraryPage({
           />
           {library.failed ? (
             <ErrorState error={library.error} onRetry={library.retry}>
-              {UNREAD}
+              {i18n._(UNREAD)}
             </ErrorState>
           ) : !loaded ? (
             SHELVES[filter].map((id) => (
               <Shelf
                 key={id}
-                title={SHELF_TITLES[id]}
+                title={i18n._(SHELF_TITLES[id])}
                 items={null}
                 view={view}
               />
             ))
           ) : shelves.length === 0 ? (
-            <EmptyState>{searching ? NO_MATCH : EMPTY[filter]}</EmptyState>
+            <EmptyState>
+              {i18n._(searching ? NO_MATCH : EMPTY[filter])}
+            </EmptyState>
           ) : (
             shelves.map((id) => (
               <Shelf
                 key={id}
-                title={SHELF_TITLES[id]}
+                title={i18n._(SHELF_TITLES[id])}
                 items={items[id]}
                 view={view}
               />
@@ -249,7 +259,7 @@ export function LibraryPage({
       </PagePanel>
       <ContextMenu
         at={menuEntry && menu?.open ? menu.at : null}
-        label={menuEntry?.name ?? "Instance"}
+        label={menuEntry?.name ?? t`Instance`}
         onClose={() => setMenu((shown) => shown && { ...shown, open: false })}
       >
         {menuEntry && (
@@ -268,7 +278,7 @@ export function LibraryPage({
               }
             >
               <SquareArrowOutUpRight />
-              Create shortcut
+              {t`Create shortcut`}
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() =>
@@ -276,7 +286,10 @@ export function LibraryPage({
               }
             >
               <FolderOpen />
-              Files
+              {t({
+                message: "Files",
+                comment: "Menu item: opens the instance's folder",
+              })}
             </DropdownMenuItem>
             <DropdownMenuItem
               disabled={menuEntry.busy}
@@ -285,7 +298,10 @@ export function LibraryPage({
               }
             >
               <Copy />
-              Duplicate
+              {t({
+                message: "Duplicate",
+                comment: "Menu item: copies the instance",
+              })}
             </DropdownMenuItem>
           </>
         )}

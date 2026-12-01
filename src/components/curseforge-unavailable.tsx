@@ -1,4 +1,5 @@
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { Button } from "@createrington/ui";
 import { CURSEFORGE_NEEDS_KEY, CURSEFORGE_UNAVAILABLE } from "@/lib/curseforge";
 import { Notice } from "@/components/ui/notice";
@@ -16,7 +17,7 @@ export function CurseforgeUnavailable({
       text={i18n._(CURSEFORGE_NEEDS_KEY)}
     >
       <Button variant="outline" size="sm" onClick={onOpenSettings}>
-        Open Settings
+        {t`Open Settings`}
       </Button>
     </Notice>
   );

@@ -1,4 +1,5 @@
 import { Button, Skeleton } from "@createrington/ui";
+import { plural, t } from "@lingui/core/macro";
 import type { ContentDetail as Detail } from "@/components/content-detail/use-content-detail";
 import {
   fileVersion,
@@ -28,7 +29,7 @@ const VERSION_ROW = "grid-cols-[minmax(0,1fr)_auto_5.75rem] gap-3 px-5";
 
 function versionsFooter(target: ContentTarget): string {
   const label = targetLabel(target);
-  return label ? `For ${label}, newest first` : "Newest first";
+  return label ? t`For ${label}, newest first` : t`Newest first`;
 }
 
 function TypePill({ type }: { type: ReleaseType }) {
@@ -63,8 +64,15 @@ function VersionRow({
   const date = formatDate(file.publishedAt);
   const parts = [sizeLabel(file.size)];
   if (date) parts.push(date);
-  if (file.downloads !== null) {
-    parts.push(`${formatCount(file.downloads)} downloads`);
+  const downloads = file.downloads;
+  if (downloads !== null) {
+    const shown = formatCount(downloads);
+    parts.push(
+      plural(downloads, {
+        one: `${shown} download`,
+        other: `${shown} downloads`,
+      }),
+    );
   }
   return (
     <ListRow className={VERSION_ROW}>
@@ -87,10 +95,10 @@ function VersionRow({
         variant="ghost"
         size="sm"
         className="text-muted-foreground"
-        aria-label={`Changelog of ${version}`}
+        aria-label={t`Changelog of ${version}`}
         onClick={() => onChangelog(file)}
       >
-        Changelog
+        {t`Changelog`}
       </Button>
       <div className="flex justify-end">
         {installing ? (
@@ -103,11 +111,11 @@ function VersionRow({
           <Button
             variant="outline"
             size="sm"
-            aria-label={`Install ${version}`}
+            aria-label={t`Install ${version}`}
             disabled={blocked}
             onClick={() => onInstall(file)}
           >
-            Install
+            {t`Install`}
           </Button>
         )}
       </div>
@@ -167,7 +175,7 @@ export function DetailVersions({
           <div className="flex h-full items-center justify-center p-6">
             <Notice title={detail.versionsFailure}>
               <Button variant="outline" size="sm" onClick={detail.retry}>
-                Try again
+                {t`Try again`}
               </Button>
             </Notice>
           </div>

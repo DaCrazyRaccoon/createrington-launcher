@@ -1,13 +1,34 @@
 import type { KeyboardEvent } from "react";
 import { cn } from "@createrington/ui";
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { Check } from "lucide-react";
 import type { Look, Theme } from "@/lib/theme";
 
-const THEMES: { value: Theme; label: string; looks: Look[] }[] = [
-  { value: "dark", label: "Dark", looks: ["dark"] },
-  { value: "oled", label: "OLED", looks: ["oled"] },
-  { value: "light", label: "Light", looks: ["light"] },
-  { value: "system", label: "System", looks: ["dark", "light"] },
+const THEMES: { value: Theme; label: MessageDescriptor; looks: Look[] }[] = [
+  {
+    value: "dark",
+    label: msg({ message: "Dark", comment: "Theme" }),
+    looks: ["dark"],
+  },
+  {
+    value: "oled",
+    label: msg({ message: "OLED", comment: "Theme: black for OLED screens" }),
+    looks: ["oled"],
+  },
+  {
+    value: "light",
+    label: msg({ message: "Light", comment: "Theme" }),
+    looks: ["light"],
+  },
+  {
+    value: "system",
+    label: msg({
+      message: "System",
+      comment: "Theme that follows the system setting",
+    }),
+    looks: ["dark", "light"],
+  },
 ];
 
 const NEXT_KEYS = ["ArrowRight", "ArrowDown"];
@@ -104,7 +125,7 @@ export function ThemeCards({ name, value, onChoose }: ThemeCardsProps) {
                 chosen ? "text-foreground" : "text-muted-foreground",
               )}
             >
-              {label}
+              {i18n._(label)}
               <span
                 aria-hidden
                 className={cn(

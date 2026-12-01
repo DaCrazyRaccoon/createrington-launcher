@@ -1,3 +1,5 @@
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import {
   Button,
   cn,
@@ -28,20 +30,55 @@ interface ReleaseNotesDialogProps {
 
 const GROUPS: {
   kind: ChangeKind;
-  title: string;
+  title: MessageDescriptor;
   icon: LucideIcon;
   tone: string;
 }[] = [
-  { kind: "added", title: "Added", icon: Plus, tone: "text-success" },
-  { kind: "improved", title: "Improved", icon: ArrowUp, tone: "text-primary" },
-  { kind: "fixed", title: "Fixed", icon: Wrench, tone: "text-foreground/85" },
+  {
+    kind: "added",
+    title: msg({
+      message: "Added",
+      comment: "Heading of the changes a release added",
+    }),
+    icon: Plus,
+    tone: "text-success",
+  },
+  {
+    kind: "improved",
+    title: msg({
+      message: "Improved",
+      comment: "Heading of the changes a release improved",
+    }),
+    icon: ArrowUp,
+    tone: "text-primary",
+  },
+  {
+    kind: "fixed",
+    title: msg({
+      message: "Fixed",
+      comment: "Heading of the bugs a release fixed",
+    }),
+    icon: Wrench,
+    tone: "text-foreground/85",
+  },
   {
     kind: "changed",
-    title: "Changed",
+    title: msg({
+      message: "Changed",
+      comment: "Heading of the changes a release made",
+    }),
     icon: RefreshCw,
     tone: "text-foreground/85",
   },
-  { kind: "removed", title: "Removed", icon: Minus, tone: "text-destructive" },
+  {
+    kind: "removed",
+    title: msg({
+      message: "Removed",
+      comment: "Heading of what a release removed",
+    }),
+    icon: Minus,
+    tone: "text-destructive",
+  },
 ];
 
 export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
@@ -52,6 +89,8 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
   const day = releaseDay(note.date);
   const isNewest = index <= 0;
   const isOldest = index >= notes.length - 1;
+  const position = index + 1;
+  const count = notes.length;
 
   return (
     <Dialog
@@ -73,7 +112,7 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
             className="size-9 shrink-0"
           />
           <div className="min-w-0">
-            <Caption as={DialogDescription}>Release notes</Caption>
+            <Caption as={DialogDescription}>{t`Release notes`}</Caption>
             <DialogTitle>
               Createrington Launcher{" "}
               <span className="tabular-nums">{note.version}</span>
@@ -85,7 +124,7 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
           className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pt-4 pb-5"
         >
           {day && (
-            <p className="text-muted-foreground text-xs">Released {day}</p>
+            <p className="text-muted-foreground text-xs">{t`Released ${day}`}</p>
           )}
           <p className="text-foreground/85 max-w-[65ch]">{note.summary}</p>
           {GROUPS.map((group) => {
@@ -97,7 +136,7 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
               <section key={group.kind}>
                 <Caption as="h3" className="mb-2 flex items-center gap-1.5">
                   <group.icon className={cn("size-3.5", group.tone)} />
-                  {group.title}
+                  {i18n._(group.title)}
                 </Caption>
                 <ul className="flex flex-col gap-2.5">
                   {changes.map((change, position) => (
@@ -117,7 +156,7 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
         </div>
         <DialogBottom>
           <p className="text-muted-foreground mr-auto text-xs tabular-nums">
-            {index + 1} of {notes.length}
+            {t`${position} of ${count}`}
           </p>
           <Button
             variant="ghost"
@@ -126,7 +165,7 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
             onClick={() => view.goTo(index + 1)}
           >
             <ChevronLeft />
-            Previous
+            {t`Previous`}
           </Button>
           <Button
             variant="ghost"
@@ -134,7 +173,7 @@ export function ReleaseNotesDialog({ view }: ReleaseNotesDialogProps) {
             disabled={isNewest}
             onClick={() => view.goTo(index - 1)}
           >
-            Next
+            {t`Next`}
             <ChevronRight />
           </Button>
         </DialogBottom>

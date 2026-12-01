@@ -105,6 +105,36 @@ const PART_HIDDEN: MessageDescriptor[] = [
   msg`Right leg is hidden. Show it to paint.`,
   msg`Left leg is hidden. Show it to paint.`,
 ];
+const SHOW_ONLY_PART: MessageDescriptor[] = [
+  msg`Show only the head`,
+  msg`Show only the body`,
+  msg`Show only the right arm`,
+  msg`Show only the left arm`,
+  msg`Show only the right leg`,
+  msg`Show only the left leg`,
+];
+const SELECT_PART: MessageDescriptor[] = [
+  msg`Select the head`,
+  msg`Select the body`,
+  msg`Select the right arm`,
+  msg`Select the left arm`,
+  msg`Select the right leg`,
+  msg`Select the left leg`,
+];
+const DESELECT_PART: MessageDescriptor[] = [
+  msg`Deselect the head`,
+  msg`Deselect the body`,
+  msg`Deselect the right arm`,
+  msg`Deselect the left arm`,
+  msg`Deselect the right leg`,
+  msg`Deselect the left leg`,
+];
+const TURN_LIMB: Record<number, MessageDescriptor> = {
+  2: msg`Turn the right arm`,
+  3: msg`Turn the left arm`,
+  4: msg`Turn the right leg`,
+  5: msg`Turn the left leg`,
+};
 
 const CHANNELS = 4;
 const SOLID = 255;
@@ -579,6 +609,18 @@ export function takenLabel(parts: ReadonlySet<number>): string {
   }
   const [only] = parts;
   return i18n._(COPY_PART[only]);
+}
+
+export function showOnlyLabel(part: number): string {
+  return i18n._(SHOW_ONLY_PART[part]);
+}
+
+export function selectLabel(part: number, selected: boolean): string {
+  return i18n._(selected ? DESELECT_PART[part] : SELECT_PART[part]);
+}
+
+export function turnLabel(limb: number): string {
+  return i18n._(TURN_LIMB[limb]);
 }
 
 export function hoverLine(

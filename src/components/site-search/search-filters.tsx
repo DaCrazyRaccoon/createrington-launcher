@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, plural, t } from "@lingui/core/macro";
 import {
   cn,
   DropdownMenu,
@@ -16,24 +18,46 @@ import type { ContentSort } from "@/lib/contents";
 import { FilterButton } from "@/components/site-search/filter-button";
 import { FiltersDialog } from "@/components/site-search/filters-dialog";
 
-const SORTS: { id: ContentSort; label: string }[] = [
-  { id: "relevance", label: "Relevance" },
-  { id: "downloads", label: "Downloads" },
-  { id: "newest", label: "Newest" },
-  { id: "updated", label: "Updated" },
+const SORTS: {
+  id: ContentSort;
+  label: MessageDescriptor;
+  sortedBy: MessageDescriptor;
+}[] = [
+  {
+    id: "relevance",
+    label: msg({ message: "Relevance", context: "Sort order" }),
+    sortedBy: msg`Sort by Relevance`,
+  },
+  {
+    id: "downloads",
+    label: msg({ message: "Downloads", context: "Sort order" }),
+    sortedBy: msg`Sort by Downloads`,
+  },
+  {
+    id: "newest",
+    label: msg({ message: "Newest", context: "Sort order" }),
+    sortedBy: msg`Sort by Newest`,
+  },
+  {
+    id: "updated",
+    label: msg({ message: "Updated", context: "Sort order" }),
+    sortedBy: msg`Sort by Updated`,
+  },
 ];
 
 export function SortMenu({ search }: { search: Narrowable }) {
-  const label = SORTS.find((sort) => sort.id === search.sort)?.label ?? "";
+  const picked = SORTS.find((sort) => sort.id === search.sort);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <FilterButton
-          aria-label={label ? `Sort by ${label}` : "Sort"}
+          aria-label={picked ? i18n._(picked.sortedBy) : t`Sort`}
           className="w-33"
         >
           <ArrowDownWideNarrow />
-          <span className="flex-1 text-left">{label}</span>
+          <span className="flex-1 text-left">
+            {picked ? i18n._(picked.label) : ""}
+          </span>
           <ChevronDown className="size-3.5" />
         </FilterButton>
       </DropdownMenuTrigger>
@@ -45,7 +69,7 @@ export function SortMenu({ search }: { search: Narrowable }) {
             className="text-[13px]"
             onSelect={() => search.setSort(sort.id)}
           >
-            {sort.label}
+            {i18n._(sort.label)}
           </DropdownMenuCheckboxItem>
         ))}
       </DropdownMenuContent>
@@ -55,10 +79,14 @@ export function SortMenu({ search }: { search: Narrowable }) {
 
 export function FiltersButton({ search }: { search: Narrowable }) {
   const [open, setOpen] = useState(false);
+  const active = search.filterCount;
   return (
     <>
       <FilterButton
-        aria-label={`Filters, ${search.filterCount} active`}
+        aria-label={plural(active, {
+          one: "Filters, # active",
+          other: "Filters, # active",
+        })}
         className="w-27"
         onClick={() => {
           if (search.categoriesFailed) search.retryCategories();
@@ -66,7 +94,7 @@ export function FiltersButton({ search }: { search: Narrowable }) {
         }}
       >
         <SlidersHorizontal />
-        <span className="flex-1 text-left">Filters</span>
+        <span className="flex-1 text-left">{t`Filters`}</span>
         <span
           aria-hidden="true"
           className={cn(

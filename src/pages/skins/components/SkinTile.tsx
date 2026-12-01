@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useState, type MouseEvent } from "react";
 import { cn } from "@createrington/ui";
 import type { Skin } from "@/lib/skins";
@@ -30,7 +31,7 @@ export function SkinTile({
     <button
       type="button"
       aria-pressed={picked}
-      aria-label={worn ? `${label}, applied` : label}
+      aria-label={worn ? t`${label}, applied` : label}
       className="group focus-ring flex min-w-0 flex-col gap-1.5 rounded-lg text-left outline-none"
       onClick={onPick}
       onContextMenu={onMenu}
@@ -60,7 +61,11 @@ export function SkinTile({
           {caption}
         </span>
         <span className="text-success h-4 text-[11.5px] leading-4">
-          {worn && "Applied"}
+          {worn &&
+            t({
+              message: "Applied",
+              comment: "Under a skin tile: this skin is on the account",
+            })}
         </span>
       </span>
     </button>

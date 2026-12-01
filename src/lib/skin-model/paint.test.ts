@@ -23,11 +23,14 @@ import {
   regionsOf,
   replaceAt,
   rgbOf,
+  selectLabel,
   SHADE_STEP,
   shadeAt,
   shadeOf,
+  showOnlyLabel,
   shownColours,
   takenLabel,
+  turnLabel,
   typedColour,
   usedLast,
   WHOLE_SKIN,
@@ -463,6 +466,15 @@ describe("taking parts of another skin", () => {
     expect(takenLabel(new Set([2]))).toBe("Copy right arm");
     expect(takenLabel(new Set([0, 1, 2]))).toBe("Copy 3 parts");
     expect(takenLabel(EVERY_PART)).toBe("Copy all");
+  });
+
+  it("names a part in whole sentences", () => {
+    expect(showOnlyLabel(0)).toBe("Show only the head");
+    expect(showOnlyLabel(5)).toBe("Show only the left leg");
+    expect(selectLabel(1, false)).toBe("Select the body");
+    expect(selectLabel(3, true)).toBe("Deselect the left arm");
+    expect(turnLabel(2)).toBe("Turn the right arm");
+    expect(turnLabel(4)).toBe("Turn the right leg");
   });
 });
 

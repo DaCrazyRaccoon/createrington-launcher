@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Page } from "@/hooks/use-navigation";
 import { runsAtOnce, type OpenIntent } from "@/lib/mainAction";
@@ -13,10 +14,9 @@ export type Pending =
 
 type QuietStage = "starting" | "installing" | "playing";
 
-const ANOTHER_GAME = {
-  kind: "game-running",
-  message: "Another instance is running.",
-};
+function anotherGameRunning() {
+  return { kind: "game-running", message: t`Another instance is running.` };
+}
 
 interface PendingRequestsInput {
   state: OwnedInstanceState;
@@ -109,7 +109,7 @@ export function usePendingRequests({
       quietLaunch.current = "starting";
       latest.current?.launch(launch.server, launch.world);
     } else if (launchBlocked) {
-      showFailure(ANOTHER_GAME);
+      showFailure(anotherGameRunning());
       showWindow().catch(() => undefined);
     }
   }, [

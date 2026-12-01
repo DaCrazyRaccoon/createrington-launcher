@@ -16,6 +16,11 @@ const ONE_DECIMAL: Intl.NumberFormatOptions = {
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
 };
+const WHOLE_PERCENT: Intl.NumberFormatOptions = {
+  style: "percent",
+  maximumFractionDigits: 0,
+  useGrouping: false,
+};
 const SOURCE_LANGUAGE = "en";
 
 const numberFormats = new WeakMap<
@@ -43,6 +48,14 @@ export function numberLabel(
   options: Intl.NumberFormatOptions = GROUPED,
 ): string {
   return numberFormatOf(options).format(value);
+}
+
+export function percentLabel(share: number): string {
+  return numberLabel(share, WHOLE_PERCENT);
+}
+
+export function listLabel(names: string[]): string {
+  return new Intl.ListFormat(i18n.locale, { type: "unit" }).format(names);
 }
 
 function dateLanguage(): string | undefined {
@@ -81,19 +94,6 @@ export function sizeLabel(bytes: number): string {
     WHOLE,
   );
   return t`${kilobytes} KB`;
-}
-
-export function plural(count: number, noun: string): string {
-  if (count === 1) return noun;
-  return /[^aeiou]y$/.test(noun) ? `${noun.slice(0, -1)}ies` : `${noun}s`;
-}
-
-export function counted(count: number, noun: string): string {
-  return `${count} ${plural(count, noun)}`;
-}
-
-export function countedGrouped(count: number, noun: string): string {
-  return `${count.toLocaleString("en-US")} ${plural(count, noun)}`;
 }
 
 export function textMatches(
@@ -151,4 +151,11 @@ export function whenLabel(at: Date, now: Date): string {
   if (day) return t`${day}, ${time}`;
   const date = shortDate(at, now);
   return isSameYear(at, now) ? t`${date}, ${time}` : date;
+}
+
+export function whenInSentence(at: Date, now: Date): string {
+  const day = namedDayInSentence(at, now);
+  if (!day) return whenLabel(at, now);
+  const time = timeLabel(at, TIME);
+  return t`${day}, ${time}`;
 }

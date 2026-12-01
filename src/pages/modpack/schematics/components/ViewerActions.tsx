@@ -1,5 +1,6 @@
 import { Camera, Check, CircleDot, RotateCcw, Sun } from "lucide-react";
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { VIEWER_KEYS } from "@/lib/viewerKeys";
 import { Hint } from "@/components/ui/hint";
 import { ViewerButton } from "@/pages/modpack/schematics/components/ViewerButton";
@@ -30,6 +31,7 @@ export function ViewerActions({
   onRecord,
   onReset,
 }: ViewerActionsProps) {
+  const recordLabel = recording ? t`Stop recording` : t`Record`;
   return (
     <div className={VIEW_GROUP}>
       <Hint text={i18n._(LIGHTING.label)} keys={LIGHTING.shown} side="bottom">
@@ -51,9 +53,9 @@ export function ViewerActions({
           {shot ? <Check className="text-success" /> : <Camera />}
         </ViewerButton>
       </Hint>
-      <Hint text={recording ? "Stop recording" : "Record"} side="bottom">
+      <Hint text={recordLabel} side="bottom">
         <ViewerButton
-          label={recording ? "Stop recording" : "Record"}
+          label={recordLabel}
           pressed={recording}
           className={recording ? RECORDING : undefined}
           disabled={!ready}

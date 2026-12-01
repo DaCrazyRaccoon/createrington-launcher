@@ -1,3 +1,4 @@
+import { plural, t } from "@lingui/core/macro";
 import {
   cn,
   Pagination,
@@ -8,7 +9,6 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from "@createrington/ui";
-import { plural } from "@/lib/format";
 import { pageItems } from "@/lib/paging";
 
 interface PaginatorProps {
@@ -16,7 +16,6 @@ interface PaginatorProps {
   limit: number;
   total: number;
   totalPages: number;
-  itemLabel?: string;
   className?: string;
   onPageChange: (page: number) => void;
 }
@@ -26,17 +25,17 @@ export function Paginator({
   limit,
   total,
   totalPages,
-  itemLabel = "entry",
   className,
   onPageChange,
 }: PaginatorProps) {
-  const noun = plural(total, itemLabel);
-
   if (totalPages <= 1) {
     if (total === 0) return null;
     return (
       <p className={cn("text-muted-foreground text-xs", className)}>
-        Showing {total} {noun}
+        {plural(total, {
+          one: "Showing # version",
+          other: "Showing # versions",
+        })}
       </p>
     );
   }
@@ -49,13 +48,17 @@ export function Paginator({
   return (
     <div className={cn("flex flex-wrap items-center gap-2", className)}>
       <p className="text-muted-foreground text-xs tabular-nums">
-        Showing {start}-{end} of {total} {noun}
+        {plural(total, {
+          one: `Showing ${start}-${end} of # version`,
+          other: `Showing ${start}-${end} of # versions`,
+        })}
       </p>
       <Pagination className="mx-0 ml-auto w-auto">
         <PaginationContent>
           <PaginationItem>
             <PaginationPrevious
               href="#"
+              aria-label={t`Go to previous page`}
               aria-disabled={isFirst || undefined}
               tabIndex={isFirst ? -1 : undefined}
               className={cn(isFirst && "pointer-events-none opacity-50")}
@@ -87,6 +90,7 @@ export function Paginator({
           <PaginationItem>
             <PaginationNext
               href="#"
+              aria-label={t`Go to next page`}
               aria-disabled={isLast || undefined}
               tabIndex={isLast ? -1 : undefined}
               className={cn(isLast && "pointer-events-none opacity-50")}

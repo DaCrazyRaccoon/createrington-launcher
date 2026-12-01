@@ -1,4 +1,5 @@
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import {
   SelectContent,
   SelectItem,
@@ -30,7 +31,6 @@ import { IconButton } from "@/components/ui/icon-button";
 import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 
 const ROWS = SETTINGS.game;
-const ONLY_MINIMISED = "Only when the launcher is minimized while playing";
 
 function SizeRow() {
   const { form, overrides, playing } = useSettings();
@@ -40,6 +40,10 @@ function SizeRow() {
   if (!values) return null;
   const size = parseSize(values.windowWidth, values.windowHeight);
   const own = size === null || !isGamesOwnSize(size);
+  const reset = t({
+    message: "Reset",
+    comment: "Button: puts the window size back to the game's own",
+  });
 
   return (
     <OverriddenRow
@@ -58,9 +62,9 @@ function SizeRow() {
             draft.change(sizePatchOf(values, side, value))
           }
         />
-        <Hint text="Reset" side="top">
+        <Hint text={reset} side="top">
           <IconButton
-            label="Reset"
+            label={reset}
             className="size-8"
             disabled={playing || !own}
             onClick={() =>
@@ -88,7 +92,7 @@ export function WindowRows() {
 
   return (
     <>
-      <SettingsSection title="Window">
+      <SettingsSection title={t`Window`}>
         <SizeRow />
         <OverriddenRow
           setting={ROWS.fullscreen}
@@ -104,7 +108,7 @@ export function WindowRows() {
           }
         />
       </SettingsSection>
-      <SettingsSection title="While playing">
+      <SettingsSection title={t`While playing`}>
         <SettingRow setting={ROWS.whilePlaying}>
           <Select
             value={values.whilePlaying}
@@ -128,7 +132,14 @@ export function WindowRows() {
           </Select>
         </SettingRow>
         <SettingRow setting={ROWS.afterGame}>
-          <Blocked reason={minimised ? null : ONLY_MINIMISED} wrapped>
+          <Blocked
+            reason={
+              minimised
+                ? null
+                : t`Only when the launcher is minimized while playing`
+            }
+            wrapped
+          >
             <Switch
               checked={values.backAfterGame}
               aria-label={i18n._(ROWS.afterGame.name)}

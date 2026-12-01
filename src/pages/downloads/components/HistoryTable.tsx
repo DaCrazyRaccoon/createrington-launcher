@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useCallback, useMemo, useState } from "react";
 import { Checkbox } from "@createrington/ui";
 import { Trash2 } from "lucide-react";
@@ -28,6 +29,11 @@ const ROW_WINDOW = { rowHeight: ROW_HEIGHT, headerHeight: 40, overscan: 8 };
 
 const SOME_SELECTED =
   "data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary dark:data-[state=indeterminate]:bg-primary data-[state=indeterminate]:text-primary-foreground relative data-[state=indeterminate]:after:absolute data-[state=indeterminate]:after:inset-x-[3px] data-[state=indeterminate]:after:top-1/2 data-[state=indeterminate]:after:h-0.5 data-[state=indeterminate]:after:-translate-y-1/2 data-[state=indeterminate]:after:rounded-full data-[state=indeterminate]:after:bg-current data-[state=indeterminate]:[&_svg]:hidden";
+
+function selectLabelOf(entry: DownloadEntry): string {
+  const name = entry.name;
+  return t`Select ${name}`;
+}
 
 function StatusCell({ entry }: { entry: DownloadEntry }) {
   const reason = reasonOf(entry);
@@ -74,7 +80,7 @@ export function HistoryTable({
         header: (
           <Checkbox
             checked={all ? true : some ? "indeterminate" : false}
-            aria-label="Select all"
+            aria-label={t`Select all`}
             className={SOME_SELECTED}
             onCheckedChange={onToggleAll}
           />
@@ -86,14 +92,14 @@ export function HistoryTable({
         render: (entry) => (
           <Checkbox
             checked={selected.has(entry.id)}
-            aria-label={`Select ${entry.name}`}
+            aria-label={selectLabelOf(entry)}
             onCheckedChange={() => onToggle(entry.id)}
           />
         ),
       },
       {
         key: "name",
-        header: "Name",
+        header: t`Name`,
         width: 240,
         grow: 3,
         cellClassName: "pl-0",
@@ -109,7 +115,7 @@ export function HistoryTable({
       },
       {
         key: "type",
-        header: "Type",
+        header: t`Type`,
         width: 124,
         grow: 1,
         cellClassName: "text-muted-foreground",
@@ -117,14 +123,17 @@ export function HistoryTable({
       },
       {
         key: "status",
-        header: "Status",
+        header: t`Status`,
         width: 176,
         grow: 1,
         render: (entry) => <StatusCell entry={entry} />,
       },
       {
         key: "finished",
-        header: "Finished",
+        header: t({
+          message: "Finished",
+          comment: "Column: when a download ended",
+        }),
         width: 172,
         grow: 1,
         cellClassName: "text-muted-foreground whitespace-nowrap tabular-nums",
@@ -136,7 +145,7 @@ export function HistoryTable({
   const actions = useCallback(
     (entry: DownloadEntry): DataTableAction[] => [
       {
-        label: "Remove",
+        label: t`Remove`,
         icon: Trash2,
         tone: "destructive",
         hint: false,
@@ -159,10 +168,10 @@ export function HistoryTable({
     >
       {downloads.failed && history.length === 0 ? (
         <ErrorState error={downloads.error} onRetry={downloads.retry}>
-          Could not load the downloads.
+          {t`Could not load the downloads.`}
         </ErrorState>
       ) : !downloads.loading && history.length === 0 ? (
-        <EmptyState>No downloads yet</EmptyState>
+        <EmptyState>{t`No downloads yet`}</EmptyState>
       ) : (
         <DataTable
           columns={columns}

@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { Spinner } from "@createrington/ui";
 import { Check } from "lucide-react";
 import { Muted } from "@/components/ui/muted";
@@ -15,7 +16,7 @@ export function Installing() {
   return (
     <Muted>
       <Spinner className="size-3.5" />
-      Installing
+      {t`Installing`}
     </Muted>
   );
 }

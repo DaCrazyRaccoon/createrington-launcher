@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useRef, useState, type ReactNode } from "react";
 import { Download, FileText, Wrench } from "lucide-react";
 import {
@@ -12,6 +13,7 @@ import { Hint } from "@/components/ui/hint";
 import { PagePanel } from "@/components/ui/page-panel";
 import { Paginator } from "@/pages/modpack/versions/components/Paginator";
 import { releaseDate } from "@/lib/changelog";
+import { dateLabel } from "@/lib/format";
 import { VersionBadges } from "@/pages/modpack/versions/components/VersionBadges";
 import type { Paging } from "@/pages/modpack/versions/hooks/use-paged-list";
 
@@ -54,8 +56,8 @@ function ReleasedCell({ releasedAt }: { releasedAt: string | null }) {
   const date = releaseDate(releasedAt);
   if (!date) return null;
   return (
-    <Hint text={date.toLocaleDateString(undefined, FULL_DATE)} side="top">
-      <span>{date.toLocaleDateString()}</span>
+    <Hint text={dateLabel(date, FULL_DATE)} side="top">
+      <span>{dateLabel(date)}</span>
     </Hint>
   );
 }
@@ -78,11 +80,12 @@ export function VersionsTable<Source>({
   const [older, setOlder] = useState<VersionRow<Source> | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const total = list.pagination?.total ?? 0;
+  const olderVersion = older?.version ?? "";
 
   const columns: DataTableColumn<VersionRow<Source>>[] = [
     {
       key: "version",
-      header: "Version",
+      header: t`Version`,
       width: 216,
       grow: 2,
       render: (row) => (
@@ -96,7 +99,7 @@ export function VersionsTable<Source>({
     },
     {
       key: "released",
-      header: "Released",
+      header: t`Released`,
       width: 110,
       grow: 1,
       cellClassName: "text-muted-foreground",
@@ -112,7 +115,7 @@ export function VersionsTable<Source>({
     },
     {
       key: "loader",
-      header: "Loader",
+      header: t`Loader`,
       width: 112,
       grow: 2,
       cellClassName: "text-muted-foreground",
@@ -122,13 +125,18 @@ export function VersionsTable<Source>({
 
   function rowActions(row: VersionRow<Source>): DataTableAction[] {
     const changelog: DataTableAction = {
-      label: "Changelog",
+      label: t`Changelog`,
       icon: FileText,
       onClick: () => onOpen(row.source),
     };
     if (row.id === held) {
       return [
-        { label: "Repair", icon: Wrench, disabled: busy, onClick: onRepair },
+        {
+          label: t`Repair`,
+          icon: Wrench,
+          disabled: busy,
+          onClick: onRepair,
+        },
         changelog,
       ];
     }
@@ -136,7 +144,7 @@ export function VersionsTable<Source>({
     if (row.id === newest) {
       return [
         {
-          label: installed ? "Update" : "Install",
+          label: installed ? t`Update` : t`Install`,
           icon: Download,
           disabled: busy,
           onClick: onNewest,
@@ -146,7 +154,7 @@ export function VersionsTable<Source>({
     }
     return [
       {
-        label: "Install",
+        label: t`Install`,
         icon: Download,
         disabled: busy,
         onClick: () => setOlder(row),
@@ -162,7 +170,7 @@ export function VersionsTable<Source>({
 
   return (
     <>
-      <PagePanel label="Versions">
+      <PagePanel label={t`Versions`}>
         <DataTableScroller ref={scroller}>
           {instead ? (
             <div className="flex justify-center px-4 py-8">{instead}</div>
@@ -172,7 +180,7 @@ export function VersionsTable<Source>({
               retryAt={list.retryAt}
               onRetry={list.retry}
             >
-              Could not load the versions.
+              {t`Could not load the versions.`}
             </ErrorState>
           ) : !list.loading && total === 0 ? (
             <EmptyState>{empty}</EmptyState>
@@ -197,7 +205,6 @@ export function VersionsTable<Source>({
               limit={list.pagination.limit}
               total={total}
               totalPages={list.pagination.totalPages}
-              itemLabel="version"
               onPageChange={goTo}
             />
           </div>
@@ -205,9 +212,9 @@ export function VersionsTable<Source>({
       </PagePanel>
       <ConfirmDialog
         open={older !== null}
-        title={`Install ${older?.version}?`}
+        title={t`Install ${olderVersion}?`}
         description={older && olderNote(older.version)}
-        confirmLabel="Install"
+        confirmLabel={t`Install`}
         onClose={() => setOlder(null)}
         onConfirm={() => {
           if (older) onOlder(older.source);

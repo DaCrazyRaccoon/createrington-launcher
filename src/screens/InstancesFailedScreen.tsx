@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useState } from "react";
 import { Button } from "@createrington/ui";
 import { FolderOpen } from "lucide-react";
@@ -30,7 +31,7 @@ export function InstancesFailedScreen({
 
   return (
     <Gate info={info} update={update} loading={false}>
-      <h1 className="text-xl font-semibold">Instances unavailable</h1>
+      <h1 className="text-xl font-semibold">{t`Instances unavailable`}</h1>
       <p role="alert" className="text-destructive text-[15px] leading-relaxed">
         {failure.message}
       </p>
@@ -40,7 +41,7 @@ export function InstancesFailedScreen({
           disabled={retrying}
           onClick={retry}
         >
-          {retrying ? "Trying again" : "Try again"}
+          {retrying ? t`Trying again` : t`Try again`}
         </Button>
         <Button
           variant="outline"
@@ -49,7 +50,7 @@ export function InstancesFailedScreen({
           onClick={() => openDataFolder().catch(showFailure)}
         >
           <FolderOpen />
-          Open data folder
+          {t`Open data folder`}
         </Button>
       </div>
     </Gate>

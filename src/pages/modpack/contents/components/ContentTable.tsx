@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from "react";
+import { t } from "@lingui/core/macro";
 import { cn, Skeleton, Spinner } from "@createrington/ui";
 import { ArrowUp } from "lucide-react";
 import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
@@ -66,7 +67,7 @@ function VersionCell({
     return (
       <span className="text-muted-foreground flex items-center gap-1.5">
         <Spinner className="size-3.5 shrink-0" />
-        Updating
+        {t`Updating`}
       </span>
     );
   }
@@ -93,9 +94,9 @@ function VersionCell({
 
 function OriginCell({ item }: { item: ContentRow }) {
   if (!isCustom(item)) {
-    return <span className="text-muted-foreground">Modpack</span>;
+    return <span className="text-muted-foreground">{t`Modpack`}</span>;
   }
-  return <Pill tone="primary">Custom</Pill>;
+  return <Pill tone="primary">{t`Custom`}</Pill>;
 }
 
 interface ContentTableProps {
@@ -127,7 +128,7 @@ export function ContentTable({
     const shown: DataTableColumn<ContentRow>[] = [
       {
         key: "name",
-        header: "Name",
+        header: t`Name`,
         width: 240,
         grow: 3,
         render: (item) => <NameCell item={item} />,
@@ -143,7 +144,7 @@ export function ContentTable({
       },
       {
         key: "version",
-        header: "Version",
+        header: t`Version`,
         width: 180,
         grow: 2,
         render: (item) => (
@@ -156,7 +157,7 @@ export function ContentTable({
       },
       {
         key: "origin",
-        header: "Origin",
+        header: t`Origin`,
         width: 120,
         grow: 1,
         render: (item) => <OriginCell item={item} />,
@@ -165,7 +166,7 @@ export function ContentTable({
     if (managed) {
       shown.push({
         key: "controls",
-        header: <span className="sr-only">Actions</span>,
+        header: <span className="sr-only">{t`Actions`}</span>,
         width: CONTROLS_WIDTH,
         grow: 0,
         align: "right",

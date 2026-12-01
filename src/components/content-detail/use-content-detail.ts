@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { i18n } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import type {
   ContentFile,
   DetailSource,
@@ -37,8 +39,8 @@ interface Failed {
   message: string;
 }
 
-const DETAILS_FAILURE = "Could not load the project.";
-const VERSIONS_FAILURE = "Could not load the versions.";
+const DETAILS_FAILURE = msg`Could not load the project.`;
+const VERSIONS_FAILURE = msg`Could not load the versions.`;
 const NONE_ANSWERED: ReadonlyMap<number, ListedVersions> = new Map();
 
 export function useContentDetail(
@@ -73,7 +75,9 @@ export function useContentDetail(
         if (!stale) setDetails(found);
       })
       .catch((error: unknown) => {
-        if (!stale) setDetailsFailure(failureText(error, DETAILS_FAILURE));
+        if (!stale) {
+          setDetailsFailure(failureText(error, i18n._(DETAILS_FAILURE)));
+        }
       });
     return () => {
       stale = true;
@@ -95,7 +99,7 @@ export function useContentDetail(
         if (stale) return;
         setVersionsFailure({
           key: versionsKey,
-          message: failureText(error, VERSIONS_FAILURE),
+          message: failureText(error, i18n._(VERSIONS_FAILURE)),
         });
       });
     return () => {

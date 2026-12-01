@@ -5,7 +5,8 @@ import {
   SelectValue,
   Switch,
 } from "@createrington/ui";
-import { i18n } from "@lingui/core";
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { SITE_LABELS } from "@/lib/contents";
 import type { ContentSite, ReleaseLevel } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
@@ -20,10 +21,10 @@ type SiteField = "curseforgeShown" | "modrinthShown";
 
 const ROWS = SETTINGS.content;
 
-const RELEASES: { value: ReleaseLevel; label: string }[] = [
-  { value: "release", label: "Releases only" },
-  { value: "beta", label: "Releases and betas" },
-  { value: "alpha", label: "Releases, betas and alphas" },
+const RELEASES: { value: ReleaseLevel; label: MessageDescriptor }[] = [
+  { value: "release", label: msg`Releases only` },
+  { value: "beta", label: msg`Releases and betas` },
+  { value: "alpha", label: msg`Releases, betas and alphas` },
 ];
 
 const SITES: { value: ContentSite; label: string }[] = [
@@ -36,8 +37,6 @@ const SITE_SOURCES: { field: SiteField; setting: ContentSite }[] = [
   { field: "modrinthShown", setting: "modrinth" },
 ];
 
-const LAST_SITE_HINT = "At least one site must be shown";
-
 export function ContentRows() {
   const { stored, draft } = useSettings().form;
   const values = draft.values;
@@ -47,7 +46,7 @@ export function ContentRows() {
 
   return (
     <>
-      <SettingsSection title="Updates">
+      <SettingsSection title={t`Updates`}>
         <SettingRow setting={ROWS.releases}>
           <Select
             value={values.updateReleases}
@@ -63,7 +62,7 @@ export function ContentRows() {
             <SelectContent align="end">
               {RELEASES.map(({ value, label }) => (
                 <SelectItem key={value} value={value}>
-                  {label}
+                  {i18n._(label)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -77,7 +76,7 @@ export function ContentRows() {
           />
         </SettingRow>
       </SettingsSection>
-      <SettingsSection title="Sources">
+      <SettingsSection title={t`Sources`}>
         <SettingRow setting={ROWS.site}>
           <Choices
             name={i18n._(ROWS.site.name)}
@@ -97,7 +96,10 @@ export function ContentRows() {
           const last = values[field] && shownSites === 1;
           return (
             <SettingRow key={field} setting={ROWS[setting]}>
-              <Blocked reason={last ? LAST_SITE_HINT : null} wrapped>
+              <Blocked
+                reason={last ? t`At least one site must be shown` : null}
+                wrapped
+              >
                 <Switch
                   checked={values[field]}
                   aria-label={i18n._(ROWS[setting].name)}

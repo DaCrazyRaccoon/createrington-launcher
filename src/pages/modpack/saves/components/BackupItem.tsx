@@ -1,3 +1,5 @@
+import { i18n } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import {
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -5,7 +7,7 @@ import {
 } from "@createrington/ui";
 import { FolderOpen, Trash2 } from "lucide-react";
 import { backupKey, type Saves } from "@/pages/modpack/saves/hooks/use-saves";
-import { sizeLabel, whenLabel } from "@/lib/format";
+import { sizeLabel, whenInSentence, whenLabel } from "@/lib/format";
 import type { Backup, WorldRow } from "@/lib/saves";
 import { Hint } from "@/components/ui/hint";
 import { Pill } from "@/components/ui/pill";
@@ -21,8 +23,8 @@ import {
   Working,
 } from "@/pages/modpack/saves/components/SaveRow";
 
-const NO_WORLD_HINT = "No world in this zip";
-const AUTOMATIC_HINT = "Created when the game closed";
+const NO_WORLD_HINT = msg`No world in this zip`;
+const AUTOMATIC_HINT = msg`Created when the game closed`;
 
 export function BackupItem({
   backup,
@@ -46,9 +48,11 @@ export function BackupItem({
   const name =
     backup.name ?? backup.folder ?? backup.file.replace(/\.zip$/i, "");
   const work = saves.working[backupKey(backup.file)];
-  const made = whenLabel(new Date(backup.madeAt * 1000), now);
+  const madeAt = new Date(backup.madeAt * 1000);
+  const made = whenLabel(madeAt, now);
+  const folder = backup.folder;
   const reason =
-    backup.folder === null ? NO_WORLD_HINT : (changeReason ?? null);
+    folder === null ? i18n._(NO_WORLD_HINT) : (changeReason ?? null);
   return (
     <SaveRow rowKey={backup.file}>
       <WorldIcon url={world?.iconUrl ?? null} />
@@ -56,9 +60,12 @@ export function BackupItem({
         <CutOffName name={name} />
         <span className="flex h-5 min-w-0 items-center gap-1.5">
           {backup.automatic && (
-            <Hint text={AUTOMATIC_HINT} side="bottom">
+            <Hint text={i18n._(AUTOMATIC_HINT)} side="bottom">
               <Pill tabIndex={0} tone="neutral">
-                Automatic
+                {t({
+                  message: "Automatic",
+                  comment: "Tag of a backup the launcher made by itself",
+                })}
               </Pill>
             </Hint>
           )}
@@ -72,32 +79,34 @@ export function BackupItem({
         bottom={
           work ? (
             <Working work={work} />
-          ) : backup.folder === null ? (
-            "Not a world"
+          ) : folder === null ? (
+            t`Not a world`
           ) : world ? (
-            `Folder: ${backup.folder}`
+            t`Folder: ${folder}`
           ) : (
-            "World deleted"
+            t`World deleted`
           )
         }
       />
       <TwoLines top={sizeLabel(backup.bytes)} bottom={null} />
       <div className="flex items-center justify-end gap-1">
         <RowButton
-          label="Restore"
-          name={name}
+          label={t`Restore`}
+          ariaLabel={t`Restore ${name}`}
           reason={reason}
-          onClick={() => onRestore({ backup, label: made, world })}
+          onClick={() =>
+            onRestore({ backup, when: whenInSentence(madeAt, now), world })
+          }
         />
         <RowMenu name={backup.file}>
           <DropdownMenuItem onSelect={() => saves.revealBackup(backup.file)}>
             <FolderOpen />
-            Show in folder
+            {t`Show in folder`}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           {changing && (
             <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
-              {CHANGING_HINT}
+              {i18n._(CHANGING_HINT)}
             </DropdownMenuLabel>
           )}
           <DropdownMenuItem
@@ -106,7 +115,7 @@ export function BackupItem({
             onSelect={onDelete}
           >
             <Trash2 />
-            Delete
+            {t`Delete`}
           </DropdownMenuItem>
         </RowMenu>
       </div>

@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useMemo } from "react";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
 import type { MainAction } from "@/hooks/use-main-action";
@@ -33,7 +34,7 @@ function rowOf(file: PackVersion, name: string): VersionRow<PackVersion> {
 }
 
 function olderNote(): string {
-  return "This is not the latest version. It stays installed until you update.";
+  return t`This is not the latest version. It stays installed until you update.`;
 }
 
 export function PackVersionsTab({
@@ -58,7 +59,7 @@ export function PackVersionsTab({
         newest={list.newest}
         installed={Boolean(action.installed)}
         busy={action.busy}
-        empty="No versions"
+        empty={t`No versions`}
         olderNote={olderNote}
         instead={
           unavailable && (

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import {
   Button,
   cn,
@@ -23,6 +25,7 @@ import {
   type InstalledProject,
   type ProjectDetails,
   type ProjectLinks,
+  type ProjectSource,
 } from "@/lib/contents";
 import { openPage } from "@/components/open-page";
 import { linkUrl } from "@/lib/rich-text";
@@ -68,42 +71,74 @@ interface ContentDetailProps {
   onDismissFailure: () => void;
 }
 
-const TABS: { id: DetailTab; label: string }[] = [
-  { id: "overview", label: "Overview" },
-  { id: "versions", label: "Versions" },
+const TABS: { id: DetailTab; label: MessageDescriptor }[] = [
+  { id: "overview", label: msg`Overview` },
+  { id: "versions", label: msg`Versions` },
 ];
 
-const CONTENT_WORDING: DetailWording = {
-  installed: (version) => (version ? `Installed ${version}` : "Installed"),
-  update: "Update",
-  nothing: "No compatible versions",
-  unfit: "Unavailable",
-};
+function contentWording(): DetailWording {
+  return {
+    installed: (version) =>
+      version
+        ? t({ message: `Installed ${version}`, comment: "Install status" })
+        : t({ message: "Installed", comment: "Install status" }),
+    update: t({
+      message: "Update",
+      comment: "Button: installs the newest version",
+    }),
+    nothing: t`No compatible versions`,
+    unfit: t({
+      message: "Unavailable",
+      comment: "A version that cannot be installed in this instance",
+    }),
+  };
+}
 
 function fileNameOf(file: ContentFile): string {
   return file.fileName;
 }
 
-const LINKS: { key: keyof ProjectLinks; label: string }[] = [
-  { key: "source", label: "Source" },
-  { key: "issues", label: "Issues" },
-  { key: "wiki", label: "Wiki" },
-  { key: "discord", label: "Discord" },
-];
+function linksOf(
+  details: ProjectDetails,
+  site: ProjectSource,
+): { label: string; url: string | null }[] {
+  const links: { key: keyof ProjectLinks; label: string }[] = [
+    { key: "source", label: t({ message: "Source", comment: "Source code" }) },
+    { key: "issues", label: t`Issues` },
+    { key: "wiki", label: t`Wiki` },
+    { key: "discord", label: "Discord" },
+  ];
+  return links
+    .map(({ key, label }) => ({
+      label,
+      url: linkUrl(details.links[key], site),
+    }))
+    .filter((link) => link.url !== null);
+}
 
 function statsOf(details: ProjectDetails): { label: string; value: string }[] {
   const stats: { label: string; value: string }[] = [];
   if (details.downloads !== null) {
-    stats.push({ label: "Downloads", value: formatCount(details.downloads) });
+    stats.push({
+      label: t({ message: "Downloads", context: "Project stat" }),
+      value: formatCount(details.downloads),
+    });
   }
   if (details.followers !== null) {
-    stats.push({ label: "Followers", value: formatCount(details.followers) });
+    stats.push({ label: t`Followers`, value: formatCount(details.followers) });
   }
   const updated = formatDate(details.updatedAt);
-  if (updated) stats.push({ label: "Updated", value: updated });
+  if (updated) {
+    stats.push({
+      label: t({ message: "Updated", context: "Project stat" }),
+      value: updated,
+    });
+  }
   const created = formatDate(details.createdAt);
-  if (created) stats.push({ label: "Created", value: created });
-  if (details.license) stats.push({ label: "License", value: details.license });
+  if (created) stats.push({ label: t`Created`, value: created });
+  if (details.license) {
+    stats.push({ label: t`License`, value: details.license });
+  }
   return stats;
 }
 
@@ -135,13 +170,9 @@ function Overview({
   const details = detail.details;
   const lead = leadStat && detail.newest ? [leadStat(detail.newest)] : [];
   const site = project.source;
+  const siteName = siteLabel(site);
   const pageUrl = project.url && isWebLink(project.url) ? project.url : null;
-  const links = details
-    ? LINKS.map(({ key, label }) => ({
-        label,
-        url: linkUrl(details.links[key], site),
-      })).filter((link) => link.url !== null)
-    : [];
+  const links = details ? linksOf(details, site) : [];
 
   return (
     <>
@@ -201,7 +232,7 @@ function Overview({
             onClick={() => openPage(pageUrl)}
           >
             <ExternalLink />
-            Open on {siteLabel(site)}
+            {t`Open on ${siteName}`}
           </Button>
         )}
         <span className="flex-1" />
@@ -255,7 +286,7 @@ export function ContentDetail({
   installing,
   failure,
   refreshKey,
-  wording = CONTENT_WORDING,
+  wording = contentWording(),
   versionLine = fileNameOf,
   leadStat,
   onBack,
@@ -271,6 +302,8 @@ export function ContentDetail({
   const elsewhere =
     detail.versions !== null && detail.installed === null ? held : null;
   const [chosen, setChosen] = useState<string | null>(null);
+  const site = siteLabel(project.source);
+  const name = project.name;
   const install = (file: ContentFile) => {
     setChosen(file.id);
     onInstall(file);
@@ -281,7 +314,7 @@ export function ContentDetail({
       <DialogTop>
         {onBack && (
           <IconButton
-            label="Back to the results"
+            label={t`Back to the results`}
             className="-ml-2.5 size-8 [&_svg]:size-[18px]"
             onClick={onBack}
           >
@@ -294,8 +327,7 @@ export function ContentDetail({
           {project.name}
         </DialogTitle>
         <DialogDescription className="sr-only">
-          What {siteLabel(project.source)} says about {project.name}, and its
-          versions
+          {t`What ${site} says about ${name}, and its versions`}
         </DialogDescription>
         <Tabs
           value={detail.tab}
@@ -305,7 +337,7 @@ export function ContentDetail({
           <UnderlineTabsList className="ml-6 shrink-0">
             {TABS.map(({ id, label }) => (
               <UnderlineTab key={id} value={id}>
-                {label}
+                {i18n._(label)}
               </UnderlineTab>
             ))}
           </UnderlineTabsList>

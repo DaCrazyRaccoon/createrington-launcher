@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import type { ReactNode } from "react";
 import { Button } from "@createrington/ui";
 import wordmark from "@/assets/createrington-launcher.png";
@@ -22,6 +23,16 @@ interface GateProps {
   children: ReactNode;
 }
 
+function buildLineOf(info: LauncherInfo): string {
+  const version = info.version;
+  const channel = channelName(info.channel);
+  return t({
+    message: `v${version} · ${channel}`,
+    comment:
+      "Launcher version and release channel, at the bottom of the window",
+  });
+}
+
 export function Gate({ info, update, loading, children }: GateProps) {
   const offered = offerOf(update);
   const quiet = offered?.state.status === "offered";
@@ -30,6 +41,7 @@ export function Gate({ info, update, loading, children }: GateProps) {
   const saving = isSaving(offer);
   const failure = failureOf(offer);
   const saved = savedLine(offer);
+  const offeredVersion = offer?.version ?? "";
 
   return (
     <div className="flex h-full flex-col">
@@ -61,7 +73,7 @@ export function Gate({ info, update, loading, children }: GateProps) {
             <div className="flex flex-col gap-1.5 pb-1">
               <div className="flex items-center gap-3 text-sm">
                 <span className="text-foreground/85">
-                  Version {offer.version} is available
+                  {t`Version ${offeredVersion} is available`}
                 </span>
                 <Button
                   size="sm"
@@ -69,7 +81,15 @@ export function Gate({ info, update, loading, children }: GateProps) {
                   disabled={installing || saving}
                   onClick={update.install}
                 >
-                  {installing ? "Updating" : saving ? "Downloading" : "Update"}
+                  {installing
+                    ? t`Updating`
+                    : saving
+                      ? t`Downloading`
+                      : t({
+                          message: "Update",
+                          comment:
+                            "Button: installs the offered launcher update",
+                        })}
                 </Button>
               </div>
               <div className="min-h-8 text-xs">
@@ -92,23 +112,19 @@ export function Gate({ info, update, loading, children }: GateProps) {
         </div>
 
         <div className="text-muted-foreground absolute bottom-3 left-14 flex items-center gap-4 text-xs">
-          {info && (
-            <span>
-              v{info.version} · {channelName(info.channel)}
-            </span>
-          )}
+          {info && <span>{buildLineOf(info)}</span>}
           {!loading && (
             <button
               type="button"
               className="hover:text-foreground underline underline-offset-2"
               onClick={() => openLogFolder().catch(showFailure)}
             >
-              Open logs
+              {t`Open logs`}
             </button>
           )}
         </div>
         <span className="text-foreground/85 absolute right-4 bottom-3 text-xs [text-shadow:0_1px_3px_rgb(0_0_0/0.5)]">
-          Screenshot by MindHardt
+          {t`Screenshot by MindHardt`}
         </span>
       </main>
     </div>

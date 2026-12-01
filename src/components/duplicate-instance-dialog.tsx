@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { t } from "@lingui/core/macro";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,11 +32,9 @@ interface DuplicateInstanceDialogProps {
   onClose: () => void;
 }
 
-const WORLDS = "Worlds";
-
 function duplicate(instance: string, name: string, worlds: boolean) {
   duplicateInstance(instance, name, worlds)
-    .then((copy) => showSaved("Instance duplicated", copy.name))
+    .then((copy) => showSaved(t`Instance duplicated`, copy.name))
     .catch((error: unknown) => {
       if (!hasKind(error, "cancelled")) showFailure(error);
     });
@@ -55,6 +54,8 @@ function DuplicateInstance({
   const [worlds, setWorlds] = useState(true);
   const name = typed ?? offer?.name ?? "";
   const none = offer?.worldsSize === 0;
+  const worldsLabel = t`Worlds`;
+  const instanceName = instance.name;
 
   function start() {
     duplicate(instance.id, name.trim(), worlds && !none);
@@ -64,15 +65,15 @@ function DuplicateInstance({
   return (
     <>
       <AlertDialogHeader>
-        <AlertDialogTitle>Duplicate {instance.name}</AlertDialogTitle>
+        <AlertDialogTitle>{t`Duplicate ${instanceName}`}</AlertDialogTitle>
         <AlertDialogDescription>
-          Creates a separate copy with the same mods, config and options.
+          {t`Creates a separate copy with the same mods, config and options.`}
         </AlertDialogDescription>
       </AlertDialogHeader>
-      <Field label="Name">
+      <Field label={t`Name`}>
         <Input
           value={name}
-          aria-label="Instance name"
+          aria-label={t`Instance name`}
           className="h-8"
           autoFocus
           onChange={(event) => setTyped(event.target.value)}
@@ -91,13 +92,15 @@ function DuplicateInstance({
         <Checkbox
           checked={worlds && !none}
           disabled={none}
-          aria-label={WORLDS}
+          aria-label={worldsLabel}
           onCheckedChange={(on) => setWorlds(on === true)}
         />
         <span className="flex min-w-0 flex-col gap-px">
-          <span className="truncate leading-[18px] font-medium">{WORLDS}</span>
+          <span className="truncate leading-[18px] font-medium">
+            {worldsLabel}
+          </span>
           <span className="text-muted-foreground truncate text-xs leading-4">
-            {none ? "No worlds" : "Including backups"}
+            {none ? t`No worlds` : t`Including backups`}
           </span>
         </span>
         <span className="text-muted-foreground text-right text-[13px] whitespace-nowrap tabular-nums">
@@ -107,14 +110,14 @@ function DuplicateInstance({
         </span>
       </RowLabel>
       <AlertDialogFooter>
-        <AlertDialogCancel>Cancel</AlertDialogCancel>
+        <AlertDialogCancel>{t`Cancel`}</AlertDialogCancel>
         <AlertDialogAction
           onClick={(event) => {
             event.preventDefault();
             start();
           }}
         >
-          Duplicate
+          {t({ message: "Duplicate", comment: "Button: makes the copy" })}
         </AlertDialogAction>
       </AlertDialogFooter>
     </>

@@ -16,6 +16,7 @@ import {
   TableHead,
   TableRow,
 } from "@createrington/ui";
+import { t } from "@lingui/core/macro";
 import type { LucideIcon } from "lucide-react";
 import { useVirtualRows } from "@/components/ui/use-virtual-rows";
 import { rowOpening } from "@/lib/rowOpening";
@@ -176,7 +177,7 @@ export function DataTableHeadRow<T>({
       ))}
       {hasActions && (
         <TableHead style={ACTIONS_EDGE} className={cn("px-4", look)}>
-          <span className="sr-only">Actions</span>
+          <span className="sr-only">{t`Actions`}</span>
         </TableHead>
       )}
     </TableRow>

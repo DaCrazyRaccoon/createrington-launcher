@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { t } from "@lingui/core/macro";
 import {
   cn,
   Popover,
@@ -151,6 +152,7 @@ export function MaterialsList({
         )?.material
       : null) ?? null;
   const popover = picked !== null || choosing !== null;
+  const name = (picked ?? choosing)?.name ?? "";
 
   useEffect(() => {
     if (highlighted === null) return;
@@ -168,6 +170,8 @@ export function MaterialsList({
     const pressed = material.id === highlighted;
     const swapped = material.blocks.find((id) => swappedFrom[id] !== undefined);
     const was = swapped ? swappedFrom[swapped] : null;
+    const wasNames = was ? listNames(was) : "";
+    const name = material.name;
     const open = popover && asked?.key === key;
     const item = (
       <li className={cn("group relative rounded-md", open && "bg-selected")}>
@@ -178,13 +182,11 @@ export function MaterialsList({
           onClick={() => onHighlight(pressed ? null : material.id)}
         >
           <BlockIcon view={view} icon={material.icon} />
-          <span className="min-w-0 flex-1 truncate text-[13px]">
-            {material.name}
-          </span>
+          <span className="min-w-0 flex-1 truncate text-[13px]">{name}</span>
           {was && (
             <ArrowLeftRight
               role="img"
-              aria-label={`Swapped from ${listNames(was)}`}
+              aria-label={t`Swapped from ${wasNames}`}
               className="text-primary size-3.5 shrink-0"
             />
           )}
@@ -193,9 +195,9 @@ export function MaterialsList({
           </span>
         </Row>
         {swapped && was ? (
-          <Hint text="Undo swap" side="left">
+          <Hint text={t`Undo swap`} side="left">
             <IconButton
-              label={`Undo the swap of ${listNames(was)}`}
+              label={t`Undo the swap of ${wasNames}`}
               className={ROW_ACTION}
               onClick={() => onUndo(swapped)}
             >
@@ -203,9 +205,15 @@ export function MaterialsList({
             </IconButton>
           </Hint>
         ) : material.blocks.length > 0 ? (
-          <Hint text="Swap" side="left">
+          <Hint
+            text={t({
+              message: "Swap",
+              comment: "Button: swaps a block for another",
+            })}
+            side="left"
+          >
             <IconButton
-              label={`Swap ${material.name}`}
+              label={t`Swap ${name}`}
               className={cn(ROW_ACTION, open && "opacity-100")}
               onClick={() => {
                 const only = material.blocks.length === 1;
@@ -230,11 +238,11 @@ export function MaterialsList({
 
   return (
     <aside
-      aria-label="Materials"
+      aria-label={t`Materials`}
       className="bg-card ring-edge flex min-h-0 w-66 shrink-0 flex-col overflow-hidden rounded-md ring-1"
     >
       <div className="border-border flex h-10 shrink-0 items-center gap-1.5 border-b px-3.5 text-sm font-semibold">
-        Materials
+        {t`Materials`}
         {materials && <Count>{materials.length}</Count>}
       </div>
       <Popover
@@ -264,7 +272,7 @@ export function MaterialsList({
           {moving.length > 0 && (
             <>
               <Caption className="px-2 pt-4 pb-1.5">
-                Moving parts, built by hand
+                {t`Moving parts, built by hand`}
               </Caption>
               <ul>{moving.map(row)}</ul>
             </>
@@ -272,7 +280,7 @@ export function MaterialsList({
           {unlisted.length > 0 && (
             <>
               <Caption className="px-2 pt-4 pb-1.5">
-                Skipped by Schematicannon
+                {t`Skipped by Schematicannon`}
               </Caption>
               <ul>{unlisted.map(row)}</ul>
             </>
@@ -283,13 +291,7 @@ export function MaterialsList({
           align="start"
           sideOffset={14}
           collisionPadding={8}
-          aria-label={
-            picked
-              ? `Swap ${picked.name}`
-              : choosing
-                ? `Swap ${choosing.name}`
-                : undefined
-          }
+          aria-label={popover ? t`Swap ${name}` : undefined}
           className="bg-card w-75 p-0 text-sm"
         >
           {picked
@@ -299,13 +301,13 @@ export function MaterialsList({
                   <div className="flex h-11 shrink-0 items-center gap-2 pr-3 pl-3.5">
                     <div className="flex min-w-0 flex-1 flex-col">
                       <span className="truncate text-[13px] leading-[17px] font-semibold">
-                        Swap {choosing.name}
+                        {t`Swap ${name}`}
                       </span>
                       <span className="text-muted-foreground text-xs">
-                        Select a block
+                        {t`Select a block`}
                       </span>
                     </div>
-                    <CloseButton label="Close" onClick={close} />
+                    <CloseButton label={t`Close`} onClick={close} />
                   </div>
                   <ul className="px-1.5">
                     {choosing.blocks.map((id) => {

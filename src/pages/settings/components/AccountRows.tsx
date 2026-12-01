@@ -1,4 +1,5 @@
 import { Button } from "@createrington/ui";
+import { t } from "@lingui/core/macro";
 import { LogOut, UserPlus } from "lucide-react";
 import { isSamePlayer, type Account, type Profile } from "@/lib/auth";
 import { SETTINGS } from "@/lib/settingsSearch";
@@ -13,7 +14,6 @@ import {
 } from "@/components/ui/setting-rows";
 
 const ROWS = SETTINGS.account;
-const SWITCH_WAITS = "Wait for the downloads to finish";
 
 interface AccountRowsProps {
   profile: Profile;
@@ -40,6 +40,7 @@ export function AccountRows({
     ? accounts
     : [profile, ...accounts];
   const handsOver = downloading && listed.length > 1;
+  const switchWaits = t`Wait for the downloads to finish`;
 
   return (
     <SettingsSection>
@@ -48,6 +49,7 @@ export function AccountRows({
         <ul className="border-border border-t">
           {listed.map((account) => {
             const active = isSamePlayer(account.uuid, profile.uuid);
+            const name = account.name;
             return (
               <ListRow
                 key={account.uuid}
@@ -59,27 +61,37 @@ export function AccountRows({
                   className="size-8 rounded-xs"
                 />
                 <div className="flex h-5 min-w-0 items-center gap-2">
-                  <span className="truncate font-medium">{account.name}</span>
-                  {active && <Pill tone="primary">Active</Pill>}
+                  <span className="truncate font-medium">{name}</span>
+                  {active && (
+                    <Pill tone="primary">
+                      {t({
+                        message: "Active",
+                        comment: "Marks the account that is signed in now",
+                      })}
+                    </Pill>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   {!active && (
-                    <Blocked reason={downloading ? SWITCH_WAITS : null}>
+                    <Blocked reason={downloading ? switchWaits : null}>
                       <Button
                         variant="outline"
                         size="sm"
                         onClick={() => onSwitch(account.uuid)}
                       >
-                        Switch
+                        {t({
+                          message: "Switch",
+                          comment: "Button: makes this account the active one",
+                        })}
                       </Button>
                     </Blocked>
                   )}
-                  <Blocked reason={active && handsOver ? SWITCH_WAITS : null}>
+                  <Blocked reason={active && handsOver ? switchWaits : null}>
                     <Button
                       variant="outline"
                       tone="destructive"
                       size="icon-sm"
-                      aria-label={`Sign out ${account.name}`}
+                      aria-label={t`Sign out ${name}`}
                       onClick={() => onSignOut(account.uuid)}
                     >
                       <LogOut />
@@ -90,7 +102,7 @@ export function AccountRows({
             );
           })}
         </ul>
-        <Blocked reason={downloading ? SWITCH_WAITS : null}>
+        <Blocked reason={downloading ? switchWaits : null}>
           <Button
             variant="outline"
             size="sm"
@@ -101,7 +113,7 @@ export function AccountRows({
             }}
           >
             <UserPlus />
-            Add account
+            {t`Add account`}
           </Button>
         </Blocked>
       </SettingBlock>

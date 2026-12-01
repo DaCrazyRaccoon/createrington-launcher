@@ -1,3 +1,5 @@
+import { plural, t } from "@lingui/core/macro";
+import { Plural, Trans } from "@lingui/react/macro";
 import { Checkbox } from "@createrington/ui";
 import { useLastShown } from "@/hooks/use-last-shown";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -21,9 +23,59 @@ function fileNameOf(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
 
-function listed(names: string[]): string {
-  if (names.length <= 1) return names.join("");
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+function NeededBy({ names }: { names: string[] }) {
+  const [first, second, third, fourth] = names;
+  switch (names.length) {
+    case 1:
+      return (
+        <Trans>
+          <span className="font-semibold">{first}</span> requires it and may
+          stop working without it.
+        </Trans>
+      );
+    case 2:
+      return (
+        <Trans>
+          <span className="font-semibold">
+            {first} and {second}
+          </span>{" "}
+          require it and may stop working without it.
+        </Trans>
+      );
+    case 3:
+      return (
+        <Trans>
+          <span className="font-semibold">
+            {first}, {second} and {third}
+          </span>{" "}
+          require it and may stop working without it.
+        </Trans>
+      );
+    case NAMED_AT_MOST + 1:
+      return (
+        <Trans>
+          <span className="font-semibold">
+            {first}, {second}, {third} and {fourth}
+          </span>{" "}
+          require it and may stop working without it.
+        </Trans>
+      );
+    default: {
+      const more = names.length - NAMED_AT_MOST;
+      return (
+        <Trans>
+          <span className="font-semibold">
+            <Plural
+              value={more}
+              one={`${first}, ${second}, ${third} and # more`}
+              other={`${first}, ${second}, ${third} and # more`}
+            />
+          </span>{" "}
+          require it and may stop working without it.
+        </Trans>
+      );
+    }
+  }
 }
 
 export function DeleteContentDialog({
@@ -42,41 +94,35 @@ export function DeleteContentDialog({
     const found = itemAt(path);
     return found ? displayName(found) : fileNameOf(path);
   };
+  const fileName = item.name;
   const requiring = plan.neededBy.map(titleOf);
-  const neededBy =
-    requiring.length > NAMED_AT_MOST + 1
-      ? [
-          ...requiring.slice(0, NAMED_AT_MOST),
-          `${requiring.length - NAMED_AT_MOST} more`,
-        ]
-      : requiring;
-  const several = plan.onlyNeeded.length > 1;
+  const unused = plan.onlyNeeded.length;
 
   return (
     <ConfirmDialog
       open={deletion !== null}
-      title={`Delete ${name}?`}
-      description={`${item.name} will be permanently deleted.`}
-      confirmLabel="Delete"
+      title={t`Delete ${name}?`}
+      description={t`${fileName} will be permanently deleted.`}
+      confirmLabel={t`Delete`}
       tone="destructive"
       onClose={onCancel}
       onConfirm={onConfirm}
     >
-      {neededBy.length > 0 && (
+      {requiring.length > 0 && (
         <Note tone="primary" className="items-start">
           <TriangleAlert className="text-primary mt-px size-[18px] shrink-0" />
           <p>
-            <span className="font-semibold">{listed(neededBy)}</span>{" "}
-            {neededBy.length > 1 ? "require" : "requires"} it and may stop
-            working without it.
+            <NeededBy names={requiring} />
           </p>
         </Note>
       )}
-      {plan.onlyNeeded.length > 0 && (
+      {unused > 0 && (
         <div className="flex flex-col gap-0.5">
           <p className="text-muted-foreground mb-1.5 text-[13px]">
-            Also delete{" "}
-            {several ? "these unused dependencies" : "this unused dependency"}?
+            {plural(unused, {
+              one: "Also delete this unused dependency?",
+              other: "Also delete these unused dependencies?",
+            })}
           </p>
           {plan.onlyNeeded.map((path) => (
             <RowLabel key={path} className="h-9 gap-2.5 px-2">

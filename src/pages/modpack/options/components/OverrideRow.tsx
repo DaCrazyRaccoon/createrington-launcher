@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { TabsList } from "@createrington/ui";
+import { t } from "@lingui/core/macro";
 import { SettingText } from "@/components/ui/setting-rows";
 import { SegmentTab, Tabs } from "@/components/ui/tabs";
 
@@ -36,10 +37,16 @@ export function OverrideRow({
         >
           <TabsList aria-label={name} className="h-8 shrink-0 p-0.5">
             <SegmentTab value={LAUNCHER} disabled={disabled}>
-              Launcher
+              {t({
+                message: "Launcher",
+                comment: "Takes the value from the launcher settings",
+              })}
             </SegmentTab>
             <SegmentTab value={CUSTOM} disabled={disabled}>
-              Custom
+              {t({
+                message: "Custom",
+                comment: "The instance sets a value of its own",
+              })}
             </SegmentTab>
           </TabsList>
         </Tabs>

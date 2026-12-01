@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Button, DropdownMenuItem } from "@createrington/ui";
 import { Pencil, Plus, TextCursorInput, Trash2 } from "lucide-react";
 import { i18n } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { useFileDrop } from "@/hooks/use-file-drop";
 import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
 import { blankSheet } from "@/lib/skin-model/paint";
@@ -32,6 +33,15 @@ const TILES =
   "grid grid-cols-[repeat(auto-fill,minmax(clamp(84px,7.5cqw,128px),1fr))] gap-3";
 
 const MOST_BASES = 9;
+const MY_SKINS = msg`My skins`;
+const DEFAULT_SKINS = msg({
+  message: "Default",
+  comment: "Heading of the group of skins Minecraft comes with",
+});
+const TRENDING_SKINS = msg({
+  message: "Trending",
+  comment: "Heading of the group of skins trending this week",
+});
 
 interface SkinsPageProps {
   notice: ReactNode;
@@ -99,7 +109,18 @@ function Group({
 }
 
 function nameOf(skin: Skin): string {
-  return skin.name ?? UNNAMED_SKIN;
+  return skin.name ?? i18n._(UNNAMED_SKIN);
+}
+
+function trendingLabelOf(skin: Skin): string {
+  const name = nameOf(skin);
+  const note = skin.note ?? "";
+  return t`${name}, ${note}`;
+}
+
+function removalNoteOf(skin: Skin): string {
+  const name = nameOf(skin);
+  return t`${name} is removed from the launcher. The skin on your account stays.`;
 }
 
 export function SkinsPage({ notice }: SkinsPageProps) {
@@ -162,29 +183,29 @@ export function SkinsPage({ notice }: SkinsPageProps) {
       <TitledPage
         header={
           <>
-            <h1 className="flex-1 text-base font-semibold">Skins</h1>
+            <h1 className="flex-1 text-base font-semibold">{t`Skins`}</h1>
             <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
               <Plus />
-              Add
+              {t`Add`}
             </Button>
           </>
         }
         notice={notice}
       >
         <PagePanel
-          label="Skins"
+          label={t`Skins`}
           sunken
           overlay={
             dragging && (
               <div className="border-primary bg-primary/5 text-foreground pointer-events-none absolute inset-2 flex items-center justify-center rounded-lg border border-dashed font-medium">
-                Drop to import
+                {t`Drop to import`}
               </div>
             )
           }
         >
           {skins.failed ? (
             <ErrorState error={skins.error} onRetry={skins.retry}>
-              Could not load your skins.
+              {t`Could not load your skins.`}
             </ErrorState>
           ) : (
             <div className="@container flex min-h-0 flex-1">
@@ -214,7 +235,7 @@ export function SkinsPage({ notice }: SkinsPageProps) {
               )}
               <div className="flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-6 pt-4 pb-6">
                 <Group
-                  title="My skins"
+                  title={i18n._(MY_SKINS)}
                   skins={own ?? []}
                   state={skins}
                   captionOf={nameOf}
@@ -238,7 +259,7 @@ export function SkinsPage({ notice }: SkinsPageProps) {
                 </Group>
                 {skins.defaults.length > 0 && (
                   <Group
-                    title="Default"
+                    title={i18n._(DEFAULT_SKINS)}
                     skins={skins.defaults}
                     state={skins}
                     captionOf={nameOf}
@@ -247,11 +268,11 @@ export function SkinsPage({ notice }: SkinsPageProps) {
                 )}
                 {skins.trending.length > 0 && (
                   <Group
-                    title="Trending"
+                    title={i18n._(TRENDING_SKINS)}
                     skins={skins.trending}
                     state={skins}
                     captionOf={(skin) => skin.caption ?? nameOf(skin)}
-                    labelOf={(skin) => `${nameOf(skin)}, ${skin.note ?? ""}`}
+                    labelOf={trendingLabelOf}
                   />
                 )}
               </div>
@@ -261,7 +282,7 @@ export function SkinsPage({ notice }: SkinsPageProps) {
       </TitledPage>
       <ContextMenu
         at={menu?.open ? menu.at : null}
-        label={menu ? nameOf(menu.skin) : "Skin"}
+        label={menu ? nameOf(menu.skin) : t`Skin`}
         onClose={() => setMenu((shown) => shown && { ...shown, open: false })}
       >
         {menu && (
@@ -270,7 +291,7 @@ export function SkinsPage({ notice }: SkinsPageProps) {
               onSelect={() => paint(menu.skin, menu.skin.variant)}
             >
               <Pencil />
-              Edit
+              {t`Edit`}
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() => {
@@ -279,26 +300,23 @@ export function SkinsPage({ notice }: SkinsPageProps) {
               }}
             >
               <TextCursorInput />
-              Rename
+              {t`Rename`}
             </DropdownMenuItem>
             <DropdownMenuItem
               variant="destructive"
               onSelect={() => setRemoving(menu.skin)}
             >
               <Trash2 />
-              Remove
+              {t`Remove`}
             </DropdownMenuItem>
           </>
         )}
       </ContextMenu>
       <ConfirmDialog
         open={removing !== null}
-        title="Remove skin?"
-        description={
-          removing &&
-          `${nameOf(removing)} is removed from the launcher. The skin on your account stays.`
-        }
-        confirmLabel="Remove"
+        title={t`Remove skin?`}
+        description={removing && removalNoteOf(removing)}
+        confirmLabel={t`Remove`}
         tone="destructive"
         onClose={() => setRemoving(null)}
         onConfirm={() => {
@@ -333,9 +351,9 @@ export function SkinsPage({ notice }: SkinsPageProps) {
           blocked={skins.blocked}
           busy={skins.wearing}
           sources={[
-            { title: "My skins", skins: own ?? [] },
-            { title: "Default", skins: skins.defaults },
-            { title: "Trending", skins: skins.trending },
+            { title: i18n._(MY_SKINS), skins: own ?? [] },
+            { title: i18n._(DEFAULT_SKINS), skins: skins.defaults },
+            { title: i18n._(TRENDING_SKINS), skins: skins.trending },
           ].filter((group) => group.skins.length > 0)}
           onKeep={(painted, name) =>
             skins.keepPainted(painted, name, painting.replaces).then((kept) => {

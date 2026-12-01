@@ -16,6 +16,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { worldKey, type Saves } from "@/pages/modpack/saves/hooks/use-saves";
 import {
   backedUpLine,
@@ -51,28 +52,34 @@ function chipsOf(world: WorldRow, minecraft: string | null): Chip[] {
   const chips: Chip[] = [];
   if (world.damaged) {
     chips.push({
-      text: "Unreadable",
+      text: t`Unreadable`,
       tone: "destructive",
-      hint: "Could not read level.dat",
+      hint: t`Could not read level.dat`,
     });
   }
   if (world.version) {
+    const instanceVersion = minecraft ?? "";
     chips.push(
       isNewerVersion(world.version, minecraft)
         ? {
             text: world.version,
             tone: "primary",
-            hint: `Newer than this instance's Minecraft ${minecraft}. It may not load.`,
+            hint: t`Newer than this instance's Minecraft ${instanceVersion}. It may not load.`,
           }
         : { text: world.version, tone: "neutral" },
     );
   }
   if (world.hardcore) {
-    chips.push({ text: "Hardcore", tone: "destructive" });
+    chips.push({ text: t`Hardcore`, tone: "destructive" });
   } else if (world.mode) {
     chips.push({ text: i18n._(MODE_LABELS[world.mode]), tone: "neutral" });
   }
-  if (world.cheats) chips.push({ text: "Cheats", tone: "neutral" });
+  if (world.cheats) {
+    chips.push({
+      text: t({ message: "Cheats", comment: "Tag of a world with cheats on" }),
+      tone: "neutral",
+    });
+  }
   return chips;
 }
 
@@ -136,6 +143,7 @@ export function WorldItem({
   ).length;
   const size = saves.sizes?.[world.folder];
   const played = playedLine(world.playedSeconds);
+  const worldName = world.name;
   return (
     <SaveRow rowKey={world.folder}>
       <WorldIcon url={world.iconUrl} />
@@ -150,7 +158,7 @@ export function WorldItem({
         top={
           world.lastPlayedMs
             ? whenLabel(new Date(world.lastPlayedMs), now)
-            : "Not played yet"
+            : t`Not played yet`
         }
         bottom={played}
       />
@@ -168,7 +176,7 @@ export function WorldItem({
           ) : newest ? (
             backedUpLine(newest.madeAt, now)
           ) : (
-            "No backup"
+            t`No backup`
           )
         }
         bottomClassName={!work && !newest ? "text-muted-foreground/60" : ""}
@@ -178,13 +186,20 @@ export function WorldItem({
           <span className="flex w-24 justify-center">
             <Pill tone="success">
               <span className="bg-success size-1.5 rounded-full" />
-              In game
+              {t({
+                message: "In game",
+                comment: "Tag of the world the running game has open",
+              })}
             </Pill>
           </span>
         ) : (
           <RowButton
             label={playLabel}
-            name={world.name}
+            ariaLabel={t({
+              message: `${playLabel} ${worldName}`,
+              comment:
+                "Accessible name of a world's button: the button's label (Play, Install, Update), then the world's name",
+            })}
             reason={playReason}
             onClick={onPlay}
           />
@@ -200,11 +215,11 @@ export function WorldItem({
             onSelect={() => void saves.backUp(world.folder)}
           >
             <Archive />
-            Back up
+            {t`Back up`}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={onShowBackups}>
             <History />
-            Backups
+            {t`Backups`}
             <span className="text-muted-foreground ml-auto tabular-nums">
               {count}
             </span>
@@ -215,14 +230,14 @@ export function WorldItem({
             onSelect={() => void saves.duplicate(world.folder)}
           >
             <Copy />
-            Duplicate
+            {t`Duplicate`}
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={changeReason !== null || world.damaged}
             onSelect={onRename}
           >
             <Pencil />
-            Rename
+            {t`Rename`}
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={!world.seed}
@@ -232,11 +247,14 @@ export function WorldItem({
             }}
           >
             {copied ? <Check className="text-success" /> : <Sprout />}
-            {copied ? "Seed copied" : "Copy seed"}
+            {copied ? t`Seed copied` : t`Copy seed`}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => saves.openWorld(world.folder)}>
             <FolderOpen />
-            Files
+            {t({
+              message: "Files",
+              comment: "Menu item: opens the world's folder",
+            })}
           </DropdownMenuItem>
           <DropdownMenuItem
             disabled={world.damaged}
@@ -247,7 +265,7 @@ export function WorldItem({
             }
           >
             <SquareArrowOutUpRight />
-            Create shortcut
+            {t`Create shortcut`}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
@@ -256,7 +274,7 @@ export function WorldItem({
             onSelect={onDelete}
           >
             <Trash2 />
-            Delete
+            {t`Delete`}
           </DropdownMenuItem>
         </RowMenu>
       </div>

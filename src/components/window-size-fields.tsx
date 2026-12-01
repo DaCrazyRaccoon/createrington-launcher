@@ -1,4 +1,5 @@
 import type { RefObject } from "react";
+import { t } from "@lingui/core/macro";
 import { Input } from "@createrington/ui";
 import { GAMES_OWN_SIZE } from "@/lib/gameWindow";
 
@@ -25,7 +26,7 @@ export function WindowSizeFields({
     <div className="flex items-center gap-2">
       <Input
         ref={widthRef}
-        aria-label="Width"
+        aria-label={t`Width`}
         aria-invalid={problem || undefined}
         inputMode="numeric"
         className={FIELD}
@@ -36,7 +37,7 @@ export function WindowSizeFields({
       />
       <span className="text-muted-foreground text-xs">{"×"}</span>
       <Input
-        aria-label="Height"
+        aria-label={t`Height`}
         aria-invalid={problem || undefined}
         inputMode="numeric"
         className={FIELD}

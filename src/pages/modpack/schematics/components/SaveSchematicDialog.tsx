@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { t } from "@lingui/core/macro";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,8 +31,6 @@ interface SaveSchematicDialogProps {
 
 type Where = "new" | "overwrite";
 
-const TAKEN = "A schematic with this name already exists.";
-
 export function SaveSchematicDialog({
   open,
   file,
@@ -56,7 +55,10 @@ export function SaveSchematicDialog({
   }
   const problem =
     where === "new"
-      ? (fileNameProblem(name) ?? (taken.has(name.trim()) ? TAKEN : null))
+      ? (fileNameProblem(name) ??
+        (taken.has(name.trim())
+          ? t`A schematic with this name already exists.`
+          : null))
       : null;
   const savable = !busy && problem === null;
 
@@ -74,11 +76,11 @@ export function SaveSchematicDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Save schematic</AlertDialogTitle>
+          <AlertDialogTitle>{t`Save schematic`}</AlertDialogTitle>
           <AlertDialogDescription>{shownSummary}</AlertDialogDescription>
         </AlertDialogHeader>
         <RadioGroup
-          aria-label="Where to save"
+          aria-label={t`Where to save`}
           className="flex flex-col gap-2"
           value={where}
           onValueChange={(value) => setWhere(value as Where)}
@@ -94,9 +96,9 @@ export function SaveSchematicDialog({
           >
             <RadioGroupItem id="save-new" value="new" className="mt-0.5" />
             <span className="flex flex-col gap-0.5">
-              <span className="text-sm font-medium">Save as new</span>
+              <span className="text-sm font-medium">{t`Save as new`}</span>
               <span className="text-muted-foreground text-[13px]">
-                Keeps {shownFile} unchanged.
+                {t`Keeps ${shownFile} unchanged.`}
               </span>
             </span>
           </Label>
@@ -115,9 +117,11 @@ export function SaveSchematicDialog({
               className="mt-0.5"
             />
             <span className="flex flex-col gap-0.5">
-              <span className="text-sm font-medium">Overwrite {shownFile}</span>
+              <span className="text-sm font-medium">
+                {t`Overwrite ${shownFile}`}
+              </span>
               <span className="text-muted-foreground text-[13px]">
-                Replaces the original file.
+                {t`Replaces the original file.`}
               </span>
             </span>
           </Label>
@@ -128,7 +132,7 @@ export function SaveSchematicDialog({
             where !== "new" && "opacity-50",
           )}
         >
-          <Label htmlFor="save-name">Name</Label>
+          <Label htmlFor="save-name">{t`Name`}</Label>
           <div className="relative">
             <Input
               id="save-name"
@@ -159,7 +163,7 @@ export function SaveSchematicDialog({
           </p>
         </div>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy}>{t`Cancel`}</AlertDialogCancel>
           <AlertDialogAction
             tone={where === "new" ? undefined : "destructive"}
             disabled={!savable}
@@ -168,7 +172,7 @@ export function SaveSchematicDialog({
               save();
             }}
           >
-            {where === "new" ? "Save" : "Overwrite"}
+            {where === "new" ? t`Save` : t`Overwrite`}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

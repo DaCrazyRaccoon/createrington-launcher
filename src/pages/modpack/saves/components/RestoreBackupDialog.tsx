@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,7 +14,7 @@ import type { Backup, Restore, WorldRow } from "@/lib/saves";
 
 export interface Restoring {
   backup: Backup;
-  label: string;
+  when: string;
   world: WorldRow | null;
 }
 
@@ -31,9 +32,8 @@ export function RestoreBackupDialog({
   const shown = useLastShown(restoring);
   const name = shown?.backup.name ?? shown?.backup.folder ?? "";
   const world = shown?.world ?? null;
-  const made = (shown?.label ?? "").replace(/^(Today|Yesterday)/, (day) =>
-    day.toLowerCase(),
-  );
+  const when = shown?.when ?? "";
+  const worldName = world?.name ?? "";
   const restore = (how: Restore) => {
     if (shown) onRestore(shown.backup.file, how);
   };
@@ -47,25 +47,28 @@ export function RestoreBackupDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Restore {name}?</AlertDialogTitle>
+          <AlertDialogTitle>{t`Restore ${name}?`}</AlertDialogTitle>
           <AlertDialogDescription>
             {world
-              ? `The backup is from ${made}. Restore it as a copy, or replace ${world.name}. Replacing moves the current world to the recycle bin.`
-              : `The backup is from ${made}. It is restored as a new world.`}
+              ? t`The backup is from ${when}. Restore it as a copy, or replace ${worldName}. Replacing moves the current world to the recycle bin.`
+              : t`The backup is from ${when}. It is restored as a new world.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>{t`Cancel`}</AlertDialogCancel>
           {world && (
             <AlertDialogAction
               tone="destructive"
               onClick={() => restore("replace")}
             >
-              Replace
+              {t({
+                message: "Replace",
+                comment: "Button: restores a backup in place of its world",
+              })}
             </AlertDialogAction>
           )}
           <AlertDialogAction onClick={() => restore("copy")}>
-            {world ? "Restore copy" : "Restore"}
+            {world ? t`Restore copy` : t`Restore`}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

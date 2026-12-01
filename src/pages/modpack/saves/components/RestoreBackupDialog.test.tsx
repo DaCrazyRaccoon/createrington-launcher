@@ -22,7 +22,7 @@ function renderDialog(restoring: Partial<Restoring> = {}) {
     <RestoreBackupDialog
       restoring={{
         backup: BACKUP,
-        label: "Today at 14:02",
+        when: "today at 14:02",
         world: WORLD,
         ...restoring,
       }}
@@ -59,7 +59,7 @@ test("restores next to the world or in place of it, as the player picks", async 
 test("offers only a restore when the world of the backup is gone", async () => {
   const { user, onRestore } = renderDialog({
     world: null,
-    label: "20 November 2026",
+    when: "20 November 2026",
   });
 
   expect(

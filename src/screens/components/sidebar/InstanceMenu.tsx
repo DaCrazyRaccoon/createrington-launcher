@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useState, type ReactNode } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@createrington/ui";
 import { Check, ChevronRight } from "lucide-react";
@@ -23,12 +24,25 @@ interface InstanceMenuProps {
 
 const SEARCH_ABOVE = 6;
 
+function stateOf(entry: LibraryEntry): string {
+  const summary = entry.summary;
+  const share = entry.progress;
+  if (share === null) return summary;
+  return t({
+    message: `${summary} ${share}%`,
+    comment: "An instance's state and how far its install is, in percent",
+  });
+}
+
 function statusOf(entry: LibraryEntry): string {
-  const state =
-    entry.progress === null
-      ? entry.summary
-      : `${entry.summary} ${entry.progress}%`;
-  return entry.game ? `${entry.game} · ${state}` : state;
+  const state = stateOf(entry);
+  const game = entry.game;
+  if (!game) return state;
+  return t({
+    message: `${game} · ${state}`,
+    comment:
+      "An instance's game (Minecraft and loader version), then its state",
+  });
 }
 
 export function InstanceMenu({
@@ -64,7 +78,7 @@ export function InstanceMenu({
         <PopoverTrigger asChild>{children}</PopoverTrigger>
       </Hint>
       <PopoverContent
-        aria-label="Instances"
+        aria-label={t`Instances`}
         side="bottom"
         align="start"
         sideOffset={4}
@@ -75,7 +89,7 @@ export function InstanceMenu({
           <SearchField
             autoFocus
             value={search}
-            label="Search the instances"
+            label={t`Search the instances`}
             className="mb-1"
             onChange={setSearch}
           />
@@ -110,7 +124,7 @@ export function InstanceMenu({
           ))}
           {entries !== null && shown.length === 0 && (
             <li className="text-muted-foreground py-3 text-center">
-              No results
+              {t`No results`}
             </li>
           )}
           {entries === null && <li className="h-11" />}
@@ -123,7 +137,7 @@ export function InstanceMenu({
             onOpenLibrary();
           }}
         >
-          Library
+          {t`Library`}
           <ChevronRight className="text-muted-foreground" />
         </Row>
       </PopoverContent>

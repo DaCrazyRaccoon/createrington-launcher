@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import {
   Button,
   Dialog,
@@ -23,16 +24,23 @@ interface JoinServerDialogProps {
   onClose: () => void;
 }
 
-const COPY: Record<ServerPick, { title: string; description: string }> = {
-  join: {
-    title: "Join",
-    description: "Select the instance to start.",
-  },
-  shortcut: {
-    title: "Create shortcut to",
-    description: "Select the instance the shortcut starts.",
-  },
-};
+function copyOf(
+  purpose: ServerPick,
+  server: string,
+): { title: string; description: string } {
+  switch (purpose) {
+    case "join":
+      return {
+        title: t`Join ${server}`,
+        description: t`Select the instance to start.`,
+      };
+    case "shortcut":
+      return {
+        title: t`Create shortcut to ${server}`,
+        description: t`Select the instance the shortcut starts.`,
+      };
+  }
+}
 
 export function JoinServerDialog({
   server,
@@ -44,6 +52,7 @@ export function JoinServerDialog({
   const shown = useLastShown(server);
   if (!shown) return null;
 
+  const copy = copyOf(purpose, shown.name);
   const choices = shown.instances
     .map((id) => instances.find((instance) => instance.id === id))
     .filter((instance): instance is Instance => instance !== undefined);
@@ -52,10 +61,8 @@ export function JoinServerDialog({
     <Dialog open={server !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="text-sm" onInteractOutside={keepOpenOnTitleBar}>
         <DialogHeader className="pr-6">
-          <DialogTitle>
-            {COPY[purpose].title} {shown.name}
-          </DialogTitle>
-          <DialogDescription>{COPY[purpose].description}</DialogDescription>
+          <DialogTitle>{copy.title}</DialogTitle>
+          <DialogDescription>{copy.description}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-1.5">
           {choices.map((instance) => {

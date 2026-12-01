@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { i18n } from "@lingui/core";
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import {
   OwnValues,
   type OwnValue,
@@ -7,6 +8,24 @@ import {
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import type { Setting } from "@/lib/settingsSearch";
 import { SettingBlock, SettingText } from "@/components/ui/setting-rows";
+
+const OWNERS_LABELS: Partial<Record<string, MessageDescriptor>> = {
+  "game.memory": msg`Instances with their own memory allocation`,
+  "game.java": msg`Instances with their own Java runtime`,
+  "game.flags": msg`Instances with their own Java arguments`,
+  "game.environment": msg`Instances with their own environment variables`,
+  "game.windowSize": msg`Instances with their own window size`,
+  "game.fullscreen": msg`Instances with their own fullscreen`,
+  "game.backups": msg`Instances with their own back up worlds when the game closes`,
+  "game.backupsKept": msg`Instances with their own keep the last`,
+  "hooks.pre-launch": msg`Instances with their own pre-launch command`,
+  "hooks.wrapper": msg`Instances with their own wrapper command`,
+  "hooks.post-exit": msg`Instances with their own post-exit command`,
+};
+
+function ownersLabelOf(setting: Setting): string {
+  return i18n._(OWNERS_LABELS[setting.id] ?? setting.name);
+}
 
 interface OverriddenRowProps {
   setting: Setting;
@@ -34,7 +53,7 @@ export function OverriddenRow({
         {control}
       </div>
       <OwnValues
-        name={i18n._(setting.name)}
+        label={ownersLabelOf(setting)}
         owners={owners}
         onOpen={onOpenOptions}
       />

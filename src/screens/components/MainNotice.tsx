@@ -1,3 +1,5 @@
+import { i18n } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { Button } from "@createrington/ui";
 import {
   ExternalLink,
@@ -19,10 +21,14 @@ import { LogShareResult } from "@/components/log-share-result";
 import { Notice } from "@/components/ui/notice";
 import { RetryButton } from "@/components/ui/retry-button";
 
-const SHARE_NOTE =
-  "Share log uploads the log of your last game to mclo.gs, where anyone with the link can read it.";
-const MANUAL_TEXT =
-  "Their authors have disabled third-party downloads. Download each file from its page into the listed folder, then try again.";
+const MANUAL_TEXT = msg`Their authors have disabled third-party downloads. Download each file from its page into the listed folder, then try again.`;
+
+function crashNoticeTextOf(crash: string): string {
+  return t({
+    message: `${crash} Share log uploads the log of your last game to mclo.gs, where anyone with the link can read it.`,
+    comment: "The placeholder is a sentence that says why the game crashed",
+  });
+}
 
 function ManualFiles({
   instance,
@@ -33,42 +39,52 @@ function ManualFiles({
 }) {
   return (
     <ul className="flex max-h-44 flex-col gap-1 overflow-y-auto text-[13px]">
-      {files.map((file) => (
-        <li
-          key={`${file.folder}/${file.name}`}
-          className="grid h-8 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2"
-        >
-          <span className="flex min-w-0 items-baseline gap-1.5">
-            <span className="truncate font-medium">{file.name}</span>
-            <span className="text-muted-foreground shrink-0 text-xs">
-              {file.folder}/
+      {files.map((file) => {
+        const fileName = file.name;
+        const folder = file.folder;
+        return (
+          <li
+            key={`${file.folder}/${file.name}`}
+            className="grid h-8 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2"
+          >
+            <span className="flex min-w-0 items-baseline gap-1.5">
+              <span className="truncate font-medium">{file.name}</span>
+              <span className="text-muted-foreground shrink-0 text-xs">
+                {file.folder}/
+              </span>
             </span>
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={`Open the page of ${file.name}`}
-            disabled={file.pageUrl === null}
-            onClick={() => {
-              if (file.pageUrl) openPage(file.pageUrl);
-            }}
-          >
-            <ExternalLink />
-            Page
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={`Open the ${file.folder} folder`}
-            onClick={() => {
-              openContentFolder(instance, file.folder).catch(showFailure);
-            }}
-          >
-            <FolderOpen />
-            Files
-          </Button>
-        </li>
-      ))}
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={t`Open the page of ${fileName}`}
+              disabled={file.pageUrl === null}
+              onClick={() => {
+                if (file.pageUrl) openPage(file.pageUrl);
+              }}
+            >
+              <ExternalLink />
+              {t({
+                message: "Page",
+                comment: "Button: opens the file's page on its site",
+              })}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={t`Open the ${folder} folder`}
+              onClick={() => {
+                openContentFolder(instance, file.folder).catch(showFailure);
+              }}
+            >
+              <FolderOpen />
+              {t({
+                message: "Files",
+                comment: "Button: opens the folder the file goes into",
+              })}
+            </Button>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -79,8 +95,8 @@ export function MainNotice() {
     const sharing = share.state.status === "sharing";
     return (
       <Notice
-        title="Game crashed"
-        text={`${crashText(action.outcome)} ${SHARE_NOTE}`}
+        title={t`Game crashed`}
+        text={crashNoticeTextOf(crashText(action.outcome))}
         detail={<LogShareResult state={share.state} />}
       >
         {isFlagRefusal(action.outcome.cause) && (
@@ -95,7 +111,7 @@ export function MainNotice() {
             onClick={options.turnFlagsOff}
           >
             <ToggleLeft />
-            Disable arguments
+            {t`Disable arguments`}
           </Button>
         )}
         <Button
@@ -105,7 +121,7 @@ export function MainNotice() {
           onClick={share.share}
         >
           <Share2 />
-          {sharing ? "Sharing" : "Share log"}
+          {sharing ? t`Sharing` : t`Share log`}
         </Button>
         <Button
           variant="outline"
@@ -113,7 +129,7 @@ export function MainNotice() {
           onClick={() => openLogFolder().catch(showFailure)}
         >
           <FolderOpen />
-          Open logs
+          {t`Open logs`}
         </Button>
         <Button
           variant="outline"
@@ -122,7 +138,10 @@ export function MainNotice() {
           onClick={action.repair}
         >
           <Wrench />
-          Repair
+          {t({
+            message: "Repair",
+            comment: "Button: repairs the instance's files",
+          })}
         </Button>
       </Notice>
     );
@@ -152,8 +171,8 @@ export function MainNotice() {
     if (manual.length > 0) {
       return (
         <Notice
-          title="Manual downloads required"
-          text={MANUAL_TEXT}
+          title={t`Manual downloads required`}
+          text={i18n._(MANUAL_TEXT)}
           detail={<ManualFiles instance={instance.id} files={manual} />}
         >
           <RetryButton at={action.outcome.retryAt} onClick={action.retry} />
@@ -168,14 +187,14 @@ export function MainNotice() {
   }
   if (!profile.appReachable) {
     return (
-      <Notice title="Could not reach Createrington">
+      <Notice title={t`Could not reach Createrington`}>
         <Button
           variant="outline"
           size="sm"
           disabled={session.retrying}
           onClick={session.retryApp}
         >
-          {session.retrying ? "Trying again" : "Try again"}
+          {session.retrying ? t`Trying again` : t`Try again`}
         </Button>
       </Notice>
     );

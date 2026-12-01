@@ -1,4 +1,5 @@
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import {
   Eraser,
   FlipHorizontal2,
@@ -31,7 +32,7 @@ export function EditorRail({ editor }: { editor: SkinEditorState }) {
   return (
     <div
       role="toolbar"
-      aria-label="Tools"
+      aria-label={t`Tools`}
       aria-orientation="vertical"
       className="border-border flex w-12 shrink-0 flex-col items-center gap-1 border-r py-2"
     >

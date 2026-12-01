@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@createrington/ui";
+import { plural } from "@lingui/core/macro";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import type { Instance } from "@/lib/instances";
 import { modpackOf } from "@/lib/modpack";
@@ -12,18 +13,19 @@ export interface OwnValue {
 }
 
 interface OwnValuesProps {
-  name: string;
+  label: string;
   owners: OwnValue[] | null;
   onOpen: (instance: string) => void;
 }
 
 function countOf(owners: number): string {
-  return owners === 1
-    ? "1 instance uses its own value"
-    : `${owners} instances use their own value`;
+  return plural(owners, {
+    one: "# instance uses its own value",
+    other: "# instances use their own value",
+  });
 }
 
-export function OwnValues({ name, owners, onOpen }: OwnValuesProps) {
+export function OwnValues({ label, owners, onOpen }: OwnValuesProps) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -40,7 +42,7 @@ export function OwnValues({ name, owners, onOpen }: OwnValuesProps) {
             </button>
           </PopoverTrigger>
           <PopoverContent
-            aria-label={`Instances with their own ${name.toLowerCase()}`}
+            aria-label={label}
             align="start"
             sideOffset={6}
             collisionPadding={8}

@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { Button, Spinner } from "@createrington/ui";
 import { FolderOpen, Save, Trash2 } from "lucide-react";
 import { CloseButton } from "@/components/ui/close-button";
@@ -31,13 +32,16 @@ export function ViewerHeader({
   onDelete,
   onClose,
 }: ViewerHeaderProps) {
+  const line =
+    meta !== null
+      ? t`${meta} · ${position} of ${count}`
+      : t`${position} of ${count}`;
   return (
     <div className="flex h-13 shrink-0 items-center gap-3 pr-3 pl-6">
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-sm font-semibold">{name}</span>
         <span className="text-muted-foreground truncate text-xs tabular-nums">
-          {meta ? `${meta} · ` : ""}
-          {position} of {count}
+          {line}
         </span>
       </div>
       {edited !== null && (
@@ -52,11 +56,11 @@ export function ViewerHeader({
             size="sm"
             onClick={onDiscard}
           >
-            Discard
+            {t`Discard`}
           </Button>
           <Button size="sm" onClick={onSave}>
             <Save />
-            Save
+            {t`Save`}
           </Button>
           <span className="bg-border mx-0.5 h-4 w-px" />
         </>
@@ -64,11 +68,11 @@ export function ViewerHeader({
       <Button
         variant="outline"
         size="sm"
-        aria-label="Show in folder"
+        aria-label={t`Show in folder`}
         onClick={onReveal}
       >
         <FolderOpen />
-        Files
+        {t`Files`}
       </Button>
       <Button
         variant="outline"
@@ -80,10 +84,10 @@ export function ViewerHeader({
         }}
       >
         <Trash2 />
-        Delete
+        {t`Delete`}
       </Button>
       <span className="bg-border mx-0.5 h-4 w-px" />
-      <CloseButton label="Close" className="mx-2" onClick={onClose} />
+      <CloseButton label={t`Close`} className="mx-2" onClick={onClose} />
     </div>
   );
 }

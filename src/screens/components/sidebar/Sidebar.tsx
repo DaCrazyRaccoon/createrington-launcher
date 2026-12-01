@@ -16,10 +16,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { i18n } from "@lingui/core";
+import { plural, t } from "@lingui/core/macro";
 import { useInstance } from "@/hooks/use-instance";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import type { Navigation } from "@/hooks/use-navigation";
-import { counted } from "@/lib/format";
 import { SECTION_LABELS, SECTIONS, type ModpackSection } from "@/lib/sections";
 import {
   failureOf,
@@ -56,10 +56,11 @@ interface SidebarProps {
   onReleaseNotes?: () => void;
 }
 
-const NEWER_NOTE = "Update available";
-
 function updatesNote(count: number): string {
-  return `${counted(count, "update")} available`;
+  return plural(count, {
+    one: "# update available",
+    other: "# updates available",
+  });
 }
 
 export function Sidebar({
@@ -81,6 +82,7 @@ export function Sidebar({
   const offer = offerOf(update);
   const updateFailure = failureOf(offer);
   const inLibrary = navigation.inLibrary;
+  const offeredVersion = offer?.version ?? "";
   const blocked =
     library.playing !== null &&
     library.playing !== instance &&
@@ -95,7 +97,7 @@ export function Sidebar({
     >
       <button
         type="button"
-        aria-label="Collapse or open the sidebar"
+        aria-label={t`Collapse or open the sidebar`}
         className={cn(
           "group absolute inset-y-0 -right-[5px] z-10 w-[9px] focus-visible:outline-none",
           collapsed ? "cursor-e-resize" : "cursor-w-resize",
@@ -128,14 +130,14 @@ export function Sidebar({
 
       {!inLibrary && (
         <nav
-          aria-label="Sections of this instance"
+          aria-label={t`Sections of this instance`}
           className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
         >
           {SECTIONS.filter((page) => !hidden.includes(page)).map((page) => {
             const Icon = SECTION_ICONS[page];
             const spokenNote =
               page === "versions" && action.behind
-                ? NEWER_NOTE
+                ? t`Update available`
                 : page === "contents" && contentUpdates > 0
                   ? updatesNote(contentUpdates)
                   : undefined;
@@ -170,7 +172,7 @@ export function Sidebar({
       {inLibrary && (
         <SidebarItem
           icon={<LibraryBig className="size-[18px]" />}
-          label="Library"
+          label={t`Library`}
           current={navigation.page === "library"}
           collapsed={collapsed}
           onClick={() => navigation.go("library")}
@@ -179,7 +181,7 @@ export function Sidebar({
       {!hidden.includes("servers") && (
         <SidebarItem
           icon={<Server className="size-[18px]" />}
-          label="Servers"
+          label={t`Servers`}
           current={navigation.page === "servers"}
           collapsed={collapsed}
           onClick={() => navigation.go("servers")}
@@ -188,7 +190,7 @@ export function Sidebar({
       {inLibrary && (
         <SidebarItem
           icon={<Shirt className="size-[18px]" />}
-          label="Skins"
+          label={t`Skins`}
           current={navigation.page === "skins"}
           collapsed={collapsed}
           onClick={() => navigation.go("skins")}
@@ -196,7 +198,7 @@ export function Sidebar({
       )}
       <SidebarItem
         icon={<Settings className="size-[18px]" />}
-        label="Settings"
+        label={t`Settings`}
         collapsed={collapsed}
         onClick={onOpenSettings}
       />
@@ -210,14 +212,14 @@ export function Sidebar({
               )}
             />
           }
-          label={offer.manual ? "Download update" : "Update launcher"}
+          label={offer.manual ? t`Download update` : t`Update launcher`}
           hint={
             updateFailure ??
             (isInstalling(offer)
-              ? "Updating"
+              ? t`Updating`
               : isSaving(offer)
-                ? "Downloading"
-                : `${offer.version} is available`)
+                ? t`Downloading`
+                : t`${offeredVersion} is available`)
           }
           failed={updateFailure !== null}
           collapsed={collapsed}

@@ -1,4 +1,5 @@
-import { i18n } from "@lingui/core";
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, cn, DropdownMenuItem } from "@createrington/ui";
 import { Copy, Play, RefreshCw, SquareArrowOutUpRight } from "lucide-react";
@@ -42,11 +43,20 @@ interface ServersPageProps {
   onJoin: (instance: string, server: string) => void;
 }
 
-const TABS: { id: ServerFilter; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "starred", label: "Starred" },
-  { id: "online", label: "Online" },
-  { id: "offline", label: "Offline" },
+const TABS: { id: ServerFilter; label: MessageDescriptor }[] = [
+  { id: "all", label: msg({ message: "All", comment: "Tab: every server" }) },
+  { id: "starred", label: msg`Starred` },
+  {
+    id: "online",
+    label: msg({ message: "Online", comment: "Tab: the servers that answer" }),
+  },
+  {
+    id: "offline",
+    label: msg({
+      message: "Offline",
+      comment: "Tab: the servers that do not answer",
+    }),
+  },
 ];
 
 export function ServersPage({ notice, onJoin }: ServersPageProps) {
@@ -107,7 +117,7 @@ export function ServersPage({ notice, onJoin }: ServersPageProps) {
   function copyAddress(row: ServerRow) {
     navigator.clipboard
       .writeText(row.key)
-      .then(() => showSaved("Address copied", row.key))
+      .then(() => showSaved(t`Address copied`, row.key))
       .catch(showFailure);
   }
 
@@ -127,26 +137,26 @@ export function ServersPage({ notice, onJoin }: ServersPageProps) {
         wraps
         header={
           <TabbedHeader
-            title="Servers"
+            title={t`Servers`}
             tabs={TABS.map(({ id, label }, index) => (
               <UnderlineTab key={id} value={id}>
-                {label}
+                {i18n._(label)}
                 {rows !== null && <Count>{counts[index]}</Count>}
               </UnderlineTab>
             ))}
           >
             <SearchField
               value={search}
-              label="Search the servers"
+              label={t`Search the servers`}
               className="flex-1"
               inputClassName="@min-[830px]:w-55"
               onChange={changeSearch}
             />
-            <Hint text="Refresh" side="bottom">
+            <Hint text={t`Refresh`} side="bottom">
               <Button
                 variant="outline"
                 size="sm"
-                aria-label="Refresh the servers"
+                aria-label={t`Refresh the servers`}
                 aria-disabled={servers.refreshing || undefined}
                 onClick={servers.refresh}
               >
@@ -159,20 +169,20 @@ export function ServersPage({ notice, onJoin }: ServersPageProps) {
         }
         notice={notice}
       >
-        <PagePanel label="Servers">
+        <PagePanel label={t`Servers`}>
           <DataTableScroller ref={scroller}>
             {servers.failed ? (
               <ErrorState error={servers.error} onRetry={servers.retry}>
-                Could not load the servers.
+                {t`Could not load the servers.`}
               </ErrorState>
             ) : loading ? (
               <LoadingServerList />
             ) : rows !== null && rows.length === 0 ? (
-              <EmptyState title="No servers yet">
-                Add a server in the game to see it here.
+              <EmptyState title={t`No servers yet`}>
+                {t`Add a server in the game to see it here.`}
               </EmptyState>
             ) : shown.length === 0 ? (
-              <EmptyState>No results</EmptyState>
+              <EmptyState>{t`No results`}</EmptyState>
             ) : (
               <ServerList
                 rows={shown}
@@ -191,7 +201,7 @@ export function ServersPage({ notice, onJoin }: ServersPageProps) {
       </TitledPage>
       <ContextMenu
         at={menu?.open ? menu.at : null}
-        label={menu?.row.name ?? "Server"}
+        label={menu?.row.name ?? t`Server`}
         onClose={() => setMenu((shown) => shown && { ...shown, open: false })}
       >
         {menu && (
@@ -201,15 +211,15 @@ export function ServersPage({ notice, onJoin }: ServersPageProps) {
               onSelect={() => pickFor(menu.row, "join")}
             >
               <Play />
-              Join
+              {t`Join`}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => pickFor(menu.row, "shortcut")}>
               <SquareArrowOutUpRight />
-              Create shortcut
+              {t`Create shortcut`}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => copyAddress(menu.row)}>
               <Copy />
-              Copy address
+              {t`Copy address`}
             </DropdownMenuItem>
           </>
         )}

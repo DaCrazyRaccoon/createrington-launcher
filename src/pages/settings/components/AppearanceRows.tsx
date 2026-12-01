@@ -1,5 +1,7 @@
 import { Switch } from "@createrington/ui";
-import { i18n } from "@lingui/core";
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { percentLabel } from "@/lib/format";
 import type { ReduceMotion } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { Choices } from "@/pages/settings/components/Choices";
@@ -10,11 +12,24 @@ import { SettingRow, SettingsSection } from "@/components/ui/setting-rows";
 import { ValueSlider } from "@/components/ui/value-slider";
 
 const ROWS = SETTINGS.appearance;
+const PERCENT = 100;
 
-const MOTION: { value: ReduceMotion; label: string }[] = [
-  { value: "system", label: "System" },
-  { value: "on", label: "On" },
-  { value: "off", label: "Off" },
+const MOTION: { value: ReduceMotion; label: MessageDescriptor }[] = [
+  {
+    value: "system",
+    label: msg({
+      message: "System",
+      comment: "Reduce motion follows the system setting",
+    }),
+  },
+  {
+    value: "on",
+    label: msg({ message: "On", comment: "Reduce motion is on" }),
+  },
+  {
+    value: "off",
+    label: msg({ message: "Off", comment: "Reduce motion is off" }),
+  },
 ];
 
 export function AppearanceRows() {
@@ -42,7 +57,7 @@ export function AppearanceRows() {
             min={scale.min}
             max={scale.max}
             step={scale.step}
-            show={(percent) => `${percent}%`}
+            show={(percent) => percentLabel(percent / PERCENT)}
             onMove={chooseScale}
             onChoose={chooseScale}
           />
@@ -51,7 +66,10 @@ export function AppearanceRows() {
           <Choices
             name={i18n._(ROWS.motion.name)}
             value={values.reduceMotion}
-            options={MOTION}
+            options={MOTION.map(({ value, label }) => ({
+              value,
+              label: i18n._(label),
+            }))}
             onChoose={(reduceMotion) => change({ reduceMotion })}
           />
         </SettingRow>

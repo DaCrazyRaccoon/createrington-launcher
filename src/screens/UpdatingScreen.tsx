@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { Button, cn } from "@createrington/ui";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { useProgressAnnouncement } from "@/hooks/use-progress-announcement";
@@ -30,7 +31,7 @@ export function UpdatingScreen({
 
   return (
     <Gate info={info} update={update} loading>
-      <h1 className="text-xl font-semibold">Updating to {version}</h1>
+      <h1 className="text-xl font-semibold">{t`Updating to ${version}`}</h1>
       <ProgressBar
         percent={updatePercent(progress)}
         line={updateProgressLine(progress)}
@@ -43,7 +44,7 @@ export function UpdatingScreen({
         className={cn("mb-1", !stoppable && "invisible")}
         onClick={update.stop}
       >
-        Update later
+        {t`Update later`}
       </Button>
     </Gate>
   );

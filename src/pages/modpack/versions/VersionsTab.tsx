@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useMemo, useState } from "react";
 import type { MainAction } from "@/hooks/use-main-action";
 import { loaderLine } from "@/lib/loaders";
@@ -27,7 +28,7 @@ function rowOf(release: PackRelease): VersionRow<PackRelease> {
 }
 
 function olderNote(version: string): string {
-  return `The server runs the latest release, so you may not be able to join. ${version} stays pinned until you install the latest release.`;
+  return t`The server runs the latest release, so you may not be able to join. ${version} stays pinned until you install the latest release.`;
 }
 
 export function VersionsTab({ action, list }: VersionsTabProps) {
@@ -43,7 +44,7 @@ export function VersionsTab({ action, list }: VersionsTabProps) {
         newest={action.latest}
         installed={Boolean(action.installed)}
         busy={action.busy}
-        empty="No versions yet"
+        empty={t`No versions yet`}
         olderNote={olderNote}
         onRepair={action.repair}
         onNewest={action.action === "play" ? action.update : action.run}

@@ -1,4 +1,6 @@
 import { useRef, useState } from "react";
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { cn, Dialog, DialogDescription, DialogTitle } from "@createrington/ui";
 import { useLastShown } from "@/hooks/use-last-shown";
 import { Count } from "@/components/ui/count";
@@ -20,6 +22,7 @@ import {
   type PackChangeKind,
 } from "@/lib/changelog";
 import { isCutOff } from "@/lib/cutOff";
+import { dateLabel } from "@/lib/format";
 import { openPage } from "@/components/open-page";
 import type { PackChange, PackRelease } from "@/lib/releases";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
@@ -37,13 +40,23 @@ interface ChangelogDialogProps {
 
 const GROUPS: {
   kind: PackChangeKind;
-  title: string;
+  title: MessageDescriptor;
   icon: LucideIcon;
   tone: string;
 }[] = [
-  { kind: "added", title: "Added", icon: Plus, tone: "text-success" },
-  { kind: "updated", title: "Updated", icon: ArrowUp, tone: "text-primary" },
-  { kind: "removed", title: "Removed", icon: Minus, tone: "text-destructive" },
+  { kind: "added", title: msg`Added`, icon: Plus, tone: "text-success" },
+  {
+    kind: "updated",
+    title: msg`Updated`,
+    icon: ArrowUp,
+    tone: "text-primary",
+  },
+  {
+    kind: "removed",
+    title: msg`Removed`,
+    icon: Minus,
+    tone: "text-destructive",
+  },
 ];
 
 function ModIcon({ change }: { change: PackChange }) {
@@ -150,7 +163,7 @@ function ModRow({
         <div className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs tabular-nums">
           <ModLabel change={change} kind={kind} />
           {change.disabled && !isSwitchOnly(change) && (
-            <Pill tone="neutral">Disabled</Pill>
+            <Pill tone="neutral">{t`Disabled`}</Pill>
           )}
         </div>
       </div>
@@ -161,12 +174,11 @@ function ModRow({
 function subtitle(release: PackRelease): string {
   const date = releaseDate(release.releasedAt);
   const previous = release.changelog.previousVersion;
-  if (date && previous) {
-    return `Released ${date.toLocaleDateString()}, changes since ${previous}`;
-  }
-  if (date) return `Released ${date.toLocaleDateString()}`;
-  if (previous) return `Changes since ${previous}`;
-  return "First version";
+  const day = date ? dateLabel(date) : null;
+  if (day && previous) return t`Released ${day}, changes since ${previous}`;
+  if (day) return t`Released ${day}`;
+  if (previous) return t`Changes since ${previous}`;
+  return t`First version`;
 }
 
 export function ChangelogDialog({
@@ -179,6 +191,7 @@ export function ChangelogDialog({
   if (!shown) return null;
 
   const changelog = shown.changelog;
+  const version = shown.version;
 
   return (
     <Dialog
@@ -194,7 +207,7 @@ export function ChangelogDialog({
       >
         <DialogTop stacked>
           <DialogTitle className="flex flex-wrap items-center gap-2">
-            Version {shown.version}
+            {t`Version ${version}`}
             <VersionBadges
               version={shown.version}
               installed={installed}
@@ -214,11 +227,11 @@ export function ChangelogDialog({
           )}
           {changelog.previousVersion === null ? (
             <p className="text-muted-foreground text-xs">
-              No earlier version to compare with
+              {t`No earlier version to compare with`}
             </p>
           ) : (
             !hasChanges(changelog) && (
-              <p className="text-muted-foreground text-xs">No mod changes</p>
+              <p className="text-muted-foreground text-xs">{t`No mod changes`}</p>
             )
           )}
           {GROUPS.map((group) => {
@@ -228,7 +241,7 @@ export function ChangelogDialog({
               <section key={group.kind}>
                 <Caption as="h3" className="mb-2 flex items-center gap-1.5">
                   <group.icon className={cn("size-3.5", group.tone)} />
-                  {group.title}
+                  {i18n._(group.title)}
                   <Count>{changes.length}</Count>
                 </Caption>
                 <ul className="grid grid-cols-2 gap-x-5 gap-y-2">

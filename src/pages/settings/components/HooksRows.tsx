@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { TypedRow } from "@/pages/settings/components/TypedRow";
 import { HOOK_KEYS, HOOK_ROWS, HOOK_VARIABLES } from "@/lib/hooks";
@@ -15,7 +16,7 @@ export function HooksRows() {
 
   return (
     <>
-      <SettingsSection title="Commands">
+      <SettingsSection title={t`Commands`}>
         {HOOK_ROWS.map(({ hook, example }) => (
           <TypedRow
             key={hook}

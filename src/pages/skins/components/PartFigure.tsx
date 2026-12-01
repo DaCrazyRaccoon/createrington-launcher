@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useEffect, useRef } from "react";
 import { cn } from "@createrington/ui";
 import { FIGURE, standingOf } from "@/lib/skin-model/parts";
@@ -43,7 +44,7 @@ export function PartFigure({
   return (
     <div
       role="group"
-      aria-label="Parts of the player"
+      aria-label={t`Parts of the player`}
       className={cn("relative shrink-0", className)}
       style={{ aspectRatio: "1 / 2" }}
     >

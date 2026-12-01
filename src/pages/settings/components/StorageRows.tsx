@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Eraser, Trash2 } from "lucide-react";
 import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { sizeLabel } from "@/lib/format";
 import {
   freeable,
@@ -35,7 +36,8 @@ interface StorageRowsProps {
 }
 
 function freedLine(bytes: number): string {
-  return bytes > 0 ? `${sizeLabel(bytes)} freed` : "Nothing to remove";
+  const size = sizeLabel(bytes);
+  return bytes > 0 ? t`${size} freed` : t`Nothing to remove`;
 }
 
 function Aside({ bytes }: { bytes: number | null }) {
@@ -58,7 +60,7 @@ export function StorageRows({ open, busy }: StorageRowsProps) {
     setRemovingUnused(true);
     removeUnused()
       .then((tidied) => {
-        showSaved("Unused game files removed", freedLine(tidied.freed));
+        showSaved(t`Unused game files removed`, freedLine(tidied.freed));
         storage.unusedGone();
       })
       .catch(showFailure)
@@ -69,7 +71,7 @@ export function StorageRows({ open, busy }: StorageRowsProps) {
     setDeletingLogs(true);
     removeOldLogs()
       .then((freed) => {
-        showSaved("Old logs deleted", freedLine(freed));
+        showSaved(t`Old logs deleted`, freedLine(freed));
         storage.oldLogsGone();
       })
       .catch(showFailure)
@@ -80,7 +82,7 @@ export function StorageRows({ open, busy }: StorageRowsProps) {
     cache
       .clear()
       .then(() => {
-        showSaved("Cache cleared", webCacheLaterText());
+        showSaved(t`Cache cleared`, webCacheLaterText());
         storage.refresh();
       })
       .catch(showFailure);
@@ -98,12 +100,12 @@ export function StorageRows({ open, busy }: StorageRowsProps) {
           />
         </SettingBlock>
       </SettingsSection>
-      <SettingsSection title="Free up space">
+      <SettingsSection title={t`Free up space`}>
         <SettingRow setting={ROWS.unused}>
           <div className="flex shrink-0 items-center gap-3">
             <Aside bytes={unused?.freed ?? null} />
             <BusyButton
-              label="Remove the unused game files"
+              label={t`Remove the unused game files`}
               busy={busy}
               working={removingUnused}
               disabled={!unused || unused.parts.length === 0}
@@ -117,7 +119,7 @@ export function StorageRows({ open, busy }: StorageRowsProps) {
           <div className="flex shrink-0 items-center gap-3">
             <Aside bytes={oldLogs} />
             <SettingAction
-              label="Delete the old logs"
+              label={t`Delete the old logs`}
               disabled={deletingLogs || oldLogs === null || oldLogs === 0}
               onClick={() => setConfirmingLogs(true)}
             >
@@ -129,7 +131,7 @@ export function StorageRows({ open, busy }: StorageRowsProps) {
           <div className="flex shrink-0 items-center gap-3">
             <Aside bytes={cache.usage?.total ?? null} />
             <BusyButton
-              label="Clear the cache"
+              label={t`Clear the cache`}
               busy={busy}
               working={cache.clearing}
               disabled={cache.usage?.total === 0}
@@ -147,9 +149,12 @@ export function StorageRows({ open, busy }: StorageRowsProps) {
       )}
       <ConfirmDialog
         open={confirmingUnused}
-        title="Remove unused game files?"
-        description="No instance uses these. They are downloaded again when needed."
-        confirmLabel="Remove"
+        title={t`Remove unused game files?`}
+        description={t`No instance uses these. They are downloaded again when needed.`}
+        confirmLabel={t({
+          message: "Remove",
+          comment: "Button: removes the unused game files",
+        })}
         tone="destructive"
         onClose={() => setConfirmingUnused(false)}
         onConfirm={removeUnusedFiles}
@@ -164,9 +169,12 @@ export function StorageRows({ open, busy }: StorageRowsProps) {
       </ConfirmDialog>
       <ConfirmDialog
         open={confirmingLogs}
-        title="Delete old logs?"
-        description="Earlier launcher logs and archived game logs will be permanently deleted. The latest are kept."
-        confirmLabel="Delete"
+        title={t`Delete old logs?`}
+        description={t`Earlier launcher logs and archived game logs will be permanently deleted. The latest are kept.`}
+        confirmLabel={t({
+          message: "Delete",
+          comment: "Button: deletes the old logs",
+        })}
         tone="destructive"
         onClose={() => setConfirmingLogs(false)}
         onConfirm={deleteOldLogs}

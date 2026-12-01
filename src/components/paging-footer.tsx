@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { Button } from "@createrington/ui";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { DialogBottom } from "@/components/ui/dialog";
@@ -27,7 +28,7 @@ export function PagingFooter({
         onClick={() => onGoTo(page - 1)}
       >
         <ChevronLeft />
-        Previous
+        {t`Previous`}
       </Button>
       <Button
         variant="ghost"
@@ -35,7 +36,7 @@ export function PagingFooter({
         disabled={isLast || disabled}
         onClick={() => onGoTo(page + 1)}
       >
-        Next
+        {t`Next`}
         <ChevronRight />
       </Button>
     </DialogBottom>

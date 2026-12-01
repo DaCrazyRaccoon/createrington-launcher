@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useRef, type ComponentProps, type ReactNode } from "react";
 import { cn } from "@createrington/ui";
 import { isCutOff } from "@/lib/cutOff";
@@ -16,6 +17,14 @@ interface SidebarItemProps extends ComponentProps<"button"> {
   trailing?: ReactNode;
 }
 
+function noteOf(label: string, note: string): string {
+  return t({
+    message: `${label}: ${note}`,
+    comment:
+      "A sidebar entry's name, then its state (Update launcher: Downloading)",
+  });
+}
+
 export function SidebarItem({
   icon,
   label,
@@ -32,8 +41,8 @@ export function SidebarItem({
   ...props
 }: SidebarItemProps) {
   const labelText = useRef<HTMLSpanElement>(null);
-  const named = hint ? `${label}: ${hint}` : label;
-  const spoken = spokenNote ? `${label}: ${spokenNote}` : named;
+  const named = hint ? noteOf(label, hint) : label;
+  const spoken = spokenNote ? noteOf(label, spokenNote) : named;
 
   return (
     <Hint

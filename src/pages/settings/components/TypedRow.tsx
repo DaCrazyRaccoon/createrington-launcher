@@ -1,5 +1,6 @@
 import { Switch } from "@createrington/ui";
-import { i18n } from "@lingui/core";
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import type { OwnValue } from "@/pages/settings/components/OwnValues";
@@ -8,6 +9,14 @@ import { switchOf, type TypedField } from "@/lib/gameForm";
 import type { Setting } from "@/lib/settingsSearch";
 import { useRevealFocus } from "@/hooks/use-reveal-focus";
 import { TypedInput } from "@/components/typed-input";
+
+const SWITCH_NAMES: Record<TypedField, MessageDescriptor> = {
+  extraFlags: msg`Java arguments on`,
+  environment: msg`Environment variables on`,
+  preLaunch: msg`Pre-launch command on`,
+  wrapper: msg`Wrapper command on`,
+  postExit: msg`Post-exit command on`,
+};
 
 interface TypedRowProps {
   setting: Setting;
@@ -36,7 +45,7 @@ export function TypedRow({ setting, example, field, owners }: TypedRowProps) {
           checked={shown}
           disabled={playing}
           className="disabled:cursor-default"
-          aria-label={`${name} on`}
+          aria-label={i18n._(SWITCH_NAMES[field])}
           onCheckedChange={(next) => {
             reveal(next);
             draft.change({ [on]: next });
