@@ -1,13 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Button, DropdownMenuItem } from "@createrington/ui";
-import {
-  FolderOpen,
-  Pencil,
-  Plus,
-  TextCursorInput,
-  Trash2,
-  UserRound,
-} from "lucide-react";
+import { Pencil, Plus, TextCursorInput, Trash2 } from "lucide-react";
 import { useFileDrop } from "@/hooks/use-file-drop";
 import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
 import { blankSheet } from "@/lib/skin-model/paint";
@@ -28,7 +21,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ContextMenu } from "@/components/ui/context-menu";
 import { ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
-import { PlayerSkinDialog } from "@/pages/skins/components/PlayerSkinDialog";
+import { AddSkinDialog } from "@/pages/skins/components/AddSkinDialog";
 import { SkinEditor } from "@/pages/skins/components/SkinEditor";
 import { SkinStage, UNNAMED_SKIN } from "@/pages/skins/components/SkinStage";
 import { SkinTile } from "@/pages/skins/components/SkinTile";
@@ -112,20 +105,22 @@ export function SkinsPage({ notice }: SkinsPageProps) {
   const [menu, setMenu] = useState<Menu | null>(null);
   const [removing, setRemoving] = useState<Skin | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
-  const [asking, setAsking] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [painting, setPainting] = useState<Painting | null>(null);
-  const dragging = useFileDrop(painting === null && !asking, skins.add);
+  const dragging = useFileDrop(painting === null, (paths) => {
+    if (skins.add(paths)) setAdding(false);
+  });
   const { picked, own } = skins;
 
   function keptAs(kept: SavedSkin) {
     setPainting((now) => now && { ...now, replaces: kept.id });
   }
 
-  function paintNew() {
+  function paintNew(variant: SkinVariant) {
     setPainting({
       name: PAINTED_SKIN_NAME,
-      start: blankSheet("classic"),
-      variant: "classic",
+      start: blankSheet(variant),
+      variant,
       replaces: null,
     });
   }
@@ -160,24 +155,10 @@ export function SkinsPage({ notice }: SkinsPageProps) {
         header={
           <>
             <h1 className="flex-1 text-base font-semibold">Skins</h1>
-            <div className="flex items-center gap-3">
-              <Button variant="outline" size="sm" onClick={skins.choose}>
-                <FolderOpen />
-                Import
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setAsking(true)}
-              >
-                <UserRound />
-                Import from player
-              </Button>
-              <Button variant="outline" size="sm" onClick={paintNew}>
-                <Plus />
-                New
-              </Button>
-            </div>
+            <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
+              <Plus />
+              Add
+            </Button>
           </>
         }
         notice={notice}
@@ -186,7 +167,8 @@ export function SkinsPage({ notice }: SkinsPageProps) {
           label="Skins"
           sunken
           overlay={
-            dragging && (
+            dragging &&
+            !adding && (
               <div className="border-primary bg-primary/5 text-foreground pointer-events-none absolute inset-2 flex items-center justify-center rounded-lg border border-dashed font-medium">
                 Drop to import
               </div>
@@ -236,7 +218,7 @@ export function SkinsPage({ notice }: SkinsPageProps) {
                     <button
                       type="button"
                       className="group focus-ring flex min-w-0 flex-col gap-1.5 rounded-lg text-left outline-none"
-                      onClick={paintNew}
+                      onClick={() => paintNew("classic")}
                     >
                       <span className="border-border text-muted-foreground group-hover:text-foreground grid aspect-[3/4] place-items-center rounded-lg border border-dashed transition-colors group-hover:bg-hover">
                         <Plus className="size-5" />
@@ -317,10 +299,17 @@ export function SkinsPage({ notice }: SkinsPageProps) {
           setRemoving(null);
         }}
       />
-      <PlayerSkinDialog
-        open={asking}
+      <AddSkinDialog
+        open={adding}
+        dragging={dragging}
+        onChoose={() => {
+          void skins.choose().then((chosen) => {
+            if (chosen) setAdding(false);
+          });
+        }}
         onFound={paintPlayer}
-        onClose={() => setAsking(false)}
+        onNew={paintNew}
+        onClose={() => setAdding(false)}
       />
       {painting && (
         <SkinEditor

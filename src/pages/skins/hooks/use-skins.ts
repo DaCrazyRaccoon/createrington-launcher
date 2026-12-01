@@ -56,8 +56,8 @@ export interface Skins {
   pick: (skin: Skin) => void;
   setVariant: (variant: SkinVariant) => void;
   wear: () => void;
-  choose: () => void;
-  add: (paths: string[]) => void;
+  choose: () => Promise<boolean>;
+  add: (paths: string[]) => boolean;
   remove: (skin: Skin) => void;
   rename: (skin: Skin, name: string) => Promise<void>;
   keepPainted: (
@@ -168,16 +168,22 @@ export function useSkins(): Skins {
         .finally(() => setWearing(false));
     },
     choose() {
-      chooseSkinFile()
-        .then((path) => {
+      return chooseSkinFile().then(
+        (path) => {
           if (path) added(path);
-        })
-        .catch(showFailure);
+          return path !== null;
+        },
+        (error: unknown) => {
+          showFailure(error);
+          return false;
+        },
+      );
     },
     add(paths) {
       const path = paths.find(isSkinFile);
       if (path) added(path);
       else showFailure({ message: "A skin must be a PNG file." });
+      return path !== undefined;
     },
     remove(skin) {
       if (!skin.saved) return;
