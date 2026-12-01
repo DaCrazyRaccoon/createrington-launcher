@@ -300,6 +300,17 @@ describe("SettingsDialog", () => {
     );
   });
 
+  test("Language shows English for a stored language this launcher has no texts for", async () => {
+    renderWith(<Settings section="appearance" />, {
+      launcher_settings_get: { ...STORED, language: "pt-BR" },
+      curseforge_key_status: "none",
+      launcher_overrides_get: OVERRIDES,
+    });
+
+    const language = await screen.findByRole("combobox", { name: "Language" });
+    expect(language.textContent).toBe("English");
+  });
+
   test("Help translate opens the page where the translations are written", async () => {
     const { user, backend } = renderWith(<Settings section="appearance" />, {
       launcher_settings_get: STORED,

@@ -4,6 +4,7 @@ import {
   chooseLanguage,
   languageAsked,
   LANGUAGES,
+  languageShown,
   loadLanguage,
 } from "./language";
 import { reloadWindowWith } from "./window";
@@ -33,6 +34,14 @@ describe("LANGUAGES", () => {
   test("lists English first and every language that has a file", () => {
     expect(LANGUAGES[0]).toBe("en");
     expect([...LANGUAGES].sort()).toEqual(["cs", "de", "en", "fr", "sk"]);
+  });
+});
+
+describe("languageShown", () => {
+  test("is English for a language this launcher has no texts for", () => {
+    expect(languageShown("sk")).toBe("sk");
+    expect(languageShown("en")).toBe("en");
+    expect(languageShown("pt-BR")).toBe("en");
   });
 });
 

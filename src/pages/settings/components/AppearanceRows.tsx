@@ -9,7 +9,7 @@ import { i18n, type MessageDescriptor } from "@lingui/core";
 import { msg, t } from "@lingui/core/macro";
 import { ExternalLink } from "lucide-react";
 import { percentLabel } from "@/lib/format";
-import { LANGUAGES } from "@/lib/language";
+import { LANGUAGES, languageShown } from "@/lib/language";
 import { languageLabel, TRANSLATIONS_PAGE } from "@/lib/languages";
 import type { ReduceMotion } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
@@ -76,7 +76,7 @@ export function AppearanceRows() {
         </SettingRow>
         <SettingRow setting={ROWS.language}>
           <Select
-            value={values.language}
+            value={languageShown(values.language)}
             onValueChange={(language) => change({ language })}
           >
             <SelectTrigger

@@ -24,6 +24,10 @@ const loaders = new Map(
 
 export const LANGUAGES: Language[] = [SOURCE_LANGUAGE, ...loaders.keys()];
 
+export function languageShown(language: Language): Language {
+  return LANGUAGES.includes(language) ? language : SOURCE_LANGUAGE;
+}
+
 export function languageAsked(): Language {
   return (
     new URLSearchParams(window.location.search).get(PICKED) ??
