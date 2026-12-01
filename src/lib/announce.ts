@@ -49,8 +49,10 @@ export function spokenLine(stage: string, share: number | null): string {
 export function actionStage(label: string, progress: InstallProgress): string {
   const shown = progress.label;
   if (shown.toLowerCase() === label.toLowerCase()) return label;
-  const step = `${shown.charAt(0).toLowerCase()}${shown.slice(1)}`;
-  return t`${label}, ${step}`;
+  return t({
+    message: `${label}, ${shown}`,
+    comment: "Spoken while an instance is busy: the action, then its step",
+  });
 }
 
 export function actionShare(progress: InstallProgress): number | null {
