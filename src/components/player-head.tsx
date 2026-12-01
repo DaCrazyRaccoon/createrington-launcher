@@ -33,12 +33,12 @@ interface LayerProps {
 }
 
 function Layer({ skinUrl, className, onLoad }: LayerProps) {
-  // Without crossOrigin the canvas of hatIsDrawn is tainted, its pixels cannot be read and the
-  // hat of an old skin is always drawn.
   return (
     <img
       src={skinUrl}
       alt=""
+      // Without it the canvas of hatIsDrawn is tainted, its pixels cannot be read and the hat
+      // of an old skin is always drawn.
       crossOrigin="anonymous"
       draggable={false}
       onLoad={onLoad}
