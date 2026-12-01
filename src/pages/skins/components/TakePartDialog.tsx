@@ -9,13 +9,12 @@ import {
   Input,
 } from "@createrington/ui";
 import { failureText } from "@/lib/failure";
+import { regionsOf, withPartsOf } from "@/lib/skin-model/paint";
 import {
   layerChoices,
-  regionsOf,
   selectLabel,
   takenLabel,
-  withPartsOf,
-} from "@/lib/skin-model/paint";
+} from "@/lib/skin-model/paintLabels";
 import type { Layer } from "@/lib/skin-model/parts";
 import { pixelsOf, sheetOf } from "@/lib/skin-model/sheets";
 import {

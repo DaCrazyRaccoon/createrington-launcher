@@ -1,6 +1,8 @@
 import tseslint from "typescript-eslint";
 import lingui from "eslint-plugin-lingui";
 
+const CLASS_LIST = "^(?=.*[-:.[])[^A-Z ][^ ]*( +[^A-Z ][^ ]*)*$";
+
 export default [
   {
     ignores: [
@@ -15,6 +17,7 @@ export default [
       "src/lib/schematic/lighting/shaders.ts",
       "src/lib/schematic/movement.ts",
       "src/lib/skin-model/renderer.ts",
+      "src/lib/changelog.ts",
     ],
   },
   {
@@ -39,12 +42,23 @@ export default [
             "^(?![A-Z])\\S+$",
             "^[A-Z0-9_-]+$",
             "^[(]prefers-",
-            "^(calc|repeat)[(]",
-            "^(Minecraft|CurseForge|Modrinth|NeoForge|Forge|Fabric|Quilt|Java|Discord|Createrington|Microsoft|Xbox)$",
+            "^(calc|repeat|translate)[(]",
+            CLASS_LIST,
+            "^dark( [a-z]+)?$",
+            "^Arrow(Left|Right|Up|Down)$",
+            "^(Apache|L?GPL|MPL|CC0) [0-9.]+$",
+            "^T[0-9]{2}:",
+            "^On$",
+            "Component stack:",
+            "^(Minecraft|CurseForge|Modrinth|NeoForge|Forge|Fabric|Quilt|Java|Discord|Createrington|Microsoft|Xbox|Createrington Launcher)$",
           ],
           ignoreNames: [
             { regex: { pattern: "className", flags: "i" } },
             "words",
+            "backgroundSize",
+            "backgroundPosition",
+            "boxShadow",
+            "transform",
             "shown",
             "keys",
             "SWITCH_LABELS",

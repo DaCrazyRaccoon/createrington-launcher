@@ -11,7 +11,6 @@ import { createFigure, type Figure } from "@/lib/skin-model/figure";
 import {
   colourAt,
   coloursOf,
-  hoverLine,
   marksAt,
   paintsAlongADrag,
   previewOf,
@@ -22,6 +21,7 @@ import {
   type Region,
   type Tool,
 } from "@/lib/skin-model/paint";
+import { hoverLine } from "@/lib/skin-model/paintLabels";
 import { EVERY_PART, SHEET_SIDE, type Layer } from "@/lib/skin-model/parts";
 import { shareLabel } from "@/lib/skin-model/viewport";
 import type { SkinVariant } from "@/lib/skins";

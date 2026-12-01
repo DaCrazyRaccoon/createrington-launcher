@@ -61,7 +61,7 @@ msgid "{0, plural, one {# world of {modpack}} other {# worlds of {modpack}}}"
 msgstr "{0, plural, one {# world of {modpack}} other {# worlds of {modpack}}}"
 
 #. placeholder {0}: parts.size
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "{0, plural, one {Copy # part} other {Copy # parts}}"
 msgstr "{0, plural, one {Copy # part} other {Copy # parts}}"
 
@@ -118,11 +118,11 @@ msgstr "{built} / {total}"
 msgid "{changes}."
 msgstr "{changes}."
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "{changing, plural, one {Replace {colour} on # pixel} other {Replace {colour} on # pixels}}"
 msgstr "{changing, plural, one {Replace {colour} on # pixel} other {Replace {colour} on # pixels}}"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "{changing, plural, one {Replace {colour} on # visible pixel} other {Replace {colour} on # visible pixels}}"
 msgstr "{changing, plural, one {Replace {colour} on # visible pixel} other {Replace {colour} on # visible pixels}}"
 
@@ -386,12 +386,12 @@ msgid "{owners, plural, one {# instance uses its own value} other {# instances u
 msgstr "{owners, plural, one {# instance uses its own value} other {# instances use their own value}}"
 
 #. Skin editor: the body part and its face under the pointer
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "{part}, {face}"
 msgstr "{part}, {face}"
 
 #. Skin editor: the body part and its face under the pointer
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "{part}, {face}, outer layer"
 msgstr "{part}, {face}, outer layer"
 
@@ -739,7 +739,7 @@ msgid "Automatic"
 msgstr "Automatic"
 
 #. Face of a body part in the skin editor
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "back"
 msgstr "back"
 
@@ -793,7 +793,7 @@ msgid "Backups of {backupsOfName}"
 msgstr "Backups of {backupsOfName}"
 
 #. Skin layer: the one under the outer layer
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Base"
 msgstr "Base"
 
@@ -806,21 +806,21 @@ msgstr "Beta"
 msgid "Blank"
 msgstr "Blank"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Body"
 msgstr "Body"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Body is hidden. Show it to paint."
 msgstr "Body is hidden. Show it to paint."
 
 #. Skin layers: the base and the outer one
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Both"
 msgstr "Both"
 
 #. Face of a body part in the skin editor
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "bottom"
 msgstr "bottom"
 
@@ -1136,23 +1136,23 @@ msgstr "Copy"
 msgid "Copy address"
 msgstr "Copy address"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Copy all"
 msgstr "Copy all"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Copy body"
 msgstr "Copy body"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Copy head"
 msgstr "Copy head"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Copy left arm"
 msgstr "Copy left arm"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Copy left leg"
 msgstr "Copy left leg"
 
@@ -1160,17 +1160,17 @@ msgstr "Copy left leg"
 msgid "Copy link"
 msgstr "Copy link"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 #: src/pages/skins/components/SkinEditor.tsx
 #: src/pages/skins/components/TakePartDialog.tsx
 msgid "Copy parts"
 msgstr "Copy parts"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Copy right arm"
 msgstr "Copy right arm"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Copy right leg"
 msgstr "Copy right leg"
 
@@ -1575,27 +1575,27 @@ msgstr "Delete the old logs"
 msgid "Deletes the instance with its worlds and settings"
 msgstr "Deletes the instance with its worlds and settings"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Deselect the body"
 msgstr "Deselect the body"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Deselect the head"
 msgstr "Deselect the head"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Deselect the left arm"
 msgstr "Deselect the left arm"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Deselect the left leg"
 msgstr "Deselect the left leg"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Deselect the right arm"
 msgstr "Deselect the right arm"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Deselect the right leg"
 msgstr "Deselect the right leg"
 
@@ -1971,7 +1971,7 @@ msgid "Free up space"
 msgstr "Free up space"
 
 #. Face of a body part in the skin editor
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "front"
 msgstr "front"
 
@@ -2028,11 +2028,11 @@ msgstr "Grid"
 msgid "Hardcore"
 msgstr "Hardcore"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Head"
 msgstr "Head"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Head is hidden. Show it to paint."
 msgstr "Head is hidden. Show it to paint."
 
@@ -2505,23 +2505,23 @@ msgid "Layer up"
 msgstr "Layer up"
 
 #. Face of a body part in the skin editor
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "left"
 msgstr "left"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Left arm"
 msgstr "Left arm"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Left arm is hidden. Show it to paint."
 msgstr "Left arm is hidden. Show it to paint."
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Left leg"
 msgstr "Left leg"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Left leg is hidden. Show it to paint."
 msgstr "Left leg is hidden. Show it to paint."
 
@@ -3129,7 +3129,7 @@ msgstr "Online"
 msgid "Only for instances with schematics"
 msgstr "Only for instances with schematics"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Only the outer layer can be erased"
 msgstr "Only the outer layer can be erased"
 
@@ -3283,7 +3283,7 @@ msgid "Other files"
 msgstr "Other files"
 
 #. Skin layer: the one over the base layer
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Outer"
 msgstr "Outer"
 
@@ -3805,15 +3805,15 @@ msgid "Rich Presence"
 msgstr "Rich Presence"
 
 #. Face of a body part in the skin editor
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "right"
 msgstr "right"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Right arm"
 msgstr "Right arm"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Right arm is hidden. Show it to paint."
 msgstr "Right arm is hidden. Show it to paint."
 
@@ -3821,11 +3821,11 @@ msgstr "Right arm is hidden. Show it to paint."
 msgid "Right drag to rotate, hold Space and drag to move"
 msgstr "Right drag to rotate, hold Space and drag to move"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Right leg"
 msgstr "Right leg"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Right leg is hidden. Show it to paint."
 msgstr "Right leg is hidden. Show it to paint."
 
@@ -4075,7 +4075,7 @@ msgstr "Select Java"
 msgid "Select Java or switch back to Launcher"
 msgstr "Select Java or switch back to Launcher"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Select the body"
 msgstr "Select the body"
 
@@ -4083,7 +4083,7 @@ msgstr "Select the body"
 msgid "Select the dependencies to install with {name}."
 msgstr "Select the dependencies to install with {name}."
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Select the head"
 msgstr "Select the head"
 
@@ -4095,19 +4095,19 @@ msgstr "Select the instance the shortcut starts."
 msgid "Select the instance to start."
 msgstr "Select the instance to start."
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Select the left arm"
 msgstr "Select the left arm"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Select the left leg"
 msgstr "Select the left leg"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Select the right arm"
 msgstr "Select the right arm"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Select the right leg"
 msgstr "Select the right leg"
 
@@ -4220,27 +4220,27 @@ msgstr "Show in folder"
 msgid "Show instance on Discord"
 msgstr "Show instance on Discord"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Show only the body"
 msgstr "Show only the body"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Show only the head"
 msgstr "Show only the head"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Show only the left arm"
 msgstr "Show only the left arm"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Show only the left leg"
 msgstr "Show only the left leg"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Show only the right arm"
 msgstr "Show only the right arm"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Show only the right leg"
 msgstr "Show only the right leg"
 
@@ -4557,7 +4557,7 @@ msgstr "The backup is from {when}. It is restored as a new world."
 msgid "The backup is from {when}. Restore it as a copy, or replace {worldName}. Replacing moves the current world to the recycle bin."
 msgstr "The backup is from {when}. Restore it as a copy, or replace {worldName}. Replacing moves the current world to the recycle bin."
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "The base layer is hidden. Select it to paint."
 msgstr "The base layer is hidden. Select it to paint."
 
@@ -4593,7 +4593,7 @@ msgstr "The launcher is busy"
 msgid "The Modrinth App is not installed."
 msgstr "The Modrinth App is not installed."
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "The outer layer is hidden. Select it to paint."
 msgstr "The outer layer is hidden. Select it to paint."
 
@@ -4690,7 +4690,7 @@ msgid "Tools"
 msgstr "Tools"
 
 #. Face of a body part in the skin editor
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "top"
 msgstr "top"
 
@@ -4740,19 +4740,19 @@ msgstr "Trying again"
 msgid "Turn on Rich Presence first"
 msgstr "Turn on Rich Presence first"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Turn the left arm"
 msgstr "Turn the left arm"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Turn the left leg"
 msgstr "Turn the left leg"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Turn the right arm"
 msgstr "Turn the right arm"
 
-#: src/lib/skin-model/paint.ts
+#: src/lib/skin-model/paintLabels.ts
 msgid "Turn the right leg"
 msgstr "Turn the right leg"
 

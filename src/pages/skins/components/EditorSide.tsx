@@ -4,11 +4,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@createrington/ui";
 import { ArrowLeftRight } from "lucide-react";
 import { EDITOR_KEYS, swapLabel } from "@/lib/skin-model/editorKeys";
-import {
-  layerChoices,
-  shownColours,
-  typedColour,
-} from "@/lib/skin-model/paint";
+import { shownColours, typedColour } from "@/lib/skin-model/paint";
+import { layerChoices } from "@/lib/skin-model/paintLabels";
 import { Hint } from "@/components/ui/hint";
 import { IconButton } from "@/components/ui/icon-button";
 import { ArmsToggle } from "@/pages/skins/components/ArmsToggle";

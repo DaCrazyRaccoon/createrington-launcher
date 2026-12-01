@@ -10,7 +10,8 @@ import {
 import { Button, cn } from "@createrington/ui";
 import { RotateCcw, Ungroup } from "lucide-react";
 import { EDITOR_KEYS, RESET_LABEL } from "@/lib/skin-model/editorKeys";
-import { showOnlyLabel, turnLabel, type Point } from "@/lib/skin-model/paint";
+import type { Point } from "@/lib/skin-model/paint";
+import { showOnlyLabel, turnLabel } from "@/lib/skin-model/paintLabels";
 import { LIMBS, PART_COUNT, partsOf } from "@/lib/skin-model/parts";
 import { pixelUnder } from "@/lib/skin-model/picking";
 import { aimUnder, rayThrough, type Spot } from "@/lib/skin-model/pose";
