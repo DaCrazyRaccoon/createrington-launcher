@@ -57,6 +57,8 @@ export function TextureCanvas({ editor, moving }: TextureCanvasProps) {
       setRoom({ width: box.clientWidth, height: box.clientHeight });
     measure();
     const resized = new ResizeObserver(measure);
+    // The box, never the canvas: sized from its own height the canvas grows without end on a
+    // scaled display and freezes the window.
     resized.observe(box);
     return () => resized.disconnect();
   }, []);

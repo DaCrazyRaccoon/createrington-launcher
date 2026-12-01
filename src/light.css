@@ -36,6 +36,7 @@
   --focus: oklch(0.4 0.01 285.885);
 }
 
+/* :not(.dark *) keeps these rules out of a container that carries the dark class inside the light theme. */
 :root:not(.dark) .mc-btn--outline:not(.dark *) {
   --mc-face: var(--card);
   --mc-ring: oklch(1 0 0 / 0.7);

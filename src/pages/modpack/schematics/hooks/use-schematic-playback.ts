@@ -42,6 +42,7 @@ export function useSchematicPlayback({
   const [speed, setSpeed] = useState(1);
   const [loop, setLoop] = useState(false);
   const [cinematic, setCinematic] = useState(true);
+  // The position stays out of state: drawing the whole viewer again took 40 to 50 ms a frame.
   const live = useRef<Live>({ kind, progress: 1, speed, loop });
   const [listeners] = useState(() => listenerSet());
 

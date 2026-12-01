@@ -170,6 +170,8 @@ export class FastMesh extends Mesh {
       this.normalBuffer,
       packed.normal.subarray(from * NORMAL, to * NORMAL),
     );
+    // Copies: the mesher fills `packed` again for the next chunk, and a subarray would take
+    // on that chunk's blocks.
     this.material = packed.material.slice(from, to);
     this.cell = packed.cell.slice(from, to);
     this.indexBuffer = indices;

@@ -87,6 +87,7 @@ pub fn claim(dir: &Path, args: &[String]) -> io::Result<Claim> {
 fn write_private(path: &Path, contents: &str) -> io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
 
+    // Removed first because the mode counts only for a file the open makes: a file that is there already would keep its wider permissions.
     let _ = fs::remove_file(path);
     let mut file = fs::OpenOptions::new()
         .write(true)

@@ -188,6 +188,7 @@ function changeAndSettle(sections, label, text) {
       (input) => !input.disabled && input.offsetParent !== null,
     );
     if (!field) return { missing: "no search field on this page" };
+    // React puts a setter of its own on the field and ignores an input event for a value set through it.
     const set = Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
       "value",

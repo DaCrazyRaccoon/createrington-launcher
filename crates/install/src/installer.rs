@@ -150,6 +150,7 @@ const SPARE_BYTES: u64 = 100_000_000;
 /// How long the check before the game, and the listing of the contents, wait for the app to place the installed files. Nothing the game needs depends on the answer.
 pub(crate) const DETAILS_TIMEOUT: Duration = Duration::from_secs(10);
 const PROJECTS_RETRY_AFTER: Duration = Duration::from_secs(60);
+// A refresh is a file batch, which the app allows a player only a few of in fifteen minutes.
 const CONTENTS_REFRESH_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// How long the cache's word on a project is taken without asking the app again. A logo's address changes when its author uploads a new one.
 pub(crate) const PROJECTS_FRESH_FOR_SECS: u64 = 24 * 60 * 60;

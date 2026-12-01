@@ -8,6 +8,7 @@ use crate::{
 };
 
 const DROP: f32 = -1.5 - 1.0 / 128.0;
+// Create's own scale: at 1.0 the frame flickers against the block.
 const FRAME_SCALE: f32 = 1.0 - 1.0 / 512.0;
 const STANDARD: &str = "create:standard";
 

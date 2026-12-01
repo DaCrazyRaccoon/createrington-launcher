@@ -1,6 +1,8 @@
 import { SIZE_HINT } from "./gameWindow";
 import type { SettingText } from "./settingsSearch";
 
+// Apart from SETTINGS because Options reads these: SETTINGS would pull the whole search
+// table into the entry chunk.
 export const GAME_SETTINGS = {
   memory: {
     name: "Memory allocation",

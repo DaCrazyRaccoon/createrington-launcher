@@ -19,6 +19,7 @@ function skipFocusWithoutKeyboard(event: FocusEvent<HTMLElement>) {
 export function Hint({ text, keys, side, when, children }: HintProps) {
   const [open, setOpen] = useState(false);
 
+  // z-10 below: the arrow is drawn after the text and would cut off the text's descenders.
   return (
     <Tooltip
       open={open}

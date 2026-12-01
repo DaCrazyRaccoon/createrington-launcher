@@ -44,6 +44,7 @@ export function saveScreenshot(
 export async function saveVideo(name: string, video: Blob): Promise<string> {
   const bytes = new Uint8Array(await video.arrayBuffer());
   return invokeBytes<string>("video_save", bytes, {
+    // A header holds Latin-1 only: a schematic named in another script could not be sent.
     [VIDEO_NAME_HEADER]: encodeURIComponent(name),
   });
 }

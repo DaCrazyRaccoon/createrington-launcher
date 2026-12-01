@@ -66,6 +66,8 @@ const Moving = createContext(false);
 
 function Late({ children }: { children: ReactNode }) {
   const moving = useContext(Moving);
+  // The switch and the buttons are most of what a row costs: drawn with it, a fast drag of the
+  // scrollbar drops frames.
   const settled = useDeferredValue(true, !moving);
   return settled ? children : null;
 }

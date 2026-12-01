@@ -116,6 +116,7 @@ fn hold_started_by(found: &Opened, job: &std::os::windows::io::OwnedHandle) {
             .filter(|(process, _)| !held.contains_key(process))
             .filter_map(|(process, parent)| {
                 let parent_started = *held.get(&parent)?;
+                // Windows keeps the ID of a parent that is gone, and gives it to another process: an older child is not the game's, and Stop would end it.
                 Opened::of(process).filter(|child| child.started_at() >= parent_started)
             })
             .collect();

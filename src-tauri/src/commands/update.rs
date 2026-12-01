@@ -265,6 +265,7 @@ pub(crate) async fn update_check(app: AppHandle) -> Option<UpdateOffer> {
             return None;
         }
     };
+    // Without this the plugin downloads with the timeout of the check, which is too short for a package.
     update.timeout = Some(DOWNLOAD_TIMEOUT);
     let version = update.version.clone();
     let required = update.raw_json["required"].as_bool().unwrap_or(false);

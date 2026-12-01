@@ -6,6 +6,7 @@ use image::{
 
 const MIN_TILE: u32 = 16;
 const MAX_TILE: u32 = 64;
+// The widest texture every graphics card takes.
 const MAX_ATLAS: u32 = 8192;
 const MISSING_DARK: Rgba<u8> = Rgba([0, 0, 0, 255]);
 const MISSING_BRIGHT: Rgba<u8> = Rgba([248, 0, 248, 255]);

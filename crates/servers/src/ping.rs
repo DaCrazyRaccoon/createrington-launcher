@@ -12,6 +12,7 @@ use crate::{
     MAX_ICON_BASE64, PNG_DATA_URL,
 };
 
+// Any version does: a server answers a status request whatever the handshake says, so this follows no Minecraft release.
 const PROTOCOL_VERSION: i32 = 767;
 const HANDSHAKE: i32 = 0;
 const STATUS_REQUEST: i32 = 0;

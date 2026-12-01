@@ -37,6 +37,7 @@ mod chain;
 
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+// The app allows 30 auth requests in 15 minutes per address: without the hold, a Library of instances asking through an outage locks the player out of signing in.
 const RENEWAL_HOLD: Duration = Duration::from_secs(30);
 const RENEWAL_HOLD_CAP: Duration = Duration::from_secs(5 * 60);
 const OFFERS_FRESH_FOR: Duration = Duration::from_secs(10 * 60);

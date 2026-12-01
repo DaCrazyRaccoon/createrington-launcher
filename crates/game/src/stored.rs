@@ -245,7 +245,7 @@ pub(crate) fn redacted(text: &str) -> Option<String> {
     serde_json::to_string_pretty(&stored).ok()
 }
 
-// The settings in this file, or the defaults when there is none. A file that is there but cannot be read or is not valid counts as the defaults, for a reader that only shows them.
+/// The settings in the file, or the defaults when it cannot be read: for showing them only, a write starts from `load_for`.
 pub(crate) async fn load<T: Stored>(path: &Path) -> T {
     read(path).await.unwrap_or_default()
 }

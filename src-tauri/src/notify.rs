@@ -46,6 +46,7 @@ async fn send(app: &AppHandle, notice: Notice, body: &str, in_front: bool) {
     {
         return;
     }
+    // Only Linux reads the body as markup: Windows would show an escaped one as it is.
     let body = match cfg!(target_os = "linux") {
         true => escaped(body),
         false => body.to_owned(),

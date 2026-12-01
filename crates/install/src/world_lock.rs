@@ -32,6 +32,7 @@ fn is_held(path: &Path) -> bool {
     let Ok(file) = std::fs::File::open(path) else {
         return false;
     };
+    // Java takes the session lock as a record lock, which `File::try_lock` (an flock) does not see on Linux: every open world would look closed.
     // SAFETY: `flock` is plain data and every field the call reads is set below.
     let mut lock: libc::flock = unsafe { std::mem::zeroed() };
     lock.l_type = libc::F_WRLCK as libc::c_short;

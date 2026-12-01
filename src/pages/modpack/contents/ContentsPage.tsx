@@ -59,6 +59,8 @@ const TABS: { id: Kind; label: string }[] = [
   })),
 ];
 
+// 57 px is the drawn height of a row with a site pill: with another number the scroll height
+// changes while the list scrolls.
 const ROW_WINDOW = { rowHeight: 57, headerHeight: 40, overscan: 8 };
 const STALE = "Could not refresh the list.";
 const UNCHECKED = "Could not check for updates.";

@@ -12,6 +12,7 @@ use crate::{
 
 const WHAT: &str = "download history";
 const KEPT_ENTRIES: i64 = 1000;
+// A released step is never edited, a new shape is a new step: a file that ran the step does not run it again, and the history cannot be asked for anew.
 const MIGRATIONS: [&str; 1] = ["CREATE TABLE downloads (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     run TEXT NOT NULL,
