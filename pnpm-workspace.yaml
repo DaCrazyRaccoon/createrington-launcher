@@ -9,6 +9,10 @@ auditConfig:
     # reaches only dev tools (vite, vitest, knip, lint-staged), never the
     # bundle. Drop this line once picomatch 4.0.8 is out and the lockfile has it.
     - GHSA-fc5q-39xc-vjpf
+    # tar sync extraction hang: tar comes only with @infisical/cli, whose
+    # installer extracts with the async API, and the patched tar 8 breaks that
+    # installer. Drop this line once @infisical/cli moves to tar 8.
+    - GHSA-25mm-r35j-6hgm
 minimumReleaseAgeExclude:
   - "@createrington/ui@0.10.0 || 0.10.1 || 0.11.0 || 0.11.1 || 0.11.2 || 0.12.0 || 0.13.0 || 0.14.0 || 0.14.1 || 0.14.2"
   - "@radix-ui/react-collection@1.1.16"
