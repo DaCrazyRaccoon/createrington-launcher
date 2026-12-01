@@ -20,6 +20,7 @@ use error::PresenceError;
 use activity::Payload;
 use ipc::Connection;
 
+// Discord allows five updates in 20 seconds on a connection: anything shorter passes that limit.
 const SPACING: Duration = Duration::from_secs(4);
 const RETRY: Duration = Duration::from_secs(15);
 

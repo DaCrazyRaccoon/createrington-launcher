@@ -14,6 +14,7 @@ use crate::error::{blocking, ScreenshotsError};
 const THUMBNAIL_WIDTH: u32 = 640;
 const THUMBNAIL_HEIGHT: u32 = 360;
 const JPEG_QUALITY: u8 = 85;
+// A decoded 4K screenshot takes tens of megabytes, so this does not follow the number of cores.
 const DECODERS: usize = 3;
 
 /// The thumbnails the launcher made, in the cache folder: one JPEG per screenshot, told apart by the file's path, size and modified time, so a changed file gets a new one. The old one is never asked for again and stays until the player clears the cache.

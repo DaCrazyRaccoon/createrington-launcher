@@ -159,6 +159,7 @@ fn open_windows(
         theme,
         system_window_frame: frame,
     } = settings;
+    // Before the first window, which holds these files open: after it they could not be cleared.
     match launcher_install::clear_marked_webview(layout) {
         Ok(true) => log::info!("the web cache was cleared"),
         Ok(false) => {}
@@ -170,6 +171,7 @@ fn open_windows(
             .data_directory(layout.webview())
             .initialization_script(window::theme_script(theme, frame))
             .decorations(frame)
+            // Hidden until it is scaled and minimized, or it shows for a frame at the wrong size.
             .visible(false)
             .focused(!started_by_shortcut)
             .build()?;
@@ -255,6 +257,8 @@ pub fn run() {
             let layout = Layout::new(&root);
             let start = manage_accounts_and_settings(app, &build, &layout)?;
             let verbose = start.verbose_logging;
+            // Before the instances and the window: until it counts, a second game or a change of the
+            // instance could start under the one that still runs.
             let found = app.state::<Game>().find_run();
             manage_instances_and_pages(app, build, root, &layout, start.parallel_downloads)?;
             if let Some(found) = found {

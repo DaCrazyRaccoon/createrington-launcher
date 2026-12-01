@@ -239,6 +239,7 @@ fn metadata(bytes: &[u8]) -> Result<LoaderMetadata, serde_json::Error> {
 fn ignore_client_jar(jvm_arguments: &mut [Argument]) {
     for argument in jvm_arguments {
         if let Argument::Plain(value) = argument {
+            // NeoForge up to 21.8 skips the vanilla client on the class path only under a name on this list and expects `<version_name>.jar`, and from 21.9 on it detects the client by that jar, so taking it off the class path instead breaks the game.
             if value.starts_with(IGNORE_LIST) {
                 value.push(',');
                 value.push_str(CLIENT_FILE);
@@ -602,6 +603,7 @@ async fn move_in(made: &Path, file: &Path) -> Result<(), InstallError> {
             .await
             .map_err(InstallError::Disk)?;
     }
+    // Opened for writing only to be synced: Windows refuses to sync a file through a handle that may only read.
     let written = fs::OpenOptions::new().write(true).open(made).await;
     let written = written.map_err(InstallError::Disk)?;
     written.sync_all().await.map_err(InstallError::Disk)?;

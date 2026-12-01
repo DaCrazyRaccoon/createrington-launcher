@@ -25,6 +25,7 @@ pub(crate) use fetch::Downloader;
 const FAILED_FILES_LIMIT: usize = 8;
 const MISMATCH_RETRIES: u32 = 1;
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
+// Asked of each file while all the workers of a batch share one line, so a higher pace cuts the downloads of a player on a slow line.
 const LEAST_PACE: u64 = 1024;
 const PACE_WINDOW: Duration = Duration::from_secs(60);
 pub(crate) const PART_SUFFIX: &str = ".part";

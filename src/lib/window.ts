@@ -6,6 +6,8 @@ export function showWindow(): Promise<void> {
   return invoke<void>("window_show");
 }
 
+// Outside Tauri (pnpm dev:web) getCurrentWindow throws: called inside then(), it rejects
+// as a command does.
 export function minimizeWindow(): Promise<void> {
   return Promise.resolve().then(() => getCurrentWindow().minimize());
 }

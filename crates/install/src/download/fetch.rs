@@ -642,6 +642,7 @@ async fn write(
     let written = write_chunks(&mut response, &mut file, download, part, pace).await;
     let flushed = file.flush().await.map_err(io_error(path));
     let on_disk = match (&written, &flushed) {
+        // The record that lists this file is trusted by size from then on: after a power cut a file that was not synced can have its size and other bytes.
         (Ok(()), Ok(())) => file.sync_all().await.map_err(io_error(path)),
         _ => Ok(()),
     };

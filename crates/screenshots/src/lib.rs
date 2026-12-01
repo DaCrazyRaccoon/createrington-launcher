@@ -220,6 +220,7 @@ impl Screenshots {
                 height: height as usize,
                 bytes: Cow::Owned(picture.into_raw()),
             };
+            // On Linux the picture is served by this process: a clipboard dropped after the copy takes it along.
             let mut held = clipboard.lock().unwrap_or_else(PoisonError::into_inner);
             let clipboard = match held.as_mut() {
                 Some(clipboard) => clipboard,

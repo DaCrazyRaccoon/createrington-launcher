@@ -76,6 +76,8 @@ export function SkinFigure({
         : new ResizeObserver(() => {
             withTurner((turner) => paint(turner, shown.current));
           });
+    // The box, never the canvas: sized from its own height the canvas grows without end on a
+    // scaled display and freezes the window.
     resized?.observe(sized);
     return () => {
       current = false;

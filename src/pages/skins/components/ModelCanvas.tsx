@@ -308,6 +308,7 @@ export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
               onClick={() => {
                 figure.putBack();
                 stale.current = true;
+                // The button goes with the click: with no focus in the editor its keys stop.
                 holder.current?.focus();
               }}
             >
@@ -333,6 +334,7 @@ export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
             className="bg-background h-6 px-2 text-xs"
             onClick={() => {
               editor.showAll();
+              // The button goes with the click: with no focus in the editor its keys stop.
               holder.current?.focus();
             }}
           >

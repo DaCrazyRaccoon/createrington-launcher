@@ -52,6 +52,7 @@ impl Token {
 
     fn form(self) -> Form {
         match self {
+            // Windows keeps a password as UTF-16, and a token an earlier launcher left there is read in the form it was written: the other form reads a broken token, and the good one is then removed.
             Self::Microsoft | Self::App => Form::Password,
             Self::Minecraft | Self::Xbox | Self::Xsts => Form::Bytes,
         }

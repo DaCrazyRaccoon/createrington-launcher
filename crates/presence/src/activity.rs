@@ -3,6 +3,7 @@ use std::time::SystemTime;
 use launcher_core::time::seconds_at;
 use serde::{Deserialize, Serialize};
 
+// The art asset's name on Discord's developer portal. Next to an image Discord does not know, a hover text hides the whole activity, and the answer still reports success.
 const LAUNCHER_IMAGE: &str = "launcher";
 const LAUNCHER_TEXT: &str = "Createrington Launcher";
 const IMAGE_URL_SCHEME: &str = "https://";

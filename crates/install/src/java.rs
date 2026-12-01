@@ -41,6 +41,7 @@ struct JavaRecord {
 }
 
 impl Versioned for JavaRecord {
+    // Stays 1 while a field can be optional: launchers of several versions share the runtime, and an older one refuses to repair a damaged runtime whose record has a higher format.
     const FORMAT: u32 = 1;
 }
 

@@ -177,6 +177,7 @@ fn started(id: u32) -> Option<String> {
         return None;
     }
     let ticks = fields.nth(START_AFTER_STATE)?;
+    // The ticks count from the boot: without its ID, a process of a later boot can pass for the game and be stopped.
     let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
     Some(format!("{} {ticks}", boot.trim()))
 }

@@ -31,6 +31,8 @@ const TOOLS: IconTab<Tool>[] = [
   { id: "pick", icon: MousePointer2 },
 ];
 
+// By aria-selected: the Hint around a tab overwrites its data-state, so a data-[state=active]
+// style never applies.
 const ICON_TAB =
   "w-7 px-0 not-aria-selected:hover:text-foreground not-aria-selected:hover:bg-hover aria-selected:bg-selected aria-selected:text-primary aria-selected:shadow-sm";
 

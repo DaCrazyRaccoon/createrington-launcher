@@ -235,6 +235,7 @@ impl Saves {
         instance: &Instance,
         game_running: impl FnOnce() -> bool,
     ) -> Result<Changing<'_>, SavesError> {
+        // Claimed before the question, as the game claims before it asks here: the other way round a game and a change could both start on one world.
         if !self.held().insert(instance.id.clone()) {
             return Err(SavesError::Busy);
         }

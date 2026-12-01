@@ -71,6 +71,7 @@ export function useCanvasRecording(
   useEffect(() => {
     if (!recording) return;
     let frame = 0;
+    // A canvas stream gets no frames from a canvas that is not drawn again.
     const keep = () => {
       redraw();
       frame = requestAnimationFrame(keep);

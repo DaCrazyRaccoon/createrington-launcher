@@ -2,6 +2,7 @@ import { siteNamed, type ContentSite } from "../contents";
 import type { ProjectSource } from "../generated/ProjectSource";
 import { isWebLink } from "../webLink";
 
+// The window's CSP (img-src in tauri.conf.json) blocks a picture of a host it does not name.
 const PICTURE_HOSTS = ["cdn.modrinth.com", "media.forgecdn.net"];
 const SITE_ORIGINS: Record<ContentSite, string> = {
   curseforge: "https://www.curseforge.com",

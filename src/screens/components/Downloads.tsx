@@ -34,6 +34,8 @@ export function Downloads({ downloads, onShowAll }: DownloadsProps) {
   const panel = useRef<HTMLDivElement>(null);
   const working = first !== null;
 
+  // The popover closes on the click after a press, and a press on the title bar starts the native
+  // window drag, so that click never comes.
   useEffect(() => {
     if (!open) return;
     const closeOnBarPress = (event: PointerEvent) => {
