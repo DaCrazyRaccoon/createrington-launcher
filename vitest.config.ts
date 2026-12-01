@@ -14,6 +14,7 @@ const WITH_DOM = [
   "src/lib/cutOff.test.ts",
   "src/lib/frame.test.ts",
   "src/lib/keyboardFocus.test.ts",
+  "src/lib/language.test.ts",
   "src/lib/keptPictures.test.ts",
   "src/lib/rich-text/**/*.test.ts",
   "src/lib/rowOpening.test.ts",

@@ -18,7 +18,7 @@ import { followCloseRequests } from "@/lib/window";
 import "@/index.css";
 
 logUncaught();
-loadLanguage();
+const language = loadLanguage();
 if (import.meta.env.PROD) guardAgainstBrowser();
 followKeyboardFocus();
 followSystemMotion();
@@ -33,14 +33,19 @@ getLauncherSettings()
   })
   .catch(() => undefined);
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
-    <I18nProvider i18n={i18n}>
-      <ErrorBoundary>
-        <App />
-      </ErrorBoundary>
-      <Toasts />
-      <Announcer />
-    </I18nProvider>
-  </React.StrictMode>,
-);
+function show() {
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode>
+      <I18nProvider i18n={i18n}>
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
+        <Toasts />
+        <Announcer />
+      </I18nProvider>
+    </React.StrictMode>,
+  );
+}
+
+if (language) void language.then(show);
+else show();

@@ -8,6 +8,10 @@ export function showWindow(): Promise<void> {
 
 // Outside Tauri (pnpm dev:web) getCurrentWindow throws: called inside then(), it rejects
 // as a command does.
+export function reloadWindow() {
+  window.location.reload();
+}
+
 export function minimizeWindow(): Promise<void> {
   return Promise.resolve().then(() => getCurrentWindow().minimize());
 }
