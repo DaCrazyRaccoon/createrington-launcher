@@ -25,6 +25,7 @@ const THEMES: { value: Theme; label: MessageDescriptor; looks: Look[] }[] = [
     value: "system",
     label: msg({
       message: "System",
+      context: "Theme",
       comment: "Theme that follows the system setting",
     }),
     looks: ["dark", "light"],

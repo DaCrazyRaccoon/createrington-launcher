@@ -64,6 +64,7 @@ export function BackupItem({
               <Pill tabIndex={0} tone="neutral">
                 {t({
                   message: "Automatic",
+                  context: "Backup tag",
                   comment: "Tag of a backup the launcher made by itself",
                 })}
               </Pill>

@@ -90,7 +90,14 @@ function FileRow({ file }: { file: ImportFile }) {
               <SitePill site={project.source} />
             ) : (
               !NOT_CONTENT.has(file.verdict) && (
-                <Pill tone="primary">{t`Custom`}</Pill>
+                <Pill tone="primary">
+                  {t({
+                    message: "Custom",
+                    context: "Content origin",
+                    comment:
+                      "The player added this content, the modpack did not bring it",
+                  })}
+                </Pill>
               )
             )}
             <span className="truncate">

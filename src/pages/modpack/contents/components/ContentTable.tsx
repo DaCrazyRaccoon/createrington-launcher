@@ -94,9 +94,25 @@ function VersionCell({
 
 function OriginCell({ item }: { item: ContentRow }) {
   if (!isCustom(item)) {
-    return <span className="text-muted-foreground">{t`Modpack`}</span>;
+    return (
+      <span className="text-muted-foreground">
+        {t({
+          message: "Modpack",
+          context: "Content origin",
+          comment: "This content came with the modpack",
+        })}
+      </span>
+    );
   }
-  return <Pill tone="primary">{t`Custom`}</Pill>;
+  return (
+    <Pill tone="primary">
+      {t({
+        message: "Custom",
+        context: "Content origin",
+        comment: "The player added this content, the modpack did not bring it",
+      })}
+    </Pill>
+  );
 }
 
 interface ContentTableProps {

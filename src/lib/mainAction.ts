@@ -211,6 +211,7 @@ const REFUSAL_LABELS: Record<Exclude<Refusal, null>, MessageDescriptor> = {
   apply: msg`Apply to join`,
   banned: msg({
     message: "Unavailable",
+    context: "Main button",
     comment: "Main button of a modpack that a banned account cannot install",
   }),
 };

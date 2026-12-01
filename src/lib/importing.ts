@@ -141,7 +141,11 @@ export function holdingLine(holding: ImportHolding): string {
   if (!isPresent(holding)) {
     return holding.kind === "memory"
       ? t({ message: "Not set", comment: "No memory setting to import" })
-      : t({ message: "None", comment: "Nothing of this kind to import" });
+      : t({
+          message: "None",
+          context: "Import holding",
+          comment: "Nothing of this kind to import",
+        });
   }
   const count = holding.count ?? 0;
   switch (holding.kind) {

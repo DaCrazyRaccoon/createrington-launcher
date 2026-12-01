@@ -61,6 +61,7 @@ const TABS: { id: AddTab; label: MessageDescriptor }[] = [
     id: "custom",
     label: msg({
       message: "Custom",
+      context: "Add instance tab",
       comment: "Tab of the Add instance dialog: set up your own instance",
     }),
   },

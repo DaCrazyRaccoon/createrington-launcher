@@ -89,6 +89,7 @@ function contentWording(): DetailWording {
     nothing: t`No compatible versions`,
     unfit: t({
       message: "Unavailable",
+      context: "Version",
       comment: "A version that cannot be installed in this instance",
     }),
   };

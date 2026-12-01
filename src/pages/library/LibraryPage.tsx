@@ -58,6 +58,7 @@ const SHELVES: Record<LibraryFilter, ShelfId[]> = {
 const SHELF_TITLES: Record<ShelfId, MessageDescriptor> = {
   installed: msg({
     message: "Installed",
+    context: "Library shelf",
     comment: "Heading of the shelf of installed instances",
   }),
   updates: msg({

@@ -109,6 +109,7 @@ export function typedText(text: string): string {
   return text === ""
     ? t({
         message: "None",
+        context: "Instance setting value",
         comment: "An instance sets no value of its own here",
       })
     : text;

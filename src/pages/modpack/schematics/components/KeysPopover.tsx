@@ -22,6 +22,7 @@ function moveRowsOf(mode: CameraMode): KeyRow[] {
   });
   const stop = t({
     message: "Stop",
+    context: "Keys list",
     comment: "Keys list: Esc stops flying or walking",
   });
   switch (mode) {

@@ -39,12 +39,14 @@ export function OverrideRow({
             <SegmentTab value={LAUNCHER} disabled={disabled}>
               {t({
                 message: "Launcher",
+                context: "Instance setting source",
                 comment: "Takes the value from the launcher settings",
               })}
             </SegmentTab>
             <SegmentTab value={CUSTOM} disabled={disabled}>
               {t({
                 message: "Custom",
+                context: "Instance setting source",
                 comment: "The instance sets a value of its own",
               })}
             </SegmentTab>

@@ -19,16 +19,25 @@ const MOTION: { value: ReduceMotion; label: MessageDescriptor }[] = [
     value: "system",
     label: msg({
       message: "System",
+      context: "Reduce motion",
       comment: "Reduce motion follows the system setting",
     }),
   },
   {
     value: "on",
-    label: msg({ message: "On", comment: "Reduce motion is on" }),
+    label: msg({
+      message: "On",
+      context: "Reduce motion",
+      comment: "Reduce motion is on",
+    }),
   },
   {
     value: "off",
-    label: msg({ message: "Off", comment: "Reduce motion is off" }),
+    label: msg({
+      message: "Off",
+      context: "Reduce motion",
+      comment: "Reduce motion is off",
+    }),
   },
 ];
 

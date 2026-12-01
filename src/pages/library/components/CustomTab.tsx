@@ -10,18 +10,30 @@ import type { CustomInstance } from "@/pages/library/hooks/use-custom-instance";
 
 const NO_LOADER = "none";
 
-const NO_LOADER_LABEL = msg({ message: "None", comment: "No mod loader" });
+const NO_LOADER_LABEL = msg({
+  message: "None",
+  context: "Mod loader",
+  comment: "No mod loader",
+});
 
 const VERSIONS_FAILED = msg`Could not load the versions.`;
 
 function loaderVersionPlaceholder(custom: CustomInstance): string {
   if (custom.loader === null) {
-    return t({ message: "None", comment: "No loader version to pick" });
+    return t({
+      message: "None",
+      context: "Loader version",
+      comment: "No loader version to pick",
+    });
   }
   if (custom.loaderVersions === null && !custom.loaderVersionsFailed) {
     return t`Loading`;
   }
-  return t({ message: "Unavailable", comment: "No versions could be loaded" });
+  return t({
+    message: "Unavailable",
+    context: "Version list",
+    comment: "No versions could be loaded",
+  });
 }
 
 export function CustomTab({
@@ -72,6 +84,7 @@ export function CustomTab({
               custom.minecraftVersionsFailed
                 ? t({
                     message: "Unavailable",
+                    context: "Version list",
                     comment: "No versions could be loaded",
                   })
                 : t`Loading`

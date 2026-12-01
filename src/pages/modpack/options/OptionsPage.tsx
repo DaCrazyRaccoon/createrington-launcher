@@ -59,10 +59,12 @@ export function OptionsPage({
   const remove = t`Remove instance`;
   const duplicate = t({
     message: "Duplicate",
+    context: "Option name",
     comment: "Option that copies the instance",
   });
   const repair = t({
     message: "Repair",
+    context: "Option name",
     comment: "Option that checks the game files and fixes them",
   });
   const modpackName = modpack.name;

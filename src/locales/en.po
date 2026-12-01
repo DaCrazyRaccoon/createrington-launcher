@@ -263,9 +263,10 @@ msgstr "{kind} on {site}"
 msgid "{kind} on {site} for {target}"
 msgstr "{kind} on {site} for {target}"
 
+#. Spoken while an instance is busy: the action, then its step
 #: src/lib/announce.ts
-msgid "{label}, {step}"
-msgstr "{label}, {step}"
+msgid "{label}, {shown}"
+msgstr "{label}, {shown}"
 
 #: src/pages/skins/components/SkinTile.tsx
 msgid "{label}, applied"
@@ -426,8 +427,8 @@ msgid "{rest} and {last}"
 msgstr "{rest} and {last}"
 
 #: src/lib/downloads.ts
-msgid "{running, plural, one {Downloads, # running, {share}%} other {Downloads, # running, {share}%}}"
-msgstr "{running, plural, one {Downloads, # running, {share}%} other {Downloads, # running, {share}%}}"
+msgid "{running, plural, one {Downloads, # running, {share}} other {Downloads, # running, {share}}}"
+msgstr "{running, plural, one {Downloads, # running, {share}} other {Downloads, # running, {share}}}"
 
 #: src/lib/importing.ts
 msgid "{site} modpack"
@@ -454,10 +455,10 @@ msgstr "{stage}, {share} percent"
 msgid "{summary} · {game}"
 msgstr "{summary} · {game}"
 
-#. An instance's state and how far its install is, in percent
+#. An instance's state and how far its install is, as in: Installing 40%
 #: src/screens/components/sidebar/InstanceMenu.tsx
-msgid "{summary} {share}%"
-msgstr "{summary} {share}%"
+msgid "{summary} {share}"
+msgstr "{summary} {share}"
 
 #: src/pages/modpack/versions/components/Paginator.tsx
 msgid "{total, plural, one {Showing {start}-{end} of # version} other {Showing {start}-{end} of # versions}}"
@@ -615,11 +616,21 @@ msgstr "Adventure"
 msgid "Air"
 msgstr "Air"
 
-#. Filter: every instance
-#. Tab: every server
-#: src/pages/library/components/LibraryToolbar.tsx
+#. Tab: every kind of content
 #: src/pages/modpack/contents/ContentsPage.tsx
+msgctxt "Content kinds tab"
+msgid "All"
+msgstr "All"
+
+#. Filter: every instance
+#: src/pages/library/components/LibraryToolbar.tsx
+msgctxt "Instances filter"
+msgid "All"
+msgstr "All"
+
+#. Tab: every server
 #: src/pages/servers/ServersPage.tsx
+msgctxt "Servers tab"
 msgid "All"
 msgstr "All"
 
@@ -731,10 +742,15 @@ msgstr "Ask first"
 msgid "At least one site must be shown"
 msgstr "At least one site must be shown"
 
-#. Launcher updates install without asking
 #. Tag of a backup the launcher made by itself
 #: src/pages/modpack/saves/components/BackupItem.tsx
+msgctxt "Backup tag"
+msgid "Automatic"
+msgstr "Automatic"
+
+#. Launcher updates install without asking
 #: src/pages/settings/components/PreferencesRows.tsx
+msgctxt "Launcher updates"
 msgid "Automatic"
 msgstr "Automatic"
 
@@ -1491,11 +1507,22 @@ msgid "CurseForge unavailable"
 msgstr "CurseForge unavailable"
 
 #. Tab of the Add instance dialog: set up your own instance
-#. The instance sets a value of its own
 #: src/pages/library/components/AddInstanceDialog.tsx
+msgctxt "Add instance tab"
+msgid "Custom"
+msgstr "Custom"
+
+#. The player added this content, the modpack did not bring it
+#. The player added this content, the modpack did not bring it
 #: src/pages/modpack/contents/components/ContentTable.tsx
 #: src/pages/modpack/contents/components/ImportContentTab.tsx
+msgctxt "Content origin"
+msgid "Custom"
+msgstr "Custom"
+
+#. The instance sets a value of its own
 #: src/pages/modpack/options/components/OverrideRow.tsx
+msgctxt "Instance setting source"
 msgid "Custom"
 msgstr "Custom"
 
@@ -1720,8 +1747,8 @@ msgid "Downloads"
 msgstr "Downloads"
 
 #: src/lib/downloads.ts
-msgid "Downloads, {running, plural, one {# running} other {# running}}, {waiting, plural, one {# waiting} other {# waiting}}, {share}%"
-msgstr "Downloads, {running, plural, one {# running} other {# running}}, {waiting, plural, one {# waiting} other {# waiting}}, {share}%"
+msgid "Downloads, {running, plural, one {# running} other {# running}}, {waiting, plural, one {# waiting} other {# waiting}}, {share}"
+msgstr "Downloads, {running, plural, one {# running} other {# running}}, {waiting, plural, one {# waiting} other {# waiting}}, {share}"
 
 #. What a click does in the schematic viewer: moves the view
 #: src/lib/viewerKeys.ts
@@ -1772,11 +1799,15 @@ msgstr "Drop to import"
 
 #. Button: makes the copy
 #. Menu item: copies the instance
-#. Option that copies the instance
 #: src/components/duplicate-instance-dialog.tsx
 #: src/pages/library/LibraryPage.tsx
-#: src/pages/modpack/options/OptionsPage.tsx
 #: src/pages/modpack/saves/components/WorldItem.tsx
+msgid "Duplicate"
+msgstr "Duplicate"
+
+#. Option that copies the instance
+#: src/pages/modpack/options/OptionsPage.tsx
+msgctxt "Option name"
 msgid "Duplicate"
 msgstr "Duplicate"
 
@@ -2173,15 +2204,19 @@ msgstr "Install from {twinSite}"
 msgid "Install updates automatically or ask first"
 msgstr "Install updates automatically or ask first"
 
-#. Heading of the shelf of installed instances
 #. Install status
 #: src/components/content-detail/content-detail.tsx
 #: src/components/version-changelog-dialog.tsx
 #: src/lib/mainAction.ts
-#: src/pages/library/LibraryPage.tsx
 #: src/pages/modpack/contents/components/ImportContentTab.tsx
 #: src/pages/modpack/contents/components/SearchContentTab.tsx
 #: src/pages/modpack/versions/components/VersionBadges.tsx
+msgid "Installed"
+msgstr "Installed"
+
+#. Heading of the shelf of installed instances
+#: src/pages/library/LibraryPage.tsx
+msgctxt "Library shelf"
 msgid "Installed"
 msgstr "Installed"
 
@@ -2433,10 +2468,15 @@ msgstr "Latest"
 msgid "Launch hooks"
 msgstr "Launch hooks"
 
-#. Group of settings sections about the launcher itself
 #. Takes the value from the launcher settings
 #: src/pages/modpack/options/components/OverrideRow.tsx
+msgctxt "Instance setting source"
+msgid "Launcher"
+msgstr "Launcher"
+
+#. Group of settings sections about the launcher itself
 #: src/pages/settings/SettingsDialog.tsx
+msgctxt "Settings group"
 msgid "Launcher"
 msgstr "Launcher"
 
@@ -2717,7 +2757,12 @@ msgstr "Mod configs"
 
 #: src/lib/contents/kinds.ts
 #: src/lib/modpacks.ts
+msgid "Modpack"
+msgstr "Modpack"
+
+#. This content came with the modpack
 #: src/pages/modpack/contents/components/ContentTable.tsx
+msgctxt "Content origin"
 msgid "Modpack"
 msgstr "Modpack"
 
@@ -2824,15 +2869,19 @@ msgid "My skins"
 msgstr "My skins"
 
 #. Column of the library table
-#. Sort order: by name
 #: src/components/duplicate-instance-dialog.tsx
 #: src/pages/downloads/components/ActiveTable.tsx
 #: src/pages/downloads/components/HistoryTable.tsx
 #: src/pages/library/components/CustomTab.tsx
-#: src/pages/library/components/LibraryToolbar.tsx
 #: src/pages/library/components/PackTable.tsx
 #: src/pages/modpack/contents/components/ContentTable.tsx
 #: src/pages/modpack/schematics/components/SaveSchematicDialog.tsx
+msgid "Name"
+msgstr "Name"
+
+#. Sort order: by name
+#: src/pages/library/components/LibraryToolbar.tsx
+msgctxt "Sort order"
 msgid "Name"
 msgstr "Name"
 
@@ -3021,13 +3070,27 @@ msgstr "No worlds"
 msgid "No worlds yet"
 msgstr "No worlds yet"
 
-#. An instance sets no value of its own here
-#. No loader version to pick
-#. No mod loader
 #. Nothing of this kind to import
 #: src/lib/importing.ts
+msgctxt "Import holding"
+msgid "None"
+msgstr "None"
+
+#. An instance sets no value of its own here
 #: src/lib/settings.ts
+msgctxt "Instance setting value"
+msgid "None"
+msgstr "None"
+
+#. No loader version to pick
 #: src/pages/library/components/CustomTab.tsx
+msgctxt "Loader version"
+msgid "None"
+msgstr "None"
+
+#. No mod loader
+#: src/pages/library/components/CustomTab.tsx
+msgctxt "Mod loader"
 msgid "None"
 msgstr "None"
 
@@ -3082,10 +3145,14 @@ msgstr "Nothing to remove"
 msgid "Notifications"
 msgstr "Notifications"
 
-#. Reduce motion is off
 #. State of a switch an instance sets
 #: src/lib/settings.ts
+msgid "Off"
+msgstr "Off"
+
+#. Reduce motion is off
 #: src/pages/settings/components/AppearanceRows.tsx
+msgctxt "Reduce motion"
 msgid "Off"
 msgstr "Off"
 
@@ -3112,10 +3179,14 @@ msgstr "Older automatic backups of a world are deleted"
 msgid "OLED"
 msgstr "OLED"
 
-#. Reduce motion is on
 #. State of a switch an instance sets
 #: src/lib/settings.ts
+msgid "On"
+msgstr "On"
+
+#. Reduce motion is on
 #: src/pages/settings/components/AppearanceRows.tsx
+msgctxt "Reduce motion"
 msgid "On"
 msgstr "On"
 
@@ -3661,10 +3732,14 @@ msgid "Rename {worldName}"
 msgstr "Rename {worldName}"
 
 #. Button: repairs the instance's files
-#. Option that checks the game files and fixes them
-#: src/pages/modpack/options/OptionsPage.tsx
 #: src/pages/modpack/versions/components/VersionsTable.tsx
 #: src/screens/components/MainNotice.tsx
+msgid "Repair"
+msgstr "Repair"
+
+#. Option that checks the game files and fixes them
+#: src/pages/modpack/options/OptionsPage.tsx
+msgctxt "Option name"
 msgid "Repair"
 msgstr "Repair"
 
@@ -4467,11 +4542,15 @@ msgid "Status"
 msgstr "Status"
 
 #. Button: stops the running game
-#. Keys list: Esc stops flying or walking
 #: src/lib/mainAction.ts
 #: src/pages/library/hooks/use-library.ts
-#: src/pages/modpack/schematics/components/KeysPopover.tsx
 #: src/screens/components/StopGameDialog.tsx
+msgid "Stop"
+msgstr "Stop"
+
+#. Keys list: Esc stops flying or walking
+#: src/pages/modpack/schematics/components/KeysPopover.tsx
+msgctxt "Keys list"
 msgid "Stop"
 msgstr "Stop"
 
@@ -4527,9 +4606,14 @@ msgid "Switch"
 msgstr "Switch"
 
 #. Reduce motion follows the system setting
-#. Theme that follows the system setting
 #: src/pages/settings/components/AppearanceRows.tsx
+msgctxt "Reduce motion"
+msgid "System"
+msgstr "System"
+
+#. Theme that follows the system setting
 #: src/pages/settings/components/ThemeCards.tsx
+msgctxt "Theme"
 msgid "System"
 msgstr "System"
 
@@ -4761,14 +4845,26 @@ msgstr "Turn the right leg"
 msgid "Type"
 msgstr "Type"
 
-#. A version that cannot be installed in this instance
-#. Main button of a modpack that a banned account cannot install
-#. No versions could be loaded
-#. No versions could be loaded
-#: src/components/content-detail/content-detail.tsx
-#: src/lib/mainAction.ts
-#: src/pages/library/components/CustomTab.tsx
 #: src/pages/modpack/contents/components/ConfirmationStep.tsx
+msgid "Unavailable"
+msgstr "Unavailable"
+
+#. Main button of a modpack that a banned account cannot install
+#: src/lib/mainAction.ts
+msgctxt "Main button"
+msgid "Unavailable"
+msgstr "Unavailable"
+
+#. A version that cannot be installed in this instance
+#: src/components/content-detail/content-detail.tsx
+msgctxt "Version"
+msgid "Unavailable"
+msgstr "Unavailable"
+
+#. No versions could be loaded
+#. No versions could be loaded
+#: src/pages/library/components/CustomTab.tsx
+msgctxt "Version list"
 msgid "Unavailable"
 msgstr "Unavailable"
 

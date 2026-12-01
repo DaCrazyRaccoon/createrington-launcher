@@ -44,7 +44,14 @@ interface ServersPageProps {
 }
 
 const TABS: { id: ServerFilter; label: MessageDescriptor }[] = [
-  { id: "all", label: msg({ message: "All", comment: "Tab: every server" }) },
+  {
+    id: "all",
+    label: msg({
+      message: "All",
+      context: "Servers tab",
+      comment: "Tab: every server",
+    }),
+  },
   { id: "starred", label: msg`Starred` },
   {
     id: "online",

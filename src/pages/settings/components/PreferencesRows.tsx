@@ -38,6 +38,7 @@ const LAUNCHER_UPDATES: { value: LauncherUpdates; label: MessageDescriptor }[] =
       value: "automatic",
       label: msg({
         message: "Automatic",
+        context: "Launcher updates",
         comment: "Launcher updates install without asking",
       }),
     },

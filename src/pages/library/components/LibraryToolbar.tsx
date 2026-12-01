@@ -22,7 +22,11 @@ interface LibraryToolbarProps {
 const FILTERS: { id: LibraryFilter; label: MessageDescriptor }[] = [
   {
     id: "all",
-    label: msg({ message: "All", comment: "Filter: every instance" }),
+    label: msg({
+      message: "All",
+      context: "Instances filter",
+      comment: "Filter: every instance",
+    }),
   },
   {
     id: "updates",
@@ -35,7 +39,11 @@ const FILTERS: { id: LibraryFilter; label: MessageDescriptor }[] = [
 
 const SORT_LABELS: Record<LibrarySort, MessageDescriptor> = {
   recent: msg`Recently played`,
-  name: msg({ message: "Name", comment: "Sort order: by name" }),
+  name: msg({
+    message: "Name",
+    context: "Sort order",
+    comment: "Sort order: by name",
+  }),
 };
 
 const VIEWS: { id: LibraryView; label: MessageDescriptor; icon: LucideIcon }[] =

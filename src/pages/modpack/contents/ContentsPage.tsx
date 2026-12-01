@@ -59,7 +59,13 @@ const TABS: Kind[] = ["all", ...PACK_FOLDERS];
 const ROW_WINDOW = { rowHeight: 57, headerHeight: 40, overscan: 8 };
 
 function tabLabel(kind: Kind): string {
-  return kind === "all" ? t`All` : kindsLabel(KIND_OF_FOLDER[kind]);
+  return kind === "all"
+    ? t({
+        message: "All",
+        context: "Content kinds tab",
+        comment: "Tab: every kind of content",
+      })
+    : kindsLabel(KIND_OF_FOLDER[kind]);
 }
 
 function uncheckedText(error: unknown): string {

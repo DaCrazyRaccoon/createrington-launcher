@@ -63,6 +63,7 @@ const INSTANCES = msg({
 });
 const LAUNCHER = msg({
   message: "Launcher",
+  context: "Settings group",
   comment: "Group of settings sections about the launcher itself",
 });
 const MAINTENANCE = msg`Maintenance`;
