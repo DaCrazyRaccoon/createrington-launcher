@@ -146,7 +146,7 @@ export function SkinEditor({
         </div>
         <Button
           variant="outline"
-          className="mr-1 h-7 px-2.5 text-[12.5px]"
+          className="mr-1 h-7 px-2.5 text-xs"
           onClick={() => setTaking(true)}
         >
           <Combine />

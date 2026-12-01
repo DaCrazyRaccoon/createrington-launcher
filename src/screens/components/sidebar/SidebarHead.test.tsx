@@ -182,7 +182,7 @@ describe("SidebarHead, the menu of instances", () => {
     const menu = await opened(setup);
 
     await setup.user.click(
-      within(menu).getByRole("button", { name: /Open library/ }),
+      within(menu).getByRole("button", { name: /Library/ }),
     );
 
     expect(setup.onOpenLibrary).toHaveBeenCalledOnce();

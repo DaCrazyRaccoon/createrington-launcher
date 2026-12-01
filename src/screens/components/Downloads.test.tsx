@@ -141,12 +141,12 @@ describe("Downloads", () => {
     expect(within(panel).queryByText("No downloads yet")).toBeNull();
   });
 
-  test("closes and goes to the Downloads page on Show all downloads", async () => {
+  test("closes and goes to the Downloads page on All downloads", async () => {
     const setup = renderDownloads();
     const panel = await opened(setup);
 
     await setup.user.click(
-      within(panel).getByRole("button", { name: /Show all downloads/ }),
+      within(panel).getByRole("button", { name: /All downloads/ }),
     );
 
     expect(setup.onShowAll).toHaveBeenCalledOnce();

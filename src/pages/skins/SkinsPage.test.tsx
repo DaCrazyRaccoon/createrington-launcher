@@ -1,4 +1,6 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import type { UserEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { showFailure, showSaved } from "@/components/toasts/show";
 import { InstanceContext, type InstanceState } from "@/hooks/use-instance";
@@ -122,6 +124,23 @@ function buttonOf(name: string): HTMLButtonElement {
 
 function editor(): HTMLElement {
   return screen.getByRole("dialog", { name: "Skin editor" });
+}
+
+function addDialog(): HTMLElement | null {
+  return screen.queryByRole("dialog", { name: "Add skin" });
+}
+
+async function adding(user: UserEvent, tab?: string): Promise<HTMLElement> {
+  await user.click(await screen.findByRole("button", { name: "Add" }));
+  const dialog = screen.getByRole("dialog", { name: "Add skin" });
+  if (tab) await user.click(within(dialog).getByRole("tab", { name: tab }));
+  return dialog;
+}
+
+async function listening() {
+  await act(async () => {
+    await new Promise((done) => setTimeout(done, 0));
+  });
 }
 
 beforeEach(() => {
@@ -335,12 +354,142 @@ describe("SkinsPage", () => {
       },
     });
 
-    await user.click(await screen.findByRole("button", { name: "Import" }));
+    const dialog = await adding(user);
+    await user.click(within(dialog).getByRole("button", { name: "Browse" }));
 
     await waitFor(() => expect(title()).toBe("Mine"));
     expect(backend.argsOf("skin_add")).toEqual([
       { path: "C:\\skins\\Mine.png" },
     ]);
+    expect(addDialog()).toBeNull();
+  });
+
+  test("keeps asking for a file when none was chosen", async () => {
+    const { user, backend } = renderPage({
+      commands: { "plugin:dialog|open": null },
+    });
+
+    const dialog = await adding(user);
+    await user.click(within(dialog).getByRole("button", { name: "Browse" }));
+
+    await waitFor(() =>
+      expect(backend.argsOf("plugin:dialog|open")).toHaveLength(1),
+    );
+    await listening();
+    expect(addDialog()).toBe(dialog);
+    expect(backend.argsOf("skin_add")).toEqual([]);
+  });
+
+  test("keeps a file dropped while it asks for one", async () => {
+    const { user, backend } = renderPage({ commands: { skin_add: WINTER } });
+    await adding(user);
+    await listening();
+
+    await act(() =>
+      emit("tauri://drag-drop", {
+        paths: ["C:\\skins\\Coat.png"],
+        position: { x: 1, y: 1 },
+      }),
+    );
+
+    await waitFor(() => expect(addDialog()).toBeNull());
+    expect(backend.argsOf("skin_add")).toEqual([
+      { path: "C:\\skins\\Coat.png" },
+    ]);
+  });
+
+  test("takes no dropped file while it asks for a player", async () => {
+    const { user, backend } = renderPage({ commands: { skin_add: WINTER } });
+    const dialog = await adding(user, "Player");
+    await listening();
+
+    await act(() =>
+      emit("tauri://drag-drop", {
+        paths: ["C:\\skins\\Coat.png"],
+        position: { x: 1, y: 1 },
+      }),
+    );
+    await listening();
+
+    expect(addDialog()).toBe(dialog);
+    expect(backend.argsOf("skin_add")).toEqual([]);
+    expect(screen.queryByText("Drop to import")).toBeNull();
+  });
+
+  test("starts a new skin blank, or from the skin picked for it", async () => {
+    const { user } = renderPage();
+
+    const blank = await adding(user, "New");
+    expect(
+      within(blank)
+        .getByRole("button", { name: "Blank" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    await user.click(within(blank).getByRole("button", { name: "Create" }));
+
+    expect(nameField(editor()).value).toBe("My skin");
+    await waitFor(() => expect(addDialog()).toBeNull());
+    await user.click(
+      within(editor()).getByRole("button", { name: "Close the editor" }),
+    );
+
+    const based = await adding(user, "New");
+    await user.click(within(based).getByRole("button", { name: "Alex" }));
+    await user.click(within(based).getByRole("button", { name: "Create" }));
+
+    await waitFor(() =>
+      expect(nameField(editor()).value).toBe("Alex (edited)"),
+    );
+    expect(
+      within(editor())
+        .getByRole("radio", { name: "Slim" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  test("offers the applied skin first to start from, and never twice", async () => {
+    const { user } = renderPage({
+      profile: {
+        ...STEVE,
+        name: "Notch",
+        skinUrl: `${TEXTURES}/a1ec`,
+        skinTexture: "a1ec",
+      },
+    });
+
+    const dialog = await adding(user, "New");
+
+    expect(
+      within(dialog)
+        .getAllByRole("button", { pressed: false })
+        .map((tile) => tile.getAttribute("aria-label")),
+    ).toEqual(["Notch, applied", "Steve", "A trending skin"]);
+  });
+
+  test("starts a copy of the applied skin and leaves the kept one as it is", async () => {
+    const { user, backend } = renderPage({
+      saved: [{ ...WINTER, texture: "aaaa" }],
+      commands: { skin_keep: { ...WINTER, id: "bbbbbbbbbbbbbbbb" } },
+    });
+
+    const dialog = await adding(user, "New");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Winter coat, applied" }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(nameField(editor()).value).toBe("Winter coat"));
+    await user.click(within(editor()).getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(backend.argsOf("skin_keep")).toEqual([
+        {
+          name: "Winter coat",
+          variant: "slim",
+          image: PAINTED,
+          replaces: null,
+        },
+      ]),
+    );
   });
 
   test("says so when the kept skins cannot be read", async () => {
@@ -446,10 +595,7 @@ describe("SkinsPage", () => {
       },
     });
 
-    await user.click(
-      await screen.findByRole("button", { name: "Import from player" }),
-    );
-    const asking = screen.getByRole("alertdialog");
+    const asking = await adding(user, "Player");
     const open = within(asking).getByRole("button", {
       name: "Open",
     });
@@ -460,7 +606,7 @@ describe("SkinsPage", () => {
     );
 
     await screen.findByRole("dialog", { name: "Skin editor" });
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(addDialog()).toBeNull());
     expect(backend.argsOf("skin_of_player")).toEqual([{ name: "notch" }]);
     expect(nameField(editor()).value).toBe("Notch");
     expect(
@@ -485,10 +631,7 @@ describe("SkinsPage", () => {
       commands: { skin_of_player: fails(nobody) },
     });
 
-    await user.click(
-      await screen.findByRole("button", { name: "Import from player" }),
-    );
-    const asking = screen.getByRole("alertdialog");
+    const asking = await adding(user, "Player");
     const field = within(asking).getByRole("textbox", { name: "Player name" });
     await user.type(field, "Nobody");
     await user.click(within(asking).getByRole("button", { name: "Open" }));
@@ -499,7 +642,7 @@ describe("SkinsPage", () => {
     await user.type(field, "y");
     expect(within(asking).queryByText(nobody.message)).toBeNull();
     await user.click(within(asking).getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(addDialog()).toBeNull());
     expect(backend.argsOf("skin_of_player")).toEqual([{ name: "Nobody" }]);
   });
 

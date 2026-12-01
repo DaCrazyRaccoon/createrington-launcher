@@ -123,7 +123,7 @@ export function InstanceMenu({
             onOpenLibrary();
           }}
         >
-          Open library
+          Library
           <ChevronRight className="text-muted-foreground" />
         </Row>
       </PopoverContent>
