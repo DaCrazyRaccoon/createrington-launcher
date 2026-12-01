@@ -30,6 +30,8 @@ import { useSkins, type Skins } from "@/pages/skins/hooks/use-skins";
 const TILES =
   "grid grid-cols-[repeat(auto-fill,minmax(clamp(84px,7.5cqw,128px),1fr))] gap-3";
 
+const MOST_BASES = 9;
+
 interface SkinsPageProps {
   notice: ReactNode;
 }
@@ -114,11 +116,11 @@ export function SkinsPage({ notice }: SkinsPageProps) {
     setPainting((now) => now && { ...now, replaces: kept.id });
   }
 
-  function paintNew(variant: SkinVariant) {
+  function paintNew() {
     setPainting({
       name: PAINTED_SKIN_NAME,
-      start: blankSheet(variant),
-      variant,
+      start: blankSheet("classic"),
+      variant: "classic",
       replaces: null,
     });
   }
@@ -134,18 +136,25 @@ export function SkinsPage({ notice }: SkinsPageProps) {
     );
   }
 
-  function paint(skin: Skin, variant: SkinVariant) {
+  function paint(skin: Skin, variant: SkinVariant, replaces = skin.saved) {
     loadSheet(skin.picture)
       .then((sheet) =>
         setPainting({
           name: paintedNameOf(skin),
           start: pixelsOf(sheet),
           variant,
-          replaces: skin.saved,
+          replaces,
         }),
       )
       .catch(showFailure);
   }
+
+  const offered = [...skins.defaults, ...skins.trending];
+  const worn = [...(own ?? []), ...offered].find(skins.isWorn);
+  const bases = [
+    ...(worn ? [worn] : []),
+    ...offered.filter((skin) => !skins.isWorn(skin)),
+  ].slice(0, MOST_BASES);
 
   return (
     <>
@@ -215,7 +224,7 @@ export function SkinsPage({ notice }: SkinsPageProps) {
                     <button
                       type="button"
                       className="group focus-ring flex min-w-0 flex-col gap-1.5 rounded-lg text-left outline-none"
-                      onClick={() => paintNew("classic")}
+                      onClick={paintNew}
                     >
                       <span className="border-border text-muted-foreground group-hover:text-foreground grid aspect-[3/4] place-items-center rounded-lg border border-dashed transition-colors group-hover:bg-hover">
                         <Plus className="size-5" />
@@ -307,7 +316,12 @@ export function SkinsPage({ notice }: SkinsPageProps) {
           });
         }}
         onFound={paintPlayer}
-        onNew={paintNew}
+        bases={bases}
+        isWorn={skins.isWorn}
+        onNew={(base) => {
+          if (base) paint(base, base.variant, null);
+          else paintNew();
+        }}
         onClose={() => setAdding(false)}
       />
       {painting && (

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   cn,
@@ -11,20 +11,25 @@ import {
 import { FileUp } from "lucide-react";
 import { useFileDrop } from "@/hooks/use-file-drop";
 import { failureText } from "@/lib/failure";
+import { blankSheet } from "@/lib/skin-model/paint";
+import { sheetOf } from "@/lib/skin-model/sheets";
 import {
   getPlayerSkin,
   LONGEST_PLAYER_NAME,
   type PlayerSkin,
-  type SkinVariant,
+  type Skin,
 } from "@/lib/skins";
 import { keepOpenOnTitleBar } from "@/lib/titleBar";
 import { Field } from "@/components/filter-fields";
 import { DialogBottom, DialogContent, DialogTop } from "@/components/ui/dialog";
 import { Tabs, UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
-import { ArmsToggle } from "@/pages/skins/components/ArmsToggle";
+import { SkinFigure } from "@/pages/skins/components/SkinFigure";
+import { SkinTile } from "@/pages/skins/components/SkinTile";
 
 const NOT_FOUND = "Could not load the skin. Try again.";
-const DIALOG_HEIGHT = { height: "24rem" };
+const DIALOG_HEIGHT = { height: "30rem" };
+const TILES =
+  "grid grid-cols-[repeat(auto-fill,minmax(clamp(84px,7.5cqw,128px),1fr))] gap-3";
 
 type AddTab = "import" | "player" | "new";
 
@@ -38,7 +43,9 @@ interface AddProps {
   onChoose: () => void;
   onDrop: (paths: string[]) => void;
   onFound: (player: PlayerSkin) => Promise<void>;
-  onNew: (variant: SkinVariant) => void;
+  bases: Skin[];
+  isWorn: (skin: Skin) => boolean;
+  onNew: (base: Skin | null) => void;
   onClose: () => void;
 }
 
@@ -159,21 +166,74 @@ function PlayerTab({
   );
 }
 
-function NewTab({ onNew, onClose }: Pick<AddProps, "onNew" | "onClose">) {
-  const [variant, setVariant] = useState<SkinVariant>("classic");
+function BlankTile({
+  picked,
+  onPick,
+}: {
+  picked: boolean;
+  onPick: () => void;
+}) {
+  const sheet = useMemo(() => sheetOf(blankSheet("classic")), []);
+  const [turned, setTurned] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-pressed={picked}
+      className="group focus-ring flex min-w-0 flex-col gap-1.5 rounded-lg text-left outline-none"
+      onClick={onPick}
+      onPointerEnter={() => setTurned(true)}
+      onPointerLeave={() => setTurned(false)}
+    >
+      <span
+        className={cn(
+          "border-border relative aspect-[3/4] rounded-lg border border-dashed transition-colors group-hover:bg-hover",
+          picked && "border-primary ring-primary ring-1",
+        )}
+      >
+        <SkinFigure
+          sheet={sheet}
+          variant="classic"
+          turned={turned}
+          className={cn(
+            "inset-y-[6%] transition-opacity",
+            !picked && "opacity-50 group-hover:opacity-100",
+          )}
+        />
+      </span>
+      <span className="truncate text-[12.5px] leading-tight">Blank</span>
+    </button>
+  );
+}
+
+function NewTab({
+  bases,
+  isWorn,
+  onNew,
+  onClose,
+}: Pick<AddProps, "bases" | "isWorn" | "onNew" | "onClose">) {
+  const [base, setBase] = useState<Skin | null>(null);
   return (
     <>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 py-4">
-        <Field label="Arms">
-          <div className="w-52">
-            <ArmsToggle variant={variant} onChange={setVariant} />
+      <div className="@container min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <Field label="Start from">
+          <div className={TILES}>
+            <BlankTile picked={base === null} onPick={() => setBase(null)} />
+            {bases.map((skin) => (
+              <SkinTile
+                key={skin.key}
+                skin={skin}
+                label={skin.name ?? "A trending skin"}
+                caption={skin.name ?? skin.caption ?? ""}
+                picked={base?.key === skin.key}
+                worn={isWorn(skin)}
+                onPick={() => setBase(skin)}
+              />
+            ))}
           </div>
         </Field>
       </div>
       <DialogBottom>
-        <p className="text-muted-foreground mr-auto text-xs">
-          Opens an empty skin in the editor
-        </p>
+        <span className="flex-1" />
         <Button variant="outline" size="sm" onClick={onClose}>
           Cancel
         </Button>
@@ -181,7 +241,7 @@ function NewTab({ onNew, onClose }: Pick<AddProps, "onNew" | "onClose">) {
           size="sm"
           className="w-17"
           onClick={() => {
-            onNew(variant);
+            onNew(base);
             onClose();
           }}
         >
@@ -192,14 +252,22 @@ function NewTab({ onNew, onClose }: Pick<AddProps, "onNew" | "onClose">) {
   );
 }
 
-function AddSkin({ onChoose, onDrop, onFound, onNew, onClose }: AddProps) {
+function AddSkin({
+  bases,
+  isWorn,
+  onChoose,
+  onDrop,
+  onFound,
+  onNew,
+  onClose,
+}: AddProps) {
   const [tab, setTab] = useState<AddTab>("import");
   return (
     <>
       <DialogTop>
         <DialogTitle className="text-base font-semibold">Add skin</DialogTitle>
         <DialogDescription className="sr-only">
-          Import a skin file, open the skin of a player, or start an empty skin
+          Import a skin file, open the skin of a player, or start a new skin
         </DialogDescription>
         <Tabs value={tab} className="contents" onValueChange={setTab}>
           <UnderlineTabsList className="ml-7">
@@ -216,7 +284,7 @@ function AddSkin({ onChoose, onDrop, onFound, onNew, onClose }: AddProps) {
       ) : tab === "player" ? (
         <PlayerTab onFound={onFound} onClose={onClose} />
       ) : (
-        <NewTab onNew={onNew} onClose={onClose} />
+        <NewTab bases={bases} isWorn={isWorn} onNew={onNew} onClose={onClose} />
       )}
     </>
   );
