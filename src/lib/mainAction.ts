@@ -1,3 +1,5 @@
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, plural, t } from "@lingui/core/macro";
 import {
   isMember,
   type AuthFailure,
@@ -7,6 +9,7 @@ import {
 import type { Crash } from "./crash";
 import type { CurseforgeAccess } from "./curseforge";
 import { isFailure, retryAtOf } from "./failure";
+import { numberLabel } from "./format";
 import type { GameFailure } from "./game";
 import type { HookFailure } from "./hooks";
 import type {
@@ -102,12 +105,12 @@ export interface AfterFailure {
   refused: AuthFailure | null;
 }
 
-const UNKNOWN_FAILURES: Record<Retry, string> = {
-  action: "Could not start the game.",
-  release: "Could not install the release.",
-  repair: "Could not check the game files.",
-  remove: "Could not remove the instance.",
-  check: "Could not check the instance.",
+const UNKNOWN_FAILURES: Record<Retry, MessageDescriptor> = {
+  action: msg`Could not start the game.`,
+  release: msg`Could not install the release.`,
+  repair: msg`Could not check the game files.`,
+  remove: msg`Could not remove the instance.`,
+  check: msg`Could not check the instance.`,
 };
 
 function manualFilesOf(error: unknown): ManualFile[] {
@@ -150,7 +153,7 @@ export function afterFailure(
     ...rests,
     outcome: {
       kind: "failed",
-      message: known?.message ?? UNKNOWN_FAILURES[retry],
+      message: known?.message ?? i18n._(UNKNOWN_FAILURES[retry]),
       retry: retry === "remove" && !removedInPart ? "check" : retry,
       manual: manualFilesOf(error),
       retryAt: retryAtOf(error, now),
@@ -172,48 +175,52 @@ export function labelOnly(label: string): InstallProgress {
   return { label, done: 0, total: 0, filesDone: 0, filesTotal: 0 };
 }
 
-const STEP_LABELS: Record<Step, string> = {
-  verify: "Checking",
-  prepare: "Preparing",
-  java: "Downloading",
-  minecraft: "Downloading",
-  loader: "Installing",
-  pack: "Downloading",
-  remove: "Removing",
-  content: "Downloading",
-  import: "Copying",
+const STEP_LABELS: Record<Step, MessageDescriptor> = {
+  verify: msg`Checking`,
+  prepare: msg`Preparing`,
+  java: msg`Downloading`,
+  minecraft: msg`Downloading`,
+  loader: msg`Installing`,
+  pack: msg`Downloading`,
+  remove: msg`Removing`,
+  content: msg`Downloading`,
+  import: msg`Copying`,
 };
 
-const WAITING_LABELS: Record<Waiting, string> = {
-  modpack: "Waiting for another instance",
-  launcher: "Waiting for another launcher",
+const WAITING_LABELS: Record<Waiting, MessageDescriptor> = {
+  modpack: msg`Waiting for another instance`,
+  launcher: msg`Waiting for another launcher`,
 };
 
-const ACTION_LABELS: Record<PackAction, string> = {
-  install: "Install",
-  update: "Update",
-  play: "Play",
+const ACTION_LABELS: Record<PackAction, MessageDescriptor> = {
+  install: msg`Install`,
+  update: msg({ message: "Update", comment: "Button: updates the modpack" }),
+  play: msg`Play`,
 };
 
-const BUSY_LABELS: Record<Purpose, string> = {
-  install: "Installing",
-  update: "Updating",
-  play: "Starting",
-  repair: "Repairing",
-  remove: "Removing",
-  content: "Installing",
+const BUSY_LABELS: Record<Purpose, MessageDescriptor> = {
+  install: msg`Installing`,
+  update: msg`Updating`,
+  play: msg`Starting`,
+  repair: msg`Repairing`,
+  remove: msg`Removing`,
+  content: msg`Installing`,
 };
 
-const REFUSAL_LABELS: Record<Exclude<Refusal, null>, string> = {
-  apply: "Apply to join",
-  banned: "Unavailable",
+const REFUSAL_LABELS: Record<Exclude<Refusal, null>, MessageDescriptor> = {
+  apply: msg`Apply to join`,
+  banned: msg({
+    message: "Unavailable",
+    context: "Main button",
+    comment: "Main button of a modpack that a banned account cannot install",
+  }),
 };
 
-export const BANNED_HINT = "This account is banned from Createrington";
-export const PLAYING_HINT = "The game is running";
-export const BUSY_HINT = "The launcher is busy";
-const BACKING_UP = "Backing up";
-const COPYING = "Copying";
+export const BANNED_HINT = msg`This account is banned from Createrington`;
+export const PLAYING_HINT = msg`The game is running`;
+export const BUSY_HINT = msg`The launcher is busy`;
+const BACKING_UP = msg`Backing up`;
+const COPYING = msg`Copying`;
 
 const BYTES_PER_MB = 1_000_000;
 const PLAY_CHECK_GRACE_MS = 1000;
@@ -258,10 +265,10 @@ export function refusalOf(
 }
 
 function busyLabel(activity: Extract<Activity, { status: "installing" }>) {
-  if (activity.purpose) return BUSY_LABELS[activity.purpose];
+  if (activity.purpose) return i18n._(BUSY_LABELS[activity.purpose]);
   const step = activity.current?.step;
-  if (step === "import") return COPYING;
-  return BUSY_LABELS[step === "remove" ? "remove" : "install"];
+  if (step === "import") return i18n._(COPYING);
+  return i18n._(BUSY_LABELS[step === "remove" ? "remove" : "install"]);
 }
 
 export function buttonLabel(
@@ -271,23 +278,26 @@ export function buttonLabel(
 ) {
   if (activity.status === "installing") return busyLabel(activity);
   if (activity.status === "playing") {
-    return activity.backingUp ? BACKING_UP : "Stop";
+    return activity.backingUp ? i18n._(BACKING_UP) : t`Stop`;
   }
-  if (refusal) return REFUSAL_LABELS[refusal];
-  return ACTION_LABELS[actionOf(pack)];
+  if (refusal) return i18n._(REFUSAL_LABELS[refusal]);
+  return i18n._(ACTION_LABELS[actionOf(pack)]);
 }
 
 export function summary(activity: Activity, pack: PackState | null): string {
   if (activity.status === "installing") return busyLabel(activity);
   if (activity.status === "playing") {
-    return activity.backingUp ? BACKING_UP : "Running";
+    return activity.backingUp ? i18n._(BACKING_UP) : t`Running`;
   }
   if (!pack) return "";
-  if (pack.action === "install") return "Not installed";
-  if (pack.action === "update") return "Update available";
-  if (pack.kept) return `Pinned to ${pack.installed}`;
-  if (pack.behind) return "Update available";
-  return pack.latest ? "Up to date" : "Installed";
+  if (pack.action === "install") return t`Not installed`;
+  if (pack.action === "update") return t`Update available`;
+  if (pack.kept) {
+    const version = pack.installed ?? "";
+    return t`Pinned to ${version}`;
+  }
+  if (pack.behind) return t`Update available`;
+  return pack.latest ? t`Up to date` : t`Installed`;
 }
 
 export function shownStatusOf(
@@ -304,9 +314,14 @@ export function installProgress(activity: Activity): InstallProgress | null {
 }
 
 export function statusProgress(current: InstallStatus | null): InstallProgress {
-  if (current?.waiting) return labelOnly(WAITING_LABELS[current.waiting]);
-  if (!current?.step) return labelOnly("Preparing");
-  const progress = { label: STEP_LABELS[current.step], ...current.progress };
+  if (current?.waiting) {
+    return labelOnly(i18n._(WAITING_LABELS[current.waiting]));
+  }
+  if (!current?.step) return labelOnly(i18n._(STEP_LABELS.prepare));
+  const progress = {
+    label: i18n._(STEP_LABELS[current.step]),
+    ...current.progress,
+  };
   return current.step === "prepare"
     ? { ...progress, measuring: true }
     : progress;
@@ -343,17 +358,25 @@ export function megabytes(bytes: number): number {
   return Math.round(bytes / BYTES_PER_MB);
 }
 
+function filesFigure(progress: InstallProgress): string {
+  const done = numberLabel(progress.filesDone);
+  return plural(progress.filesTotal, {
+    one: `${done} of # file`,
+    other: `${done} of # files`,
+  });
+}
+
+function sizeFigure(progress: InstallProgress): string {
+  const done = numberLabel(megabytes(progress.done));
+  const total = numberLabel(megabytes(progress.total));
+  return t`${done} of ${total} MB`;
+}
+
 export function progressFigures(progress: InstallProgress): string | null {
-  const figures: string[] = [];
-  if (progress.filesTotal > 0) {
-    figures.push(`${progress.filesDone} of ${progress.filesTotal} files`);
-  }
-  if (progress.total > 0) {
-    figures.push(
-      `${megabytes(progress.done)} of ${megabytes(progress.total)} MB`,
-    );
-  }
-  return figures.length > 0 ? figures.join(" · ") : null;
+  const files = progress.filesTotal > 0 ? filesFigure(progress) : null;
+  const size = progress.total > 0 ? sizeFigure(progress) : null;
+  if (files && size) return t`${files} · ${size}`;
+  return files ?? size;
 }
 
 export function percent(progress: InstallProgress): number {

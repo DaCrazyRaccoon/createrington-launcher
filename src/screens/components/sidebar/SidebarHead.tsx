@@ -1,10 +1,10 @@
+import { plural, t } from "@lingui/core/macro";
 import { useRef, useState } from "react";
 import { cn } from "@createrington/ui";
 import { ChevronsUpDown, LibraryBig } from "lucide-react";
 import type { MainAction } from "@/hooks/use-main-action";
 import type { Library } from "@/pages/library/hooks/use-library";
 import { isCutOff } from "@/lib/cutOff";
-import { counted } from "@/lib/format";
 import { statusTone } from "@/lib/library";
 import type { Modpack } from "@/lib/modpack";
 import { InstanceMenu } from "@/screens/components/sidebar/InstanceMenu";
@@ -26,7 +26,7 @@ interface SidebarHeadProps {
 function instanceCount(library: Library): string {
   const count = library.entries?.length;
   if (count === undefined) return "";
-  return counted(count, "instance");
+  return plural(count, { one: "# instance", other: "# instances" });
 }
 
 export function SidebarHead({
@@ -41,7 +41,7 @@ export function SidebarHead({
 }: SidebarHeadProps) {
   const modpackName = useRef<HTMLSpanElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const headName = inLibrary ? "Library" : modpack.name;
+  const headName = inLibrary ? t`Library` : modpack.name;
 
   function changeMenu(open: boolean) {
     setMenuOpen(open);

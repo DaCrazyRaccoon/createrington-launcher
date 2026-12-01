@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { t } from "@lingui/core/macro";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   AIR,
@@ -113,7 +114,8 @@ export function SchematicViewer({
     (sum, [from]) => sum + (counted[`${schematic.file}/${from}`] ?? 0),
     0,
   );
-  const airName = names.get(AIR) ?? "Air";
+  const airName =
+    names.get(AIR) ?? t({ message: "Air", comment: "The Minecraft block" });
   const cleared = useMemo<Material | null>(
     () =>
       hasAir
@@ -128,11 +130,23 @@ export function SchematicViewer({
   const setSwaps = (value: Swaps) => setEdits({ file: schematic.file, value });
   const hasPrevious = position > 1;
   const hasNext = position < count;
-  const label = `Schematic ${schematic.name}`;
+  const name = schematic.name;
+  const label = t`Schematic ${name}`;
   const meta = sizeLine(schematic);
   const askDiscard = (then: (() => void) | null) => setDiscarding({ then });
   const guarded = (go: () => void) => (swapCount > 0 ? askDiscard(go) : go());
   const layered = picking !== null || saving || discarding !== null || deleting;
+  const changes = listNames(
+    Object.entries(swaps).map(([fromId, toId]) => {
+      const from = nameOf(fromId);
+      const to = nameOf(toId);
+      return t`${from} to ${to}`;
+    }),
+  );
+  const summary = t({
+    message: `${changes}.`,
+    comment: "The block swaps to save, as in: Oak Planks to Spruce Planks.",
+  });
 
   async function remove() {
     if (busy) return;
@@ -161,7 +175,7 @@ export function SchematicViewer({
       );
       setSaving(false);
       setSwaps(NO_SWAPS);
-      showSaved("Schematic saved", written);
+      showSaved(t`Schematic saved`, written);
       onSaved(written);
     } catch (error) {
       showFailure(error);
@@ -195,7 +209,7 @@ export function SchematicViewer({
       />
       <div className="flex min-h-0 flex-1 items-stretch gap-2 pr-4 pb-4 pl-2">
         <IconButton
-          label="Previous schematic"
+          label={t`Previous schematic`}
           className={STEP_BUTTON}
           disabled={!hasPrevious}
           onClick={() => guarded(() => onStep(position - 2))}
@@ -215,7 +229,7 @@ export function SchematicViewer({
           onOpenScreenshots={onOpenScreenshots}
         />
         <IconButton
-          label="Next schematic"
+          label={t`Next schematic`}
           className={STEP_BUTTON}
           disabled={!hasNext}
           onClick={() => guarded(() => onStep(position))}
@@ -257,11 +271,7 @@ export function SchematicViewer({
         open={saving}
         file={schematic.file}
         suggestion={suggestedName(schematic.name, swaps)}
-        summary={`${listNames(
-          Object.entries(swaps).map(
-            ([from, to]) => `${nameOf(from)} to ${nameOf(to)}`,
-          ),
-        )}.`}
+        summary={summary}
         taken={taken}
         busy={writing}
         onClose={() => setSaving(false)}
@@ -269,9 +279,9 @@ export function SchematicViewer({
       />
       <ConfirmDialog
         open={discarding !== null}
-        title="Discard changes?"
-        description="Changes since the last save will be lost."
-        confirmLabel="Discard"
+        title={t`Discard changes?`}
+        description={t`Changes since the last save will be lost.`}
+        confirmLabel={t`Discard`}
         tone="destructive"
         onClose={() => setDiscarding(null)}
         onConfirm={() => {
@@ -281,9 +291,9 @@ export function SchematicViewer({
       />
       <ConfirmDialog
         open={deleting}
-        title={`Delete ${schematic.name}?`}
-        description="The schematic is moved to the recycle bin."
-        confirmLabel="Delete"
+        title={t`Delete ${name}?`}
+        description={t`The schematic is moved to the recycle bin.`}
+        confirmLabel={t`Delete`}
         tone="destructive"
         onClose={() => setDeleting(false)}
         onConfirm={() => void remove()}

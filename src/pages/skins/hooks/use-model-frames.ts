@@ -11,6 +11,7 @@ import {
   type Stance,
 } from "@/lib/skin-model/pose";
 import type { SkinRenderer } from "@/lib/skin-model/renderer";
+import { shareLabel } from "@/lib/skin-model/viewport";
 import { loadChunk } from "@/lib/uiLog";
 import type { SkinEditorState } from "@/pages/skins/hooks/use-skin-editor";
 
@@ -97,7 +98,7 @@ export function useModelFrames(
       const camera = figure.cameraNow();
       const posed = figure.isPosed();
       const framed = figure.isInFrame();
-      const label = `${Math.round(camera.zoom * 100)}%`;
+      const label = shareLabel(camera.zoom);
       const telling = `${posed} ${framed} ${label}`;
       if (telling !== told) {
         told = telling;

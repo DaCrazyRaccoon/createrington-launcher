@@ -3,6 +3,7 @@ import { cleanup, configure, render, renderHook } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach } from "vitest";
 import { mockBackend, resetBackend, type Commands } from "./backend";
+import { InEnglish } from "./in-english";
 
 const WAIT_MS = 5_000;
 
@@ -35,7 +36,7 @@ afterEach(async () => {
 export function renderWith(ui: ReactElement, commands: Commands = {}) {
   const backend = mockBackend(commands);
   const user = userEvent.setup({ delay: null });
-  return { ...render(ui), backend, user };
+  return { ...render(ui, { wrapper: InEnglish }), backend, user };
 }
 
 export function renderHookWith<Result>(
@@ -43,5 +44,5 @@ export function renderHookWith<Result>(
   commands: Commands = {},
 ) {
   const backend = mockBackend(commands);
-  return { ...renderHook(hook), backend };
+  return { ...renderHook(hook, { wrapper: InEnglish }), backend };
 }

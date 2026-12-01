@@ -1,5 +1,5 @@
+import { plural, t } from "@lingui/core/macro";
 import { open } from "@tauri-apps/plugin-dialog";
-import { counted } from "./format";
 import type { ContentInstalled } from "./generated/ContentInstalled";
 import type { ImportFile } from "./generated/ImportFile";
 import { invokeFor, invokeInTurn } from "./instances";
@@ -14,7 +14,7 @@ export function chooseContentFiles(): Promise<string[] | null> {
     directory: false,
     filters: [
       {
-        name: "Mods, resource packs and shaders",
+        name: t`Mods, resource packs and shaders`,
         extensions: CONTENT_FILE_EXTENSIONS,
       },
     ],
@@ -44,7 +44,10 @@ export function addsAny(files: readonly ImportFile[]): boolean {
 export function importSummary(files: readonly ImportFile[] | null): string {
   if (!files || files.length === 0) return "";
   const added = files.filter((file) => file.verdict === "add").length;
-  return `${added} of ${counted(files.length, "file")} will be imported`;
+  return plural(files.length, {
+    one: `${added} of # file will be imported`,
+    other: `${added} of # files will be imported`,
+  });
 }
 
 export function nameInFolder(path: string): string {

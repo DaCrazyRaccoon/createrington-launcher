@@ -1,3 +1,5 @@
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { useRef, useState, type ReactNode } from "react";
 import {
   Button,
@@ -18,13 +20,13 @@ import { Hint } from "@/components/ui/hint";
 import { ListRow } from "@/components/ui/list-row";
 import { StillImage } from "@/components/ui/still-image";
 
-export const CHANGING_HINT = "A world is being changed";
+export const CHANGING_HINT = msg`A world is being changed`;
 const LOADING_ROWS = 4;
 
-const WORK_LINES: Record<SaveWork, string> = {
-  "backing-up": "Backing up",
-  duplicating: "Duplicating",
-  restoring: "Restoring",
+const WORK_LINES: Record<SaveWork, MessageDescriptor> = {
+  "backing-up": msg`Backing up`,
+  duplicating: msg`Duplicating`,
+  restoring: msg`Restoring`,
 };
 
 const ROW = "h-20";
@@ -143,19 +145,19 @@ export function Working({ work }: { work: SaveWork }) {
   return (
     <>
       <Spinner className="size-3 shrink-0" />
-      <span className="truncate">{WORK_LINES[work]}</span>
+      <span className="truncate">{i18n._(WORK_LINES[work])}</span>
     </>
   );
 }
 
 export function RowButton({
   label,
-  name,
+  ariaLabel,
   reason,
   onClick,
 }: {
   label: string;
-  name: string;
+  ariaLabel: string;
   reason: string | null;
   onClick: () => void;
 }) {
@@ -164,7 +166,7 @@ export function RowButton({
       <Button
         variant="outline"
         size="sm"
-        aria-label={`${label} ${name}`}
+        aria-label={ariaLabel}
         className="min-w-24"
         onClick={onClick}
       >
@@ -184,7 +186,7 @@ export function RowMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <IconButton label={`Actions for ${name}`} className="size-8">
+        <IconButton label={t`Actions for ${name}`} className="size-8">
           <Ellipsis />
         </IconButton>
       </DropdownMenuTrigger>

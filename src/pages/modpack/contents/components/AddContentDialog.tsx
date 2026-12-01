@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { t } from "@lingui/core/macro";
 import { Dialog, DialogDescription, DialogTitle } from "@createrington/ui";
 import { DialogContent, DialogTop } from "@/components/ui/dialog";
 import { Tabs, UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
@@ -90,15 +91,17 @@ function AddContentBody({
   });
   const { step } = add;
   const rowBlocked = blocked || add.busy;
-  const noun = kindsLabel(add.kind).toLowerCase();
+  const site = SITE_LABELS[add.site];
 
   const header = (
     <DialogTop>
-      <DialogTitle className="text-base font-semibold">Add content</DialogTitle>
+      <DialogTitle className="text-base font-semibold">
+        {t`Add content`}
+      </DialogTitle>
       <DialogDescription className="sr-only">
         {importOpen
-          ? "Add mods, resource packs and shaders from files on this computer"
-          : `Search ${SITE_LABELS[add.site]} and install content into the instance`}
+          ? t`Add mods, resource packs and shaders from files on this computer`
+          : t`Search ${site} and install content into the instance`}
       </DialogDescription>
       <Tabs
         value={importOpen ? IMPORT_TAB : add.kind}
@@ -116,7 +119,7 @@ function AddContentBody({
               {kindsLabel(kind)}
             </UnderlineTab>
           ))}
-          <UnderlineTab value={IMPORT_TAB}>Import</UnderlineTab>
+          <UnderlineTab value={IMPORT_TAB}>{t`Import`}</UnderlineTab>
         </UnderlineTabsList>
       </Tabs>
     </DialogTop>
@@ -174,7 +177,6 @@ function AddContentBody({
         <SearchContentTab
           add={add}
           sites={offeredSites(content, blockedSite)}
-          noun={noun}
           unavailable={noCurseforge && add.site === "curseforge"}
           rowBlocked={rowBlocked}
           onOpen={setDetailOf}

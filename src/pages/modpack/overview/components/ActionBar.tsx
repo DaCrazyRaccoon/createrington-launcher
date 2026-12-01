@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { Button, Progress } from "@createrington/ui";
 import type { MainAction } from "@/hooks/use-main-action";
 import { percent, progressFigures } from "@/lib/mainAction";
@@ -26,7 +27,7 @@ export function ActionBar({ action }: ActionBarProps) {
       </div>
       {action.cancellable && (
         <Button variant="outline" className="mb-1" onClick={action.cancel}>
-          Cancel
+          {t`Cancel`}
         </Button>
       )}
     </div>

@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
+import { t } from "@lingui/core/macro";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,7 +29,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
-  cancelLabel = "Cancel",
+  cancelLabel = t`Cancel`,
   tone,
   children,
   onClose,

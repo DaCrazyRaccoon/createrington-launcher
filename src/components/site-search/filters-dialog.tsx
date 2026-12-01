@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { plural, t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import {
   Button,
   Checkbox,
@@ -16,7 +18,7 @@ import {
   activeFilters,
   categoryGroups,
   filtersFor,
-  kindsLabel,
+  kindsOnSiteLabel,
   NO_NARROWING,
   resultCount,
   SITE_LABELS,
@@ -32,37 +34,54 @@ import { Choice } from "@/components/filter-fields";
 
 const ANY = "any";
 
-const ENVIRONMENTS: { id: ContentEnvironment | typeof ANY; label: string }[] = [
-  { id: ANY, label: "Any" },
-  { id: "client", label: "Client" },
-  { id: "server", label: "Server" },
-];
+function environmentChoices(): {
+  id: ContentEnvironment | typeof ANY;
+  label: string;
+}[] {
+  return [
+    { id: ANY, label: t({ message: "Any", context: "Environment" }) },
+    {
+      id: "client",
+      label: t({ message: "Client", comment: "Where a mod runs" }),
+    },
+    {
+      id: "server",
+      label: t({ message: "Server", comment: "Where a mod runs" }),
+    },
+  ];
+}
 
-const AGES: { id: ContentAge | typeof ANY; label: string }[] = [
-  { id: ANY, label: "Any time" },
-  { id: "week", label: "Past week" },
-  { id: "month", label: "Past month" },
-  { id: "quarter", label: "Past 3 months" },
-  { id: "year", label: "Past year" },
-];
+function ageChoices(): { id: ContentAge | typeof ANY; label: string }[] {
+  return [
+    { id: ANY, label: t`Any time` },
+    { id: "week", label: t`Past week` },
+    { id: "month", label: t`Past month` },
+    { id: "quarter", label: t`Past 3 months` },
+    { id: "year", label: t`Past year` },
+  ];
+}
 
-const LICENSES: { id: string; label: string }[] = [
-  { id: ANY, label: "Any license" },
-  { id: "MIT", label: "MIT" },
-  { id: "Apache-2.0", label: "Apache 2.0" },
-  { id: "GPL-3.0-only", label: "GPL 3.0" },
-  { id: "GPL-3.0-or-later", label: "GPL 3.0 or later" },
-  { id: "LGPL-3.0-only", label: "LGPL 3.0" },
-  { id: "LGPL-3.0-or-later", label: "LGPL 3.0 or later" },
-  { id: "MPL-2.0", label: "MPL 2.0" },
-  { id: "CC0-1.0", label: "CC0 1.0" },
-  { id: "LicenseRef-All-Rights-Reserved", label: "All rights reserved" },
-];
+function licenseChoices(): { id: string; label: string }[] {
+  return [
+    { id: ANY, label: t`Any license` },
+    { id: "MIT", label: "MIT" },
+    { id: "Apache-2.0", label: "Apache 2.0" },
+    { id: "GPL-3.0-only", label: "GPL 3.0" },
+    { id: "GPL-3.0-or-later", label: t`GPL 3.0 or later` },
+    { id: "LGPL-3.0-only", label: "LGPL 3.0" },
+    { id: "LGPL-3.0-or-later", label: t`LGPL 3.0 or later` },
+    { id: "MPL-2.0", label: "MPL 2.0" },
+    { id: "CC0-1.0", label: "CC0 1.0" },
+    { id: "LicenseRef-All-Rights-Reserved", label: t`All rights reserved` },
+  ];
+}
 
-const PACK_LOADERS: { id: string; label: string }[] = [
-  { id: ANY, label: "Any" },
-  ...LOADER_KINDS.map((kind) => ({ id: kind, label: LOADER_NAMES[kind] })),
-];
+function packLoaderChoices(): { id: string; label: string }[] {
+  return [
+    { id: ANY, label: t({ message: "Any", context: "Loader" }) },
+    ...LOADER_KINDS.map((kind) => ({ id: kind, label: LOADER_NAMES[kind] })),
+  ];
+}
 
 function Categories({
   search,
@@ -79,8 +98,8 @@ function Categories({
     return (
       <p className="text-muted-foreground text-[13px]">
         {search.categoriesFailed
-          ? "Could not load the categories."
-          : "Loading categories"}
+          ? t`Could not load the categories.`
+          : t`Loading categories`}
       </p>
     );
   }
@@ -144,9 +163,15 @@ export function FiltersDialog({
       offered.license ||
       offered.openSource);
   const drafted = activeFilters(filtersFor(draft, null));
-  const target = search.target ? ` for ${targetLabel(search.target)}` : "";
+  const site = SITE_LABELS[search.site];
+  const target = search.target && targetLabel(search.target);
+  const picked = draft.categories.length;
+  const total =
+    count.total === null
+      ? null
+      : resultCount(count.total, offered?.mostResults ?? null);
   const versions = [
-    { id: ANY, label: "Any" },
+    { id: ANY, label: t({ message: "Any", context: "Minecraft version" }) },
     ...(search.minecraftVersions ?? []).map((id) => ({ id, label: id })),
   ];
   const edit = (patch: Partial<Narrowing>) =>
@@ -173,10 +198,9 @@ export function FiltersDialog({
         onInteractOutside={keepOpenOnTitleBar}
       >
         <DialogTop stacked className="gap-1">
-          <DialogTitle className="text-base">Filters</DialogTitle>
+          <DialogTitle className="text-base">{t`Filters`}</DialogTitle>
           <DialogDescription className="text-[13px]">
-            {kindsLabel(search.kind)} on {SITE_LABELS[search.site]}
-            {target}
+            {kindsOnSiteLabel(search.kind, site, target)}
           </DialogDescription>
         </DialogTop>
         <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-5 pt-4 pb-5">
@@ -184,9 +208,9 @@ export function FiltersDialog({
             <div className="grid grid-cols-2 gap-x-6 gap-y-4">
               {offered.loader && (
                 <Choice
-                  label="Loader"
+                  label={t`Loader`}
                   value={draft.loader ?? ANY}
-                  options={PACK_LOADERS}
+                  options={packLoaderChoices()}
                   onChange={(next) =>
                     edit({ loader: next === ANY ? null : next })
                   }
@@ -194,7 +218,7 @@ export function FiltersDialog({
               )}
               {offered.minecraftVersion && (
                 <Choice
-                  label="Minecraft version"
+                  label={t`Minecraft version`}
                   value={draft.minecraftVersion ?? ANY}
                   options={versions}
                   onChange={(next) =>
@@ -208,9 +232,9 @@ export function FiltersDialog({
             <div className="grid grid-cols-2 gap-x-6 gap-y-4">
               {offered.environment && (
                 <Choice
-                  label="Environment"
+                  label={t`Environment`}
                   value={draft.environment ?? ANY}
-                  options={ENVIRONMENTS}
+                  options={environmentChoices()}
                   onChange={(next) =>
                     edit({ environment: next === ANY ? null : next })
                   }
@@ -218,9 +242,9 @@ export function FiltersDialog({
               )}
               {offered.updatedWithin && (
                 <Choice
-                  label="Updated within"
+                  label={t`Updated within`}
                   value={draft.updatedWithin ?? ANY}
-                  options={AGES}
+                  options={ageChoices()}
                   onChange={(next) =>
                     edit({ updatedWithin: next === ANY ? null : next })
                   }
@@ -228,9 +252,9 @@ export function FiltersDialog({
               )}
               {offered.license && (
                 <Choice
-                  label="License"
+                  label={t`License`}
                   value={draft.license ?? ANY}
-                  options={LICENSES}
+                  options={licenseChoices()}
                   onChange={(next) =>
                     edit({ license: next === ANY ? null : next })
                   }
@@ -242,16 +266,19 @@ export function FiltersDialog({
                     checked={draft.openSource}
                     onCheckedChange={(on) => edit({ openSource: on })}
                   />
-                  Open source only
+                  {t`Open source only`}
                 </label>
               )}
             </div>
           )}
           <div className="flex flex-col gap-2">
             <div className="flex items-baseline justify-between">
-              <span className="text-[13px] font-medium">Categories</span>
+              <span className="text-[13px] font-medium">{t`Categories`}</span>
               <span className="text-muted-foreground text-xs tabular-nums">
-                {draft.categories.length} of {most} selected
+                {plural(picked, {
+                  one: `# of ${most} selected`,
+                  other: `# of ${most} selected`,
+                })}
               </span>
             </div>
             <Categories
@@ -270,10 +297,10 @@ export function FiltersDialog({
             disabled={drafted === 0}
             onClick={() => setDraft(NO_NARROWING)}
           >
-            Clear all
+            {t`Clear all`}
           </Button>
           <Button variant="outline" size="sm" onClick={onClose}>
-            Cancel
+            {t`Cancel`}
           </Button>
           <Button
             size="sm"
@@ -285,16 +312,13 @@ export function FiltersDialog({
             }}
           >
             {count.loading ? (
-              <Spinner aria-hidden={false} aria-label="Counting results" />
+              <Spinner aria-hidden={false} aria-label={t`Counting results`} />
+            ) : total === null ? (
+              t`Apply`
             ) : (
-              <>
-                Apply
-                {count.total !== null && (
-                  <span>
-                    ({resultCount(count.total, offered?.mostResults ?? null)})
-                  </span>
-                )}
-              </>
+              <Trans>
+                Apply <span>({total})</span>
+              </Trans>
             )}
           </Button>
         </DialogBottom>

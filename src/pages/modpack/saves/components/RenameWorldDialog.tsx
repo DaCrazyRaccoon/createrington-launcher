@@ -1,3 +1,4 @@
+import { plural, t } from "@lingui/core/macro";
 import { useState } from "react";
 import {
   AlertDialog,
@@ -28,6 +29,9 @@ interface RenameWorldProps {
 function RenameWorld({ world, onClose, onRename }: RenameWorldProps) {
   const [name, setName] = useState(world.name);
   const savable = isValidWorldName(name) && name.trim() !== world.name;
+  const worldName = world.name;
+  const folder = world.folder;
+  const length = [...name.trim()].length;
 
   function save() {
     if (!savable) return;
@@ -38,14 +42,14 @@ function RenameWorld({ world, onClose, onRename }: RenameWorldProps) {
   return (
     <>
       <AlertDialogHeader>
-        <AlertDialogTitle>Rename {world.name}</AlertDialogTitle>
+        <AlertDialogTitle>{t`Rename ${worldName}`}</AlertDialogTitle>
         <AlertDialogDescription>
-          Changes the name in the game. The folder stays {world.folder}.
+          {t`Changes the name in the game. The folder stays ${folder}.`}
         </AlertDialogDescription>
       </AlertDialogHeader>
       <Input
         value={name}
-        aria-label="World name"
+        aria-label={t`World name`}
         autoFocus
         onChange={(event) => setName(event.target.value)}
         onKeyDown={(event) => {
@@ -56,10 +60,13 @@ function RenameWorld({ world, onClose, onRename }: RenameWorldProps) {
         }}
       />
       <p className="text-muted-foreground -mt-2 text-xs tabular-nums">
-        {[...name.trim()].length} of {MAX_WORLD_NAME} characters
+        {plural(MAX_WORLD_NAME, {
+          one: `${length} of # character`,
+          other: `${length} of # characters`,
+        })}
       </p>
       <AlertDialogFooter>
-        <AlertDialogCancel>Cancel</AlertDialogCancel>
+        <AlertDialogCancel>{t`Cancel`}</AlertDialogCancel>
         <AlertDialogAction
           disabled={!savable}
           onClick={(event) => {
@@ -67,7 +74,7 @@ function RenameWorld({ world, onClose, onRename }: RenameWorldProps) {
             save();
           }}
         >
-          Rename
+          {t`Rename`}
         </AlertDialogAction>
       </AlertDialogFooter>
     </>

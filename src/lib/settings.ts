@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import type { Choice } from "./generated/Choice";
 import type { ContentSite } from "./generated/ContentSite";
 import type { InstanceOptions } from "./generated/InstanceOptions";
@@ -104,16 +105,20 @@ export function hiddenPages(
   return HIDEABLE.filter(([, key]) => !values[key]).map(([page]) => page);
 }
 
-const NONE = "None";
-const ON = "On";
-const OFF = "Off";
-
 export function typedText(text: string): string {
-  return text === "" ? NONE : text;
+  return text === ""
+    ? t({
+        message: "None",
+        context: "Instance setting value",
+        comment: "An instance sets no value of its own here",
+      })
+    : text;
 }
 
 export function switchText(on: boolean): string {
-  return on ? ON : OFF;
+  return on
+    ? t({ message: "On", comment: "State of a switch an instance sets" })
+    : t({ message: "Off", comment: "State of a switch an instance sets" });
 }
 
 export function ownersOf<T>(
@@ -144,7 +149,7 @@ export function takeSetAsideSettings(): Promise<string | null> {
 }
 
 export function setAsideText(kept: string): string {
-  return `Could not read the launcher settings, so the defaults apply. The old file is kept as ${kept}.`;
+  return t`Could not read the launcher settings, so the defaults apply. The old file is kept as ${kept}.`;
 }
 
 export function saveLauncherSettings(

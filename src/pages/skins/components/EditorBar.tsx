@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { Maximize, ZoomIn, ZoomOut } from "lucide-react";
 import { EDITOR_KEYS, ZOOM_STEP } from "@/lib/skin-model/editorKeys";
 import { Hint } from "@/components/ui/hint";
@@ -13,12 +14,12 @@ export function EditorBar({ editor }: { editor: SkinEditorState }) {
         {editor.line}
       </p>
       <Hint
-        text={EDITOR_KEYS.zoomOut.label}
+        text={i18n._(EDITOR_KEYS.zoomOut.label)}
         keys={EDITOR_KEYS.zoomOut.keys}
         side="top"
       >
         <IconButton
-          label={EDITOR_KEYS.zoomOut.label}
+          label={i18n._(EDITOR_KEYS.zoomOut.label)}
           className="size-7"
           disabled={zooms[stage].framed}
           onClick={() => editor.zoomBy(1 / ZOOM_STEP)}
@@ -30,21 +31,25 @@ export function EditorBar({ editor }: { editor: SkinEditorState }) {
         {zooms[stage].label}
       </span>
       <Hint
-        text={EDITOR_KEYS.zoomIn.label}
+        text={i18n._(EDITOR_KEYS.zoomIn.label)}
         keys={EDITOR_KEYS.zoomIn.keys}
         side="top"
       >
         <IconButton
-          label={EDITOR_KEYS.zoomIn.label}
+          label={i18n._(EDITOR_KEYS.zoomIn.label)}
           className="size-7"
           onClick={() => editor.zoomBy(ZOOM_STEP)}
         >
           <ZoomIn />
         </IconButton>
       </Hint>
-      <Hint text={EDITOR_KEYS.fit.label} keys={EDITOR_KEYS.fit.keys} side="top">
+      <Hint
+        text={i18n._(EDITOR_KEYS.fit.label)}
+        keys={EDITOR_KEYS.fit.keys}
+        side="top"
+      >
         <IconButton
-          label={EDITOR_KEYS.fit.label}
+          label={i18n._(EDITOR_KEYS.fit.label)}
           className="size-7"
           disabled={zooms.sheet.framed && zooms.model.framed}
           onClick={editor.frameAll}

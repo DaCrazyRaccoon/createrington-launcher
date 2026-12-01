@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { describe, expect, it } from "vitest";
 import {
   BESIDE_HINT,
@@ -78,16 +79,16 @@ describe("editorActionOf", () => {
 
 describe("the line under the stage when nothing is under the pointer", () => {
   it("speaks for the view the pointer is over, else for the large one", () => {
-    expect(restingLine("sheet", "model", true)).toBe(PAN_HINT);
-    expect(restingLine(null, "sheet", true)).toBe(PAN_HINT);
-    expect(restingLine(null, "model", true)).toBe(MODEL_HINT);
-    expect(restingLine("model", "sheet", true)).toBe(BESIDE_HINT);
+    expect(restingLine("sheet", "model", true)).toBe(i18n._(PAN_HINT));
+    expect(restingLine(null, "sheet", true)).toBe(i18n._(PAN_HINT));
+    expect(restingLine(null, "model", true)).toBe(i18n._(MODEL_HINT));
+    expect(restingLine("model", "sheet", true)).toBe(i18n._(BESIDE_HINT));
   });
 
   it("says how to move a model that is zoomed in", () => {
-    expect(restingLine("model", "sheet", false)).toBe(ZOOMED_HINT);
-    expect(restingLine(null, "model", false)).toBe(ZOOMED_HINT);
-    expect(restingLine("sheet", "sheet", false)).toBe(PAN_HINT);
+    expect(restingLine("model", "sheet", false)).toBe(i18n._(ZOOMED_HINT));
+    expect(restingLine(null, "model", false)).toBe(i18n._(ZOOMED_HINT));
+    expect(restingLine("sheet", "sheet", false)).toBe(i18n._(PAN_HINT));
   });
 
   it("names what the swap makes large", () => {

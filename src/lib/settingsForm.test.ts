@@ -1,5 +1,4 @@
 import { describe, expect, test } from "vitest";
-import { SIZE_NOT_WHOLE } from "./gameWindow";
 import type { LauncherValues } from "./settings";
 import {
   launcherChangeOf,
@@ -212,7 +211,7 @@ describe("launcherChangeOf", () => {
     expect(() => sent({ windowWidth: "wide" })).toThrow(
       expect.objectContaining({
         field: "windowWidth",
-        message: SIZE_NOT_WHOLE,
+        message: "Width and height must be whole numbers.",
       }),
     );
   });

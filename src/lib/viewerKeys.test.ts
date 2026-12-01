@@ -1,11 +1,12 @@
+import { i18n } from "@lingui/core";
 import { describe, expect, test } from "vitest";
 import {
   isTypingIn,
   keyRoute,
   pressesControl,
-  VIEWER_KEY_ROWS,
   VIEWER_KEYS,
   viewerAction,
+  viewerKeyRows,
   type KeyEvent,
   type KeyScene,
   type ViewerAction,
@@ -83,7 +84,8 @@ test("every action has a key of its own, a label and a way to show the key", () 
     actions.length,
   );
   for (const action of actions) {
-    const { key, shown, label } = VIEWER_KEYS[action];
+    const { key, shown } = VIEWER_KEYS[action];
+    const label = i18n._(VIEWER_KEYS[action].label);
     expect(viewerAction(plain(key))).toBe(action);
     expect(label).not.toBe("");
     expect(shown).not.toBe("");
@@ -92,7 +94,7 @@ test("every action has a key of its own, a label and a way to show the key", () 
 });
 
 test("the help lists every action once, with the keys the table binds", () => {
-  expect(VIEWER_KEY_ROWS).toEqual([
+  expect(viewerKeyRows()).toEqual([
     { what: "Play or pause", keys: "Space" },
     { what: "Layer down or up", keys: "[ ]" },
     { what: "Orbit, Fly, Walk", keys: "1 2 3" },
@@ -101,7 +103,7 @@ test("the help lists every action once, with the keys the table binds", () => {
     { what: "Capture", keys: "C" },
     { what: "Reset", keys: "R" },
   ]);
-  const shown = VIEWER_KEY_ROWS.flatMap((row) => row.keys.split(" "));
+  const shown = viewerKeyRows().flatMap((row) => row.keys.split(" "));
   expect(shown.sort()).toEqual(
     Object.values(VIEWER_KEYS)
       .map((key) => key.shown)

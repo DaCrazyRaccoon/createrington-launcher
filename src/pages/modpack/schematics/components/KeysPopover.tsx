@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@createrington/ui";
 import { CircleHelp } from "lucide-react";
-import { VIEWER_KEY_ROWS, VIEWER_KEYS, type KeyRow } from "@/lib/viewerKeys";
+import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
+import { VIEWER_KEYS, viewerKeyRows, type KeyRow } from "@/lib/viewerKeys";
 import { ViewerButton } from "@/pages/modpack/schematics/components/ViewerButton";
 import type { CameraMode } from "@/pages/modpack/schematics/hooks/use-schematic-camera";
 
@@ -10,28 +12,45 @@ interface KeysPopoverProps {
   disabled: boolean;
 }
 
-const MOVES: Record<CameraMode, KeyRow[]> = {
-  orbit: [
-    { what: "Rotate", keys: "Drag" },
-    { what: "Zoom", keys: "Scroll" },
-  ],
-  flight: [
-    { what: "Start", keys: "Click" },
-    { what: "Move", keys: "W A S D" },
-    { what: "Up and down", keys: "Space, Shift" },
-    { what: "Sprint", keys: "Ctrl" },
-    { what: "Speed", keys: "Scroll" },
-    { what: "Stop", keys: "Esc" },
-  ],
-  walk: [
-    { what: "Start", keys: "Click" },
-    { what: "Walk", keys: "W A S D" },
-    { what: "Jump", keys: "Space" },
-    { what: "Sprint", keys: "Ctrl" },
-    { what: "Sneak", keys: "Shift" },
-    { what: "Stop", keys: "Esc" },
-  ],
-};
+function moveRowsOf(mode: CameraMode): KeyRow[] {
+  const drag = t({ message: "Drag", context: "Mouse gesture" });
+  const scroll = t({ message: "Scroll", context: "Mouse gesture" });
+  const click = t({ message: "Click", context: "Mouse gesture" });
+  const start = t({
+    message: "Start",
+    comment: "Keys list: a click starts flying or walking",
+  });
+  const stop = t({
+    message: "Stop",
+    context: "Keys list",
+    comment: "Keys list: Esc stops flying or walking",
+  });
+  switch (mode) {
+    case "orbit":
+      return [
+        { what: t`Rotate`, keys: drag },
+        { what: t`Zoom`, keys: scroll },
+      ];
+    case "flight":
+      return [
+        { what: start, keys: click },
+        { what: t`Move`, keys: "W A S D" },
+        { what: t`Up and down`, keys: "Space, Shift" },
+        { what: t`Sprint`, keys: "Ctrl" },
+        { what: t`Speed`, keys: scroll },
+        { what: stop, keys: "Esc" },
+      ];
+    case "walk":
+      return [
+        { what: start, keys: click },
+        { what: t({ message: "Walk", context: "Keys list" }), keys: "W A S D" },
+        { what: t`Jump`, keys: "Space" },
+        { what: t`Sprint`, keys: "Ctrl" },
+        { what: t`Sneak`, keys: "Shift" },
+        { what: stop, keys: "Esc" },
+      ];
+  }
+}
 
 function KeyRows({ rows }: { rows: KeyRow[] }) {
   return (
@@ -54,7 +73,14 @@ export function KeysPopover({ mode, disabled }: KeysPopoverProps) {
     <Popover open={open} onOpenChange={setOpen}>
       <div className="bg-background/85 flex h-8 items-center ring-edge rounded-lg p-0.5 ring-1">
         <PopoverTrigger asChild>
-          <ViewerButton label="Keys" selected={open} disabled={disabled}>
+          <ViewerButton
+            label={t({
+              message: "Keys",
+              comment: "Button: shows the keys of the schematic viewer",
+            })}
+            selected={open}
+            disabled={disabled}
+          >
             <CircleHelp />
           </ViewerButton>
         </PopoverTrigger>
@@ -64,10 +90,10 @@ export function KeysPopover({ mode, disabled }: KeysPopoverProps) {
         align="start"
         className="flex w-64 flex-col gap-3 p-3 text-xs"
       >
-        <span className="font-semibold">{VIEWER_KEYS[mode].label}</span>
-        <KeyRows rows={MOVES[mode]} />
+        <span className="font-semibold">{i18n._(VIEWER_KEYS[mode].label)}</span>
+        <KeyRows rows={moveRowsOf(mode)} />
         <span className="bg-border h-px" />
-        <KeyRows rows={VIEWER_KEY_ROWS} />
+        <KeyRows rows={viewerKeyRows()} />
       </PopoverContent>
     </Popover>
   );

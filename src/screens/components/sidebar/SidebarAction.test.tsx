@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { MainAction } from "@/hooks/use-main-action";
@@ -99,7 +100,9 @@ describe("SidebarAction", () => {
 
     expect(button("Play").getAttribute("aria-disabled")).toBe("true");
     await user.hover(button("Play"));
-    expect((await screen.findByRole("tooltip")).textContent).toBe(BANNED_HINT);
+    expect((await screen.findByRole("tooltip")).textContent).toBe(
+      i18n._(BANNED_HINT),
+    );
 
     await user.click(button("Play"));
     expect(run).not.toHaveBeenCalled();
@@ -113,7 +116,9 @@ describe("SidebarAction", () => {
     if (!held.parentElement) throw new Error("the button has no wrapper");
     await user.hover(held.parentElement);
 
-    expect((await screen.findByRole("tooltip")).textContent).toBe(PLAYING_HINT);
+    expect((await screen.findByRole("tooltip")).textContent).toBe(
+      i18n._(PLAYING_HINT),
+    );
   });
 
   test("keeps its label as its name when it is collapsed to an icon", async () => {

@@ -1,3 +1,5 @@
+import { i18n } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { Button, cn } from "@createrington/ui";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { useProgressAnnouncement } from "@/hooks/use-progress-announcement";
@@ -15,14 +17,11 @@ import {
 import { closeWindow } from "@/lib/window";
 import { Gate } from "@/screens/Gate";
 
-const REQUIRED_HINT =
-  "This version is no longer supported. Update to continue.";
-const CHECKING_LABEL = "Checking for updates";
-const NOT_FOUND_HINT =
-  "Could not find the update. Check your connection and try again.";
-const DOWNLOAD_LABEL = "Download installer";
-const MANUAL_HINT =
-  "This launcher cannot update itself. Install the downloaded package, then reopen the launcher.";
+const REQUIRED_HINT = msg`This version is no longer supported. Update to continue.`;
+const CHECKING_LABEL = msg`Checking for updates`;
+const NOT_FOUND_HINT = msg`Could not find the update. Check your connection and try again.`;
+const DOWNLOAD_LABEL = msg`Download installer`;
+const MANUAL_HINT = msg`This launcher cannot update itself. Install the downloaded package, then reopen the launcher.`;
 
 interface RequiredUpdateScreenProps {
   info: LauncherInfo | null;
@@ -42,7 +41,12 @@ export function RequiredUpdateScreen({
   const notFound = available === null && !checking;
   const stuck = failure !== null && !available?.manual;
   const downloadable = stuck && isDownloadOffered(available);
-  const hint = available?.manual ? MANUAL_HINT : notFound ? NOT_FOUND_HINT : "";
+  const hint = available?.manual
+    ? i18n._(MANUAL_HINT)
+    : notFound
+      ? i18n._(NOT_FOUND_HINT)
+      : "";
+  const version = available?.version ?? "";
   const detail = busy
     ? updateProgressLine(progress, saving)
     : (failure ?? savedLine(available) ?? hint);
@@ -54,9 +58,9 @@ export function RequiredUpdateScreen({
 
   return (
     <Gate info={info} update={update} loading={false}>
-      <h1 className="text-xl font-semibold">Update required</h1>
+      <h1 className="text-xl font-semibold">{t`Update required`}</h1>
       <p className="text-foreground/85 text-[15px] leading-relaxed">
-        {REQUIRED_HINT}
+        {i18n._(REQUIRED_HINT)}
       </p>
       <div className="flex w-full flex-col gap-1.5">
         {available ? (
@@ -66,14 +70,14 @@ export function RequiredUpdateScreen({
             onClick={update.install}
           >
             {installing
-              ? "Updating"
+              ? t`Updating`
               : saving
-                ? "Downloading"
+                ? t`Downloading`
                 : available.manual
-                  ? `Download ${available.version}`
+                  ? t`Download ${version}`
                   : stuck
-                    ? "Try again"
-                    : `Update to ${available.version}`}
+                    ? t`Try again`
+                    : t`Update to ${version}`}
           </Button>
         ) : (
           <Button
@@ -81,7 +85,7 @@ export function RequiredUpdateScreen({
             disabled={checking}
             onClick={update.recheck}
           >
-            {checking ? CHECKING_LABEL : "Try again"}
+            {checking ? i18n._(CHECKING_LABEL) : t`Try again`}
           </Button>
         )}
         <p
@@ -104,7 +108,7 @@ export function RequiredUpdateScreen({
           )}
           onClick={update.download}
         >
-          {DOWNLOAD_LABEL}
+          {i18n._(DOWNLOAD_LABEL)}
         </button>
       </div>
       <Button
@@ -113,7 +117,7 @@ export function RequiredUpdateScreen({
         className="mb-1"
         onClick={() => closeWindow().catch(() => undefined)}
       >
-        Close launcher
+        {t`Close launcher`}
       </Button>
     </Gate>
   );

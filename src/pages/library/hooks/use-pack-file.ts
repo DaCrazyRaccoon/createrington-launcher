@@ -1,4 +1,6 @@
 import { useCallback, useRef, useState } from "react";
+import { i18n } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { useFileDrop } from "@/hooks/use-file-drop";
 import { failureText } from "@/lib/failure";
 import type { Instance } from "@/lib/instances";
@@ -23,9 +25,9 @@ export interface PackFile {
   dismissFailure: () => void;
 }
 
-const READ_FAILURE = "Could not read the file.";
-const ADD_FAILURE = "Could not import the modpack.";
-const NOT_A_PACK = "This file is not a modpack.";
+const READ_FAILURE = msg`Could not read the file.`;
+const ADD_FAILURE = msg`Could not import the modpack.`;
+const NOT_A_PACK = msg`This file is not a modpack.`;
 
 export function usePackFile(
   active: boolean,
@@ -44,7 +46,7 @@ export function usePackFile(
     if (!isPackFile(chosen)) {
       setPath(null);
       setPreview(null);
-      setFailure(NOT_A_PACK);
+      setFailure(i18n._(NOT_A_PACK));
       return;
     }
     setPath(chosen);
@@ -58,7 +60,7 @@ export function usePackFile(
       .catch((error: unknown) => {
         if (picks.current !== pick) return;
         setPath(null);
-        setFailure(failureText(error, READ_FAILURE));
+        setFailure(failureText(error, i18n._(READ_FAILURE)));
       })
       .finally(() => {
         if (picks.current === pick) setReading(false);
@@ -74,7 +76,7 @@ export function usePackFile(
       .then((chosen) => {
         if (chosen) take(chosen);
       })
-      .catch(() => setFailure(READ_FAILURE));
+      .catch(() => setFailure(i18n._(READ_FAILURE)));
   }, [take]);
 
   const clear = useCallback(() => {
@@ -91,7 +93,9 @@ export function usePackFile(
     setFailure(null);
     importPackFile(path)
       .then((instance) => onCreated(instance))
-      .catch((error: unknown) => setFailure(failureText(error, ADD_FAILURE)))
+      .catch((error: unknown) =>
+        setFailure(failureText(error, i18n._(ADD_FAILURE))),
+      )
       .finally(() => setAdding(false));
   }, [path, adding, onCreated]);
 

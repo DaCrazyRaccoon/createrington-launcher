@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import {
   Button,
   DropdownMenu,
@@ -36,7 +37,8 @@ export function ContentRowControls({
   onUpdate,
   onDelete,
 }: ContentRowControlsProps) {
-  const label = displayName(item);
+  const name = displayName(item);
+  const version = update ? updateLabel(update, item.name) : "";
 
   return (
     <span className="inline-flex items-center gap-2">
@@ -44,7 +46,7 @@ export function ContentRowControls({
         checked={enabled}
         disabled={blocked}
         className="disabled:cursor-default"
-        aria-label={`${label} enabled`}
+        aria-label={t`${name} enabled`}
         onCheckedChange={(on) => onSwitch(item, on)}
       />
       <span className="flex w-9.5 justify-center">
@@ -52,7 +54,7 @@ export function ContentRowControls({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <IconButton
-                label={`Actions for ${label}`}
+                label={t`Actions for ${name}`}
                 className="size-8"
                 disabled={blocked}
               >
@@ -62,7 +64,7 @@ export function ContentRowControls({
             <DropdownMenuContent align="end" className="min-w-44">
               <DropdownMenuItem onSelect={() => onUpdate(item, update)}>
                 <Download />
-                Update to {updateLabel(update, item.name)}
+                {t`Update to ${version}`}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
@@ -70,7 +72,7 @@ export function ContentRowControls({
                 onSelect={() => onDelete(item)}
               >
                 <Trash2 />
-                Delete
+                {t`Delete`}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -79,7 +81,7 @@ export function ContentRowControls({
             variant="outline"
             tone="destructive"
             size="sm"
-            aria-label={`Delete ${label}`}
+            aria-label={t`Delete ${name}`}
             disabled={blocked}
             onClick={() => onDelete(item)}
           >

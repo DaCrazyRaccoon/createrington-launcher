@@ -7,6 +7,7 @@ import {
   type PointerEvent,
   type RefObject,
 } from "react";
+import { t } from "@lingui/core/macro";
 import {
   boundsOf,
   centerOf,
@@ -63,8 +64,6 @@ function isSamePick(a: Pick | null, b: Pick | null): boolean {
 
 const MIDDLE_BUTTON = 1;
 const RIGHT_BUTTON = 2;
-
-const CANNOT_DRAW = "Could not draw the schematic.";
 
 export function SchematicCanvas({
   instance,
@@ -359,11 +358,11 @@ export function SchematicCanvas({
       )}
       {failure !== null || broken ? (
         <p className="text-muted-foreground absolute inset-0 grid place-items-center px-6 text-center">
-          {failure ?? CANNOT_DRAW}
+          {failure ?? t`Could not draw the schematic.`}
         </p>
       ) : !ready ? (
         <p className="text-muted-foreground absolute inset-0 grid place-items-center">
-          Loading blocks
+          {t`Loading blocks`}
         </p>
       ) : null}
       <ViewerToolbar
@@ -386,7 +385,7 @@ export function SchematicCanvas({
       {recorder.recording && (
         <div className="bg-background/85 text-destructive pointer-events-none absolute top-12 right-2 flex h-6 items-center gap-1.5 rounded-md px-2 text-[11px] ring-1 ring-current/40">
           <span className="size-1.5 rounded-full bg-current" />
-          Recording
+          {t`Recording`}
         </div>
       )}
       <ViewerHint mode={rig.mode} locked={rig.locked} picking={picking} />

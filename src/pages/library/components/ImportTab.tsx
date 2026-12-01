@@ -1,7 +1,8 @@
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, plural, t } from "@lingui/core/macro";
 import { Button, cn, Skeleton, Spinner } from "@createrington/ui";
 import { ChevronRight, FileUp, X } from "lucide-react";
 import { siteLabel } from "@/lib/contents";
-import { counted } from "@/lib/format";
 import {
   gameOfFound,
   OTHER_LAUNCHERS,
@@ -29,12 +30,12 @@ import type { PackFile } from "@/pages/library/hooks/use-pack-file";
 
 const ROW = "grid-cols-[minmax(0,1fr)_5rem_4.5rem_1.5rem]";
 const LOADING_ROWS = 4;
-const NOT_INSTALLED: Record<OtherLauncher, string> = {
-  curseforge: "The CurseForge app is not installed.",
-  modrinth: "The Modrinth App is not installed.",
-  prism: "Prism Launcher is not installed.",
+const NOT_INSTALLED: Record<OtherLauncher, MessageDescriptor> = {
+  curseforge: msg`The CurseForge app is not installed.`,
+  modrinth: msg`The Modrinth App is not installed.`,
+  prism: msg`Prism Launcher is not installed.`,
 };
-const NOTHING_FOUND = "No instances";
+const NOTHING_FOUND = msg`No instances`;
 
 function RailButton({
   label,
@@ -60,10 +61,13 @@ function RailButton({
 function Rail({ importing }: { importing: Importing }) {
   return (
     <nav
-      aria-label="Import from"
+      aria-label={t({
+        message: "Import from",
+        comment: "Label of the list of launchers and the modpack file",
+      })}
       className="border-border flex w-47 shrink-0 flex-col gap-0.5 border-r px-2 py-3"
     >
-      <Caption className="px-2 pt-1 pb-1.5">Launchers</Caption>
+      <Caption className="px-2 pt-1 pb-1.5">{t`Launchers`}</Caption>
       {OTHER_LAUNCHERS.map(({ id, label }) => {
         const scan = importing.scans[id];
         const count =
@@ -73,7 +77,7 @@ function Rail({ importing }: { importing: Importing }) {
         return (
           <RailButton
             key={id}
-            label={label}
+            label={i18n._(label)}
             count={count}
             current={importing.source === id}
             onClick={() => importing.setSource(id)}
@@ -82,7 +86,7 @@ function Rail({ importing }: { importing: Importing }) {
       })}
       <div className="bg-border mx-1 my-2 h-px" />
       <RailButton
-        label="Modpack file"
+        label={t`Modpack file`}
         count=""
         current={importing.source === "file"}
         onClick={() => importing.setSource("file")}
@@ -118,9 +122,12 @@ function FoundRow({
   today: number;
   onPick: () => void;
 }) {
+  const name = found.name;
+  const modpack = packLine(found);
+  const game = gameLine(gameOfFound(found));
   return (
     <ListRowButton
-      label={`Import ${found.name}`}
+      label={t`Import ${name}`}
       className={cn(ROW, "pr-3 pl-4")}
       onClick={onPick}
     >
@@ -131,7 +138,7 @@ function FoundRow({
             {found.name}
           </span>
           <span className="text-muted-foreground truncate text-xs leading-4">
-            {packLine(found)} · {gameLine(gameOfFound(found))}
+            {t`${modpack} · ${game}`}
           </span>
         </span>
       </span>
@@ -164,8 +171,8 @@ function LauncherPane({
       <div className="shrink-0 px-4 py-3">
         <SearchField
           value={importing.query}
-          label="Search instances"
-          placeholder="Search instances"
+          label={t`Search instances`}
+          placeholder={t`Search instances`}
           disabled={notInstalled || empty}
           onChange={importing.setQuery}
         />
@@ -174,11 +181,11 @@ function LauncherPane({
         {scan === undefined ? (
           <LoadingRows />
         ) : notInstalled ? (
-          <EmptyState>{NOT_INSTALLED[launcher]}</EmptyState>
+          <EmptyState>{i18n._(NOT_INSTALLED[launcher])}</EmptyState>
         ) : empty ? (
-          <EmptyState>{NOTHING_FOUND}</EmptyState>
+          <EmptyState>{i18n._(NOTHING_FOUND)}</EmptyState>
         ) : importing.shown && importing.shown.length === 0 ? (
-          <EmptyState>No results</EmptyState>
+          <EmptyState>{t`No results`}</EmptyState>
         ) : (
           importing.shown?.map((found) => (
             <FoundRow
@@ -197,6 +204,9 @@ function LauncherPane({
 function FilePane({ file }: { file: PackFile }) {
   const preview = file.preview;
   if (file.path && preview) {
+    const site = siteLabel(preview.site);
+    const version = preview.version;
+    const game = gameLine(preview.game);
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
         <SummaryCard
@@ -204,13 +214,15 @@ function FilePane({ file }: { file: PackFile }) {
           name={preview.name}
           line={
             <span className="truncate">
-              {siteLabel(preview.site)} · {preview.version} ·{" "}
-              {gameLine(preview.game)} · {counted(preview.files, "file")}
+              {plural(preview.files, {
+                one: `${site} · ${version} · ${game} · # file`,
+                other: `${site} · ${version} · ${game} · # files`,
+              })}
             </span>
           }
           action={
             <IconButton
-              label="Choose another file"
+              label={t`Choose another file`}
               className="size-8"
               disabled={file.adding}
               onClick={file.clear}
@@ -238,9 +250,11 @@ function FilePane({ file }: { file: PackFile }) {
         <FileUp className="size-9" />
       )}
       <span className="text-foreground font-medium">
-        Drop a modpack file here
+        {t`Drop a modpack file here`}
       </span>
-      <span className="text-[13px]">CurseForge .zip or Modrinth .mrpack</span>
+      <span className="text-[13px]">
+        {t`CurseForge .zip or Modrinth .mrpack`}
+      </span>
       <Button
         variant="outline"
         size="sm"
@@ -248,7 +262,7 @@ function FilePane({ file }: { file: PackFile }) {
         disabled={file.reading}
         onClick={file.choose}
       >
-        Browse
+        {t({ message: "Browse", comment: "Button: picks a modpack file" })}
       </Button>
     </div>
   );
@@ -258,7 +272,10 @@ function footerLine(importing: Importing, source: ImportSource | null): string {
   if (source === null || source === "file") return "";
   const scan = importing.scans[source];
   if (!scan || scan === "failed" || !scan.installed) return "";
-  return counted(scan.found.length, "instance");
+  return plural(scan.found.length, {
+    one: "# instance",
+    other: "# instances",
+  });
 }
 
 export function ImportTab({
@@ -305,7 +322,7 @@ export function ImportTab({
                 fromFile ? file.dismissFailure : importing.dismissFailure
               }
             >
-              Dismiss
+              {t`Dismiss`}
             </Button>
           </Notice>
         </DialogNotice>
@@ -321,7 +338,7 @@ export function ImportTab({
           {footerLine(importing, source)}
         </p>
         <Button variant="outline" size="sm" onClick={onClose}>
-          Cancel
+          {t`Cancel`}
         </Button>
         {fromFile && (
           <Button
@@ -330,7 +347,15 @@ export function ImportTab({
             disabled={!file.preview || file.adding || unavailable}
             onClick={file.add}
           >
-            {file.adding ? <Spinner /> : "Import"}
+            {file.adding ? (
+              <Spinner />
+            ) : (
+              t({
+                message: "Import",
+                context: "button",
+                comment: "Button: starts the import",
+              })
+            )}
           </Button>
         )}
       </DialogBottom>

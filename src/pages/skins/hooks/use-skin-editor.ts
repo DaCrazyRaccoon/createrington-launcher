@@ -11,7 +11,6 @@ import { createFigure, type Figure } from "@/lib/skin-model/figure";
 import {
   colourAt,
   coloursOf,
-  hoverLine,
   marksAt,
   paintsAlongADrag,
   previewOf,
@@ -22,7 +21,9 @@ import {
   type Region,
   type Tool,
 } from "@/lib/skin-model/paint";
+import { hoverLine } from "@/lib/skin-model/paintLabels";
 import { EVERY_PART, SHEET_SIDE, type Layer } from "@/lib/skin-model/parts";
+import { shareLabel } from "@/lib/skin-model/viewport";
 import type { SkinVariant } from "@/lib/skins";
 
 const START_COLOUR = "#3a7bd5";
@@ -30,7 +31,6 @@ const MOST_SWATCHES = 48;
 const MOST_RECENT = 8;
 const RECENT_KEY = "skin-editor:recent-colours";
 const COUNTED_TOOLS: Tool[] = ["pencil", "fill", "replace"];
-const FRAMED: Zoom = { label: "100%", framed: true };
 
 export interface Zoom {
   label: string;
@@ -103,6 +103,10 @@ export interface SkinEditorState {
   markSaved: () => void;
 }
 
+function framedZoom(): Zoom {
+  return { label: shareLabel(1), framed: true };
+}
+
 function recentNow(): string[] {
   try {
     const kept: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
@@ -160,10 +164,10 @@ export function useSkinEditor(
   const [over, setOver] = useState<Surface | null>(null);
   const [hover, setHover] = useState<Point | null>(null);
   const [recent, setRecent] = useState(recentNow);
-  const [zooms, setZooms] = useState<Record<Surface, Zoom>>({
-    sheet: FRAMED,
-    model: FRAMED,
-  });
+  const [zooms, setZooms] = useState<Record<Surface, Zoom>>(() => ({
+    sheet: framedZoom(),
+    model: framedZoom(),
+  }));
   const views = useRef<Record<Surface, SurfaceView | null>>({
     sheet: null,
     model: null,

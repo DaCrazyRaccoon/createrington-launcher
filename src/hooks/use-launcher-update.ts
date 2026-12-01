@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { failureText, hasKind } from "@/lib/failure";
 import { onUpdateRequired } from "@/lib/invoke";
@@ -22,12 +23,10 @@ export interface LauncherUpdate extends UpdateStanding {
   recheck: () => void;
 }
 
-const UNKNOWN_FAILURE = "Could not install the update.";
-
 function failed(error: unknown): UpdateState {
   return {
     status: "failed",
-    error: failureText(error, UNKNOWN_FAILURE),
+    error: failureText(error, t`Could not install the update.`),
     downloadHelps:
       !hasKind(error, "update-signature") &&
       !hasKind(error, "update-game-running"),

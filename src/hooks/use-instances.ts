@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useCallback, useEffect, useState } from "react";
 import { isFailure, type Failure } from "@/lib/failure";
 import {
@@ -7,11 +8,6 @@ import {
   type Instance,
 } from "@/lib/instances";
 import { getOpening, shownAfter, startView } from "@/lib/library";
-
-const UNLISTED: Failure = {
-  kind: "unknown",
-  message: "Could not load the instances.",
-};
 
 export interface Instances {
   picked: Instance | null;
@@ -23,8 +19,12 @@ export interface Instances {
   pick: (id: string) => Promise<Instance | null>;
 }
 
+function unlistedFailure(): Failure {
+  return { kind: "unknown", message: t`Could not load the instances.` };
+}
+
 function failureOf(error: unknown): Failure {
-  return isFailure(error) ? error : UNLISTED;
+  return isFailure(error) ? error : unlistedFailure();
 }
 
 export function useInstances(wanted: boolean): Instances {
@@ -39,7 +39,7 @@ export function useInstances(wanted: boolean): Instances {
           const view = startView(instances, opening);
           setStartsInLibrary(view?.library ?? true);
           setPicked(view?.instance ?? null);
-          setFailure(view === null ? UNLISTED : null);
+          setFailure(view === null ? unlistedFailure() : null);
         })
         .catch((error: unknown) => setFailure(failureOf(error))),
     [],
@@ -50,7 +50,7 @@ export function useInstances(wanted: boolean): Instances {
       listInstances()
         .then((instances) => {
           setPicked((shown) => shownAfter(shown, instances));
-          setFailure(instances.length === 0 ? UNLISTED : null);
+          setFailure(instances.length === 0 ? unlistedFailure() : null);
         })
         .catch((error: unknown) => setFailure(failureOf(error))),
     [],

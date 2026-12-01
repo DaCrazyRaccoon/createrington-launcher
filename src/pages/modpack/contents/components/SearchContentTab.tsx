@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { Button, cn, TabsList, Spinner } from "@createrington/ui";
 import { Muted } from "@/components/ui/muted";
 import { SearchField } from "@/components/ui/search-field";
@@ -7,6 +8,7 @@ import {
   type AddContent,
 } from "@/pages/modpack/contents/hooks/use-add-content";
 import {
+  kindsSearchLabel,
   projectKey,
   SITE_LABELS,
   targetLabel,
@@ -38,11 +40,12 @@ function RowAction({
   blocked: boolean;
   onInstall: (hit: ContentHit) => void;
 }) {
+  const name = hit.name;
   switch (state) {
     case "pack":
-      return <Muted>In modpack</Muted>;
+      return <Muted>{t`In modpack`}</Muted>;
     case "installed":
-      return <Installed>Installed</Installed>;
+      return <Installed>{t`Installed`}</Installed>;
     case "installing":
       return <Installing />;
     case "planning":
@@ -51,12 +54,12 @@ function RowAction({
         <Button
           variant="outline"
           size="sm"
-          aria-label={`Install ${hit.name}`}
+          aria-label={t`Install ${name}`}
           disabled={blocked || state === "planning"}
           onClick={() => onInstall(hit)}
         >
           {state === "planning" && <Spinner />}
-          Install
+          {t`Install`}
         </Button>
       );
   }
@@ -65,7 +68,6 @@ function RowAction({
 export function SearchContentTab({
   add,
   sites,
-  noun,
   unavailable,
   rowBlocked,
   onOpen,
@@ -73,7 +75,6 @@ export function SearchContentTab({
 }: {
   add: AddContent;
   sites: ContentSite[];
-  noun: string;
   unavailable: boolean;
   rowBlocked: boolean;
   onOpen: (hit: ContentHit) => void;
@@ -88,6 +89,8 @@ export function SearchContentTab({
     if (working === "planning") return "planning";
     return "install";
   };
+  const searchLabel = kindsSearchLabel(add.kind);
+  const target = add.results ? targetLabel(add.results.target) : null;
 
   return (
     <>
@@ -98,7 +101,7 @@ export function SearchContentTab({
             className="contents"
             onValueChange={add.setSite}
           >
-            <TabsList aria-label="Site" className="h-8 p-0.5">
+            <TabsList aria-label={t`Site`} className="h-8 p-0.5">
               {sites.map((id) => (
                 <SegmentTab key={id} value={id}>
                   <SiteDot site={id} />
@@ -111,8 +114,8 @@ export function SearchContentTab({
         <SearchField
           autoFocus
           value={add.text}
-          label={`Search ${noun}`}
-          placeholder={`Search ${noun}`}
+          label={searchLabel}
+          placeholder={searchLabel}
           className="min-w-0 flex-1"
           disabled={unavailable}
           onChange={add.setText}
@@ -148,7 +151,7 @@ export function SearchContentTab({
         )}
       </SearchResults>
       <PagingFooter
-        note={add.results ? `For ${targetLabel(add.results.target)}` : ""}
+        note={target === null ? "" : t`For ${target}`}
         page={add.page}
         pages={add.results?.pagination.totalPages ?? null}
         disabled={add.loading}

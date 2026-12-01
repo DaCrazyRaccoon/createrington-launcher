@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { describe, expect, test } from "vitest";
 import {
   SETTINGS,
@@ -16,7 +17,7 @@ const SECTIONS: SearchedSection[] = [
 function names(text: string, sections = SECTIONS) {
   return searchSettings(sections, text).map(({ section, settings }) => [
     section.id,
-    settings.map(({ name }) => name),
+    settings.map(({ name }) => i18n._(name)),
   ]);
 }
 

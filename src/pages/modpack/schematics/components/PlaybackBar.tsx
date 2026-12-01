@@ -1,4 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import {
   Button,
   DropdownMenu,
@@ -13,6 +15,7 @@ import {
   Switch,
 } from "@createrington/ui";
 import { ChevronUp, Pause, Play, Repeat, Video } from "lucide-react";
+import { numberLabel } from "@/lib/format";
 import type { AnimationKind } from "@/lib/schematic/animation";
 import { VIEWER_KEYS } from "@/lib/viewerKeys";
 import { Hint } from "@/components/ui/hint";
@@ -26,21 +29,21 @@ interface PlaybackBarProps {
 
 interface Choice {
   kind: AnimationKind;
-  label: string;
+  label: MessageDescriptor;
 }
 
 const BUILDS: Choice[] = [
-  { kind: "layers", label: "By layer" },
-  { kind: "cannon", label: "Schematicannon" },
-  { kind: "material", label: "By material" },
-  { kind: "ripple", label: "Ripple" },
-  { kind: "scatter", label: "Scattered" },
+  { kind: "layers", label: msg`By layer` },
+  { kind: "cannon", label: msg`Schematicannon` },
+  { kind: "material", label: msg`By material` },
+  { kind: "ripple", label: msg`Ripple` },
+  { kind: "scatter", label: msg`Scattered` },
 ];
 
 const SHOWPIECES: Choice[] = [
-  { kind: "apart", label: "Disassemble" },
-  { kind: "exploded", label: "Exploded view" },
-  { kind: "sun", label: "Sun cycle" },
+  { kind: "apart", label: msg`Disassemble` },
+  { kind: "exploded", label: msg`Exploded view` },
+  { kind: "sun", label: msg`Sun cycle` },
 ];
 
 const CHOICES = [...BUILDS, ...SHOWPIECES];
@@ -55,7 +58,7 @@ function PlaybackTrack({ playback, disabled }: PlaybackBarProps) {
   return (
     <>
       <Slider
-        aria-label="How far the animation is"
+        aria-label={t`How far the animation is`}
         className="min-w-0 flex-1"
         min={0}
         max={TRACK_STEPS}
@@ -76,17 +79,16 @@ function PlaybackTrack({ playback, disabled }: PlaybackBarProps) {
 export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
   const chosen = CHOICES.find((choice) => choice.kind === playback.kind);
   const [choosing, setChoosing] = useState(false);
+  const animation = chosen ? i18n._(chosen.label) : null;
+  const speed = numberLabel(playback.speed);
+  const playLabel = playback.playing ? t`Pause` : t`Play`;
 
   return (
     <div className="bg-background/85 absolute inset-x-3 bottom-3 flex h-10 items-center gap-2.5 ring-edge rounded-lg px-1.5 ring-1">
-      <Hint
-        text={playback.playing ? "Pause" : "Play"}
-        keys={VIEWER_KEYS.play.shown}
-        side="top"
-      >
+      <Hint text={playLabel} keys={VIEWER_KEYS.play.shown} side="top">
         <Button
           size="icon-sm"
-          aria-label={playback.playing ? "Pause" : "Play"}
+          aria-label={playLabel}
           className="shrink-0"
           disabled={disabled}
           onClick={playback.toggle}
@@ -103,12 +105,14 @@ export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
       <DropdownMenu open={choosing} onOpenChange={setChoosing}>
         <DropdownMenuTrigger asChild>
           <ViewerButton
-            label={chosen ? `Animation, ${chosen.label}` : "Animation"}
+            label={
+              animation !== null ? t`Animation, ${animation}` : t`Animation`
+            }
             selected={choosing}
             className="text-foreground px-2"
             disabled={disabled}
           >
-            {chosen?.label}
+            {animation}
             <ChevronUp className="text-muted-foreground" />
           </ViewerButton>
         </DropdownMenuTrigger>
@@ -118,17 +122,20 @@ export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
             onValueChange={(next) => playback.choose(next as AnimationKind)}
           >
             <DropdownMenuLabel className="text-muted-foreground text-xs">
-              Build
+              {t({
+                message: "Build",
+                comment: "Heading of the animations that build the schematic",
+              })}
             </DropdownMenuLabel>
             {BUILDS.map(({ kind, label }) => (
               <DropdownMenuRadioItem key={kind} value={kind}>
-                {label}
+                {i18n._(label)}
               </DropdownMenuRadioItem>
             ))}
             <DropdownMenuSeparator />
             {SHOWPIECES.map(({ kind, label }) => (
               <DropdownMenuRadioItem key={kind} value={kind}>
-                {label}
+                {i18n._(label)}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
@@ -140,7 +147,7 @@ export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
             }}
           >
             <Video />
-            <span className="flex-1">Cinematic camera</span>
+            <span className="flex-1">{t`Cinematic camera`}</span>
             <Switch
               checked={playback.cinematic}
               tabIndex={-1}
@@ -150,19 +157,19 @@ export function PlaybackBar({ playback, disabled }: PlaybackBarProps) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Hint text="Speed" side="top">
+      <Hint text={t`Speed`} side="top">
         <ViewerButton
-          label={`Speed ${playback.speed}x`}
+          label={t`Speed ${speed}x`}
           className="text-foreground w-10 tabular-nums"
           disabled={disabled}
           onClick={playback.nextSpeed}
         >
-          {playback.speed}x
+          {t({ message: `${speed}x`, comment: "Playback speed, as in 2x" })}
         </ViewerButton>
       </Hint>
-      <Hint text="Loop" side="top">
+      <Hint text={t`Loop`} side="top">
         <ViewerButton
-          label="Loop"
+          label={t`Loop`}
           pressed={playback.loop}
           disabled={disabled}
           onClick={playback.toggleLoop}

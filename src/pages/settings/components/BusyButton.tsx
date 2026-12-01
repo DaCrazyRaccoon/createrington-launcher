@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
+import { t } from "@lingui/core/macro";
 import { Blocked } from "@/components/ui/blocked";
 import { SettingAction } from "@/components/ui/setting-rows";
-
-const BUSY_HINT = "Wait for the game and downloads to finish";
 
 interface BusyButtonProps {
   label: string;
@@ -22,7 +21,9 @@ export function BusyButton({
   children,
 }: BusyButtonProps) {
   return (
-    <Blocked reason={busy ? BUSY_HINT : null}>
+    <Blocked
+      reason={busy ? t`Wait for the game and downloads to finish` : null}
+    >
       <SettingAction
         label={label}
         disabled={working || disabled}

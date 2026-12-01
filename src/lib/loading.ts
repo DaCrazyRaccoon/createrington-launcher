@@ -1,3 +1,5 @@
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import type { SignInStep } from "./auth";
 
 export type LoadingStep = SignInStep | "modpack";
@@ -12,18 +14,21 @@ const STEPS: LoadingStep[] = [
   "modpack",
 ];
 
-const LINES: Record<LoadingStep, string> = {
-  microsoft: "Signing in",
-  "xbox-live": "Signing in",
-  xsts: "Signing in",
-  minecraft: "Signing in",
-  profile: "Signing in",
-  membership: "Loading resources",
-  modpack: "Loading resources",
+const SIGNING_IN = msg`Signing in`;
+const LOADING = msg`Loading resources`;
+
+const LINES: Record<LoadingStep, MessageDescriptor> = {
+  microsoft: SIGNING_IN,
+  "xbox-live": SIGNING_IN,
+  xsts: SIGNING_IN,
+  minecraft: SIGNING_IN,
+  profile: SIGNING_IN,
+  membership: LOADING,
+  modpack: LOADING,
 };
 
 export function loadingLine(step: LoadingStep): string {
-  return LINES[step];
+  return i18n._(LINES[step]);
 }
 
 export function loadingPercent(step: LoadingStep): number {

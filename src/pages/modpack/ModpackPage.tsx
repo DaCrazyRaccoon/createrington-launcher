@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { i18n } from "@lingui/core";
 import { useInstance } from "@/hooks/use-instance";
 import { SECTION_LABELS, type ModpackSection } from "@/lib/sections";
 import { ContentsPage } from "@/pages/modpack/contents/ContentsPage";
@@ -28,7 +29,9 @@ function TitledSection({ page, notice, children }: TitledSectionProps) {
   return (
     <TitledPage
       header={
-        <h1 className="text-base font-semibold">{SECTION_LABELS[page]}</h1>
+        <h1 className="text-base font-semibold">
+          {i18n._(SECTION_LABELS[page])}
+        </h1>
       }
       notice={notice}
     >

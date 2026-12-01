@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { t } from "@lingui/core/macro";
 import { Button } from "@createrington/ui";
 import { FileUp, Plus } from "lucide-react";
 import type { ContentActions } from "@/pages/modpack/contents/hooks/use-content-actions";
@@ -51,19 +52,28 @@ interface ContentsPageProps {
 
 type Kind = "all" | PackFolder;
 
-const TABS: { id: Kind; label: string }[] = [
-  { id: "all", label: "All" },
-  ...PACK_FOLDERS.map((folder) => ({
-    id: folder,
-    label: kindsLabel(KIND_OF_FOLDER[folder]),
-  })),
-];
+const TABS: Kind[] = ["all", ...PACK_FOLDERS];
 
 // 57 px is the drawn height of a row with a site pill: with another number the scroll height
 // changes while the list scrolls.
 const ROW_WINDOW = { rowHeight: 57, headerHeight: 40, overscan: 8 };
-const STALE = "Could not refresh the list.";
-const UNCHECKED = "Could not check for updates.";
+
+function tabLabel(kind: Kind): string {
+  return kind === "all"
+    ? t({
+        message: "All",
+        context: "Content kinds tab",
+        comment: "Tab: every kind of content",
+      })
+    : kindsLabel(KIND_OF_FOLDER[kind]);
+}
+
+function uncheckedText(error: unknown): string {
+  const reason = failureText(error, "");
+  return reason
+    ? t`Could not check for updates. ${reason}`
+    : t`Could not check for updates.`;
+}
 
 function ListNotice({
   onRetry,
@@ -90,7 +100,7 @@ function ListNotice({
         className="shrink-0"
         onClick={onRetry}
       >
-        Try again
+        {t`Try again`}
       </Button>
     </div>
   );
@@ -120,7 +130,7 @@ export function ContentsPage({
     [twins],
   );
 
-  const counts = TABS.map(({ id }) =>
+  const counts = TABS.map((id) =>
     id === "all"
       ? contents.items.length
       : contents.items.filter((item) => item.folder === id).length,
@@ -175,7 +185,7 @@ export function ContentsPage({
   const shownNotice = actions.failure ? (
     <Notice title={actions.failure}>
       <Button variant="outline" size="sm" onClick={actions.dismissFailure}>
-        Dismiss
+        {t`Dismiss`}
       </Button>
     </Notice>
   ) : (
@@ -188,17 +198,17 @@ export function ContentsPage({
         wraps
         header={
           <TabbedHeader
-            title="Content"
-            tabs={TABS.map(({ id, label }, index) => (
+            title={t`Content`}
+            tabs={TABS.map((id, index) => (
               <UnderlineTab key={id} value={id}>
-                {label}
+                {tabLabel(id)}
                 {!contents.loading && <Count>{counts[index]}</Count>}
               </UnderlineTab>
             ))}
           >
             <SearchField
               value={search}
-              label="Search content"
+              label={t`Search content`}
               className="flex-1"
               inputClassName="@min-[830px]:w-55"
               onChange={changeSearch}
@@ -211,7 +221,7 @@ export function ContentsPage({
                 onClick={() => setAdding(true)}
               >
                 <Plus />
-                Add
+                {t`Add`}
               </Button>
             )}
           </TabbedHeader>
@@ -219,36 +229,38 @@ export function ContentsPage({
         notice={shownNotice}
       >
         <PagePanel
-          label="Content"
+          label={t`Content`}
           overlay={
             dragging &&
             !adding && (
               <div className="border-primary bg-background/80 text-foreground pointer-events-none absolute inset-3 z-20 flex flex-col items-center justify-center gap-2.5 rounded-lg border border-dashed">
                 <FileUp className="text-primary size-9" />
-                <span className="font-medium">Drop to import</span>
+                <span className="font-medium">{t`Drop to import`}</span>
               </div>
             )
           }
         >
           {contents.stale ? (
-            <ListNotice onRetry={contents.retry}>{STALE}</ListNotice>
+            <ListNotice onRetry={contents.retry}>
+              {t`Could not refresh the list.`}
+            </ListNotice>
           ) : (
             updates.failed &&
             !contents.failed && (
               <ListNotice onRetry={updates.retry}>
-                {`${UNCHECKED} ${failureText(updates.error, "")}`.trim()}
+                {uncheckedText(updates.error)}
               </ListNotice>
             )
           )}
           <DataTableScroller ref={setScroller}>
             {contents.failed ? (
               <ErrorState error={contents.error} onRetry={contents.retry}>
-                Could not load the content.
+                {t`Could not load the content.`}
               </ErrorState>
             ) : !contents.loading && contents.items.length === 0 ? (
-              <EmptyState>No content yet</EmptyState>
+              <EmptyState>{t`No content yet`}</EmptyState>
             ) : !contents.loading && shown.length === 0 ? (
-              <EmptyState>No results</EmptyState>
+              <EmptyState>{t`No results`}</EmptyState>
             ) : (
               <ContentTable
                 rows={shown}

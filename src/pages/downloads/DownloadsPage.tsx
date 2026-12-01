@@ -1,3 +1,5 @@
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@createrington/ui";
 import { Trash2 } from "lucide-react";
@@ -12,9 +14,15 @@ import { HistoryTable } from "@/pages/downloads/components/HistoryTable";
 
 type Tab = "progress" | "completed";
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "progress", label: "In progress" },
-  { id: "completed", label: "Completed" },
+const TABS: { id: Tab; label: MessageDescriptor }[] = [
+  { id: "progress", label: msg`In progress` },
+  {
+    id: "completed",
+    label: msg({
+      message: "Completed",
+      comment: "Tab: the downloads that ended",
+    }),
+  },
 ];
 
 const NONE_SELECTED: ReadonlySet<number> = new Set();
@@ -74,11 +82,11 @@ export function DownloadsPage({ notice }: DownloadsPageProps) {
       <TitledPage
         header={
           <>
-            <h1 className="text-base font-semibold">Downloads</h1>
+            <h1 className="text-base font-semibold">{t`Downloads`}</h1>
             <UnderlineTabsList className="ml-7">
               {TABS.map(({ id, label }) => (
                 <UnderlineTab key={id} value={id}>
-                  {label}
+                  {i18n._(label)}
                   {counts[id] !== null && <Count>{counts[id]}</Count>}
                 </UnderlineTab>
               ))}
@@ -88,12 +96,12 @@ export function DownloadsPage({ notice }: DownloadsPageProps) {
         notice={notice}
       >
         <PagePanel
-          label="Downloads"
+          label={t`Downloads`}
           overlay={
             tab === "completed" && (
               <SelectionBar
                 count={chosen.length}
-                label="Selected downloads"
+                label={t`Selected downloads`}
                 onClear={() => setSelected(NONE_SELECTED)}
               >
                 <Button
@@ -104,7 +112,7 @@ export function DownloadsPage({ notice }: DownloadsPageProps) {
                   onClick={() => forgetThese(chosen)}
                 >
                   <Trash2 />
-                  Remove
+                  {t`Remove`}
                 </Button>
               </SelectionBar>
             )

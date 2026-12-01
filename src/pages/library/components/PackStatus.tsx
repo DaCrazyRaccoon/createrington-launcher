@@ -1,6 +1,9 @@
 import { cn, Progress } from "@createrington/ui";
+import { percentLabel } from "@/lib/format";
 import type { StatusTone } from "@/lib/library";
 import { StatusDot } from "@/components/status-dot";
+
+const PERCENT = 100;
 
 interface PackStatusProps {
   tone: StatusTone;
@@ -35,7 +38,7 @@ export function PackStatus({
         <>
           <Progress value={progress} className="h-1 flex-1" />
           <span className="text-foreground/85 w-8 shrink-0 text-right">
-            {progress}%
+            {percentLabel(progress / PERCENT)}
           </span>
         </>
       )}

@@ -1,3 +1,5 @@
+import { i18n } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { useMemo, useRef, useState } from "react";
 import {
   Button,
@@ -7,13 +9,12 @@ import {
   Input,
 } from "@createrington/ui";
 import { failureText } from "@/lib/failure";
+import { regionsOf, withPartsOf } from "@/lib/skin-model/paint";
 import {
-  LAYERS,
-  PART_NAMES,
-  regionsOf,
+  layerChoices,
+  selectLabel,
   takenLabel,
-  withPartsOf,
-} from "@/lib/skin-model/paint";
+} from "@/lib/skin-model/paintLabels";
 import type { Layer } from "@/lib/skin-model/parts";
 import { pixelsOf, sheetOf } from "@/lib/skin-model/sheets";
 import {
@@ -31,7 +32,7 @@ import { SkinTile } from "@/pages/skins/components/SkinTile";
 import type { SkinEditorState } from "@/pages/skins/hooks/use-skin-editor";
 import { useSkinSheet } from "@/pages/skins/hooks/use-skin-sheet";
 
-const NOT_FOUND = "Could not load the skin. Try again.";
+const NOT_FOUND = msg`Could not load the skin. Try again.`;
 const DIMMED = 0.5;
 
 export interface SkinGroup {
@@ -97,7 +98,9 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
           variant: player.variant,
         });
       })
-      .catch((error: unknown) => setProblem(failureText(error, NOT_FOUND)))
+      .catch((error: unknown) =>
+        setProblem(failureText(error, i18n._(NOT_FOUND))),
+      )
       .finally(() => setAsking(false));
   }
 
@@ -105,10 +108,10 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
     <>
       <DialogTop stacked>
         <DialogTitle className="text-base font-semibold">
-          Copy parts
+          {t`Copy parts`}
         </DialogTitle>
         <DialogDescription>
-          Select a skin and the parts to copy onto yours.
+          {t`Select a skin and the parts to copy onto yours.`}
         </DialogDescription>
       </DialogTop>
       <div className="flex min-h-0 flex-1">
@@ -117,8 +120,8 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
             <div className="flex gap-2">
               <Input
                 value={name}
-                aria-label="Player name"
-                placeholder="Player name"
+                aria-label={t`Player name`}
+                placeholder={t`Player name`}
                 className="h-8"
                 maxLength={LONGEST_PLAYER_NAME}
                 spellCheck={false}
@@ -139,7 +142,16 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
                 disabled={asked === "" || asking}
                 onClick={find}
               >
-                {asking ? "Searching" : "Search"}
+                {asking
+                  ? t({
+                      message: "Searching",
+                      comment:
+                        "Button while a player is being looked up by name",
+                    })
+                  : t({
+                      message: "Search",
+                      comment: "Button: look up a player by name",
+                    })}
               </Button>
             </div>
             <p
@@ -161,7 +173,7 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
                   <SkinTile
                     key={skin.key}
                     skin={skin}
-                    label={skin.name ?? "A trending skin"}
+                    label={skin.name ?? t`A trending skin`}
                     caption={skin.name ?? ""}
                     picked={source?.key === skin.key}
                     worn={false}
@@ -180,7 +192,7 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
             <SkinModel
               sheet={preview}
               variant={editor.variant}
-              label="Your skin with the selected parts"
+              label={t`Your skin with the selected parts`}
               spinning={spinning}
               onTouch={() => setSpinning(false)}
             />
@@ -194,9 +206,7 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
               dimmed={DIMMED}
               ringed
               className="w-12"
-              labelOf={(part) =>
-                `${parts.has(part) ? "Deselect" : "Select"} the ${PART_NAMES[part].toLowerCase()}`
-              }
+              labelOf={(part) => selectLabel(part, parts.has(part))}
               onPick={(part) =>
                 setParts((now) => {
                   const next = new Set(now);
@@ -206,8 +216,8 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
               }
             />
             <Choice
-              label="Layer to copy"
-              options={LAYERS}
+              label={t`Layer to copy`}
+              options={layerChoices()}
               value={layer}
               className="min-w-0 flex-1 grid-cols-3"
               onChange={setLayer}
@@ -217,7 +227,7 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
       </div>
       <DialogBottom className="justify-end gap-2.5">
         <Button variant="outline" className="h-8" onClick={onClose}>
-          Cancel
+          {t`Cancel`}
         </Button>
         <Button
           className="h-8"

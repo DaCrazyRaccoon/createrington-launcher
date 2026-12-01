@@ -1,8 +1,11 @@
+import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@createrington/ui";
 import { ArrowLeftRight } from "lucide-react";
 import { EDITOR_KEYS, swapLabel } from "@/lib/skin-model/editorKeys";
-import { LAYERS, shownColours, typedColour } from "@/lib/skin-model/paint";
+import { shownColours, typedColour } from "@/lib/skin-model/paint";
+import { layerChoices } from "@/lib/skin-model/paintLabels";
 import { Hint } from "@/components/ui/hint";
 import { IconButton } from "@/components/ui/icon-button";
 import { ArmsToggle } from "@/pages/skins/components/ArmsToggle";
@@ -41,7 +44,7 @@ function Swatches({
         <button
           key={colour}
           type="button"
-          aria-label={`Color ${colour}`}
+          aria-label={t`Color ${colour}`}
           aria-pressed={colour === picked}
           className={cn(SWATCH, size)}
           style={{ backgroundColor: colour }}
@@ -69,7 +72,7 @@ function SkinColours({ editor }: { editor: SkinEditorState }) {
   return (
     <div ref={box}>
       <Swatches
-        label="Palette"
+        label={t`Palette`}
         colours={shownColours(editor.swatches, width)}
         picked={editor.colour}
         className="grid h-13 grid-cols-[repeat(auto-fill,1.5rem)] gap-1 overflow-hidden"
@@ -92,7 +95,7 @@ function ColourCode({ editor }: { editor: SkinEditorState }) {
   return (
     <input
       type="text"
-      aria-label="Color code"
+      aria-label={t`Color code`}
       value={typed ?? editor.colour}
       maxLength={7}
       spellCheck={false}
@@ -121,7 +124,7 @@ export function EditorSide({ editor, children }: EditorSideProps) {
           side="left"
         >
           <IconButton
-            label={EDITOR_KEYS.swap.label}
+            label={i18n._(EDITOR_KEYS.swap.label)}
             className="border-border bg-background absolute top-2 right-2 size-7 border"
             onClick={editor.swap}
           >
@@ -135,10 +138,10 @@ export function EditorSide({ editor, children }: EditorSideProps) {
       >
         <ArmsToggle variant={editor.variant} onChange={editor.setVariant} />
         <div className="flex items-center justify-between gap-3 text-[13px]">
-          Layer
+          {t`Layer`}
           <Choice
-            label="Layer"
-            options={LAYERS}
+            label={t`Layer`}
+            options={layerChoices()}
             value={editor.layer}
             className="w-52 grid-cols-3"
             onChange={editor.setLayer}
@@ -151,7 +154,7 @@ export function EditorSide({ editor, children }: EditorSideProps) {
           >
             <input
               type="color"
-              aria-label="Color"
+              aria-label={t`Color`}
               value={editor.colour}
               className="absolute inset-0 size-full cursor-pointer opacity-0"
               onChange={(event) => editor.setColour(event.target.value)}
@@ -159,7 +162,7 @@ export function EditorSide({ editor, children }: EditorSideProps) {
           </span>
           <ColourCode editor={editor} />
           <Swatches
-            label="Recent colors"
+            label={t`Recent colors`}
             colours={editor.recent}
             picked={editor.colour}
             className="flex min-w-0 gap-1"

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { i18n } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { failureText } from "@/lib/failure";
 import {
   foundMatches,
@@ -41,9 +43,9 @@ export interface Importing {
   dismissFailure: () => void;
 }
 
-const SCAN_FAILED = "Could not load the instances.";
-const HOLDINGS_FAILED = "Could not load the instance.";
-const START_FAILED = "Could not start the import.";
+const SCAN_FAILED = msg`Could not load the instances.`;
+const HOLDINGS_FAILED = msg`Could not load the instance.`;
+const START_FAILED = msg`Could not start the import.`;
 
 function newestLauncher(
   scans: Partial<Record<OtherLauncher, Scanned>>,
@@ -123,7 +125,7 @@ export function useImport(
       })
       .catch((error: unknown) => {
         if (picks.current === at)
-          setFailure(failureText(error, HOLDINGS_FAILED));
+          setFailure(failureText(error, i18n._(HOLDINGS_FAILED)));
       });
   }, []);
 
@@ -151,7 +153,9 @@ export function useImport(
       setFailure(null);
       startImport(picked, [...ticked], replaces)
         .then((started) => onImported(started))
-        .catch((error: unknown) => setFailure(failureText(error, START_FAILED)))
+        .catch((error: unknown) =>
+          setFailure(failureText(error, i18n._(START_FAILED))),
+        )
         .finally(() => setStarting(false));
     },
     [picked, starting, ticked, onImported],
@@ -161,7 +165,7 @@ export function useImport(
 
   const scanFailure =
     source !== null && source !== "file" && scans[source] === "failed"
-      ? SCAN_FAILED
+      ? i18n._(SCAN_FAILED)
       : null;
 
   return {

@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   cancelSignIn,
@@ -69,10 +70,10 @@ function isUnchanged(next: Profile, shown: Profile): boolean {
 function sayRanOut() {
   void takeRanOut()
     .then((accounts) =>
-      accounts.forEach((account) =>
+      accounts.forEach(({ name }) =>
         showFailure({
           kind: "session-expired",
-          message: `${account.name}'s sign-in expired. Add the account again.`,
+          message: t`${name}'s sign-in expired. Add the account again.`,
         }),
       ),
     )

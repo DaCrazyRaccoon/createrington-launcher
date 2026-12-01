@@ -1,4 +1,5 @@
 import { Button, Skeleton } from "@createrington/ui";
+import { t } from "@lingui/core/macro";
 import type { ContentDetail as Detail } from "@/components/content-detail/use-content-detail";
 import {
   fileVersion,
@@ -37,7 +38,7 @@ function ProjectAction({
     return elsewhere.custom ? (
       <Installed>{wording.installed(null)}</Installed>
     ) : (
-      <Muted>In modpack</Muted>
+      <Muted>{t`In modpack`}</Muted>
     );
   }
   const target = detail.versions?.target ?? null;
@@ -69,11 +70,11 @@ function ProjectAction({
     <Button
       variant="outline"
       size="sm"
-      aria-label={`Install ${version} of ${name}`}
+      aria-label={t`Install ${version} of ${name}`}
       disabled={blocked}
       onClick={() => onInstall(newest)}
     >
-      {detail.installed === null ? "Install" : wording.update}
+      {detail.installed === null ? t`Install` : wording.update}
     </Button>
   );
 }

@@ -9,6 +9,8 @@ import {
   RotateCcw,
   Share2,
 } from "lucide-react";
+import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { useCopied } from "@/hooks/use-copied";
 import { openLogFolder } from "@/lib/logs";
 import { SETTINGS } from "@/lib/settingsSearch";
@@ -49,7 +51,7 @@ function CopyDiagnosticsButton() {
 
   return (
     <SettingAction
-      label={copied === null ? "Copy the diagnostic info" : "Copied"}
+      label={copied === null ? t`Copy the diagnostic info` : t`Copied`}
       onClick={copy}
     >
       {copied === null ? <Copy /> : <Check />}
@@ -64,7 +66,7 @@ function SaveDiagnosticsButton() {
     setSaving(true);
     saveDiagnostics()
       .then((name) => {
-        if (name) showSaved("Diagnostic info saved", name);
+        if (name) showSaved(t`Diagnostic info saved`, name);
       })
       .catch(showFailure)
       .finally(() => setSaving(false));
@@ -72,7 +74,7 @@ function SaveDiagnosticsButton() {
 
   return (
     <SettingAction
-      label="Save the diagnostic info"
+      label={t`Save the diagnostic info`}
       disabled={saving}
       onClick={save}
     >
@@ -93,8 +95,8 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
     removeJava()
       .then(() =>
         showSaved(
-          "Java will be reinstalled",
-          "Downloaded again when an instance needs it",
+          t`Java will be reinstalled`,
+          t`Downloaded again when an instance needs it`,
         ),
       )
       .catch(showFailure)
@@ -106,7 +108,10 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
     form
       .reset()
       .then(() =>
-        showSaved("Settings reset", "All settings are back to their defaults"),
+        showSaved(
+          t`Settings reset`,
+          t`All settings are back to their defaults`,
+        ),
       )
       .catch(showFailure)
       .finally(() => setResetting(false));
@@ -114,10 +119,10 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
 
   return (
     <>
-      <SettingsSection title="Folders">
+      <SettingsSection title={t`Folders`}>
         <SettingRow setting={ROWS.logFolder}>
           <SettingAction
-            label="Open the log folder"
+            label={t`Open the log folder`}
             onClick={() => openLogFolder().catch(showFailure)}
           >
             <FolderOpen />
@@ -125,14 +130,14 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
         </SettingRow>
         <SettingRow setting={ROWS.dataFolder}>
           <SettingAction
-            label="Open the data folder"
+            label={t`Open the data folder`}
             onClick={() => openDataFolder().catch(showFailure)}
           >
             <FolderOpen />
           </SettingAction>
         </SettingRow>
       </SettingsSection>
-      <SettingsSection title="Bug report">
+      <SettingsSection title={t`Bug report`}>
         <SettingRow setting={ROWS.diagnostics}>
           <div className="flex shrink-0 gap-2">
             <CopyDiagnosticsButton />
@@ -144,7 +149,7 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
             <Switch
               checked={form.draft.values?.verboseLogging ?? false}
               disabled={!form.draft.values}
-              aria-label={ROWS.verboseLogging.name}
+              aria-label={i18n._(ROWS.verboseLogging.name)}
               onCheckedChange={(on) =>
                 form.draft.change({ verboseLogging: on })
               }
@@ -153,7 +158,7 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
         )}
         <SettingRow setting={ROWS.launcherLog}>
           <SettingAction
-            label="Share the launcher log"
+            label={t`Share the launcher log`}
             loading={share.state.status === "sharing"}
             onClick={share.share}
           >
@@ -162,10 +167,16 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
         </SettingRow>
         <LogShareResult state={share.state} />
       </SettingsSection>
-      <SettingsSection title="Reset">
+      <SettingsSection
+        title={t({
+          message: "Reset",
+          context: "section heading",
+          comment: "Heading of the section that resets Java or the settings",
+        })}
+      >
         <SettingRow setting={ROWS.reinstallJava}>
           <BusyButton
-            label={ROWS.reinstallJava.name}
+            label={i18n._(ROWS.reinstallJava.name)}
             busy={busy}
             working={removingJava}
             onClick={reinstallJava}
@@ -176,7 +187,7 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
         {!form.failed && (
           <SettingRow setting={ROWS.reset}>
             <SettingAction
-              label={ROWS.reset.name}
+              label={i18n._(ROWS.reset.name)}
               tone="destructive"
               disabled={resetting || !form.stored}
               onClick={() => setConfirmingReset(true)}
@@ -188,9 +199,12 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
       </SettingsSection>
       <ConfirmDialog
         open={confirmingReset}
-        title="Reset all settings?"
-        description="Restores all defaults. Instance options, accounts and the CurseForge key are kept."
-        confirmLabel="Reset"
+        title={t`Reset all settings?`}
+        description={t`Restores all defaults. Instance options, accounts and the CurseForge key are kept.`}
+        confirmLabel={t({
+          message: "Reset",
+          comment: "Button: resets all settings",
+        })}
         tone="destructive"
         onClose={() => setConfirmingReset(false)}
         onConfirm={resetSettings}

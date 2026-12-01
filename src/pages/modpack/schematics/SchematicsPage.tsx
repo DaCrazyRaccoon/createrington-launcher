@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { i18n } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { Button, Skeleton } from "@createrington/ui";
 import { DraftingCompass, FolderOpen, Plus } from "lucide-react";
 import type { Schematics } from "@/pages/modpack/schematics/hooks/use-schematics";
@@ -35,7 +37,10 @@ interface Viewing {
 }
 
 const LOADING_TILES = 6;
-const DAMAGED = "Unreadable";
+const DAMAGED = msg({
+  message: "Unreadable",
+  comment: "Caption of a schematic file that cannot be read",
+});
 
 function fileOf(schematic: SchematicRow) {
   return schematic.file;
@@ -70,12 +75,14 @@ function Tile({
     };
   }, [waiting, key]);
 
+  const name = schematic.name;
+
   return (
     <PictureTile
       ref={tile}
-      label={`Open the schematic ${schematic.name}`}
-      name={schematic.name}
-      caption={sizeLine(schematic) ?? DAMAGED}
+      label={t`Open the schematic ${name}`}
+      name={name}
+      caption={sizeLine(schematic) ?? i18n._(DAMAGED)}
       picture={
         thumbnail ? (
           <TilePicture src={thumbnail} onError={() => onBroken(key)} />
@@ -148,11 +155,11 @@ export function SchematicsPage({
       <TitledPage
         header={
           <>
-            <h1 className="text-base font-semibold">Schematics</h1>
+            <h1 className="text-base font-semibold">{t`Schematics`}</h1>
             <div className="flex-1" />
             <SearchField
               value={search}
-              label="Search the schematics"
+              label={t`Search the schematics`}
               className="w-55"
               onChange={setSearch}
             />
@@ -160,11 +167,11 @@ export function SchematicsPage({
               variant="outline"
               size="sm"
               className="ml-2"
-              aria-label="Open the schematics folder"
+              aria-label={t`Open the schematics folder`}
               onClick={schematics.openFolder}
             >
               <FolderOpen />
-              Files
+              {t`Files`}
             </Button>
             <Button
               variant="outline"
@@ -174,17 +181,17 @@ export function SchematicsPage({
               onClick={schematics.add}
             >
               <Plus />
-              Import
+              {t`Import`}
             </Button>
           </>
         }
         notice={notice}
       >
-        <PagePanel label="Schematics">
+        <PagePanel label={t`Schematics`}>
           <DataTableScroller ref={setScroller}>
             {schematics.failed ? (
               <ErrorState error={schematics.error} onRetry={schematics.retry}>
-                Could not load the schematics.
+                {t`Could not load the schematics.`}
               </ErrorState>
             ) : loading ? (
               <TileGridSkeleton>
@@ -193,12 +200,11 @@ export function SchematicsPage({
                 ))}
               </TileGridSkeleton>
             ) : rows !== null && rows.length === 0 ? (
-              <EmptyState title="No schematics yet">
-                Save one in the game with Create's Schematic and Quill, or
-                import a .nbt file.
+              <EmptyState title={t`No schematics yet`}>
+                {t`Save one in the game with Create's Schematic and Quill, or import a .nbt file.`}
               </EmptyState>
             ) : listed.length === 0 ? (
-              <EmptyState>No results</EmptyState>
+              <EmptyState>{t`No results`}</EmptyState>
             ) : (
               <TileGrid
                 scroller={scroller}

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { t } from "@lingui/core/macro";
 import { cn } from "@createrington/ui";
 import { ArrowLeft, ArrowRight, Copy, Minus, Square, X } from "lucide-react";
 import icon from "../../../src-tauri/icons/icon.png";
@@ -52,7 +53,7 @@ export function TitleBar({ navigation, children }: TitleBarProps) {
       {navigation && (
         <div className="flex items-center gap-0.5">
           <IconButton
-            label="Back"
+            label={t`Back`}
             className={ARROW_BUTTON}
             disabled={!navigation.canGoBack}
             onClick={navigation.back}
@@ -60,7 +61,7 @@ export function TitleBar({ navigation, children }: TitleBarProps) {
             <ArrowLeft />
           </IconButton>
           <IconButton
-            label="Forward"
+            label={t`Forward`}
             className={ARROW_BUTTON}
             disabled={!navigation.canGoForward}
             onClick={navigation.forward}
@@ -86,21 +87,29 @@ export function TitleBar({ navigation, children }: TitleBarProps) {
       {own && (
         <div className="flex">
           <IconButton
-            label="Minimize"
+            label={t`Minimize`}
             className={WINDOW_BUTTON}
             onClick={() => minimizeWindow().catch(() => undefined)}
           >
             <Minus />
           </IconButton>
           <IconButton
-            label={maximized ? "Restore" : "Maximize"}
+            label={
+              maximized
+                ? t({
+                    message: "Restore",
+                    comment:
+                      "Title bar button: brings the maximized window back to its size",
+                  })
+                : t`Maximize`
+            }
             className={WINDOW_BUTTON}
             onClick={() => toggleMaximizeWindow().catch(() => undefined)}
           >
             {maximized ? <Copy /> : <Square />}
           </IconButton>
           <IconButton
-            label="Close"
+            label={t`Close`}
             className={cn(WINDOW_BUTTON, "hover:bg-red-600 hover:text-white")}
             onClick={() => closeWindow().catch(() => undefined)}
           >

@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import type { ProjectSource } from "../generated/ProjectSource";
 import { hasContent, trimmed, type RichBlock, type RichInline } from "./nodes";
 import { linkUrl, pictureUrl } from "./urls";
@@ -206,13 +207,14 @@ function tableOf(element: Element, site: ProjectSource): RichBlock | null {
 function embedOf(element: Element, site: ProjectSource): RichBlock | null {
   const url = linkUrl(element.getAttribute("src"), site);
   if (!url) return null;
+  const host = hostOf(url);
   return {
     kind: "paragraph",
     children: [
       {
         kind: "link",
         url,
-        children: [{ kind: "text", text: `Embedded page on ${hostOf(url)}` }],
+        children: [{ kind: "text", text: t`Embedded page on ${host}` }],
       },
     ],
   };

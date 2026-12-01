@@ -1,3 +1,5 @@
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
@@ -26,17 +28,29 @@ import { Tabs, UnderlineTab, UnderlineTabsList } from "@/components/ui/tabs";
 import { SkinFigure } from "@/pages/skins/components/SkinFigure";
 import { SkinTile } from "@/pages/skins/components/SkinTile";
 
-const NOT_FOUND = "Could not load the skin. Try again.";
+const NOT_FOUND = msg`Could not load the skin. Try again.`;
 const DIALOG_HEIGHT = { height: "30rem" };
 const TILES =
   "grid grid-cols-[repeat(auto-fill,minmax(clamp(84px,7.5cqw,128px),1fr))] gap-3";
 
 type AddTab = "import" | "player" | "new";
 
-const TABS: { id: AddTab; label: string }[] = [
-  { id: "import", label: "Import" },
-  { id: "player", label: "Player" },
-  { id: "new", label: "New" },
+const TABS: { id: AddTab; label: MessageDescriptor }[] = [
+  {
+    id: "import",
+    label: msg({ message: "Import", comment: "Tab: add a skin from a file" }),
+  },
+  {
+    id: "player",
+    label: msg({
+      message: "Player",
+      comment: "Tab: add the skin of another player, found by name",
+    }),
+  },
+  {
+    id: "new",
+    label: msg({ message: "New", comment: "Tab: start a new skin" }),
+  },
 ];
 
 interface AddProps {
@@ -69,17 +83,17 @@ function ImportTab({
       >
         <FileUp className="size-9" />
         <span className="text-foreground font-medium">
-          Drop a skin file here
+          {t`Drop a skin file here`}
         </span>
-        <span className="text-[13px]">.png file</span>
+        <span className="text-[13px]">{t`.png file`}</span>
         <Button variant="outline" size="sm" className="mt-2" onClick={onChoose}>
-          Browse
+          {t`Browse`}
         </Button>
       </div>
       <DialogBottom>
         <span className="flex-1" />
         <Button variant="outline" size="sm" onClick={onClose}>
-          Cancel
+          {t`Cancel`}
         </Button>
       </DialogBottom>
     </>
@@ -113,7 +127,7 @@ function PlayerTab({
         if (!gone.current) onClose();
       })
       .catch((error: unknown) => {
-        setProblem(failureText(error, NOT_FOUND));
+        setProblem(failureText(error, i18n._(NOT_FOUND)));
         setAsking(false);
       });
   }
@@ -121,10 +135,10 @@ function PlayerTab({
   return (
     <>
       <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-5 py-4">
-        <Field label="Player name">
+        <Field label={t`Player name`}>
           <Input
             value={name}
-            aria-label="Player name"
+            aria-label={t`Player name`}
             className="h-8"
             maxLength={LONGEST_PLAYER_NAME}
             spellCheck={false}
@@ -148,10 +162,10 @@ function PlayerTab({
       </div>
       <DialogBottom>
         <p className="text-muted-foreground mr-auto text-xs">
-          Opens a copy of the player&apos;s skin in the editor
+          {t`Opens a copy of the player's skin in the editor`}
         </p>
         <Button variant="outline" size="sm" onClick={onClose}>
-          Cancel
+          {t`Cancel`}
         </Button>
         <Button
           size="sm"
@@ -159,7 +173,15 @@ function PlayerTab({
           disabled={asked === "" || asking}
           onClick={ask}
         >
-          {asking ? <Spinner /> : "Open"}
+          {asking ? (
+            <Spinner />
+          ) : (
+            t({
+              message: "Open",
+              comment:
+                "Button: opens the skin of the named player in the editor",
+            })
+          )}
         </Button>
       </DialogBottom>
     </>
@@ -200,7 +222,9 @@ function BlankTile({
           )}
         />
       </span>
-      <span className="truncate text-[12.5px] leading-tight">Blank</span>
+      <span className="truncate text-[12.5px] leading-tight">
+        {t({ message: "Blank", comment: "Tile: start from an empty skin" })}
+      </span>
     </button>
   );
 }
@@ -215,14 +239,14 @@ function NewTab({
   return (
     <>
       <div className="@container min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        <Field label="Pick a starting point">
+        <Field label={t`Pick a starting point`}>
           <div className={TILES}>
             <BlankTile picked={base === null} onPick={() => setBase(null)} />
             {bases.map((skin) => (
               <SkinTile
                 key={skin.key}
                 skin={skin}
-                label={skin.name ?? "A trending skin"}
+                label={skin.name ?? t`A trending skin`}
                 caption={skin.name ?? skin.caption ?? ""}
                 picked={base?.key === skin.key}
                 worn={isWorn(skin)}
@@ -235,7 +259,7 @@ function NewTab({
       <DialogBottom>
         <span className="flex-1" />
         <Button variant="outline" size="sm" onClick={onClose}>
-          Cancel
+          {t`Cancel`}
         </Button>
         <Button
           size="sm"
@@ -245,7 +269,7 @@ function NewTab({
             onClose();
           }}
         >
-          Create
+          {t`Create`}
         </Button>
       </DialogBottom>
     </>
@@ -265,15 +289,17 @@ function AddSkin({
   return (
     <>
       <DialogTop>
-        <DialogTitle className="text-base font-semibold">Add skin</DialogTitle>
+        <DialogTitle className="text-base font-semibold">
+          {t`Add skin`}
+        </DialogTitle>
         <DialogDescription className="sr-only">
-          Import a skin file, open the skin of a player, or start a new skin
+          {t`Import a skin file, open the skin of a player, or start a new skin`}
         </DialogDescription>
         <Tabs value={tab} className="contents" onValueChange={setTab}>
           <UnderlineTabsList className="ml-7">
             {TABS.map(({ id, label }) => (
               <UnderlineTab key={id} value={id}>
-                {label}
+                {i18n._(label)}
               </UnderlineTab>
             ))}
           </UnderlineTabsList>

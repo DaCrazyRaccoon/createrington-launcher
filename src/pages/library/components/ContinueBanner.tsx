@@ -1,4 +1,5 @@
 import { Button } from "@createrington/ui";
+import { t } from "@lingui/core/macro";
 import { pictureOf } from "@/lib/modpack";
 import { useDarkTheme } from "@/hooks/use-dark-theme";
 import { InstanceIcon } from "@/components/instance-icon";
@@ -23,7 +24,9 @@ export function ContinueBanner({
   onRun,
   onStop,
 }: ContinueBannerProps) {
-  const line = entry.game ? `${entry.summary} · ${entry.game}` : entry.summary;
+  const summary = entry.summary;
+  const game = entry.game;
+  const line = game ? t`${summary} · ${game}` : summary;
   const dark = useDarkTheme();
 
   return (
@@ -37,7 +40,7 @@ export function ContinueBanner({
       <div className="from-card via-card/72 absolute inset-0 bg-linear-to-r from-6% via-38% to-transparent to-72%" />
       <div className="relative flex h-full flex-col items-start justify-center gap-3.5 px-7">
         <span className="text-muted-foreground text-xs">
-          Continue playing · {played}
+          {t`Continue playing · ${played}`}
         </span>
         {entry.modpack.branded ? (
           <img
@@ -73,7 +76,7 @@ export function ContinueBanner({
             onStop={onStop}
           />
           <Button variant="outline" onClick={onOpen}>
-            Open
+            {t({ message: "Open", comment: "Button: opens the instance" })}
           </Button>
         </div>
       </div>

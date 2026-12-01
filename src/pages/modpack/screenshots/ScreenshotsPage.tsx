@@ -1,10 +1,11 @@
+import { t } from "@lingui/core/macro";
 import { useState, type ReactNode } from "react";
 import { Button, Skeleton } from "@createrington/ui";
 import { FolderOpen } from "lucide-react";
 import type { Screenshots } from "@/pages/modpack/screenshots/hooks/use-screenshots";
 import { useToday } from "@/hooks/use-today";
 import { dateOf, type ScreenshotRow } from "@/lib/screenshots";
-import { whenLabel } from "@/lib/format";
+import { whenInSentence, whenLabel } from "@/lib/format";
 import { DataTableScroller } from "@/components/ui/data-table";
 import { EmptyState, ErrorState } from "@/components/ui/empty-state";
 import { PagePanel } from "@/components/ui/page-panel";
@@ -37,15 +38,17 @@ function nameOf(screenshot: ScreenshotRow) {
 function Tile({
   screenshot,
   label,
+  when,
   onOpen,
 }: {
   screenshot: ScreenshotRow;
   label: string;
+  when: string;
   onOpen: () => void;
 }) {
   return (
     <PictureTile
-      label={`Screenshot from ${label}`}
+      label={t`Screenshot from ${when}`}
       caption={label}
       picture={
         <TilePicture
@@ -91,6 +94,8 @@ export function ScreenshotsPage({
   const shown = shownIndex(viewing, rows);
   const labelOf = (screenshot: ScreenshotRow) =>
     whenLabel(dateOf(screenshot), now);
+  const whenOf = (screenshot: ScreenshotRow) =>
+    whenInSentence(dateOf(screenshot), now);
   const view = (index: number) => {
     if (rows?.[index]) setViewing({ name: rows[index].name, index });
   };
@@ -100,26 +105,29 @@ export function ScreenshotsPage({
       <TitledPage
         header={
           <>
-            <h1 className="text-base font-semibold">Screenshots</h1>
+            <h1 className="text-base font-semibold">{t`Screenshots`}</h1>
             <div className="flex-1" />
             <Button
               variant="outline"
               size="sm"
-              aria-label="Open the screenshots folder"
+              aria-label={t`Open the screenshots folder`}
               onClick={screenshots.openFolder}
             >
               <FolderOpen />
-              Files
+              {t({
+                message: "Files",
+                comment: "Button: opens the screenshots folder",
+              })}
             </Button>
           </>
         }
         notice={notice}
       >
-        <PagePanel label="Screenshots">
+        <PagePanel label={t`Screenshots`}>
           <DataTableScroller ref={setScroller}>
             {screenshots.failed ? (
               <ErrorState error={screenshots.error} onRetry={screenshots.retry}>
-                Could not load the screenshots.
+                {t`Could not load the screenshots.`}
               </ErrorState>
             ) : rows === null ? (
               <TileGridSkeleton>
@@ -128,8 +136,8 @@ export function ScreenshotsPage({
                 ))}
               </TileGridSkeleton>
             ) : rows.length === 0 ? (
-              <EmptyState title="No screenshots yet">
-                Press F2 in the game to take one.
+              <EmptyState title={t`No screenshots yet`}>
+                {t`Press F2 in the game to take one.`}
               </EmptyState>
             ) : (
               <TileGrid scroller={scroller} items={rows} itemKey={nameOf}>
@@ -137,6 +145,7 @@ export function ScreenshotsPage({
                   <Tile
                     screenshot={screenshot}
                     label={labelOf(screenshot)}
+                    when={whenOf(screenshot)}
                     onOpen={() => view(index)}
                   />
                 )}
@@ -150,6 +159,7 @@ export function ScreenshotsPage({
           key={instance}
           screenshot={rows[shown]}
           label={labelOf(rows[shown])}
+          when={whenOf(rows[shown])}
           position={shown + 1}
           count={rows.length}
           onStep={view}

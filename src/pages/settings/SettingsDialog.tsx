@@ -1,4 +1,6 @@
 import { useRef, type ReactNode } from "react";
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import {
   Dialog,
   DialogDescription,
@@ -17,6 +19,7 @@ import {
   SlidersHorizontal,
   Terminal,
   UserRound,
+  type LucideIcon,
 } from "lucide-react";
 import icon from "../../../src-tauri/icons/icon.png";
 import type { Session } from "@/hooks/use-session";
@@ -54,35 +57,66 @@ import { DialogContent } from "@/components/ui/dialog";
 import { ErrorState } from "@/components/ui/empty-state";
 import { Note } from "@/components/ui/note";
 
-const INSTANCES = "Instances";
-const LAUNCHER = "Launcher";
-const MAINTENANCE = "Maintenance";
-const GAME_PLAYING = "Close the game to change launch settings";
-const HOOKS_PLAYING = "Close the game to change launch hooks";
-const UNREAD = "Could not load the settings.";
+const INSTANCES = msg({
+  message: "Instances",
+  comment: "Group of settings sections that apply to every instance",
+});
+const LAUNCHER = msg({
+  message: "Launcher",
+  context: "Settings group",
+  comment: "Group of settings sections about the launcher itself",
+});
+const MAINTENANCE = msg`Maintenance`;
 
-const SECTIONS: NavSection[] = [
-  { id: "account", label: "Account", icon: UserRound },
-  { id: "game", label: "Minecraft", icon: Gamepad2, group: INSTANCES },
-  { id: "hooks", label: "Launch hooks", icon: Terminal, group: INSTANCES },
-  { id: "content", label: "Content", icon: Package, group: INSTANCES },
-  { id: "appearance", label: "Appearance", icon: Palette, group: LAUNCHER },
+const SECTIONS: {
+  id: SettingsSection;
+  label: MessageDescriptor;
+  icon: LucideIcon;
+  group?: MessageDescriptor;
+}[] = [
+  { id: "account", label: msg`Account`, icon: UserRound },
+  {
+    id: "game",
+    label: msg({
+      message: "Minecraft",
+      comment: "Settings section of the game; the name of the game",
+    }),
+    icon: Gamepad2,
+    group: INSTANCES,
+  },
+  { id: "hooks", label: msg`Launch hooks`, icon: Terminal, group: INSTANCES },
+  { id: "content", label: msg`Content`, icon: Package, group: INSTANCES },
+  { id: "appearance", label: msg`Appearance`, icon: Palette, group: LAUNCHER },
   {
     id: "preferences",
-    label: "Preferences",
+    label: msg`Preferences`,
     icon: SlidersHorizontal,
     group: LAUNCHER,
   },
-  { id: "notifications", label: "Notifications", icon: Bell, group: LAUNCHER },
-  { id: "integrations", label: "Integrations", icon: Plug, group: LAUNCHER },
-  { id: "storage", label: "Storage", icon: HardDrive, group: MAINTENANCE },
+  {
+    id: "notifications",
+    label: msg`Notifications`,
+    icon: Bell,
+    group: LAUNCHER,
+  },
+  { id: "integrations", label: msg`Integrations`, icon: Plug, group: LAUNCHER },
+  { id: "storage", label: msg`Storage`, icon: HardDrive, group: MAINTENANCE },
   {
     id: "troubleshooting",
-    label: "Troubleshooting",
+    label: msg`Troubleshooting`,
     icon: Hammer,
     group: MAINTENANCE,
   },
 ];
+
+function navSectionsOf(sections: typeof SECTIONS): NavSection[] {
+  return sections.map(({ id, label, icon, group }) => ({
+    id,
+    label: i18n._(label),
+    icon,
+    group: group && i18n._(group),
+  }));
+}
 
 interface SettingsDialogProps {
   open: boolean;
@@ -116,14 +150,15 @@ function Section({
   const { form } = useSettings();
   const unread = form.failed && needs !== "none";
   const label = SECTIONS.find((section) => section.id === id)?.label;
+  const title = label && i18n._(label);
   const [area, edges] = useScrollEdges<HTMLDivElement>();
 
   return (
     <TabsContent value={id} className="flex min-h-0 flex-col" tabIndex={-1}>
       <div className="relative z-10 shrink-0 px-7 pt-5">
         <div className="flex h-8 items-center justify-between gap-4">
-          <h2 className="text-base font-semibold">{label}</h2>
-          <CloseButton label="Close" onClick={onClose} />
+          <h2 className="text-base font-semibold">{title}</h2>
+          <CloseButton label={t`Close`} onClick={onClose} />
         </div>
         <ScrollFade side="under" colour="from-background" shown={edges.above} />
       </div>
@@ -137,7 +172,7 @@ function Section({
           )}
           {unread && (
             <ErrorState error={form.error} onRetry={form.retry}>
-              {UNREAD}
+              {t`Could not load the settings.`}
             </ErrorState>
           )}
           {(!unread || needs === "some") && children}
@@ -148,10 +183,12 @@ function Section({
 }
 
 function AboutFooter({ info }: { info: LauncherInfo }) {
+  const version = info.version;
+  const channel = channelName(info.channel);
   const release =
     info.channel === "production"
-      ? `v${info.version}`
-      : `v${info.version} · ${channelName(info.channel)}`;
+      ? t`v${version}`
+      : t`v${version} · ${channel}`;
 
   return (
     <div className="-mx-2 -mt-3 -mb-2 flex shrink-0 items-center gap-2 px-3.5 py-3.5">
@@ -206,13 +243,13 @@ export function SettingsDialog({
         >
           <div className="bg-sidebar border-border flex w-52 shrink-0 flex-col gap-3 border-r p-2">
             <div className="flex h-12 items-center px-2.5">
-              <DialogTitle className="text-base">Settings</DialogTitle>
+              <DialogTitle className="text-base">{t`Settings`}</DialogTitle>
               <DialogDescription className="sr-only">
-                Settings of the launcher
+                {t`Settings of the launcher`}
               </DialogDescription>
             </div>
             <SettingsNav
-              sections={SECTIONS}
+              sections={navSectionsOf(SECTIONS)}
               onFind={(found, setting) => {
                 onSectionChange(found);
                 find(setting.id);
@@ -241,14 +278,14 @@ export function SettingsDialog({
               </Section>
               <Section
                 id="game"
-                notice={playing && GAME_PLAYING}
+                notice={playing && t`Close the game to change launch settings`}
                 onClose={onClose}
               >
                 <GameRows />
               </Section>
               <Section
                 id="hooks"
-                notice={playing && HOOKS_PLAYING}
+                notice={playing && t`Close the game to change launch hooks`}
                 onClose={onClose}
               >
                 <HooksRows />

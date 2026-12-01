@@ -71,6 +71,24 @@ describe("ScreenshotsPage", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  test("names a screenshot of today in a sentence and captions it on its own", () => {
+    const now = new Date();
+    const taken = {
+      year: now.getFullYear(),
+      month: now.getMonth() + 1,
+      day: now.getDate(),
+      hour: 0,
+      minute: 0,
+      second: 0,
+    };
+    renderPage({ rows: [{ ...shotOn(1), taken }] });
+
+    expect(
+      screen.getByRole("button", { name: /^Screenshot from today, / }),
+    ).toBeTruthy();
+    expect(screen.getByText(/^Today, /)).toBeTruthy();
+  });
+
   test("holds the place of the tiles while the screenshots are being read", () => {
     renderPage({ rows: null });
 

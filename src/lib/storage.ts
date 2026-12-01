@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { sizeLabel } from "./format";
 import type { LogsUsage } from "./generated/LogsUsage";
 import type { StorageUsage } from "./generated/StorageUsage";
@@ -21,7 +22,7 @@ export function partLabel(part: string): string {
 }
 
 export function freeable(bytes: number): string {
-  return bytes > 0 ? sizeLabel(bytes) : "Nothing";
+  return bytes > 0 ? sizeLabel(bytes) : t`Nothing`;
 }
 
 export function getStorageUsage(): Promise<StorageUsage> {

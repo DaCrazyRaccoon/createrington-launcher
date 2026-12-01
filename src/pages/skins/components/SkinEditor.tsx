@@ -1,3 +1,5 @@
+import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { useState, type KeyboardEvent } from "react";
 import { Button } from "@createrington/ui";
 import { Combine, Download, Redo2, Undo2 } from "lucide-react";
@@ -127,7 +129,7 @@ export function SkinEditor({
 
   return (
     <ViewerShell
-      label="Skin editor"
+      label={t`Skin editor`}
       previous={null}
       next={null}
       onClose={close}
@@ -136,7 +138,7 @@ export function SkinEditor({
       onKeyUp={keyUp}
     >
       <header className="border-border flex h-13 shrink-0 items-center gap-1 border-b px-6">
-        <h1 className="shrink-0 text-base font-semibold">Edit skin</h1>
+        <h1 className="shrink-0 text-base font-semibold">{t`Edit skin`}</h1>
         <div className="ml-4 flex min-w-0 flex-1">
           <SkinName
             name={name}
@@ -150,15 +152,15 @@ export function SkinEditor({
           onClick={() => setTaking(true)}
         >
           <Combine />
-          Copy parts
+          {t`Copy parts`}
         </Button>
         <Hint
-          text={EDITOR_KEYS.undo.label}
+          text={i18n._(EDITOR_KEYS.undo.label)}
           keys={EDITOR_KEYS.undo.keys}
           side="bottom"
         >
           <IconButton
-            label={EDITOR_KEYS.undo.label}
+            label={i18n._(EDITOR_KEYS.undo.label)}
             className="size-8"
             disabled={!editor.canUndo}
             onClick={editor.undo}
@@ -167,12 +169,12 @@ export function SkinEditor({
           </IconButton>
         </Hint>
         <Hint
-          text={EDITOR_KEYS.redo.label}
+          text={i18n._(EDITOR_KEYS.redo.label)}
           keys={EDITOR_KEYS.redo.keys}
           side="bottom"
         >
           <IconButton
-            label={EDITOR_KEYS.redo.label}
+            label={i18n._(EDITOR_KEYS.redo.label)}
             className="size-8"
             disabled={!editor.canRedo}
             onClick={editor.redo}
@@ -181,7 +183,7 @@ export function SkinEditor({
           </IconButton>
         </Hint>
         <CloseButton
-          label="Close the editor"
+          label={t`Close the editor`}
           className="ml-2 p-2"
           onClick={close}
         />
@@ -203,7 +205,7 @@ export function SkinEditor({
           onClick={() => onExport(painted(), name)}
         >
           <Download />
-          Export
+          {t`Export`}
         </Button>
         <span className="flex-1" />
         <Button
@@ -214,7 +216,7 @@ export function SkinEditor({
             void onKeep(painted(), name).then(saved);
           }}
         >
-          Save
+          {t`Save`}
         </Button>
         <Blocked reason={blocked}>
           <Button
@@ -227,7 +229,10 @@ export function SkinEditor({
               });
             }}
           >
-            Apply
+            {t({
+              message: "Apply",
+              comment: "Button: put this skin on the account",
+            })}
           </Button>
         </Blocked>
       </footer>
@@ -239,9 +244,9 @@ export function SkinEditor({
       />
       <ConfirmDialog
         open={leaving}
-        title="Discard changes?"
-        description="Changes since the last save will be lost."
-        confirmLabel="Discard"
+        title={t`Discard changes?`}
+        description={t`Changes since the last save will be lost.`}
+        confirmLabel={t`Discard`}
         tone="destructive"
         onClose={() => setLeaving(false)}
         onConfirm={onClose}

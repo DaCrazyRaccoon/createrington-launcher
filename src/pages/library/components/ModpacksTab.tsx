@@ -1,4 +1,6 @@
 import { Button, cn, TabsList } from "@createrington/ui";
+import { i18n } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import type { Membership } from "@/lib/auth";
 import {
   offeredSites,
@@ -36,8 +38,7 @@ const SITES: { id: PackSite; label: string }[] = [
 
 const LOADING_ROWS = 7;
 
-const NOTE =
-  "NeoForge, Forge, Fabric and Quilt modpacks, Minecraft 1.19 and newer";
+const NOTE = msg`NeoForge, Forge, Fabric and Quilt modpacks, Minecraft 1.19 and newer`;
 
 function PackSiteDot({ site }: { site: PackSite }) {
   if (site === "createrington") {
@@ -96,7 +97,7 @@ export function ModpacksTab({
             className="contents"
             onValueChange={add.setPackSite}
           >
-            <TabsList aria-label="Site" className="h-8 p-0.5">
+            <TabsList aria-label={t`Site`} className="h-8 p-0.5">
               {sites.map((site) => (
                 <SegmentTab key={site.id} value={site.id}>
                   <PackSiteDot site={site.id} />
@@ -118,8 +119,8 @@ export function ModpacksTab({
         <SearchField
           autoFocus
           value={add.text}
-          label="Search modpacks"
-          placeholder="Search modpacks"
+          label={t`Search modpacks`}
+          placeholder={t`Search modpacks`}
           disabled={unavailable}
           onChange={add.setText}
           onSubmit={add.submit}
@@ -147,6 +148,7 @@ export function ModpacksTab({
         >
           {(hit) => {
             const key = projectKey(hit);
+            const name = hit.name;
             return (
               <HitRow
                 key={key}
@@ -160,16 +162,19 @@ export function ModpacksTab({
                   add.installing === key ? (
                     <Installing />
                   ) : hit.instance ? (
-                    <Installed>In library</Installed>
+                    <Installed>{t`In library`}</Installed>
                   ) : (
                     <Button
                       variant="outline"
                       size="sm"
-                      aria-label={`Install ${hit.name}`}
+                      aria-label={t`Install ${name}`}
                       disabled={add.installing !== null || add.loading}
                       onClick={() => add.install(hit)}
                     >
-                      Install
+                      {t({
+                        message: "Install",
+                        comment: "Button: installs the modpack",
+                      })}
                     </Button>
                   )
                 }
@@ -181,7 +186,7 @@ export function ModpacksTab({
         </SearchResults>
       )}
       <PagingFooter
-        note={searching ? NOTE : ""}
+        note={searching ? i18n._(NOTE) : ""}
         page={add.page}
         pages={add.results?.pagination.totalPages ?? null}
         disabled={add.loading || !searching}

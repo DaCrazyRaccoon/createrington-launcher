@@ -1,4 +1,5 @@
-import { textMatches } from "./format";
+import { t } from "@lingui/core/macro";
+import { numberLabel, textMatches } from "./format";
 import type { ServerRow } from "./generated/ServerRow";
 import type { ServerStatus } from "./generated/ServerStatus";
 import type { StyledText } from "./generated/StyledText";
@@ -42,8 +43,13 @@ export function starredFirst(rows: ServerRow[]): ServerRow[] {
 
 export function playersLine(status: ServerStatus): string {
   if (status.state !== "online") return "";
-  if (status.online === 0) return "No players";
-  return `${status.online}/${status.max}`;
+  if (status.online === 0) return t`No players`;
+  const online = numberLabel(status.online);
+  const max = numberLabel(status.max);
+  return t({
+    message: `${online}/${max}`,
+    comment: "Players online out of the most the server takes",
+  });
 }
 
 export function iconOf(row: ServerRow): string | null {

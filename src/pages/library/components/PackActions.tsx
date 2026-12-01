@@ -1,3 +1,5 @@
+import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { Button, DropdownMenuItem } from "@createrington/ui";
 import { Download, ExternalLink, Play, Square } from "lucide-react";
 import type { LibraryEntry } from "@/pages/library/hooks/use-library";
@@ -58,10 +60,12 @@ export function RunButton({
   onStop,
 }: RunButtonProps) {
   const { blocked, banned, disabled } = runBlocked(entry, gameRunning);
+  const action = entry.label;
+  const name = entry.name;
 
   return (
     <Hint
-      text={blocked ? PLAYING_HINT : BANNED_HINT}
+      text={i18n._(blocked ? PLAYING_HINT : BANNED_HINT)}
       side="top"
       when={() => blocked || banned}
     >
@@ -69,7 +73,15 @@ export function RunButton({
         variant={entry.playing || labelled ? "default" : "outline"}
         tone={entry.playing ? "destructive" : undefined}
         size={labelled ? "default" : "icon-sm"}
-        aria-label={labelled ? undefined : `${entry.label} ${entry.name}`}
+        aria-label={
+          labelled
+            ? undefined
+            : t({
+                message: `${action} ${name}`,
+                comment:
+                  "Name of an icon button: its action (Play, Install, Stop) and the instance",
+              })
+        }
         aria-disabled={disabled || undefined}
         className={DISABLED}
         onClick={disabled ? undefined : entry.playing ? onStop : onRun}

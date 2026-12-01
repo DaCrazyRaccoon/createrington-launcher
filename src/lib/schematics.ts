@@ -1,5 +1,6 @@
+import { plural, t } from "@lingui/core/macro";
 import { open } from "@tauri-apps/plugin-dialog";
-import { counted, plural } from "./format";
+import { numberLabel } from "./format";
 import type { Schematic } from "./generated/Schematic";
 import type { ItemCount } from "./generated/ItemCount";
 import type { SchematicBlock } from "./generated/SchematicBlock";
@@ -38,7 +39,6 @@ export type Swaps = Record<string, string>;
 export const AIR = "minecraft:air";
 
 const SCHEMATIC_EXTENSION = "nbt";
-const NUMBER = new Intl.NumberFormat("en-US");
 const NOT_IN_A_FILE_NAME = /[/\\:*?"<>|]/;
 const DEVICE_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])\s*(\.|$)/i;
 
@@ -219,29 +219,31 @@ export function suggestedName(name: string, swaps: Swaps): string {
     ),
   );
   const [only] = words;
-  return words.size === 1 && only ? `${name} (${only})` : `${name} (edited)`;
+  return words.size === 1 && only ? `${name} (${only})` : t`${name} (edited)`;
 }
 
 export function listNames(names: string[]): string {
   if (names.length <= 1) return names.join("");
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  const rest = names.slice(0, -1).join(", ");
+  const last = names[names.length - 1];
+  return t`${rest} and ${last}`;
 }
 
 export function editedLabel(swaps: Swaps): string {
   const count = Object.keys(swaps).length;
-  return `${counted(count, "block")} edited`;
+  return plural(count, { one: "# block edited", other: "# blocks edited" });
 }
 
 export function fileNameProblem(stem: string): string | null {
   const name = stem.trim();
-  if (name === "") return "Enter a name.";
+  if (name === "") return t`Enter a name.`;
   if (
     NOT_IN_A_FILE_NAME.test(name) ||
     name.startsWith(".") ||
     name.endsWith(".")
   )
-    return 'Cannot contain / \\ : * ? " < > | or start or end with a dot.';
-  if (DEVICE_NAME.test(name)) return "This name is reserved by Windows.";
+    return t`Cannot contain / \\ : * ? " < > | or start or end with a dot.`;
+  if (DEVICE_NAME.test(name)) return t`This name is reserved by Windows.`;
   return null;
 }
 
@@ -290,7 +292,7 @@ export function chooseSchematicFiles(): Promise<string[] | null> {
   return open({
     multiple: true,
     directory: false,
-    filters: [{ name: "Schematic", extensions: [SCHEMATIC_EXTENSION] }],
+    filters: [{ name: t`Schematic`, extensions: [SCHEMATIC_EXTENSION] }],
   });
 }
 
@@ -401,11 +403,14 @@ export function placedBlocksOf(view: SchematicView): PlacedBlock[] {
 }
 
 export function countLabel(count: number): string {
-  return NUMBER.format(count);
+  return numberLabel(count);
 }
 
 export function sizeLine(schematic: Schematic): string | null {
   if (schematic.size === null || schematic.blocks === null) return null;
-  const blocks = `${countLabel(schematic.blocks)} ${plural(schematic.blocks, "block")}`;
-  return `${schematic.size.join(" x ")} · ${blocks}`;
+  const size = schematic.size.join(" x ");
+  return plural(schematic.blocks, {
+    one: `${size} · # block`,
+    other: `${size} · # blocks`,
+  });
 }

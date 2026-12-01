@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { cn, Skeleton } from "@createrington/ui";
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import {
   Boxes,
   ChevronDown,
@@ -33,43 +35,50 @@ const INSTANCE_COLOURS = [
 ];
 
 const PARTS: {
-  name: string;
+  key: string;
+  name: MessageDescriptor;
   icon: LucideIcon;
   colour: string;
   of: (usage: StorageUsage | null, logs: LogsUsage | null) => number | null;
 }[] = [
   {
-    name: "Minecraft, libraries and assets",
+    key: "minecraft",
+    name: msg`Minecraft, libraries and assets`,
     icon: Package,
     colour: "bg-foreground/40",
     of: (usage) => usage?.minecraft ?? null,
   },
   {
-    name: "Java runtimes",
+    key: "java",
+    name: msg`Java runtimes`,
     icon: Coffee,
     colour: "bg-foreground/30",
     of: (usage) => usage?.java ?? null,
   },
   {
-    name: "Loaders",
+    key: "loaders",
+    name: msg`Loaders`,
     icon: Puzzle,
     colour: "bg-foreground/22",
     of: (usage) => usage?.loaders ?? null,
   },
   {
-    name: "Cache",
+    key: "cache",
+    name: msg`Cache`,
     icon: Database,
     colour: "bg-foreground/16",
     of: (usage) => usage?.cache ?? null,
   },
   {
-    name: "Logs",
+    key: "logs",
+    name: msg`Logs`,
     icon: ScrollText,
     colour: "bg-foreground/11",
     of: (_, logs) => logs?.total ?? null,
   },
   {
-    name: "Settings and history",
+    key: "data",
+    name: msg`Settings and history`,
     icon: FileCog,
     colour: "bg-foreground/7",
     of: (usage) => usage?.data ?? null,
@@ -108,11 +117,11 @@ function instanceRowsOf({ instances, usage }: UsageBreakdownProps): UsageRow[] {
 }
 
 function partRowsOf({ usage, logs }: UsageBreakdownProps): UsageRow[] {
-  return PARTS.map(({ name, icon: Icon, colour, of }) => ({
-    key: name,
+  return PARTS.map(({ key, name, icon: Icon, colour, of }) => ({
+    key,
     colour,
     icon: <PartIcon icon={Icon} />,
-    name,
+    name: i18n._(name),
     size: of(usage, logs),
     folder: null,
   }));
@@ -141,7 +150,7 @@ function Size({ bytes, failed }: { bytes: number | null; failed: boolean }) {
       {bytes !== null ? (
         sizeLabel(bytes)
       ) : failed ? (
-        "Unknown"
+        t({ message: "Unknown", comment: "A size that could not be measured" })
       ) : (
         <Skeleton className="h-3.5 w-12" />
       )}
@@ -172,7 +181,7 @@ function UsageLine({
       <Size bytes={size} failed={failed} />
       {folder ? (
         <IconButton
-          label={`Open the folder of ${name}`}
+          label={t`Open the folder of ${name}`}
           className="size-7"
           onClick={() => openInstanceFolder(folder).catch(showFailure)}
         >
@@ -194,7 +203,7 @@ export function UsageBreakdown(props: UsageBreakdownProps) {
     key: "modpacks",
     colour: MODPACKS_COLOUR,
     icon: null,
-    name: "Instances",
+    name: t`Instances`,
     size: sumOf(modpacks),
     folder: null,
   };
@@ -205,7 +214,7 @@ export function UsageBreakdown(props: UsageBreakdownProps) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex h-9 items-center gap-2.5">
-        <span className="min-w-0 flex-1 font-medium">Total</span>
+        <span className="min-w-0 flex-1 font-medium">{t`Total`}</span>
         <Size bytes={total} failed={failed} />
         <span className="size-7 shrink-0" />
       </div>
@@ -238,7 +247,7 @@ export function UsageBreakdown(props: UsageBreakdownProps) {
             <Swatch colour={MODPACKS_COLOUR} />
             <PartIcon icon={Boxes} />
             <span className="flex min-w-0 flex-1 items-center gap-1.5">
-              <span className="truncate">Instances</span>
+              <span className="truncate">{t`Instances`}</span>
               {instances && <Count>{instances.length}</Count>}
             </span>
             <Size bytes={allModpacks.size} failed={failed} />

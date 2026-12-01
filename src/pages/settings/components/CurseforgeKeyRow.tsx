@@ -1,12 +1,13 @@
 import { Button, Input } from "@createrington/ui";
 import { Trash2 } from "lucide-react";
+import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { problemOf } from "@/lib/draft";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { SettingBlock, SettingText } from "@/components/ui/setting-rows";
 
 const SETTING = SETTINGS.integrations.curseforgeKey;
-const REFUSED = "CurseForge refused this key";
 const MASK = "••••••••••••••••";
 
 export function CurseforgeKeyRow() {
@@ -14,7 +15,9 @@ export function CurseforgeKeyRow() {
   const typed = draft.values?.curseforgeKey;
   const held = typed === null;
   const refusal = problemOf(draft.refusal, "curseforgeKey");
-  const problem = refusal ?? (held && keyStatus === "refused" ? REFUSED : null);
+  const problem =
+    refusal ??
+    (held && keyStatus === "refused" ? t`CurseForge refused this key` : null);
 
   return (
     <SettingBlock
@@ -33,9 +36,9 @@ export function CurseforgeKeyRow() {
           type="password"
           autoComplete="off"
           spellCheck={false}
-          aria-label={SETTING.name}
+          aria-label={i18n._(SETTING.name)}
           aria-invalid={refusal !== null || undefined}
-          placeholder="Paste your key"
+          placeholder={t`Paste your key`}
           value={held ? MASK : (typed ?? "")}
           readOnly={held}
           disabled={!draft.values}
@@ -49,7 +52,7 @@ export function CurseforgeKeyRow() {
             variant="outline"
             tone="destructive"
             size="icon"
-            aria-label="Remove the CurseForge API key"
+            aria-label={t`Remove the CurseForge API key`}
             onClick={() => draft.change({ curseforgeKey: "" })}
           >
             <Trash2 />

@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useRef, useState } from "react";
 import { failureText } from "@/lib/failure";
 import { isWebLink } from "@/lib/webLink";
@@ -15,7 +16,6 @@ export interface Share {
 }
 
 const IDLE: ShareState = { status: "idle" };
-const UNKNOWN_FAILURE = "Could not share the log.";
 
 export function useShare(request: () => Promise<string>): Share {
   const [state, setState] = useState<ShareState>(IDLE);
@@ -34,13 +34,13 @@ export function useShare(request: () => Promise<string>): Share {
         settle(
           isWebLink(url)
             ? { status: "shared", url }
-            : { status: "failed", message: UNKNOWN_FAILURE },
+            : { status: "failed", message: t`Could not share the log.` },
         ),
       )
       .catch((error: unknown) => {
         settle({
           status: "failed",
-          message: failureText(error, UNKNOWN_FAILURE),
+          message: failureText(error, t`Could not share the log.`),
         });
       });
   }

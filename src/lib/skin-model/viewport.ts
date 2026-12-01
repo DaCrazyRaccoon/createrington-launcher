@@ -1,3 +1,4 @@
+import { percentLabel } from "../format";
 import type { Point } from "./paint";
 import { SHEET_SIDE } from "./parts";
 
@@ -78,6 +79,10 @@ export function pixelAt(view: View, [atX, atY]: Point): Point | null {
   return inside ? [x, y] : null;
 }
 
+export function shareLabel(share: number): string {
+  return percentLabel(share);
+}
+
 export function zoomLabel(view: View, size: Size): string {
-  return `${Math.round((view.scale / fitScaleOf(size)) * 100)}%`;
+  return shareLabel(view.scale / fitScaleOf(size));
 }

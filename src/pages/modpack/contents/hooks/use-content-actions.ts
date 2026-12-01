@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { t } from "@lingui/core/macro";
 import { useLatest } from "@/hooks/use-latest";
 import {
   contentKey,
@@ -48,8 +49,6 @@ export interface ContentActions {
   dismissFailure: () => void;
 }
 
-const UNKNOWN_FAILURE = "Could not save the change.";
-
 export function useContentActions(
   instance: string,
   contents: Contents,
@@ -87,7 +86,7 @@ export function useContentActions(
   }
 
   const fail = useCallback((error: unknown) => {
-    setFailure(failureText(error, UNKNOWN_FAILURE));
+    setFailure(failureText(error, t`Could not save the change.`));
   }, []);
 
   const track = useCallback(

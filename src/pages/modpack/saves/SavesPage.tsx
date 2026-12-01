@@ -1,3 +1,5 @@
+import { i18n } from "@lingui/core";
+import { plural, t } from "@lingui/core/macro";
 import { useRef, useState, type ReactNode } from "react";
 import { Button, cn } from "@createrington/ui";
 import { FolderOpen, RefreshCw } from "lucide-react";
@@ -89,18 +91,23 @@ export function SavesPage({
         backup.folder ? worldAt.get(backup.folder)?.name : undefined,
       ),
   );
-  const changeReason = locked ? PLAYING_HINT : changing ? CHANGING_HINT : null;
+  const changeReason = locked
+    ? i18n._(PLAYING_HINT)
+    : changing
+      ? i18n._(CHANGING_HINT)
+      : null;
   const playReason =
     action.playing || gameElsewhere
-      ? PLAYING_HINT
+      ? i18n._(PLAYING_HINT)
       : action.busy
-        ? BUSY_HINT
+        ? i18n._(BUSY_HINT)
         : action.refusal === "banned"
-          ? BANNED_HINT
+          ? i18n._(BANNED_HINT)
           : changing
-            ? CHANGING_HINT
+            ? i18n._(CHANGING_HINT)
             : null;
-  const playLabel = action.busy ? "Play" : action.label;
+  const playLabel = action.busy ? t`Play` : action.label;
+  const backupsOfName = backupsOf?.name ?? "";
 
   function changeTab(next: SavesTab) {
     setTab(next);
@@ -133,20 +140,26 @@ export function SavesPage({
     const count = allBackups.filter(
       (backup) => backup.folder === world.folder,
     ).length;
+    const worldName = world.name;
     setDeletion({
-      title: `Delete ${world.name}?`,
+      title: t`Delete ${worldName}?`,
       description:
         count === 0
-          ? "The world is moved to the recycle bin. It has no backup."
-          : `The world is moved to the recycle bin. Its ${count === 1 ? "backup is" : `${count} backups are`} kept.`,
+          ? t`The world is moved to the recycle bin. It has no backup.`
+          : plural(count, {
+              one: "The world is moved to the recycle bin. Its backup is kept.",
+              other:
+                "The world is moved to the recycle bin. Its # backups are kept.",
+            }),
       confirm: () => void saves.remove(world.folder),
     });
   }
 
   function askDeleteBackup(backup: Backup) {
+    const file = backup.file;
     setDeletion({
-      title: "Delete backup?",
-      description: `${backup.file} is moved to the recycle bin.`,
+      title: t`Delete backup?`,
+      description: t`${file} is moved to the recycle bin.`,
       confirm: () => void saves.removeBackup(backup.file),
     });
   }
@@ -161,16 +174,16 @@ export function SavesPage({
         wraps
         header={
           <TabbedHeader
-            title="Saves"
+            title={t`Saves`}
             oneRowFrom={760}
             tabs={
               <>
                 <UnderlineTab value="worlds">
-                  Worlds
+                  {t`Worlds`}
                   {worlds !== null && <Count>{worlds.length}</Count>}
                 </UnderlineTab>
                 <UnderlineTab value="backups">
-                  Backups
+                  {t`Backups`}
                   {backups !== null && <Count>{backups.length}</Count>}
                 </UnderlineTab>
               </>
@@ -178,16 +191,16 @@ export function SavesPage({
           >
             {!onWorlds && backupsOf && (
               <span className="bg-secondary inline-flex h-8 max-w-56 min-w-0 shrink items-center gap-1 rounded-md pr-1 pl-2.5 text-[13px]">
-                <span className="truncate">Backups of {backupsOf.name}</span>
+                <span className="truncate">{t`Backups of ${backupsOfName}`}</span>
                 <ClearButton
-                  label="Show every backup"
+                  label={t`Show every backup`}
                   onClick={() => setBackupsOf(null)}
                 />
               </span>
             )}
             <SearchField
               value={search}
-              label={onWorlds ? "Search the worlds" : "Search the backups"}
+              label={onWorlds ? t`Search the worlds` : t`Search the backups`}
               className="flex-1 @min-[760px]:w-55 @min-[760px]:flex-none"
               onChange={changeSearch}
             />
@@ -195,19 +208,22 @@ export function SavesPage({
               variant="outline"
               size="sm"
               aria-label={
-                onWorlds ? "Open the saves folder" : "Open the backups folder"
+                onWorlds ? t`Open the saves folder` : t`Open the backups folder`
               }
               onClick={() => saves.openFolder(!onWorlds)}
             >
               <FolderOpen />
-              Files
+              {t({
+                message: "Files",
+                comment: "Button: opens the saves or backups folder",
+              })}
             </Button>
-            <Hint text="Refresh" side="bottom">
+            <Hint text={t`Refresh`} side="bottom">
               <Button
                 variant="outline"
                 size="sm"
                 aria-label={
-                  onWorlds ? "Refresh the worlds" : "Refresh the backups"
+                  onWorlds ? t`Refresh the worlds` : t`Refresh the backups`
                 }
                 aria-disabled={saves.refreshing || undefined}
                 onClick={saves.refresh}
@@ -219,28 +235,28 @@ export function SavesPage({
         }
         notice={notice}
       >
-        <PagePanel label="Saves">
+        <PagePanel label={t`Saves`}>
           <DataTableScroller ref={scroller}>
             {saves.failed ? (
               <ErrorState error={saves.error} onRetry={saves.retry}>
-                Could not load the worlds.
+                {t`Could not load the worlds.`}
               </ErrorState>
             ) : loading ? (
               <LoadingRows />
             ) : total === 0 && onWorlds ? (
-              <EmptyState title="No worlds yet">
-                Create one in the game under Singleplayer.
+              <EmptyState title={t`No worlds yet`}>
+                {t`Create one in the game under Singleplayer.`}
               </EmptyState>
             ) : total === 0 ? (
-              <EmptyState title="No backups yet">
-                Back up a world from its menu, or with Make Backup in the game.
+              <EmptyState title={t`No backups yet`}>
+                {t`Back up a world from its menu, or with Make Backup in the game.`}
               </EmptyState>
             ) : rows.length === 0 && !onWorlds && backupsOf && !search ? (
-              <EmptyState title={`No backups of ${backupsOf.name} yet`}>
-                Back it up from its menu in Worlds.
+              <EmptyState title={t`No backups of ${backupsOfName} yet`}>
+                {t`Back it up from its menu in Worlds.`}
               </EmptyState>
             ) : rows.length === 0 ? (
-              <EmptyState>No results</EmptyState>
+              <EmptyState>{t`No results`}</EmptyState>
             ) : (
               <SaveRows>
                 {onWorlds
@@ -295,7 +311,7 @@ export function SavesPage({
         open={deletion !== null}
         title={deletion?.title}
         description={deletion?.description}
-        confirmLabel="Delete"
+        confirmLabel={t`Delete`}
         tone="destructive"
         onClose={() => setDeletion(null)}
         onConfirm={() => deletion?.confirm()}

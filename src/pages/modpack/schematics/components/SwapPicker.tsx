@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { plural, textMatches } from "@/lib/format";
+import { plural, t } from "@lingui/core/macro";
+import { textMatches } from "@/lib/format";
 import { Checkbox, Label, Skeleton } from "@createrington/ui";
 import {
   blockName,
@@ -110,8 +111,8 @@ export function SwapPicker({
           .map(({ block }) => block)
       : [];
     return [
-      { label: "Similar blocks", blocks: kin },
-      { label: "Other blocks", blocks: others },
+      { label: t`Similar blocks`, blocks: kin },
+      { label: t`Other blocks`, blocks: others },
     ].filter((group) => group.blocks.length > 0);
   }, [blocks, query, from.id]);
 
@@ -126,28 +127,39 @@ export function SwapPicker({
   }
 
   const footer = !query.trim()
-    ? "Search for more blocks"
+    ? t`Search for more blocks`
     : groups.length === 0
-      ? "No results"
+      ? t`No results`
       : null;
   const word = familyWord(from.id);
+  const name = from.name;
+  const included = listNames(
+    members.map((member) => {
+      const block = member.name;
+      const count = countLabel(member.count);
+      return t({
+        message: `${block} (${count})`,
+        comment: "A block and how many the schematic has of it",
+      });
+    }),
+  );
 
   return (
     <div className="flex h-110 flex-col">
       <div className="flex h-11 shrink-0 items-center gap-2 pr-3 pl-3.5">
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[13px] leading-[17px] font-semibold">
-            Swap {from.name}
+            {t`Swap ${name}`}
           </span>
           <span className="text-muted-foreground text-xs tabular-nums">
-            {countLabel(from.count)} {plural(from.count, "block")}
+            {plural(from.count, { one: "# block", other: "# blocks" })}
           </span>
         </div>
-        <CloseButton label="Close" onClick={onClose} />
+        <CloseButton label={t`Close`} onClick={onClose} />
       </div>
       <SearchField
         value={query}
-        label="Search the blocks"
+        label={t`Search the blocks`}
         className="mx-2.5 mb-2"
         autoFocus
         onChange={setQuery}
@@ -165,15 +177,10 @@ export function SwapPicker({
             className="flex flex-col items-start gap-0.5 font-normal"
           >
             <span className="text-[13px] leading-[17px]">
-              Swap all {word} blocks
+              {t`Swap all ${word} blocks`}
             </span>
             <span className="text-muted-foreground text-xs leading-4">
-              Includes{" "}
-              {listNames(
-                members.map(
-                  (member) => `${member.name} (${countLabel(member.count)})`,
-                ),
-              )}
+              {t`Includes ${included}`}
             </span>
           </Label>
         </div>

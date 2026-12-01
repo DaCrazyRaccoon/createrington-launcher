@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { t } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
 import {
   Button,
   Dialog,
@@ -69,6 +71,8 @@ export function ManualDownloadDialog({
   const replaced = replacedFileOf(shown);
   const site = siteLabel(file.source);
   const twin = onInstallElsewhere ? shown.elsewhere : null;
+  const twinSite = twin ? siteLabel(twin.source) : "";
+  const name = project.name;
 
   return (
     <Dialog
@@ -79,31 +83,28 @@ export function ManualDownloadDialog({
     >
       <DialogContent className="text-sm" onInteractOutside={keepOpenOnTitleBar}>
         <DialogHeader className="pr-6">
-          <DialogTitle>Manual download</DialogTitle>
+          <DialogTitle>{t`Manual download`}</DialogTitle>
           <DialogDescription>
-            The author of {project.name} has disabled third-party downloads for
-            this file.
+            {t`The author of ${name} has disabled third-party downloads for this file.`}
           </DialogDescription>
         </DialogHeader>
         <PlannedFile project={project} file={file} />
         {twin && (
           <SiteNote site={twin.source}>
-            <p className="min-w-0 flex-1">
-              Also available on {siteLabel(twin.source)}.
-            </p>
+            <p className="min-w-0 flex-1">{t`Also available on ${twinSite}.`}</p>
             <Button
               size="sm"
               disabled={blocked}
               onClick={() => onInstallElsewhere?.(twin)}
             >
-              Install from {siteLabel(twin.source)}
+              {t`Install from ${twinSite}`}
             </Button>
           </SiteNote>
         )}
         <div className="flex flex-col gap-2.5">
           {twin && (
             <p className="text-muted-foreground text-[13px]">
-              Or download it manually:
+              {t`Or download it manually:`}
             </p>
           )}
           <ol className="flex flex-col gap-2.5">
@@ -117,11 +118,11 @@ export function ManualDownloadDialog({
                   onClick={() => openPage(file.pageUrl)}
                 >
                   <ExternalLink />
-                  Open page
+                  {t`Open page`}
                 </Button>
               }
             >
-              Download the file from {site}
+              {t`Download the file from ${site}`}
             </Step>
             <Step
               number={2}
@@ -135,23 +136,28 @@ export function ManualDownloadDialog({
                   }}
                 >
                   <FolderOpen />
-                  Files
+                  {t({
+                    message: "Files",
+                    comment: "Button: opens the instance's folder",
+                  })}
                 </Button>
               }
             >
-              Move it to the {folder} folder
+              {t`Move it to the ${folder} folder`}
             </Step>
             {replaced && (
               <Step number={3}>
-                Delete the old file,{" "}
-                <span className="break-all">{replaced}</span>
+                <Trans>
+                  Delete the old file,{" "}
+                  <span className="break-all">{replaced}</span>
+                </Trans>
               </Step>
             )}
           </ol>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
-            Close
+            {t`Close`}
           </Button>
         </DialogFooter>
       </DialogContent>

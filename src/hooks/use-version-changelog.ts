@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useCallback, useState } from "react";
 import {
   getContentChangelog,
@@ -20,7 +21,6 @@ export interface VersionChangelog {
 }
 
 const ASKED_FOR_CHANGELOGS: ProjectSource[] = ["curseforge"];
-const UNKNOWN_FAILURE = "Could not load the changelog.";
 
 export function useVersionChangelog(): VersionChangelog {
   const [changelog, setChangelog] = useState<Changelog | null>(null);
@@ -51,7 +51,7 @@ export function useVersionChangelog(): VersionChangelog {
             ? {
                 ...now,
                 loading: false,
-                failure: failureText(error, UNKNOWN_FAILURE),
+                failure: failureText(error, t`Could not load the changelog.`),
               }
             : now,
         );

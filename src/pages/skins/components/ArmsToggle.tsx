@@ -1,9 +1,23 @@
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import type { SkinVariant } from "@/lib/skins";
-import { Choice, type ChoiceOption } from "@/pages/skins/components/Choice";
+import { Choice } from "@/pages/skins/components/Choice";
 
-const ARMS: ChoiceOption<SkinVariant>[] = [
-  { value: "classic", label: "Classic" },
-  { value: "slim", label: "Slim" },
+const ARMS: { value: SkinVariant; label: MessageDescriptor }[] = [
+  {
+    value: "classic",
+    label: msg({
+      message: "Classic",
+      comment: "Arms of a skin, four pixels wide",
+    }),
+  },
+  {
+    value: "slim",
+    label: msg({
+      message: "Slim",
+      comment: "Arms of a skin, three pixels wide",
+    }),
+  },
 ];
 
 interface ArmsToggleProps {
@@ -14,8 +28,11 @@ interface ArmsToggleProps {
 export function ArmsToggle({ variant, onChange }: ArmsToggleProps) {
   return (
     <Choice
-      label="Arms"
-      options={ARMS}
+      label={t`Arms`}
+      options={ARMS.map(({ value, label }) => ({
+        value,
+        label: i18n._(label),
+      }))}
       value={variant}
       className="grid-cols-2"
       onChange={onChange}

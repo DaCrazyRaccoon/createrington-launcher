@@ -1,3 +1,5 @@
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { useState, type MouseEvent } from "react";
 import { Button, cn, Skeleton } from "@createrington/ui";
 import { Server, Star } from "lucide-react";
@@ -22,10 +24,13 @@ import { StillImage } from "@/components/ui/still-image";
 import { Motd } from "@/pages/servers/components/Motd";
 import { PlayerHead } from "@/components/player-head";
 
-const STATE_LABELS: Record<ServerState, string> = {
-  online: "Online",
-  offline: "Offline",
-  unknown: "Checking",
+const STATE_LABELS: Record<ServerState, MessageDescriptor> = {
+  online: msg`Online`,
+  offline: msg`Offline`,
+  unknown: msg({
+    message: "Checking",
+    comment: "Status of a server the launcher has not heard from yet",
+  }),
 };
 
 const STATE_TONES: Record<ServerState, PillTone> = {
@@ -57,6 +62,7 @@ const ROW_STYLE = {
 
 function ServerIcon({ row, onStar }: { row: ServerRow; onStar: () => void }) {
   const icon = iconOf(row);
+  const name = row.name;
   const [failed, setFailed] = useState<string | null>(null);
   return (
     <span className="relative block size-14 shrink-0">
@@ -84,7 +90,7 @@ function ServerIcon({ row, onStar }: { row: ServerRow; onStar: () => void }) {
       <button
         type="button"
         aria-pressed={row.starred}
-        aria-label={row.starred ? `Unstar ${row.name}` : `Star ${row.name}`}
+        aria-label={row.starred ? t`Unstar ${name}` : t`Star ${name}`}
         className={cn(
           "absolute inset-0 grid place-items-center rounded-md opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none",
           row.starred ? "text-primary" : "text-foreground",
@@ -160,7 +166,7 @@ function StatusCell({ row }: { row: ServerRow }) {
         tone={STATE_TONES[status.state]}
         className="w-[68px] justify-center"
       >
-        {STATE_LABELS[status.state]}
+        {i18n._(STATE_LABELS[status.state])}
       </Pill>
       <div className="flex h-[18px] min-w-0 items-center gap-1.5">
         {shown.length > 0 && (
@@ -196,7 +202,7 @@ function JoinButton({
     <div className="flex justify-end">
       <Blocked reason={reason}>
         <Button variant="outline" size="sm" onClick={onJoin}>
-          Join
+          {t`Join`}
         </Button>
       </Blocked>
     </div>

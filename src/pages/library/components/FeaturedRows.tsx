@@ -1,4 +1,6 @@
 import { Button } from "@createrington/ui";
+import { i18n } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { ExternalLink } from "lucide-react";
 import type { Membership } from "@/lib/auth";
 import { textMatches } from "@/lib/format";
@@ -16,9 +18,9 @@ export interface FeaturedFailure {
 }
 
 const LOADING_ROWS = 7;
-const UNAVAILABLE = "Could not load the Createrington modpacks.";
-const MEMBERS_ONLY = "Createrington modpacks are for members only.";
-const BANNED = "This account is banned from Createrington.";
+const UNAVAILABLE = msg`Could not load the Createrington modpacks.`;
+const MEMBERS_ONLY = msg`Createrington modpacks are for members only.`;
+const BANNED = msg`This account is banned from Createrington.`;
 
 function MembersOnly({ membership }: { membership: Membership }) {
   return (
@@ -31,13 +33,13 @@ function MembersOnly({ membership }: { membership: Membership }) {
             className="mb-1"
             onClick={() => openApplyPage().catch(showFailure)}
           >
-            Apply to join
+            {t`Apply to join`}
             <ExternalLink />
           </Button>
         )
       }
     >
-      {membership === "banned" ? BANNED : MEMBERS_ONLY}
+      {i18n._(membership === "banned" ? BANNED : MEMBERS_ONLY)}
     </EmptyState>
   );
 }
@@ -63,44 +65,50 @@ export function FeaturedRows({
     return <MembersOnly membership={membership} />;
   }
   if (failed) {
-    return <EmptyState>{UNAVAILABLE}</EmptyState>;
+    return <EmptyState>{i18n._(UNAVAILABLE)}</EmptyState>;
   }
   if (featured === null) return <LoadingRows rows={LOADING_ROWS} wide />;
   const shown = featured.filter((pack) => textMatches(search, pack.name));
   if (shown.length === 0) {
-    return <EmptyState>No results</EmptyState>;
+    return <EmptyState>{t`No results`}</EmptyState>;
   }
   return (
     <>
-      {shown.map((pack) => (
-        <ProjectRow
-          key={pack.slug}
-          iconUrl={pack.iconUrl}
-          name={pack.name}
-          author={null}
-          summary={pack.summary}
-          failure={failure?.slug === pack.slug ? failure.message : null}
-          middle={gameLine(pack.game)}
-          wide
-          action={
-            pack.instance ? (
-              <Installed>In library</Installed>
-            ) : creating === pack.slug ? (
-              <Installing />
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                aria-label={`Install ${pack.name}`}
-                disabled={creating !== null}
-                onClick={() => onInstall(pack)}
-              >
-                Install
-              </Button>
-            )
-          }
-        />
-      ))}
+      {shown.map((pack) => {
+        const name = pack.name;
+        return (
+          <ProjectRow
+            key={pack.slug}
+            iconUrl={pack.iconUrl}
+            name={pack.name}
+            author={null}
+            summary={pack.summary}
+            failure={failure?.slug === pack.slug ? failure.message : null}
+            middle={gameLine(pack.game)}
+            wide
+            action={
+              pack.instance ? (
+                <Installed>{t`In library`}</Installed>
+              ) : creating === pack.slug ? (
+                <Installing />
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={t`Install ${name}`}
+                  disabled={creating !== null}
+                  onClick={() => onInstall(pack)}
+                >
+                  {t({
+                    message: "Install",
+                    comment: "Button: installs the modpack",
+                  })}
+                </Button>
+              )
+            }
+          />
+        );
+      })}
     </>
   );
 }

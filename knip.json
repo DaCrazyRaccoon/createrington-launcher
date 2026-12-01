@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["scripts/*.mjs"],
+  "entry": ["scripts/*.mjs", "lingui.config.ts"],
   "ignore": [".*/**"],
   "ignoreBinaries": ["rustfmt"],
   "ignoreExportsUsedInFile": true

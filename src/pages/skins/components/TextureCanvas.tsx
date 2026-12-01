@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import {
   useCallback,
   useEffect,
@@ -268,7 +269,7 @@ export function TextureCanvas({ editor, moving }: TextureCanvasProps) {
       <canvas
         ref={canvas}
         role="img"
-        aria-label="The skin as a flat picture, to paint on"
+        aria-label={t`The skin as a flat picture, to paint on`}
         className="text-foreground bg-background absolute inset-0 size-full"
       />
     </div>

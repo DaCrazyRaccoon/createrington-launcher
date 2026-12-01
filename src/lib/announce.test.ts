@@ -46,9 +46,9 @@ describe("shouldSpeak", () => {
 describe("lines", () => {
   it("name the action, its step and the percent", () => {
     const stage = actionStage("Installing", downloading);
-    expect(stage).toBe("Installing, downloading");
+    expect(stage).toBe("Installing, Downloading");
     expect(spokenLine(stage, actionShare(downloading))).toBe(
-      "Installing, downloading, 40 percent",
+      "Installing, Downloading, 40 percent",
     );
   });
 
@@ -61,7 +61,7 @@ describe("lines", () => {
   it("keep a waiting line whole and leave out a percent that is unknown", () => {
     const waiting = labelOnly("Waiting for another instance");
     expect(actionStage("Updating", waiting)).toBe(
-      "Updating, waiting for another instance",
+      "Updating, Waiting for another instance",
     );
     expect(actionShare(waiting)).toBeNull();
     expect(actionShare({ ...downloading, measuring: true })).toBeNull();

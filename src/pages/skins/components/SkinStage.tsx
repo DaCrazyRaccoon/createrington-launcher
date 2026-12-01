@@ -1,3 +1,5 @@
+import { i18n } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { Button } from "@createrington/ui";
 import { Pencil, Trash2 } from "lucide-react";
 import type { Skin, SkinVariant } from "@/lib/skins";
@@ -8,7 +10,7 @@ import { SkinModel } from "@/pages/skins/components/SkinModel";
 import { SkinName } from "@/pages/skins/components/SkinName";
 import { useSkinSheet } from "@/pages/skins/hooks/use-skin-sheet";
 
-export const UNNAMED_SKIN = "Trending skin";
+export const UNNAMED_SKIN = msg`Trending skin`;
 
 interface SkinStageProps {
   skin: Skin;
@@ -44,18 +46,18 @@ export function SkinStage({
   onRemove,
 }: SkinStageProps) {
   const sheet = useSkinSheet(skin.picture);
-  const name = skin.name ?? UNNAMED_SKIN;
+  const name = skin.name ?? i18n._(UNNAMED_SKIN);
   const fits = worn && variant === skin.variant;
 
   return (
     <section
-      aria-label="Picked skin"
+      aria-label={t`Picked skin`}
       className="border-border flex w-[clamp(250px,30cqw,460px)] shrink-0 flex-col gap-3 border-r px-5 pb-5"
     >
       <SkinModel
         sheet={sheet}
         variant={variant}
-        label={`${name}, shown from all sides`}
+        label={t`${name}, shown from all sides`}
         spinning={spinning}
         onTouch={onTouch}
       />
@@ -79,11 +81,11 @@ export function SkinStage({
           </p>
         </div>
         {onRemove && (
-          <Hint text="Remove" side="top">
+          <Hint text={t`Remove`} side="top">
             <Button
               variant="outline"
               tone="destructive"
-              aria-label="Remove"
+              aria-label={t`Remove`}
               className="h-8 px-2.5"
               disabled={wearing}
               onClick={onRemove}
@@ -101,7 +103,21 @@ export function SkinStage({
             disabled={fits || wearing}
             onClick={onWear}
           >
-            {fits ? "Applied" : wearing ? "Applying" : "Apply"}
+            {fits
+              ? t({
+                  message: "Applied",
+                  comment: "Button state: this skin is on the account",
+                })
+              : wearing
+                ? t({
+                    message: "Applying",
+                    comment:
+                      "Button state: the skin is being put on the account",
+                  })
+                : t({
+                    message: "Apply",
+                    comment: "Button: put this skin on the account",
+                  })}
           </Button>
         </Blocked>
         <Button
@@ -111,7 +127,7 @@ export function SkinStage({
           onClick={onEdit}
         >
           <Pencil />
-          Edit
+          {t`Edit`}
         </Button>
       </div>
     </section>

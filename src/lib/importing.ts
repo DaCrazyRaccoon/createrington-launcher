@@ -1,4 +1,6 @@
-import { counted, dayLabel, sizeLabel, textMatches } from "./format";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural, t } from "@lingui/core/macro";
+import { dayLabel, listLabel, sizeLabel, textMatches } from "./format";
 import type { FoundInstance } from "./generated/FoundInstance";
 import type { ImportHolding } from "./generated/ImportHolding";
 import type { ImportKind } from "./generated/ImportKind";
@@ -21,40 +23,42 @@ export type {
   OtherLauncher,
 };
 
-export const OTHER_LAUNCHERS: { id: OtherLauncher; label: string }[] = [
-  { id: "curseforge", label: "CurseForge app" },
-  { id: "modrinth", label: "Modrinth App" },
-  { id: "prism", label: "Prism Launcher" },
+export const OTHER_LAUNCHERS: {
+  id: OtherLauncher;
+  label: MessageDescriptor;
+}[] = [
+  { id: "curseforge", label: msg`CurseForge app` },
+  {
+    id: "modrinth",
+    label: msg({ message: "Modrinth App", comment: "Name of a launcher" }),
+  },
+  {
+    id: "prism",
+    label: msg({ message: "Prism Launcher", comment: "Name of a launcher" }),
+  },
 ];
-
-const IN_LAUNCHER: Record<OtherLauncher, string> = {
-  curseforge: "the CurseForge app",
-  modrinth: "the Modrinth App",
-  prism: "Prism Launcher",
-};
 
 const SITE_NAMES: Record<string, string> = {
   curseforge: "CurseForge",
   modrinth: "Modrinth",
 };
 
-export const IMPORT_KIND_LABELS: Record<ImportKind, string> = {
-  worlds: "Worlds",
-  options: "Options and keybinds",
-  servers: "Server list",
-  screenshots: "Screenshots",
-  packs: "Resource packs and shaders",
-  maps: "Map data and waypoints",
-  configs: "Mod configs",
-  schematics: "Schematics",
-  kubejs: "KubeJS scripts",
-  mods: "Added mods",
-  memory: "Memory",
-  other: "Other files",
+export const IMPORT_KIND_LABELS: Record<ImportKind, MessageDescriptor> = {
+  worlds: msg`Worlds`,
+  options: msg`Options and keybinds`,
+  servers: msg`Server list`,
+  screenshots: msg`Screenshots`,
+  packs: msg`Resource packs and shaders`,
+  maps: msg`Map data and waypoints`,
+  configs: msg`Mod configs`,
+  schematics: msg`Schematics`,
+  kubejs: msg`KubeJS scripts`,
+  mods: msg`Added mods`,
+  memory: msg`Memory`,
+  other: msg`Other files`,
 };
 
-export const REPLACE_NOTE =
-  "Replacing removes the old instance with its worlds, settings and screenshots after the import.";
+export const REPLACE_NOTE = msg`Replacing removes the old instance with its worlds, settings and screenshots after the import.`;
 
 const UNTICKED: ImportKind[] = ["other"];
 const MS_PER_SECOND = 1000;
@@ -109,37 +113,60 @@ export function tickedAtFirst(holdings: ImportHolding[]): Set<ImportKind> {
 }
 
 function namesLine(names: string[], count: number): string {
+  const shown = listLabel(names);
   const more = count - names.length;
-  const shown = names.join(", ");
-  return more > 0 ? `${shown} and ${more} more` : shown;
+  if (more <= 0) return shown;
+  return plural(more, {
+    one: `${shown} and # more`,
+    other: `${shown} and # more`,
+  });
+}
+
+function packsLine(resourcePacks: number, shaders: number): string {
+  return t`${plural(resourcePacks, {
+    one: "# resource pack",
+    other: "# resource packs",
+  })}, ${plural(shaders, { one: "# shader", other: "# shaders" })}`;
+}
+
+function addedModsLine(off: number): string {
+  if (off === 0) return t`Added by you`;
+  return plural(off, {
+    one: "Added by you, # disabled",
+    other: "Added by you, # disabled",
+  });
 }
 
 export function holdingLine(holding: ImportHolding): string {
   if (!isPresent(holding)) {
-    return holding.kind === "memory" ? "Not set" : "None";
+    return holding.kind === "memory"
+      ? t({ message: "Not set", comment: "No memory setting to import" })
+      : t({
+          message: "None",
+          context: "Import holding",
+          comment: "Nothing of this kind to import",
+        });
   }
   const count = holding.count ?? 0;
   switch (holding.kind) {
     case "worlds":
       return namesLine(holding.names, count);
     case "screenshots":
-      return counted(count, "picture");
+      return plural(count, { one: "# picture", other: "# pictures" });
     case "packs":
-      return `${counted(count, "resource pack")}, ${counted(holding.second, "shader")}`;
+      return packsLine(count, holding.second);
     case "schematics":
-      return counted(count, "file");
+      return plural(count, { one: "# file", other: "# files" });
     case "mods":
-      if (holding.count === null) return "Not in the modpack";
-      return holding.off > 0
-        ? `Added by you, ${holding.off} disabled`
-        : "Added by you";
+      if (holding.count === null) return t`Not in the modpack`;
+      return addedModsLine(holding.off);
     case "memory":
       return gigabytes(holding.memoryMb ?? 0);
     case "other":
     case "maps":
       return namesLine(holding.names, holding.entries.length);
     default:
-      return holding.entries.join(", ");
+      return listLabel(holding.entries);
   }
 }
 
@@ -149,7 +176,9 @@ export function holdingAmount(
 ): string | null {
   if (!isPresent(holding) || holding.kind === "memory") return "";
   if (holding.kind === "mods") {
-    return holding.count === null ? "" : counted(holding.count, "mod");
+    return holding.count === null
+      ? ""
+      : plural(holding.count, { one: "# mod", other: "# mods" });
   }
   if (sizes === null) return null;
   const size = sizes.find((one) => one.kind === holding.kind);
@@ -177,31 +206,60 @@ export function gameOfFound(found: FoundInstance): Game {
 
 export function packLine(found: FoundInstance): string {
   const pack = found.pack;
-  if (!pack) return "No linked modpack";
-  const name = pack.name ?? `${SITE_NAMES[pack.site] ?? pack.site} modpack`;
-  return pack.version ? `${name} ${pack.version}` : name;
+  if (!pack) return t`No linked modpack`;
+  const version = pack.version;
+  if (pack.name !== null) {
+    return version ? `${pack.name} ${version}` : pack.name;
+  }
+  const site = SITE_NAMES[pack.site] ?? pack.site;
+  return version ? t`${site} modpack ${version}` : t`${site} modpack`;
 }
 
-export function becomesLine(found: FoundInstance): string {
-  const unchanged = `Nothing changes in ${IN_LAUNCHER[found.launcher]}.`;
+function nothingChangesIn(launcher: OtherLauncher): string {
+  switch (launcher) {
+    case "curseforge":
+      return t`Nothing changes in the CurseForge app.`;
+    case "modrinth":
+      return t`Nothing changes in the Modrinth App.`;
+    case "prism":
+      return t`Nothing changes in Prism Launcher.`;
+  }
+}
+
+function becomesSentence(found: FoundInstance): string {
   const pack = found.pack;
   if (pack) {
     const site = SITE_NAMES[pack.site] ?? pack.site;
-    return `Installs ${packLine(found)} from ${site} as a new instance and copies what you select. ${unchanged}`;
+    const modpack = packLine(found);
+    return t`Installs ${modpack} from ${site} as a new instance and copies what you select.`;
   }
+  const minecraftVersion = found.minecraftVersion;
   const { loader, loaderVersion } = gameOfFound(found);
-  const game = loader
-    ? `${loaderLine(loader, loaderVersion)} for Minecraft ${found.minecraftVersion}`
-    : `Minecraft ${found.minecraftVersion}`;
-  return `Creates a custom instance with ${game} and copies what you select. ${unchanged}`;
+  if (!loader) {
+    return t`Creates a custom instance with Minecraft ${minecraftVersion} and copies what you select.`;
+  }
+  const loaderWithVersion = loaderLine(loader, loaderVersion);
+  return t`Creates a custom instance with ${loaderWithVersion} for Minecraft ${minecraftVersion} and copies what you select.`;
+}
+
+export function becomesLine(found: FoundInstance): string {
+  const becomes = becomesSentence(found);
+  const unchanged = nothingChangesIn(found.launcher);
+  return t`${becomes} ${unchanged}`;
 }
 
 export function existingLine(found: FoundInstance): string {
   const [only] = found.existing;
   if (found.existing.length === 1 && only) {
-    return `${only.name} is already in your library. Import a new copy or replace it?`;
+    const name = only.name;
+    return t`${name} is already in your library. Import a new copy or replace it?`;
   }
-  return `${counted(found.existing.length, "instance")} of this modpack are already in your library. Import a new copy or replace one?`;
+  const instances = found.existing.length;
+  return plural(instances, {
+    one: "# instance of this modpack is already in your library. Import a new copy or replace it?",
+    other:
+      "# instances of this modpack are already in your library. Import a new copy or replace one?",
+  });
 }
 
 export function summaryLine(
@@ -210,21 +268,26 @@ export function summaryLine(
   copiesOnly: boolean,
 ): string {
   if (ticked === 0) {
-    return copiesOnly ? "Nothing to copy" : "Installs the modpack only";
+    return copiesOnly ? t`Nothing to copy` : t`Installs the modpack only`;
   }
-  const copies = bytes === null ? "what you select" : sizeLabel(bytes);
+  if (bytes === null) {
+    return copiesOnly
+      ? t`Copies what you select`
+      : t`Installs the modpack and copies what you select`;
+  }
+  const size = sizeLabel(bytes);
   return copiesOnly
-    ? `Copies ${copies}`
-    : `Installs the modpack and copies ${copies}`;
+    ? t`Copies ${size}`
+    : t`Installs the modpack and copies ${size}`;
 }
 
 export function lastPlayedLabel(seconds: number | null, now: Date): string {
-  if (seconds === null) return "Not played yet";
+  if (seconds === null) return t`Not played yet`;
   return dayLabel(new Date(seconds * MS_PER_SECOND), now);
 }
 
 export function worldsLine(count: number): string {
-  return count === 0 ? "No worlds" : counted(count, "world");
+  return plural(count, { 0: "No worlds", one: "# world", other: "# worlds" });
 }
 
 export function foundMatches(found: FoundInstance, query: string): boolean {

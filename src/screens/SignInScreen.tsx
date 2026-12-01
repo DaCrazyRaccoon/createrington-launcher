@@ -1,3 +1,5 @@
+import { i18n } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { Button, Spinner } from "@createrington/ui";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import { useProgressAnnouncement } from "@/hooks/use-progress-announcement";
@@ -8,9 +10,8 @@ import { loadingLine, type LoadingStep } from "@/lib/loading";
 import { Gate } from "@/screens/Gate";
 import { LoadingBar } from "@/screens/components/LoadingBar";
 
-const SIGN_IN_HINT =
-  "Sign in with the Microsoft account you play Minecraft with.";
-const BROWSER_HINT = "Continue in your browser.";
+const SIGN_IN_HINT = msg`Sign in with the Microsoft account you play Minecraft with.`;
+const BROWSER_HINT = msg`Continue in your browser.`;
 
 interface SignInScreenProps {
   session: Session;
@@ -39,7 +40,7 @@ export function SignInScreen({ session, info, update }: SignInScreenProps) {
   const loading = view.status === "loading" || step !== null;
   const waiting = view.status === "waiting" && !loading;
   useProgressAnnouncement(
-    waiting ? BROWSER_HINT : step ? loadingLine(step) : null,
+    waiting ? i18n._(BROWSER_HINT) : step ? loadingLine(step) : null,
   );
 
   return (
@@ -50,7 +51,7 @@ export function SignInScreen({ session, info, update }: SignInScreenProps) {
         <>
           <p className="text-foreground/85 flex items-center gap-2.5 text-[15px] leading-relaxed">
             <Spinner className="size-4 shrink-0" />
-            {BROWSER_HINT}
+            {i18n._(BROWSER_HINT)}
           </p>
           <Button
             variant="outline"
@@ -58,7 +59,7 @@ export function SignInScreen({ session, info, update }: SignInScreenProps) {
             className="mb-1"
             onClick={session.cancelSignIn}
           >
-            Cancel
+            {t`Cancel`}
           </Button>
         </>
       )}
@@ -74,7 +75,7 @@ export function SignInScreen({ session, info, update }: SignInScreenProps) {
             </p>
           ) : (
             <p className="text-foreground/85 text-[15px] leading-relaxed">
-              {SIGN_IN_HINT}
+              {i18n._(SIGN_IN_HINT)}
             </p>
           )}
           <Button
@@ -82,7 +83,7 @@ export function SignInScreen({ session, info, update }: SignInScreenProps) {
             onClick={session.signIn}
           >
             <MicrosoftMark />
-            Sign in with Microsoft
+            {t`Sign in with Microsoft`}
           </Button>
           {view.error?.kind === "app-unavailable" && (
             <Button
@@ -91,7 +92,7 @@ export function SignInScreen({ session, info, update }: SignInScreenProps) {
               className="mb-1"
               onClick={session.restore}
             >
-              Try again
+              {t`Try again`}
             </Button>
           )}
         </>

@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useCallback, useMemo } from "react";
 import { Progress } from "@createrington/ui";
 import { X } from "lucide-react";
@@ -46,7 +47,7 @@ export function ActiveTable({ active, onCancel }: ActiveTableProps) {
     () => [
       {
         key: "name",
-        header: "Name",
+        header: t`Name`,
         width: 240,
         grow: 3,
         render: (item) => (
@@ -60,7 +61,7 @@ export function ActiveTable({ active, onCancel }: ActiveTableProps) {
       },
       {
         key: "type",
-        header: "Type",
+        header: t`Type`,
         width: 124,
         grow: 1,
         cellClassName: "text-muted-foreground",
@@ -68,7 +69,7 @@ export function ActiveTable({ active, onCancel }: ActiveTableProps) {
       },
       {
         key: "progress",
-        header: "Progress",
+        header: t`Progress`,
         width: 280,
         grow: 2,
         render: (item) => <ProgressCell item={item} />,
@@ -83,7 +84,7 @@ export function ActiveTable({ active, onCancel }: ActiveTableProps) {
         ? []
         : [
             {
-              label: "Cancel",
+              label: t`Cancel`,
               icon: X,
               disabled: !item.cancellable,
               onClick: () => onCancel(item.instance),
@@ -95,7 +96,7 @@ export function ActiveTable({ active, onCancel }: ActiveTableProps) {
   return (
     <DataTableScroller>
       {active.length === 0 ? (
-        <EmptyState>No active downloads</EmptyState>
+        <EmptyState>{t`No active downloads`}</EmptyState>
       ) : (
         <DataTable
           columns={columns}

@@ -1,4 +1,6 @@
 import { Button, TabsList } from "@createrington/ui";
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { ArrowUpDown, LayoutGrid, List, type LucideIcon } from "lucide-react";
 import type { LibrarySort } from "@/lib/library";
 import type { LibraryView } from "@/pages/library/hooks/use-library-view";
@@ -17,20 +19,46 @@ interface LibraryToolbarProps {
   onView: (view: LibraryView) => void;
 }
 
-const FILTERS: { id: LibraryFilter; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "updates", label: "Updates" },
+const FILTERS: { id: LibraryFilter; label: MessageDescriptor }[] = [
+  {
+    id: "all",
+    label: msg({
+      message: "All",
+      context: "Instances filter",
+      comment: "Filter: every instance",
+    }),
+  },
+  {
+    id: "updates",
+    label: msg({
+      message: "Updates",
+      comment: "Filter: instances with an update",
+    }),
+  },
 ];
 
-const SORT_LABELS: Record<LibrarySort, string> = {
-  recent: "Recently played",
-  name: "Name",
+const SORT_LABELS: Record<LibrarySort, MessageDescriptor> = {
+  recent: msg`Recently played`,
+  name: msg({
+    message: "Name",
+    context: "Sort order",
+    comment: "Sort order: by name",
+  }),
 };
 
-const VIEWS: { id: LibraryView; label: string; icon: LucideIcon }[] = [
-  { id: "grid", label: "Grid", icon: LayoutGrid },
-  { id: "list", label: "List", icon: List },
-];
+const VIEWS: { id: LibraryView; label: MessageDescriptor; icon: LucideIcon }[] =
+  [
+    {
+      id: "grid",
+      label: msg({ message: "Grid", comment: "View as tiles" }),
+      icon: LayoutGrid,
+    },
+    {
+      id: "list",
+      label: msg({ message: "List", comment: "View as rows" }),
+      icon: List,
+    },
+  ];
 
 export function LibraryToolbar({
   filter,
@@ -44,10 +72,10 @@ export function LibraryToolbar({
   return (
     <div className="bg-card sticky top-0 z-30 flex items-center gap-3 px-6 pt-3.5 pb-2.5">
       <Tabs value={filter} className="contents" onValueChange={onFilter}>
-        <TabsList aria-label="Filter" className="h-8 p-0.5">
+        <TabsList aria-label={t`Filter`} className="h-8 p-0.5">
           {FILTERS.map(({ id, label }) => (
             <SegmentTab key={id} value={id}>
-              {label}
+              {i18n._(label)}
               {counts[id] !== null && <Count>{counts[id]}</Count>}
             </SegmentTab>
           ))}
@@ -60,12 +88,17 @@ export function LibraryToolbar({
         onClick={() => onSort(sort === "recent" ? "name" : "recent")}
       >
         <ArrowUpDown />
-        {SORT_LABELS[sort]}
+        {i18n._(SORT_LABELS[sort])}
       </Button>
       <Tabs value={view} className="contents" onValueChange={onView}>
-        <TabsList aria-label="View" className="h-8 p-0.5">
+        <TabsList aria-label={t`View`} className="h-8 p-0.5">
           {VIEWS.map(({ id, label, icon: Icon }) => (
-            <SegmentTab key={id} value={id} aria-label={label} className="px-2">
+            <SegmentTab
+              key={id}
+              value={id}
+              aria-label={i18n._(label)}
+              className="px-2"
+            >
               <Icon />
             </SegmentTab>
           ))}

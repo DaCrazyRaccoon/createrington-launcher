@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@createrington/ui";
 import { LONGEST_SKIN_NAME } from "@/lib/skins";
@@ -31,7 +32,7 @@ export function SkinName({
     <input
       ref={field}
       type="text"
-      aria-label="Name of the skin"
+      aria-label={t`Name of the skin`}
       value={draft ?? name}
       maxLength={LONGEST_SKIN_NAME}
       spellCheck={false}

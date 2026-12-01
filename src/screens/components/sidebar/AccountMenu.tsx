@@ -1,3 +1,5 @@
+import { i18n } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,7 +13,7 @@ import { Blocked } from "@/components/ui/blocked";
 import { PlayerHead } from "@/components/player-head";
 import { SidebarItem } from "@/screens/components/sidebar/SidebarItem";
 
-const SWITCH_WAITS = "Wait for the downloads to finish";
+const SWITCH_WAITS = msg`Wait for the downloads to finish`;
 
 interface AccountMenuProps {
   collapsed: boolean;
@@ -38,6 +40,10 @@ export function AccountMenu({
     (account) => !isSamePlayer(account.uuid, profile.uuid),
   );
   const handsOver = downloading && others.length > 0;
+  const waitHint = i18n._(SWITCH_WAITS);
+  const versionLabel = version
+    ? t({ message: `v${version}`, comment: "The launcher's version" })
+    : null;
 
   return (
     <DropdownMenu>
@@ -58,7 +64,7 @@ export function AccountMenu({
         {others.map((account) => (
           <Blocked
             key={account.uuid}
-            reason={downloading ? SWITCH_WAITS : null}
+            reason={downloading ? waitHint : null}
             side="right"
           >
             <DropdownMenuItem onSelect={() => onSwitch(account.uuid)}>
@@ -71,10 +77,10 @@ export function AccountMenu({
           </Blocked>
         ))}
         {others.length > 0 && <DropdownMenuSeparator />}
-        <Blocked reason={handsOver ? SWITCH_WAITS : null} side="right">
+        <Blocked reason={handsOver ? waitHint : null} side="right">
           <DropdownMenuItem onSelect={onSignOut}>
             <LogOut />
-            Sign out
+            {t`Sign out`}
           </DropdownMenuItem>
         </Blocked>
         {version && (
@@ -82,15 +88,15 @@ export function AccountMenu({
             <DropdownMenuSeparator />
             {onReleaseNotes ? (
               <DropdownMenuItem
-                aria-label={`Release notes of version ${version}`}
+                aria-label={t`Release notes of version ${version}`}
                 className="text-muted-foreground focus:text-foreground justify-center py-1 text-[0.625rem] tabular-nums"
                 onSelect={onReleaseNotes}
               >
-                v{version}
+                {versionLabel}
               </DropdownMenuItem>
             ) : (
               <p className="text-muted-foreground py-1 text-center text-[0.625rem] tabular-nums">
-                v{version}
+                {versionLabel}
               </p>
             )}
           </>

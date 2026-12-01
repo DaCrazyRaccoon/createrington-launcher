@@ -1,3 +1,5 @@
+import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import {
   SelectContent,
   SelectItem,
@@ -25,10 +27,6 @@ import { SettingAction, SettingRow } from "@/components/ui/setting-rows";
 
 const ROWS = GAME_SETTINGS;
 const LAUNCHER = "launcher";
-const JAVA_HINT = "Java used to run the game";
-const NOT_INSTALLED = "Installed with the modpack";
-const FLAGS_HINT = "Added after the launcher's own arguments";
-const ENVIRONMENT_HINT = "NAME=value pairs set for the game";
 
 interface JvmRowsProps {
   settings: JvmSettings;
@@ -37,8 +35,10 @@ interface JvmRowsProps {
 }
 
 function launcherJava(settings: JvmSettings): string {
-  if (settings.java.kind !== "launcher") return LAUNCHER_JAVA;
-  return settings.java.java ? javaName(settings.java.java) : NOT_INSTALLED;
+  if (settings.java.kind !== "launcher") return i18n._(LAUNCHER_JAVA);
+  return settings.java.java
+    ? javaName(settings.java.java)
+    : t`Installed with the modpack`;
 }
 
 function JavaRow({ settings, form, disabled }: JvmRowsProps) {
@@ -59,8 +59,8 @@ function JavaRow({ settings, form, disabled }: JvmRowsProps) {
 
   return (
     <OverrideRow
-      name={ROWS.java.name}
-      hint={problem ?? JAVA_HINT}
+      name={i18n._(ROWS.java.name)}
+      hint={problem ?? i18n._(ROWS.java.hint)}
       problem={problem !== null}
       own={own}
       disabled={disabled}
@@ -68,7 +68,7 @@ function JavaRow({ settings, form, disabled }: JvmRowsProps) {
     >
       {own ? (
         <JavaSelect
-          label={ROWS.java.name}
+          label={i18n._(ROWS.java.name)}
           options={options}
           chosen={chosen}
           disabled={disabled}
@@ -80,7 +80,7 @@ function JavaRow({ settings, form, disabled }: JvmRowsProps) {
         <Select value={LAUNCHER} disabled>
           <SelectTrigger
             size="sm"
-            aria-label={ROWS.java.name}
+            aria-label={i18n._(ROWS.java.name)}
             className="w-75 max-w-full"
           >
             <SelectValue />
@@ -101,8 +101,8 @@ export function JvmRows({ settings, form, disabled }: JvmRowsProps) {
     <>
       <JavaRow settings={settings} form={form} disabled={disabled} />
       <TypedRow
-        name={ROWS.flags.name}
-        hint={FLAGS_HINT}
+        name={i18n._(ROWS.flags.name)}
+        hint={i18n._(ROWS.flags.hint)}
         example={FLAGS_EXAMPLE}
         launcherValue={settings.launcherFlags}
         field="extraFlags"
@@ -110,8 +110,8 @@ export function JvmRows({ settings, form, disabled }: JvmRowsProps) {
         disabled={disabled}
       />
       <TypedRow
-        name={ROWS.environment.name}
-        hint={ENVIRONMENT_HINT}
+        name={i18n._(ROWS.environment.name)}
+        hint={i18n._(ROWS.environment.hint)}
         example={ENVIRONMENT_EXAMPLE}
         launcherValue={settings.launcherEnvironment}
         field="environment"
@@ -119,11 +119,11 @@ export function JvmRows({ settings, form, disabled }: JvmRowsProps) {
         disabled={disabled}
       />
       <SettingRow
-        name={ROWS.reset.name}
-        hint="Restores the launcher's Java, arguments and variables"
+        name={i18n._(ROWS.reset.name)}
+        hint={t`Restores the launcher's Java, arguments and variables`}
       >
         <SettingAction
-          label={ROWS.reset.name}
+          label={i18n._(ROWS.reset.name)}
           tone="destructive"
           disabled={disabled || !values || isJvmDefault(values.javaOwn, values)}
           onClick={form.reset}

@@ -1,4 +1,7 @@
 import { createElement } from "react";
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
+import { listLabel } from "@/lib/format";
 import { toast } from "@createrington/ui";
 import { announce } from "@/lib/announce";
 import { FailureToast } from "@/components/toasts/failure-toast";
@@ -16,7 +19,7 @@ import type { Finished } from "@/lib/mainAction";
 import { noticeOnDesktop, wantsNotice } from "@/lib/notices";
 
 const TOAST_MS = 6000;
-const UNKNOWN_FAILURE = "Something went wrong.";
+const UNKNOWN_FAILURE = msg`Something went wrong.`;
 
 const NOTICED: Finished["purpose"][] = ["install", "update", "repair"];
 
@@ -28,12 +31,12 @@ export interface UpdateNotice {
   action?: ToastAction;
 }
 
-const TITLES: Record<Finished["purpose"], string> = {
-  install: "Modpack installed",
-  update: "Modpack updated",
-  repair: "Game files repaired",
-  remove: "Instance removed",
-  check: "Instance checked",
+const TITLES: Record<Finished["purpose"], MessageDescriptor> = {
+  install: msg`Modpack installed`,
+  update: msg`Modpack updated`,
+  repair: msg`Game files repaired`,
+  remove: msg`Instance removed`,
+  check: msg`Instance checked`,
 };
 
 type Card = () => ReturnType<typeof createElement>;
@@ -59,7 +62,9 @@ function show(id: string, card: Card) {
 export function showFailure(error: unknown, action?: ToastAction): void {
   const id = `failure-${++count}`;
   const message =
-    typeof error === "string" ? error : failureText(error, UNKNOWN_FAILURE);
+    typeof error === "string"
+      ? error
+      : failureText(error, i18n._(UNKNOWN_FAILURE));
   show(id, () =>
     createElement(FailureToast, {
       message,
@@ -75,17 +80,18 @@ export function showFinished(
   onPlay: () => void,
 ): void {
   if (NOTICED.includes(finished.purpose) && !wantsNotice("finished")) {
-    announce(TITLES[finished.purpose]);
+    announce(i18n._(TITLES[finished.purpose]));
     return;
   }
   const id = `finished-${++count}`;
-  const title = TITLES[finished.purpose];
+  const title = i18n._(TITLES[finished.purpose]);
   const description = finished.version
     ? `${modpack} ${finished.version}`
     : modpack;
+  const files = listLabel(finished.replaced);
   const detail =
     finished.replaced.length > 0
-      ? `Replaced custom content: ${finished.replaced.join(", ")}`
+      ? t`Replaced custom content: ${files}`
       : undefined;
   const playable =
     finished.purpose === "install" || finished.purpose === "update";
@@ -96,7 +102,10 @@ export function showFinished(
       detail,
       action: playable
         ? {
-            label: "Play",
+            label: t({
+              message: "Play",
+              comment: "Button in a toast: starts the game",
+            }),
             onClick: () => {
               forget(id);
               onPlay();
@@ -165,7 +174,7 @@ export function showBackedUp(made: BackupsMade, modpack: string): void {
   }
   show(id, () =>
     createElement(FinishedToast, {
-      title: "Worlds backed up",
+      title: t`Worlds backed up`,
       description: backedUpText(made, modpack),
       onClose: () => forget(id),
     }),
@@ -173,7 +182,7 @@ export function showBackedUp(made: BackupsMade, modpack: string): void {
 }
 
 export function showShortcutMade(name: string | null): void {
-  if (name !== null) showSaved("Shortcut created", name);
+  if (name !== null) showSaved(t`Shortcut created`, name);
 }
 
 export function holdToasts(): void {

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { t } from "@lingui/core/macro";
 import { cn } from "@createrington/ui";
 import type { MainAction } from "@/hooks/use-main-action";
 import { useToday } from "@/hooks/use-today";
@@ -98,7 +99,7 @@ export function OverviewPage({
           )}
           <dl className="divide-border flex h-[35px] items-stretch divide-x">
             {version && (
-              <Fact label="Version">
+              <Fact label={t`Version`}>
                 {version}
                 <StatusDot
                   tone={statusTone(action.action, action.busy, action.behind)}
@@ -107,12 +108,14 @@ export function OverviewPage({
               </Fact>
             )}
             {lastPlayed !== null && (
-              <Fact label="Last played">
+              <Fact label={t`Last played`}>
                 {whenLabel(new Date(lastPlayed * MS_PER_SECOND), now)}
               </Fact>
             )}
             {playtime && playtime.playedSeconds > 0 && (
-              <Fact label="Played">{playedLabel(playtime.playedSeconds)}</Fact>
+              <Fact label={t`Played`}>
+                {playedLabel(playtime.playedSeconds)}
+              </Fact>
             )}
           </dl>
         </div>

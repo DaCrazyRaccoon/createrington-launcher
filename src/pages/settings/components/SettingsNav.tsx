@@ -1,5 +1,7 @@
 import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
+import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import {
   searchesSettings,
   searchSettings,
@@ -57,7 +59,7 @@ export function SettingsNav({ sections, onFind }: SettingsNavProps) {
     <>
       <SearchField
         value={text}
-        label="Search the settings"
+        label={t`Search the settings`}
         onChange={setText}
         onSubmit={() => {
           const first = found[0];
@@ -78,7 +80,7 @@ export function SettingsNav({ sections, onFind }: SettingsNavProps) {
                         {title}
                       </Caption>
                     )}
-                    <SideTabsList aria-label={title ?? "Settings"}>
+                    <SideTabsList aria-label={title ?? t`Settings`}>
                       {listed.map(({ id, label, icon: Icon }) => (
                         <SideTab key={id} value={id}>
                           <Icon />
@@ -91,7 +93,7 @@ export function SettingsNav({ sections, onFind }: SettingsNavProps) {
               </div>
             ) : found.length === 0 ? (
               <p className="px-2.5 py-2">
-                <Muted>No results</Muted>
+                <Muted>{t`No results`}</Muted>
               </p>
             ) : (
               <div className="flex flex-col gap-3">
@@ -112,7 +114,7 @@ export function SettingsNav({ sections, onFind }: SettingsNavProps) {
                             className="h-auto min-h-9 py-2 leading-snug"
                             onClick={() => pick(section, setting)}
                           >
-                            {setting.name}
+                            {i18n._(setting.name)}
                           </NavItem>
                         </li>
                       ))}

@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { Button } from "@createrington/ui";
 import { Check, Copy } from "lucide-react";
 import { useCopied } from "@/hooks/use-copied";
@@ -26,7 +27,7 @@ function SharedLink({ url }: { url: string }) {
       </button>
       <Button variant="outline" size="xs" className="mb-1" onClick={handleCopy}>
         {copied === null ? <Copy /> : <Check />}
-        {copied === null ? "Copy link" : "Copied"}
+        {copied === null ? t`Copy link` : t`Copied`}
       </Button>
     </div>
   );

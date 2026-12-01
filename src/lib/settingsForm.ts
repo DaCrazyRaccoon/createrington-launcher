@@ -1,6 +1,6 @@
 import type { KeyStatus } from "./curseforge";
 import { hasKind } from "./failure";
-import { gameFieldOf, SIZE_REFUSED, type TypedValues } from "./gameForm";
+import { gameFieldOf, sizeRefusal, type TypedValues } from "./gameForm";
 import {
   GAMES_OWN_SIZE,
   isGamesOwnSize,
@@ -74,7 +74,7 @@ export function launcherChangeOf(
         windowHeight ?? stored.windowHeight,
       )
     : null;
-  if (sized && size === null) throw SIZE_REFUSED;
+  if (sized && size === null) throw sizeRefusal();
   return {
     ...launcher,
     java: java === undefined ? undefined : choiceOf(java),

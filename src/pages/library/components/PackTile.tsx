@@ -1,4 +1,5 @@
 import type { MouseEvent, ReactNode } from "react";
+import { t } from "@lingui/core/macro";
 import type { Modpack } from "@/lib/modpack";
 import { InstanceIcon } from "@/components/instance-icon";
 
@@ -16,6 +17,7 @@ export interface PackItem {
 }
 
 export function PackTile({ item }: { item: PackItem }) {
+  const name = item.name;
   return (
     <div
       className="group/art relative flex min-w-0 items-center gap-3 rounded-md p-2 transition-colors hover:bg-hover"
@@ -24,7 +26,7 @@ export function PackTile({ item }: { item: PackItem }) {
       {item.onOpen && (
         <button
           type="button"
-          aria-label={`Open ${item.name}`}
+          aria-label={t`Open ${name}`}
           className="focus-ring-inset absolute inset-0 z-10 rounded-md"
           onClick={item.onOpen}
         />

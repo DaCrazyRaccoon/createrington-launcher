@@ -21,6 +21,7 @@ function openViewer() {
     <ScreenshotViewer
       screenshot={SHOT}
       label="November 1"
+      when="November 1"
       position={1}
       count={2}
       onStep={onStep}

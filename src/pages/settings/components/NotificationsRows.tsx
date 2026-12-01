@@ -1,4 +1,6 @@
 import { Switch } from "@createrington/ui";
+import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import type { SettingsValues } from "@/lib/settingsForm";
@@ -24,8 +26,6 @@ const NOTICES: {
   { field: "crashNotifications", setting: "crashes", desktopOnly: true },
 ];
 
-const DESKTOP_ONLY_HINT = "Shown only as a desktop notification";
-
 export function NotificationsRows() {
   const { stored, draft } = useSettings().form;
   const values = draft.values;
@@ -38,7 +38,7 @@ export function NotificationsRows() {
         <SettingRow setting={ROWS.desktop}>
           <Switch
             checked={values.desktopNotifications}
-            aria-label={ROWS.desktop.name}
+            aria-label={i18n._(ROWS.desktop.name)}
             onCheckedChange={(on) => change({ desktopNotifications: on })}
           />
         </SettingRow>
@@ -48,10 +48,13 @@ export function NotificationsRows() {
           const unseen = desktopOnly && !values.desktopNotifications;
           return (
             <SettingRow key={field} setting={ROWS[setting]}>
-              <Blocked reason={unseen ? DESKTOP_ONLY_HINT : null} wrapped>
+              <Blocked
+                reason={unseen ? t`Shown only as a desktop notification` : null}
+                wrapped
+              >
                 <Switch
                   checked={values[field]}
-                  aria-label={ROWS[setting].name}
+                  aria-label={i18n._(ROWS[setting].name)}
                   onCheckedChange={(on) => change({ [field]: on })}
                 />
               </Blocked>

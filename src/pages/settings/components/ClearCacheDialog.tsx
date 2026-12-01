@@ -1,12 +1,18 @@
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import { sizeLabel } from "@/lib/format";
-import { WEBVIEW_LATER, type CacheUsage } from "@/lib/troubleshooting";
+import { webCacheInUseText, type CacheUsage } from "@/lib/troubleshooting";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
-const CACHE_LINES: { name: string; of: (usage: CacheUsage) => number }[] = [
-  { name: "Project data", of: (u) => u.projects },
-  { name: "Web cache", of: (u) => u.webview },
-  { name: "Leftover downloads", of: (u) => u.leftovers },
-  { name: "Thumbnails", of: (u) => u.previews },
+const CACHE_LINES: {
+  key: string;
+  name: MessageDescriptor;
+  of: (usage: CacheUsage) => number;
+}[] = [
+  { key: "projects", name: msg`Project data`, of: (u) => u.projects },
+  { key: "webview", name: msg`Web cache`, of: (u) => u.webview },
+  { key: "leftovers", name: msg`Leftover downloads`, of: (u) => u.leftovers },
+  { key: "previews", name: msg`Thumbnails`, of: (u) => u.previews },
 ];
 
 interface ClearCacheDialogProps {
@@ -25,18 +31,21 @@ export function ClearCacheDialog({
   return (
     <ConfirmDialog
       open={open}
-      title="Clear cache?"
-      description={`The web cache is in use, so it ${WEBVIEW_LATER}.`}
-      confirmLabel="Clear"
+      title={t`Clear cache?`}
+      description={webCacheInUseText()}
+      confirmLabel={t({
+        message: "Clear",
+        comment: "Button: clears the cache",
+      })}
       tone="destructive"
       onClose={onClose}
       onConfirm={onClear}
     >
       {usage && (
         <ul className="flex flex-col gap-1 text-[13px]">
-          {CACHE_LINES.map(({ name, of }) => (
-            <li key={name} className="flex justify-between gap-4">
-              <span>{name}</span>
+          {CACHE_LINES.map(({ key, name, of }) => (
+            <li key={key} className="flex justify-between gap-4">
+              <span>{i18n._(name)}</span>
               <span className="text-muted-foreground tabular-nums">
                 {sizeLabel(of(usage))}
               </span>

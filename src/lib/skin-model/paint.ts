@@ -1,4 +1,3 @@
-import { counted } from "../format";
 import type { SkinVariant } from "../generated/SkinVariant";
 import {
   EVERY_PART,
@@ -29,21 +28,6 @@ export interface Focus {
 
 export const WHOLE_SKIN: Focus = { shown: EVERY_PART, layer: "both" };
 export const SHADE_STEP = 0.05;
-export const ERASER_HINT = "Only the outer layer can be erased";
-export const LAYERS: { value: Layer; label: string }[] = [
-  { value: "both", label: "Both" },
-  { value: "base", label: "Base" },
-  { value: "outer", label: "Outer" },
-];
-export const PART_NAMES = [
-  "Head",
-  "Body",
-  "Right arm",
-  "Left arm",
-  "Right leg",
-  "Left leg",
-];
-
 const CHANNELS = 4;
 const SOLID = 255;
 const SEEN_FROM = 128;
@@ -103,11 +87,6 @@ export function regionAt(
         x >= left && x < left + width && y >= top && y < top + height,
     ) ?? null
   );
-}
-
-export function regionLabel(region: Region): string {
-  const layer = region.outer ? ", outer layer" : "";
-  return `${PART_NAMES[region.part]}, ${region.face}${layer}`;
 }
 
 export function isOpen(region: Region, focus: Focus): boolean {
@@ -494,39 +473,6 @@ export function withPartsOf(
     }
   }
   return mixed;
-}
-
-export function takenLabel(parts: ReadonlySet<number>): string {
-  if (parts.size === 0) return "Copy parts";
-  if (parts.size === PART_COUNT) return "Copy all";
-  if (parts.size > 1) return `Copy ${parts.size} parts`;
-  const [only] = parts;
-  return `Copy ${PART_NAMES[only].toLowerCase()}`;
-}
-
-export function hoverLine(
-  pixels: Uint8ClampedArray,
-  regions: Region[],
-  tool: Tool,
-  point: Point,
-  changing: number,
-  focus: Focus = WHOLE_SKIN,
-): string | null {
-  const region = regionAt(regions, ...point);
-  if (!region) return null;
-  if (!focus.shown.has(region.part)) {
-    return `${PART_NAMES[region.part]} is hidden. Show it to paint.`;
-  }
-  if (!isOpen(region, focus)) {
-    return `The ${region.outer ? "outer" : "base"} layer is hidden. Select it to paint.`;
-  }
-  if (tool === "eraser" && !region.outer) return ERASER_HINT;
-  const colour = colourAt(pixels, ...point);
-  if (tool === "replace" && colour && changing > 0) {
-    const noun = isWhole(focus) ? "pixel" : "visible pixel";
-    return `Replace ${colour} on ${counted(changing, noun)}`;
-  }
-  return regionLabel(region);
 }
 
 export function blankSheet(variant: SkinVariant): Uint8ClampedArray {

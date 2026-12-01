@@ -1,3 +1,5 @@
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import type { GameWindowSettings } from "./generated/GameWindowSettings";
 import type { LauncherValues } from "./generated/LauncherValues";
 import type { WhilePlaying } from "./generated/WhilePlaying";
@@ -7,19 +9,40 @@ export type { GameWindowSettings, WhilePlaying, WindowSize };
 
 export const GAMES_OWN_SIZE: WindowSize = { width: 854, height: 480 };
 
-export const WHILE_PLAYING: { value: WhilePlaying; label: string }[] = [
-  { value: "open", label: "Keep open" },
-  { value: "minimised", label: "Minimize" },
-  { value: "closed", label: "Close" },
+export const WHILE_PLAYING: {
+  value: WhilePlaying;
+  label: MessageDescriptor;
+}[] = [
+  {
+    value: "open",
+    label: msg({
+      message: "Keep open",
+      comment: "What the launcher does while the game runs: stays open",
+    }),
+  },
+  {
+    value: "minimised",
+    label: msg({
+      message: "Minimize",
+      comment: "What the launcher does while the game runs: minimizes itself",
+    }),
+  },
+  {
+    value: "closed",
+    label: msg({
+      message: "Close",
+      comment: "What the launcher does while the game runs: closes itself",
+    }),
+  },
 ];
 
-export const SIZE_NOT_WHOLE = "Width and height must be whole numbers.";
+export const SIZE_NOT_WHOLE = msg`Width and height must be whole numbers.`;
 
-export const SIZE_HINT = "Size the game opens with";
-const SIZE_HINT_FULLSCREEN = "Size after leaving fullscreen";
+export const SIZE_HINT = msg`Size the game opens with`;
+const SIZE_HINT_FULLSCREEN = msg`Size after leaving fullscreen`;
 
 export function sizeHintOf(fullscreen: boolean): string {
-  return fullscreen ? SIZE_HINT_FULLSCREEN : SIZE_HINT;
+  return i18n._(fullscreen ? SIZE_HINT_FULLSCREEN : SIZE_HINT);
 }
 
 export function isGamesOwnSize(size: WindowSize): boolean {

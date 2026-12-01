@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { LogShare } from "@/hooks/use-log-share";
@@ -83,7 +84,9 @@ async function renderOptions(
     options_get: stored,
     ...commands,
   });
-  await screen.findByRole("tablist", { name: SETTINGS.game.memory.name });
+  await screen.findByRole("tablist", {
+    name: i18n._(SETTINGS.game.memory.name),
+  });
   return rendered;
 }
 
@@ -166,7 +169,7 @@ describe("OptionsPage", () => {
       hooks.wrapper,
       hooks["post-exit"],
     ]) {
-      expect(screen.getByRole("tablist", { name })).toBeTruthy();
+      expect(screen.getByRole("tablist", { name: i18n._(name) })).toBeTruthy();
     }
   });
 
@@ -267,7 +270,7 @@ describe("OptionsPage", () => {
     );
 
     await user.click(
-      screen.getByRole("button", { name: SETTINGS.game.reset.name }),
+      screen.getByRole("button", { name: i18n._(SETTINGS.game.reset.name) }),
     );
     await user.click(screen.getByRole("button", { name: "Save" }));
 
