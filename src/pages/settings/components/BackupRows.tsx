@@ -1,4 +1,5 @@
 import { Switch } from "@createrington/ui";
+import { i18n } from "@lingui/core";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import { keptLabel } from "@/lib/backups";
@@ -24,7 +25,7 @@ export function BackupRows() {
         control={
           <Switch
             checked={values.backupsOnExit}
-            aria-label={ROWS.backups.name}
+            aria-label={i18n._(ROWS.backups.name)}
             onCheckedChange={(on) => draft.change({ backupsOnExit: on })}
           />
         }
@@ -34,7 +35,7 @@ export function BackupRows() {
         owners={ownersOf(overrides?.backupsKept, keptLabel)}
         control={
           <ValueSlider
-            label={ROWS.backupsKept.name}
+            label={i18n._(ROWS.backupsKept.name)}
             value={values.backupsKept}
             min={stored.backupsKept.min}
             max={stored.backupsKept.max}

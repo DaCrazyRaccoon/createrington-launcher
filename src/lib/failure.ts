@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import type { GameFailure } from "./generated/GameFailure";
 import type { ShellFailure } from "./generated/ShellFailure";
 
@@ -38,8 +39,9 @@ export function retryAtOf(error: unknown, now = Date.now()): number | null {
 }
 
 export function retryLabel(at: number | null, now: number): string {
-  if (at === null || at <= now) return "Try again";
+  if (at === null || at <= now) return t`Try again`;
   const seconds = Math.ceil((at - now) / MS_PER_SECOND);
-  if (seconds < SECONDS_PER_MINUTE) return `Try again in ${seconds} s`;
-  return `Try again in ${Math.ceil(seconds / SECONDS_PER_MINUTE)} min`;
+  if (seconds < SECONDS_PER_MINUTE) return t`Try again in ${seconds} s`;
+  const minutes = Math.ceil(seconds / SECONDS_PER_MINUTE);
+  return t`Try again in ${minutes} min`;
 }

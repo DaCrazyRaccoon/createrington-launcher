@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { open } from "@tauri-apps/plugin-dialog";
 import type {
   ContentSite,
@@ -105,7 +106,7 @@ export function choosePackFile(): Promise<string | null> {
   return open({
     multiple: false,
     directory: false,
-    filters: [{ name: "Modpack", extensions: PACK_FILE_EXTENSIONS }],
+    filters: [{ name: t`Modpack`, extensions: PACK_FILE_EXTENSIONS }],
   });
 }
 

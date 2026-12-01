@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { listenerSet } from "./listeners";
 import { percent, type InstallProgress } from "./mainAction";
 import { isDownloaded, type UpdateDownload } from "./update";
@@ -42,13 +43,14 @@ export function shouldSpeak(
 }
 
 export function spokenLine(stage: string, share: number | null): string {
-  return share === null ? stage : `${stage}, ${share} percent`;
+  return share === null ? stage : t`${stage}, ${share} percent`;
 }
 
 export function actionStage(label: string, progress: InstallProgress): string {
-  const step = progress.label;
-  if (step.toLowerCase() === label.toLowerCase()) return label;
-  return `${label}, ${step.charAt(0).toLowerCase()}${step.slice(1)}`;
+  const shown = progress.label;
+  if (shown.toLowerCase() === label.toLowerCase()) return label;
+  const step = `${shown.charAt(0).toLowerCase()}${shown.slice(1)}`;
+  return t`${label}, ${step}`;
 }
 
 export function actionShare(progress: InstallProgress): number | null {
@@ -60,9 +62,9 @@ export function updateStage(
   saving = false,
 ): string {
   if (isDownloaded(progress)) {
-    return saving ? "Saving update" : "Installing update";
+    return saving ? t`Saving update` : t`Installing update`;
   }
-  return "Downloading update";
+  return t`Downloading update`;
 }
 
 export function updateShare(progress: UpdateDownload | null): number | null {

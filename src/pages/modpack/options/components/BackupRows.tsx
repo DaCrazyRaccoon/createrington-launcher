@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { Switch } from "@createrington/ui";
 import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
@@ -21,8 +22,8 @@ export function BackupRows({ settings, form }: BackupRowsProps) {
   return (
     <>
       <OverrideRow
-        name={ROWS.backups.name}
-        hint={ROWS.backups.hint}
+        name={i18n._(ROWS.backups.name)}
+        hint={i18n._(ROWS.backups.hint)}
         own={values.backupsOwn}
         disabled={false}
         onChoose={(own) => form.choose("backups", own)}
@@ -33,19 +34,19 @@ export function BackupRows({ settings, form }: BackupRowsProps) {
           }
           disabled={!values.backupsOwn}
           className="disabled:cursor-default"
-          aria-label={ROWS.backups.name}
+          aria-label={i18n._(ROWS.backups.name)}
           onCheckedChange={(on) => draft.change({ backupsOnExit: on })}
         />
       </OverrideRow>
       <OverrideRow
-        name={ROWS.backupsKept.name}
-        hint={ROWS.backupsKept.hint}
+        name={i18n._(ROWS.backupsKept.name)}
+        hint={i18n._(ROWS.backupsKept.hint)}
         own={values.keptOwn}
         disabled={false}
         onChoose={(own) => form.choose("kept", own)}
       >
         <ValueSlider
-          label={ROWS.backupsKept.name}
+          label={i18n._(ROWS.backupsKept.name)}
           value={
             values.keptOwn ? values.backupsKept : settings.launcherKept.count
           }

@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { Button, DropdownMenuItem } from "@createrington/ui";
 import { Download, ExternalLink, Play, Square } from "lucide-react";
 import type { LibraryEntry } from "@/pages/library/hooks/use-library";
@@ -61,7 +62,7 @@ export function RunButton({
 
   return (
     <Hint
-      text={blocked ? PLAYING_HINT : BANNED_HINT}
+      text={i18n._(blocked ? PLAYING_HINT : BANNED_HINT)}
       side="top"
       when={() => blocked || banned}
     >

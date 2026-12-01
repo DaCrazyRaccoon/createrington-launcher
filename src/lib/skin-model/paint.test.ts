@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { describe, expect, it } from "vitest";
 import {
   blankSheet,
@@ -493,7 +494,9 @@ describe("the line under the stage", () => {
   });
 
   it("says that the base layer cannot be erased", () => {
-    expect(hoverLine(pixels, regions, "eraser", [8, 8], 0)).toBe(ERASER_HINT);
+    expect(hoverLine(pixels, regions, "eraser", [8, 8], 0)).toBe(
+      i18n._(ERASER_HINT),
+    );
     expect(hoverLine(pixels, regions, "eraser", [40, 8], 0)).toBe(
       "Head, front, outer layer",
     );

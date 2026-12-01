@@ -1,3 +1,5 @@
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import type { ContentFile } from "../generated/ContentFile";
 import type { ContentRow } from "../generated/ContentRow";
 import type { ContentTarget } from "../generated/ContentTarget";
@@ -6,10 +8,10 @@ import type { ReleaseType } from "../generated/ReleaseType";
 import { LOADER_KINDS, loaderName } from "../loaders";
 import { siteOf } from "./rows";
 
-export const RELEASE_TYPE_LABELS: Record<string, string> = {
-  release: "Release",
-  beta: "Beta",
-  alpha: "Alpha",
+export const RELEASE_TYPE_LABELS: Record<string, MessageDescriptor> = {
+  release: msg({ message: "Release", comment: "Release type of a file" }),
+  beta: msg`Beta`,
+  alpha: msg`Alpha`,
 };
 
 export type ReleaseTypeTone = "success" | "primary" | "destructive" | "neutral";
@@ -25,20 +27,16 @@ export function releaseTypeTone(type: ReleaseType): ReleaseTypeTone {
 }
 
 export function releaseTypeLabel(type: ReleaseType): string {
-  return (
-    RELEASE_TYPE_LABELS[type] ?? type.charAt(0).toUpperCase() + type.slice(1)
-  );
+  const label = RELEASE_TYPE_LABELS[type];
+  return label ? i18n._(label) : type.charAt(0).toUpperCase() + type.slice(1);
 }
 
 export function targetLabel(target: ContentTarget): string {
-  const parts: string[] = [];
-  if (target.minecraftVersion) {
-    parts.push(`Minecraft ${target.minecraftVersion}`);
-  }
-  if (target.loader) {
-    parts.push(loaderName(target.loader));
-  }
-  return parts.join(" and ");
+  const version = target.minecraftVersion;
+  const loader = target.loader ? loaderName(target.loader) : null;
+  if (version && loader) return t`Minecraft ${version} and ${loader}`;
+  if (version) return `Minecraft ${version}`;
+  return loader ?? "";
 }
 
 export function fileVersion(

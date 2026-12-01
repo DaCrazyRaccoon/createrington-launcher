@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { failureText } from "./failure";
 
 export type DraftValues = Record<string, string | number | boolean | null>;
@@ -7,13 +8,14 @@ export interface Refusal<T extends DraftValues> {
   message: string;
 }
 
-const NOT_SAVED = "Could not save the settings.";
-
 export function refusal<T extends DraftValues>(
   field: keyof T | null,
   error: unknown,
 ): Refusal<T> {
-  return { field, message: failureText(error, NOT_SAVED) };
+  return {
+    field,
+    message: failureText(error, t`Could not save the settings.`),
+  };
 }
 
 export function isRefusal<T extends DraftValues>(

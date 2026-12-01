@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@createrington/ui";
 import { CircleHelp } from "lucide-react";
-import { VIEWER_KEY_ROWS, VIEWER_KEYS, type KeyRow } from "@/lib/viewerKeys";
+import { i18n } from "@lingui/core";
+import { VIEWER_KEYS, viewerKeyRows, type KeyRow } from "@/lib/viewerKeys";
 import { ViewerButton } from "@/pages/modpack/schematics/components/ViewerButton";
 import type { CameraMode } from "@/pages/modpack/schematics/hooks/use-schematic-camera";
 
@@ -64,10 +65,10 @@ export function KeysPopover({ mode, disabled }: KeysPopoverProps) {
         align="start"
         className="flex w-64 flex-col gap-3 p-3 text-xs"
       >
-        <span className="font-semibold">{VIEWER_KEYS[mode].label}</span>
+        <span className="font-semibold">{i18n._(VIEWER_KEYS[mode].label)}</span>
         <KeyRows rows={MOVES[mode]} />
         <span className="bg-border h-px" />
-        <KeyRows rows={VIEWER_KEY_ROWS} />
+        <KeyRows rows={viewerKeyRows()} />
       </PopoverContent>
     </Popover>
   );

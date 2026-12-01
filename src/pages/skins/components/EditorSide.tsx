@@ -1,8 +1,13 @@
+import { i18n } from "@lingui/core";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@createrington/ui";
 import { ArrowLeftRight } from "lucide-react";
 import { EDITOR_KEYS, swapLabel } from "@/lib/skin-model/editorKeys";
-import { LAYERS, shownColours, typedColour } from "@/lib/skin-model/paint";
+import {
+  layerChoices,
+  shownColours,
+  typedColour,
+} from "@/lib/skin-model/paint";
 import { Hint } from "@/components/ui/hint";
 import { IconButton } from "@/components/ui/icon-button";
 import { ArmsToggle } from "@/pages/skins/components/ArmsToggle";
@@ -121,7 +126,7 @@ export function EditorSide({ editor, children }: EditorSideProps) {
           side="left"
         >
           <IconButton
-            label={EDITOR_KEYS.swap.label}
+            label={i18n._(EDITOR_KEYS.swap.label)}
             className="border-border bg-background absolute top-2 right-2 size-7 border"
             onClick={editor.swap}
           >
@@ -138,7 +143,7 @@ export function EditorSide({ editor, children }: EditorSideProps) {
           Layer
           <Choice
             label="Layer"
-            options={LAYERS}
+            options={layerChoices()}
             value={editor.layer}
             className="w-52 grid-cols-3"
             onChange={editor.setLayer}

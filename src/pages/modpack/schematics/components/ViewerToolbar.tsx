@@ -7,6 +7,7 @@ import {
   Plane,
   type LucideIcon,
 } from "lucide-react";
+import { i18n } from "@lingui/core";
 import { VIEWER_KEYS } from "@/lib/viewerKeys";
 import { Hint } from "@/components/ui/hint";
 import { SegmentTab, Tabs } from "@/components/ui/tabs";
@@ -61,13 +62,13 @@ export function ViewerToolbar({
           {MODES.map(({ id, icon: Icon }) => (
             <Hint
               key={id}
-              text={VIEWER_KEYS[id].label}
+              text={i18n._(VIEWER_KEYS[id].label)}
               keys={VIEWER_KEYS[id].shown}
               side="bottom"
             >
               <SegmentTab
                 value={id}
-                aria-label={VIEWER_KEYS[id].label}
+                aria-label={i18n._(VIEWER_KEYS[id].label)}
                 className={ICON_TAB}
                 disabled={!ready}
               >
@@ -85,13 +86,13 @@ export function ViewerToolbar({
           {TOOLS.map(({ id, icon: Icon }) => (
             <Hint
               key={id}
-              text={VIEWER_KEYS[id].label}
+              text={i18n._(VIEWER_KEYS[id].label)}
               keys={VIEWER_KEYS[id].shown}
               side="bottom"
             >
               <SegmentTab
                 value={id}
-                aria-label={VIEWER_KEYS[id].label}
+                aria-label={i18n._(VIEWER_KEYS[id].label)}
                 className={ICON_TAB}
                 disabled={!ready || mode !== "orbit"}
               >

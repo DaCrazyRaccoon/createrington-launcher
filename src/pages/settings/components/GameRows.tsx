@@ -1,4 +1,5 @@
 import { RotateCcw } from "lucide-react";
+import { i18n } from "@lingui/core";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { BackupRows } from "@/pages/settings/components/BackupRows";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
@@ -61,7 +62,7 @@ export function GameRows() {
           owners={ownersOf(overrides?.memory, gigabytes)}
           control={
             <MemorySlider
-              label={ROWS.memory.name}
+              label={i18n._(ROWS.memory.name)}
               memoryMb={values.memoryMb}
               range={stored.memory}
               disabled={playing}
@@ -79,10 +80,10 @@ export function GameRows() {
           owners={ownersOf(overrides?.java, pickedName)}
           control={
             <JavaSelect
-              label={ROWS.java.name}
+              label={i18n._(ROWS.java.name)}
               options={javaOptions}
               chosen={values.java}
-              launcherLabel={LAUNCHER_JAVA}
+              launcherLabel={i18n._(LAUNCHER_JAVA)}
               disabled={playing}
               className="max-w-60"
               align="end"
@@ -104,7 +105,7 @@ export function GameRows() {
         />
         <SettingRow setting={ROWS.reset}>
           <SettingAction
-            label={ROWS.reset.name}
+            label={i18n._(ROWS.reset.name)}
             tone="destructive"
             disabled={playing || isJvmDefault(values.java !== null, values)}
             onClick={() => draft.change({ java: null, ...NO_JVM_EXTRAS })}

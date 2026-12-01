@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useCallback, useState } from "react";
 import { MainScreen } from "@/screens/MainScreen";
 import type { Pending } from "@/screens/hooks/use-pending-requests";
@@ -15,11 +16,6 @@ import { markMainRendered } from "@/lib/perf";
 import { showFailure } from "@/components/toasts/show";
 import { screenOf } from "@/lib/update";
 import { showWindow } from "@/lib/window";
-
-const SHORTCUT_GONE = {
-  kind: "unknown-instance",
-  message: "That instance is no longer installed.",
-};
 
 function App() {
   const session = useSession();
@@ -58,7 +54,10 @@ function App() {
           const launch: Pending = { kind: "launch", ...request };
           return openFor(launch, request.instance).then((found) => {
             if (found) return;
-            showFailure(SHORTCUT_GONE);
+            showFailure({
+              kind: "unknown-instance",
+              message: t`That instance is no longer installed.`,
+            });
             showWindow().catch(() => undefined);
           });
         });

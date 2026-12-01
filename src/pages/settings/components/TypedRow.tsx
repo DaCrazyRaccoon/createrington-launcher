@@ -1,4 +1,5 @@
 import { Switch } from "@createrington/ui";
+import { i18n } from "@lingui/core";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { OverriddenRow } from "@/pages/settings/components/OverriddenRow";
 import type { OwnValue } from "@/pages/settings/components/OwnValues";
@@ -18,7 +19,7 @@ interface TypedRowProps {
 export function TypedRow({ setting, example, field, owners }: TypedRowProps) {
   const { form, playing } = useSettings();
   const { draft } = form;
-  const { name } = setting;
+  const name = i18n._(setting.name);
   const problem = problemOf(draft.refusal, field);
   const on = switchOf(field);
   const shown = draft.values?.[on] === true;

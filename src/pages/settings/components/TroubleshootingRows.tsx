@@ -9,6 +9,7 @@ import {
   RotateCcw,
   Share2,
 } from "lucide-react";
+import { i18n } from "@lingui/core";
 import { useCopied } from "@/hooks/use-copied";
 import { openLogFolder } from "@/lib/logs";
 import { SETTINGS } from "@/lib/settingsSearch";
@@ -144,7 +145,7 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
             <Switch
               checked={form.draft.values?.verboseLogging ?? false}
               disabled={!form.draft.values}
-              aria-label={ROWS.verboseLogging.name}
+              aria-label={i18n._(ROWS.verboseLogging.name)}
               onCheckedChange={(on) =>
                 form.draft.change({ verboseLogging: on })
               }
@@ -165,7 +166,7 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
       <SettingsSection title="Reset">
         <SettingRow setting={ROWS.reinstallJava}>
           <BusyButton
-            label={ROWS.reinstallJava.name}
+            label={i18n._(ROWS.reinstallJava.name)}
             busy={busy}
             working={removingJava}
             onClick={reinstallJava}
@@ -176,7 +177,7 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
         {!form.failed && (
           <SettingRow setting={ROWS.reset}>
             <SettingAction
-              label={ROWS.reset.name}
+              label={i18n._(ROWS.reset.name)}
               tone="destructive"
               disabled={resetting || !form.stored}
               onClick={() => setConfirmingReset(true)}

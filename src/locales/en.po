@@ -7,6 +7,111 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en\n"
 
+#. placeholder {0}: files.length
+#: src/lib/contentImport.ts
+msgid "{0, plural, one {{added} of # file will be imported} other {{added} of # files will be imported}}"
+msgstr "{0, plural, one {{added} of # file will be imported} other {{added} of # files will be imported}}"
+
+#. placeholder {0}: progress.filesTotal
+#: src/lib/mainAction.ts
+msgid "{0, plural, one {{done} of # file} other {{done} of # files}}"
+msgstr "{0, plural, one {{done} of # file} other {{done} of # files}}"
+
+#. placeholder {0}: schematic.blocks
+#: src/lib/schematics.ts
+msgid "{0, plural, one {{size} · # block} other {{size} · # blocks}}"
+msgstr "{0, plural, one {{size} · # block} other {{size} · # blocks}}"
+
+#. placeholder {0}: holding.count
+#: src/lib/importing.ts
+msgid "{0, plural, one {# mod} other {# mods}}"
+msgstr "{0, plural, one {# mod} other {# mods}}"
+
+#. placeholder {0}: skin.players
+#: src/lib/skins.ts
+msgid "{0, plural, one {# player} other {# players}}"
+msgstr "{0, plural, one {# player} other {# players}}"
+
+#. placeholder {0}: made.worlds
+#: src/lib/backups.ts
+msgid "{0, plural, one {# world of {modpack}} other {# worlds of {modpack}}}"
+msgstr "{0, plural, one {# world of {modpack}} other {# worlds of {modpack}}}"
+
+#. placeholder {0}: parts.size
+#: src/lib/skin-model/paint.ts
+msgid "{0, plural, one {Copy # part} other {Copy # parts}}"
+msgstr "{0, plural, one {Copy # part} other {Copy # parts}}"
+
+#. placeholder {0}: skin.players
+#: src/lib/skins.ts
+msgid "{0, plural, one {Worn by # player} other {Worn by # players}}"
+msgstr "{0, plural, one {Worn by # player} other {Worn by # players}}"
+
+#: src/lib/saves.ts
+msgid "{amount, plural, one {# hour played} other {# hours played}}"
+msgstr "{amount, plural, one {# hour played} other {# hours played}}"
+
+#: src/lib/overview.ts
+msgid "{amount, plural, one {# hour} other {# hours}}"
+msgstr "{amount, plural, one {# hour} other {# hours}}"
+
+#: src/lib/saves.ts
+msgid "{amount, plural, one {# minute played} other {# minutes played}}"
+msgstr "{amount, plural, one {# minute played} other {# minutes played}}"
+
+#: src/lib/overview.ts
+msgid "{amount, plural, one {# minute} other {# minutes}}"
+msgstr "{amount, plural, one {# minute} other {# minutes}}"
+
+#: src/lib/memory.ts
+msgid "{amount} GB"
+msgstr "{amount} GB"
+
+#: src/lib/importing.ts
+msgid "{becomes} {unchanged}"
+msgstr "{becomes} {unchanged}"
+
+#. Schematic viewer: blocks placed so far, of all blocks
+#: src/lib/schematic/animation.ts
+msgid "{built} / {total}"
+msgstr "{built} / {total}"
+
+#: src/lib/skin-model/paint.ts
+msgid "{changing, plural, one {Replace {colour} on # pixel} other {Replace {colour} on # pixels}}"
+msgstr "{changing, plural, one {Replace {colour} on # pixel} other {Replace {colour} on # pixels}}"
+
+#: src/lib/skin-model/paint.ts
+msgid "{changing, plural, one {Replace {colour} on # visible pixel} other {Replace {colour} on # visible pixels}}"
+msgstr "{changing, plural, one {Replace {colour} on # visible pixel} other {Replace {colour} on # visible pixels}}"
+
+#: src/lib/importing.ts
+msgid "{count, plural, =0 {No worlds} one {# world} other {# worlds}}"
+msgstr "{count, plural, =0 {No worlds} one {# world} other {# worlds}}"
+
+#: src/lib/backups.ts
+msgid "{count, plural, one {# backup} other {# backups}}"
+msgstr "{count, plural, one {# backup} other {# backups}}"
+
+#: src/lib/schematics.ts
+msgid "{count, plural, one {# block edited} other {# blocks edited}}"
+msgstr "{count, plural, one {# block edited} other {# blocks edited}}"
+
+#: src/lib/importing.ts
+msgid "{count, plural, one {# file} other {# files}}"
+msgstr "{count, plural, one {# file} other {# files}}"
+
+#: src/lib/importing.ts
+msgid "{count, plural, one {# picture} other {# pictures}}"
+msgstr "{count, plural, one {# picture} other {# pictures}}"
+
+#: src/lib/backups.ts
+msgid "{count, plural, one {# world} other {# worlds}}"
+msgstr "{count, plural, one {# world} other {# worlds}}"
+
+#: src/lib/launcher.ts
+msgid "{count, plural, one {The launcher closed unexpectedly # time.} other {The launcher closed unexpectedly # times.}}"
+msgstr "{count, plural, one {The launcher closed unexpectedly # time.} other {The launcher closed unexpectedly # times.}}"
+
 #: src/lib/format.ts
 msgid "{date}, {time}"
 msgstr "{date}, {time}"
@@ -15,17 +120,1521 @@ msgstr "{date}, {time}"
 msgid "{day}, {time}"
 msgstr "{day}, {time}"
 
+#: src/lib/update.ts
+msgid "{done} MB"
+msgstr "{done} MB"
+
+#: src/lib/mainAction.ts
+#: src/lib/update.ts
+msgid "{done} of {total} MB"
+msgstr "{done} of {total} MB"
+
+#: src/lib/backups.ts
+msgid "{failed, plural, one {Could not back up # world of {modpack}. {problem}} other {Could not back up # worlds of {modpack}. {problem}}}"
+msgstr "{failed, plural, one {Could not back up # world of {modpack}. {problem}} other {Could not back up # worlds of {modpack}. {problem}}}"
+
+#: src/lib/mainAction.ts
+msgid "{files} · {size}"
+msgstr "{files} · {size}"
+
 #: src/lib/format.ts
 msgid "{gigabytes} GB"
 msgstr "{gigabytes} GB"
+
+#: src/lib/importing.ts
+msgid "{instances, plural, one {# instance of this modpack is already in your library. Import a new copy or replace it?} other {# instances of this modpack are already in your library. Import a new copy or replace one?}}"
+msgstr "{instances, plural, one {# instance of this modpack is already in your library. Import a new copy or replace it?} other {# instances of this modpack are already in your library. Import a new copy or replace one?}}"
 
 #: src/lib/format.ts
 msgid "{kilobytes} KB"
 msgstr "{kilobytes} KB"
 
+#: src/lib/announce.ts
+msgid "{label}, {step}"
+msgstr "{label}, {step}"
+
+#: src/lib/loaders.ts
+msgid "{loader} · Minecraft {minecraftVersion}"
+msgstr "{loader} · Minecraft {minecraftVersion}"
+
+#: src/lib/loaders.ts
+msgid "{loader} {loaderVersion} · Minecraft {minecraftVersion}"
+msgstr "{loader} {loaderVersion} · Minecraft {minecraftVersion}"
+
+#. A loader and the Minecraft version it runs on: NeoForge 1.21.1
+#: src/lib/loaders.ts
+msgid "{loader} {minecraftVersion}"
+msgstr "{loader} {minecraftVersion}"
+
 #: src/lib/format.ts
 msgid "{megabytes} MB"
 msgstr "{megabytes} MB"
+
+#: src/lib/importing.ts
+msgid "{more, plural, one {{shown} and # more} other {{shown} and # more}}"
+msgstr "{more, plural, one {{shown} and # more} other {{shown} and # more}}"
+
+#: src/lib/downloads.ts
+msgid "{more, plural, one {Install · {file} and # more} other {Install · {file} and # more}}"
+msgstr "{more, plural, one {Install · {file} and # more} other {Install · {file} and # more}}"
+
+#: src/lib/downloads.ts
+msgid "{more, plural, one {Repair · {file} and # more} other {Repair · {file} and # more}}"
+msgstr "{more, plural, one {Repair · {file} and # more} other {Repair · {file} and # more}}"
+
+#: src/lib/downloads.ts
+msgid "{more, plural, one {Update · {file} and # more} other {Update · {file} and # more}}"
+msgstr "{more, plural, one {Update · {file} and # more} other {Update · {file} and # more}}"
+
+#: src/lib/javaOptions.ts
+msgid "{name} · {instance}"
+msgstr "{name} · {instance}"
+
+#: src/lib/schematics.ts
+#: src/lib/skins.ts
+msgid "{name} (edited)"
+msgstr "{name} (edited)"
+
+#: src/lib/loaders.ts
+msgid "{name} {version}"
+msgstr "{name} {version}"
+
+#: src/lib/importing.ts
+msgid "{name} is already in your library. Import a new copy or replace it?"
+msgstr "{name} is already in your library. Import a new copy or replace it?"
+
+#: src/hooks/use-session.ts
+msgid "{name}'s sign-in expired. Add the account again."
+msgstr "{name}'s sign-in expired. Add the account again."
+
+#: src/lib/importing.ts
+msgid "{off, plural, one {Added by you, # disabled} other {Added by you, # disabled}}"
+msgstr "{off, plural, one {Added by you, # disabled} other {Added by you, # disabled}}"
+
+#. Players online out of the most the server takes
+#: src/lib/servers.ts
+msgid "{online}/{max}"
+msgstr "{online}/{max}"
+
+#. Skin editor: the body part and its face under the pointer
+#: src/lib/skin-model/paint.ts
+msgid "{part}, {face}"
+msgstr "{part}, {face}"
+
+#. Skin editor: the body part and its face under the pointer
+#: src/lib/skin-model/paint.ts
+msgid "{part}, {face}, outer layer"
+msgstr "{part}, {face}, outer layer"
+
+#: src/lib/hooks.ts
+msgid "{problem} The game ended normally."
+msgstr "{problem} The game ended normally."
+
+#: src/lib/hooks.ts
+msgid "{problem} The game was not started."
+msgstr "{problem} The game was not started."
+
+#: src/lib/importing.ts
+msgid "{resourcePacks, plural, one {# resource pack} other {# resource packs}}, {shaders, plural, one {# shader} other {# shaders}}"
+msgstr "{resourcePacks, plural, one {# resource pack} other {# resource packs}}, {shaders, plural, one {# shader} other {# shaders}}"
+
+#: src/lib/schematics.ts
+msgid "{rest} and {last}"
+msgstr "{rest} and {last}"
+
+#: src/lib/downloads.ts
+msgid "{running, plural, one {Downloads, # running, {share}%} other {Downloads, # running, {share}%}}"
+msgstr "{running, plural, one {Downloads, # running, {share}%} other {Downloads, # running, {share}%}}"
+
+#: src/lib/importing.ts
+msgid "{site} modpack"
+msgstr "{site} modpack"
+
+#: src/lib/importing.ts
+msgid "{site} modpack {version}"
+msgstr "{site} modpack {version}"
+
+#: src/lib/announce.ts
+msgid "{stage}, {share} percent"
+msgstr "{stage}, {share} percent"
+
+#: src/lib/downloads.ts
+msgid "{waiting, plural, one {Downloads, # waiting} other {Downloads, # waiting}}"
+msgstr "{waiting, plural, one {Downloads, # waiting} other {Downloads, # waiting}}"
+
+#: src/lib/backups.ts
+msgid "{worlds, plural, one {# world of {modpack} was backed up} other {# worlds of {modpack} were backed up}}, {failed, plural, one {# world was not} other {# worlds were not}}. {problem}"
+msgstr "{worlds, plural, one {# world of {modpack} was backed up} other {# worlds of {modpack} were backed up}}, {failed, plural, one {# world was not} other {# worlds were not}}. {problem}"
+
+#: src/lib/gameSettings.ts
+msgid "Added after the launcher's own arguments"
+msgstr "Added after the launcher's own arguments"
+
+#: src/lib/importing.ts
+msgid "Added by you"
+msgstr "Added by you"
+
+#: src/lib/importing.ts
+msgid "Added mods"
+msgstr "Added mods"
+
+#: src/lib/settingsSearch.ts
+msgid "Address of the server you join from the launcher"
+msgstr "Address of the server you join from the launcher"
+
+#: src/lib/saves.ts
+msgid "Adventure"
+msgstr "Adventure"
+
+#: src/lib/settingsSearch.ts
+msgid "All accounts share instances, settings and playtime"
+msgstr "All accounts share instances, settings and playtime"
+
+#: src/lib/contents/versions.ts
+msgid "Alpha"
+msgstr "Alpha"
+
+#: src/lib/mainAction.ts
+msgid "Apply to join"
+msgstr "Apply to join"
+
+#. Face of a body part in the skin editor
+#: src/lib/skin-model/paint.ts
+msgid "back"
+msgstr "back"
+
+#: src/lib/gameSettings.ts
+msgid "Back up worlds when the game closes"
+msgstr "Back up worlds when the game closes"
+
+#: src/lib/saves.ts
+msgid "Backed up {day}"
+msgstr "Backed up {day}"
+
+#: src/lib/mainAction.ts
+msgid "Backing up"
+msgstr "Backing up"
+
+#. Skin layer: the one under the outer layer
+#: src/lib/skin-model/paint.ts
+msgid "Base"
+msgstr "Base"
+
+#: src/lib/contents/versions.ts
+msgid "Beta"
+msgstr "Beta"
+
+#: src/lib/skin-model/paint.ts
+msgid "Body"
+msgstr "Body"
+
+#: src/lib/skin-model/paint.ts
+msgid "Body is hidden. Show it to paint."
+msgstr "Body is hidden. Show it to paint."
+
+#. Skin layers: the base and the outer one
+#: src/lib/skin-model/paint.ts
+msgid "Both"
+msgstr "Both"
+
+#. Face of a body part in the skin editor
+#: src/lib/skin-model/paint.ts
+msgid "bottom"
+msgstr "bottom"
+
+#: src/lib/settingsSearch.ts
+msgid "Cache"
+msgstr "Cache"
+
+#: src/lib/downloads.ts
+msgid "Canceled"
+msgstr "Canceled"
+
+#: src/lib/schematics.ts
+msgid "Cannot contain / \\ : * ? \" < > | or start or end with a dot."
+msgstr "Cannot contain / \\ : * ? \" < > | or start or end with a dot."
+
+#. Button: takes a picture of the schematic
+#: src/lib/viewerKeys.ts
+msgid "Capture"
+msgstr "Capture"
+
+#: src/lib/settingsSearch.ts
+msgid "Check for updates when an instance opens"
+msgstr "Check for updates when an instance opens"
+
+#: src/lib/mainAction.ts
+msgid "Checking"
+msgstr "Checking"
+
+#. What the launcher does while the game runs: closes itself
+#: src/lib/gameWindow.ts
+msgid "Close"
+msgstr "Close"
+
+#: src/lib/skins.ts
+msgid "Close the game to change your skin"
+msgstr "Close the game to change your skin"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Color picker"
+msgstr "Color picker"
+
+#: src/lib/hooks.ts
+msgid "Command the game is started through"
+msgstr "Command the game is started through"
+
+#: src/lib/settingsSearch.ts
+msgid "Commands run in the instance folder, without a shell. These variables work in the command and in its environment."
+msgstr "Commands run in the instance folder, without a shell. These variables work in the command and in its environment."
+
+#: src/lib/downloads.ts
+msgid "Completed"
+msgstr "Completed"
+
+#. Section of an instance: its mods, resource packs and shaders
+#: src/lib/sections.ts
+msgid "Content"
+msgstr "Content"
+
+#: src/lib/settingsSearch.ts
+msgid "Content updates"
+msgstr "Content updates"
+
+#: src/lib/importing.ts
+msgid "Copies {size}"
+msgstr "Copies {size}"
+
+#: src/lib/importing.ts
+msgid "Copies what you select"
+msgstr "Copies what you select"
+
+#: src/lib/skin-model/paint.ts
+msgid "Copy all"
+msgstr "Copy all"
+
+#: src/lib/skin-model/paint.ts
+msgid "Copy body"
+msgstr "Copy body"
+
+#: src/lib/skin-model/paint.ts
+msgid "Copy head"
+msgstr "Copy head"
+
+#: src/lib/skin-model/paint.ts
+msgid "Copy left arm"
+msgstr "Copy left arm"
+
+#: src/lib/skin-model/paint.ts
+msgid "Copy left leg"
+msgstr "Copy left leg"
+
+#: src/lib/skin-model/paint.ts
+msgid "Copy parts"
+msgstr "Copy parts"
+
+#: src/lib/skin-model/paint.ts
+msgid "Copy right arm"
+msgstr "Copy right arm"
+
+#: src/lib/skin-model/paint.ts
+msgid "Copy right leg"
+msgstr "Copy right leg"
+
+#: src/lib/mainAction.ts
+msgid "Copying"
+msgstr "Copying"
+
+#: src/lib/backups.ts
+msgid "Could not back up the worlds of {modpack}. {problem}"
+msgstr "Could not back up the worlds of {modpack}. {problem}"
+
+#: src/lib/mainAction.ts
+msgid "Could not check the game files."
+msgstr "Could not check the game files."
+
+#: src/lib/mainAction.ts
+msgid "Could not check the instance."
+msgstr "Could not check the instance."
+
+#: src/lib/mainAction.ts
+msgid "Could not install the release."
+msgstr "Could not install the release."
+
+#: src/hooks/use-launcher-update.ts
+msgid "Could not install the update."
+msgstr "Could not install the update."
+
+#: src/hooks/use-version-changelog.ts
+msgid "Could not load the changelog."
+msgstr "Could not load the changelog."
+
+#: src/hooks/use-instances.ts
+msgid "Could not load the instances."
+msgstr "Could not load the instances."
+
+#: src/hooks/use-site-search.ts
+msgid "Could not load the results."
+msgstr "Could not load the results."
+
+#: src/lib/downloads.ts
+msgid "Could not place files"
+msgstr "Could not place files"
+
+#: src/lib/skins.ts
+msgid "Could not reach Minecraft"
+msgstr "Could not reach Minecraft"
+
+#: src/lib/settings.ts
+msgid "Could not read the launcher settings, so the defaults apply. The old file is kept as {kept}."
+msgstr "Could not read the launcher settings, so the defaults apply. The old file is kept as {kept}."
+
+#: src/lib/mainAction.ts
+msgid "Could not remove the instance."
+msgstr "Could not remove the instance."
+
+#: src/lib/draft.ts
+msgid "Could not save the settings."
+msgstr "Could not save the settings."
+
+#: src/hooks/use-share.ts
+msgid "Could not share the log."
+msgstr "Could not share the log."
+
+#: src/lib/mainAction.ts
+msgid "Could not start the game."
+msgstr "Could not start the game."
+
+#: src/lib/downloads.ts
+msgid "Could not write files"
+msgstr "Could not write files"
+
+#: src/lib/settingsSearch.ts
+msgid "Createrington"
+msgstr "Createrington"
+
+#: src/lib/downloads.ts
+msgid "Createrington error"
+msgstr "Createrington error"
+
+#: src/lib/settingsSearch.ts
+msgid "Createrington tab in Add instance"
+msgstr "Createrington tab in Add instance"
+
+#: src/lib/downloads.ts
+msgid "Createrington unreachable"
+msgstr "Createrington unreachable"
+
+#: src/lib/importing.ts
+msgid "Creates a custom instance with {loaderWithVersion} for Minecraft {minecraftVersion} and copies what you select."
+msgstr "Creates a custom instance with {loaderWithVersion} for Minecraft {minecraftVersion} and copies what you select."
+
+#: src/lib/importing.ts
+msgid "Creates a custom instance with Minecraft {minecraftVersion} and copies what you select."
+msgstr "Creates a custom instance with Minecraft {minecraftVersion} and copies what you select."
+
+#: src/lib/saves.ts
+msgid "Creative"
+msgstr "Creative"
+
+#: src/lib/settingsSearch.ts
+msgid "CurseForge"
+msgstr "CurseForge"
+
+#: src/lib/settingsSearch.ts
+msgid "CurseForge API key"
+msgstr "CurseForge API key"
+
+#: src/lib/importing.ts
+msgid "CurseForge app"
+msgstr "CurseForge app"
+
+#: src/lib/curseforge.ts
+msgid "CurseForge needs an API key. Add yours in Settings."
+msgstr "CurseForge needs an API key. Add yours in Settings."
+
+#: src/lib/curseforge.ts
+msgid "CurseForge unavailable"
+msgstr "CurseForge unavailable"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Darken"
+msgstr "Darken"
+
+#: src/lib/settingsSearch.ts
+msgid "Data folder"
+msgstr "Data folder"
+
+#: src/lib/skins.ts
+msgid "Default skin"
+msgstr "Default skin"
+
+#: src/lib/settingsSearch.ts
+msgid "Default source"
+msgstr "Default source"
+
+#: src/lib/settingsSearch.ts
+msgid "Desktop notifications"
+msgstr "Desktop notifications"
+
+#. Release channel of the launcher
+#: src/lib/launcher.ts
+msgid "dev"
+msgstr "dev"
+
+#: src/lib/settingsSearch.ts
+msgid "Diagnostic info"
+msgstr "Diagnostic info"
+
+#: src/lib/downloads.ts
+msgid "Disk full"
+msgstr "Disk full"
+
+#: src/lib/downloads.ts
+msgid "Download failed"
+msgstr "Download failed"
+
+#: src/lib/downloads.ts
+msgid "Download refused"
+msgstr "Download refused"
+
+#: src/lib/mainAction.ts
+msgid "Downloading"
+msgstr "Downloading"
+
+#: src/lib/announce.ts
+msgid "Downloading update"
+msgstr "Downloading update"
+
+#: src/lib/downloads.ts
+msgid "Downloads"
+msgstr "Downloads"
+
+#: src/lib/downloads.ts
+msgid "Downloads, {running, plural, one {# running} other {# running}}, {waiting, plural, one {# waiting} other {# waiting}}, {share}%"
+msgstr "Downloads, {running, plural, one {# running} other {# running}}, {waiting, plural, one {# waiting} other {# waiting}}, {share}%"
+
+#. What a click does in the schematic viewer: moves the view
+#: src/lib/viewerKeys.ts
+msgid "Drag"
+msgstr "Drag"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Drag beside the player to rotate, scroll to zoom"
+msgstr "Drag beside the player to rotate, scroll to zoom"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Drag here to rotate, scroll to zoom"
+msgstr "Drag here to rotate, scroll to zoom"
+
+#: src/lib/viewerKeys.ts
+msgid "Drag, Select"
+msgstr "Drag, Select"
+
+#: src/lib/settingsSearch.ts
+msgid "Earlier launcher logs and archived game logs. The latest are kept"
+msgstr "Earlier launcher logs and archived game logs. The latest are kept"
+
+#: src/lib/rich-text/html.ts
+msgid "Embedded page on {host}"
+msgstr "Embedded page on {host}"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Enlarge model"
+msgstr "Enlarge model"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Enlarge sheet"
+msgstr "Enlarge sheet"
+
+#: src/lib/schematics.ts
+msgid "Enter a name."
+msgstr "Enter a name."
+
+#: src/lib/gameSettings.ts
+msgid "Environment variables"
+msgstr "Environment variables"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Eraser"
+msgstr "Eraser"
+
+#: src/lib/downloads.ts
+msgid "Failed"
+msgstr "Failed"
+
+#: src/lib/settingsSearch.ts
+msgid "Failed installs"
+msgstr "Failed installs"
+
+#: src/lib/settingsSearch.ts
+msgid "Fewer animations and transitions"
+msgstr "Fewer animations and transitions"
+
+#: src/lib/downloads.ts
+msgid "File already exists"
+msgstr "File already exists"
+
+#: src/lib/downloads.ts
+msgid "File mismatch"
+msgstr "File mismatch"
+
+#: src/lib/settingsSearch.ts
+msgid "Files downloaded at once"
+msgstr "Files downloaded at once"
+
+#: src/lib/downloads.ts
+msgid "Files in the way"
+msgstr "Files in the way"
+
+#. Skin editor tool: fills an area
+#: src/lib/skin-model/editorKeys.ts
+msgid "Fill"
+msgstr "Fill"
+
+#: src/lib/settingsSearch.ts
+msgid "Finished installs"
+msgstr "Finished installs"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Fit to view"
+msgstr "Fit to view"
+
+#. Camera mode of the schematic viewer
+#: src/lib/viewerKeys.ts
+msgid "Fly"
+msgstr "Fly"
+
+#: src/lib/hooks.ts
+msgid "Folder name"
+msgstr "Folder name"
+
+#. Face of a body part in the skin editor
+#: src/lib/skin-model/paint.ts
+msgid "front"
+msgstr "front"
+
+#: src/lib/hooks.ts
+msgid "Full path of the folder, also $INST_MC_DIR"
+msgstr "Full path of the folder, also $INST_MC_DIR"
+
+#: src/lib/gameSettings.ts
+msgid "Fullscreen"
+msgstr "Fullscreen"
+
+#: src/lib/settingsSearch.ts
+msgid "Game crashes"
+msgstr "Game crashes"
+
+#: src/lib/skin-model/paint.ts
+msgid "Head"
+msgstr "Head"
+
+#: src/lib/skin-model/paint.ts
+msgid "Head is hidden. Show it to paint."
+msgstr "Head is hidden. Show it to paint."
+
+#: src/lib/gameSettings.ts
+msgid "How much memory Minecraft may use"
+msgstr "How much memory Minecraft may use"
+
+#: src/lib/mainAction.ts
+msgid "Install"
+msgstr "Install"
+
+#: src/lib/downloads.ts
+msgid "Install · {file}"
+msgstr "Install · {file}"
+
+#: src/lib/settingsSearch.ts
+msgid "Install updates automatically or ask first"
+msgstr "Install updates automatically or ask first"
+
+#: src/lib/mainAction.ts
+msgid "Installed"
+msgstr "Installed"
+
+#: src/lib/update.ts
+msgid "Installer saved to {folder}. Run it to update."
+msgstr "Installer saved to {folder}. Run it to update."
+
+#: src/lib/mainAction.ts
+msgid "Installing"
+msgstr "Installing"
+
+#: src/lib/announce.ts
+#: src/lib/update.ts
+msgid "Installing update"
+msgstr "Installing update"
+
+#: src/lib/importing.ts
+msgid "Installs {modpack} from {site} as a new instance and copies what you select."
+msgstr "Installs {modpack} from {site} as a new instance and copies what you select."
+
+#: src/lib/importing.ts
+msgid "Installs the modpack and copies {size}"
+msgstr "Installs the modpack and copies {size}"
+
+#: src/lib/importing.ts
+msgid "Installs the modpack and copies what you select"
+msgstr "Installs the modpack and copies what you select"
+
+#: src/lib/importing.ts
+msgid "Installs the modpack only"
+msgstr "Installs the modpack only"
+
+#: src/lib/hooks.ts
+msgid "Instance name"
+msgstr "Instance name"
+
+#: src/lib/settingsSearch.ts
+msgid "Instance name and icon"
+msgstr "Instance name and icon"
+
+#: src/lib/settingsSearch.ts
+msgid "Instances, Java, settings and the cache"
+msgstr "Instances, Java, settings and the cache"
+
+#: src/lib/settingsSearch.ts
+msgid "Interface scale"
+msgstr "Interface scale"
+
+#: src/lib/downloads.ts
+msgid "Interrupted"
+msgstr "Interrupted"
+
+#: src/lib/jvm.ts
+msgid "Java {version} by {vendor}"
+msgstr "Java {version} by {vendor}"
+
+#: src/lib/gameSettings.ts
+msgid "Java arguments"
+msgstr "Java arguments"
+
+#: src/lib/crash.ts
+msgid "Java rejected the argument {flag} (exit code {code}). Disable arguments to start without them, or fix it in Options."
+msgstr "Java rejected the argument {flag} (exit code {code}). Disable arguments to start without them, or fix it in Options."
+
+#: src/lib/crash.ts
+msgid "Java rejected the argument {flag}. Disable arguments to start without them, or fix it in Options."
+msgstr "Java rejected the argument {flag}. Disable arguments to start without them, or fix it in Options."
+
+#: src/lib/crash.ts
+msgid "Java rejected the arguments it was started with (exit code {code}). Disable arguments to start without them, or fix them in Options."
+msgstr "Java rejected the arguments it was started with (exit code {code}). Disable arguments to start without them, or fix them in Options."
+
+#: src/lib/crash.ts
+msgid "Java rejected the arguments it was started with. Disable arguments to start without them, or fix them in Options."
+msgstr "Java rejected the arguments it was started with. Disable arguments to start without them, or fix them in Options."
+
+#: src/lib/gameSettings.ts
+msgid "Java runtime"
+msgstr "Java runtime"
+
+#: src/lib/hooks.ts
+msgid "Java that runs the game"
+msgstr "Java that runs the game"
+
+#: src/lib/gameSettings.ts
+msgid "Java used to run the game"
+msgstr "Java used to run the game"
+
+#. What the launcher does while the game runs: stays open
+#: src/lib/gameWindow.ts
+msgid "Keep open"
+msgstr "Keep open"
+
+#: src/lib/gameSettings.ts
+msgid "Keep the last"
+msgstr "Keep the last"
+
+#: src/lib/importing.ts
+msgid "KubeJS scripts"
+msgstr "KubeJS scripts"
+
+#: src/lib/downloads.ts
+msgid "Launcher closed"
+msgstr "Launcher closed"
+
+#: src/lib/settingsSearch.ts
+msgid "Launcher colors"
+msgstr "Launcher colors"
+
+#: src/lib/settingsSearch.ts
+msgid "Launcher log"
+msgstr "Launcher log"
+
+#: src/lib/settingsSearch.ts
+msgid "Launcher log files"
+msgstr "Launcher log files"
+
+#: src/lib/settingsSearch.ts
+msgid "Launcher updates"
+msgstr "Launcher updates"
+
+#: src/lib/settingsSearch.ts
+msgid "Launcher, system, instance and log details"
+msgstr "Launcher, system, instance and log details"
+
+#: src/lib/jvm.ts
+msgid "Launcher's Java"
+msgstr "Launcher's Java"
+
+#: src/lib/schematic/animation.ts
+msgid "Layer {layer} / {layers}"
+msgstr "Layer {layer} / {layers}"
+
+#: src/lib/viewerKeys.ts
+msgid "Layer down"
+msgstr "Layer down"
+
+#: src/lib/viewerKeys.ts
+msgid "Layer down or up"
+msgstr "Layer down or up"
+
+#: src/lib/viewerKeys.ts
+msgid "Layer up"
+msgstr "Layer up"
+
+#. Face of a body part in the skin editor
+#: src/lib/skin-model/paint.ts
+msgid "left"
+msgstr "left"
+
+#: src/lib/skin-model/paint.ts
+msgid "Left arm"
+msgstr "Left arm"
+
+#: src/lib/skin-model/paint.ts
+msgid "Left arm is hidden. Show it to paint."
+msgstr "Left arm is hidden. Show it to paint."
+
+#: src/lib/skin-model/paint.ts
+msgid "Left leg"
+msgstr "Left leg"
+
+#: src/lib/skin-model/paint.ts
+msgid "Left leg is hidden. Show it to paint."
+msgstr "Left leg is hidden. Show it to paint."
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Lighten"
+msgstr "Lighten"
+
+#: src/lib/viewerKeys.ts
+msgid "Lighting"
+msgstr "Lighting"
+
+#: src/lib/downloads.ts
+msgid "Loader setup failed"
+msgstr "Loader setup failed"
+
+#: src/lib/loading.ts
+msgid "Loading resources"
+msgstr "Loading resources"
+
+#: src/lib/settingsSearch.ts
+msgid "Log folder"
+msgstr "Log folder"
+
+#: src/lib/importing.ts
+msgid "Map data and waypoints"
+msgstr "Map data and waypoints"
+
+#: src/lib/importing.ts
+msgid "Memory"
+msgstr "Memory"
+
+#: src/lib/gameSettings.ts
+msgid "Memory allocation"
+msgstr "Memory allocation"
+
+#: src/lib/hooks.ts
+msgid "Memory and Java arguments"
+msgstr "Memory and Java arguments"
+
+#: src/lib/settingsSearch.ts
+msgid "Microsoft accounts"
+msgstr "Microsoft accounts"
+
+#: src/lib/loaders.ts
+msgid "Minecraft {minecraftVersion}"
+msgstr "Minecraft {minecraftVersion}"
+
+#: src/lib/custom.ts
+msgid "Minecraft {minecraftVersion} with {loaderWithVersion}"
+msgstr "Minecraft {minecraftVersion} with {loaderWithVersion}"
+
+#: src/lib/contents/versions.ts
+msgid "Minecraft {version} and {loader}"
+msgstr "Minecraft {version} and {loader}"
+
+#: src/lib/crash.ts
+msgid "Minecraft exited with code {code}."
+msgstr "Minecraft exited with code {code}."
+
+#: src/lib/crash.ts
+msgid "Minecraft ran out of memory (exit code {code}). Allocate more in Options."
+msgstr "Minecraft ran out of memory (exit code {code}). Allocate more in Options."
+
+#: src/lib/crash.ts
+msgid "Minecraft ran out of memory. Allocate more in Options."
+msgstr "Minecraft ran out of memory. Allocate more in Options."
+
+#: src/lib/settingsSearch.ts
+msgid "Minecraft versions, loaders and Java runtimes no instance uses. Downloaded again when needed"
+msgstr "Minecraft versions, loaders and Java runtimes no instance uses. Downloaded again when needed"
+
+#: src/lib/crash.ts
+msgid "Minecraft was stopped from outside."
+msgstr "Minecraft was stopped from outside."
+
+#. What the launcher does while the game runs: minimizes itself
+#: src/lib/gameWindow.ts
+msgid "Minimize"
+msgstr "Minimize"
+
+#. Skin editor toggle: paints the other side of the player too
+#: src/lib/skin-model/editorKeys.ts
+msgid "Mirror"
+msgstr "Mirror"
+
+#: src/lib/contents/kinds.ts
+msgid "Mod"
+msgstr "Mod"
+
+#: src/lib/importing.ts
+msgid "Mod configs"
+msgstr "Mod configs"
+
+#: src/lib/contents/kinds.ts
+#: src/lib/modpacks.ts
+msgid "Modpack"
+msgstr "Modpack"
+
+#: src/lib/downloads.ts
+msgid "Modpack file missing"
+msgstr "Modpack file missing"
+
+#: src/lib/downloads.ts
+msgid "Modpack no longer offered"
+msgstr "Modpack no longer offered"
+
+#: src/lib/contents/kinds.ts
+msgid "Modpacks"
+msgstr "Modpacks"
+
+#: src/lib/settingsSearch.ts
+msgid "Modrinth"
+msgstr "Modrinth"
+
+#. Name of a launcher
+#: src/lib/importing.ts
+msgid "Modrinth App"
+msgstr "Modrinth App"
+
+#: src/lib/contents/kinds.ts
+msgid "Mods"
+msgstr "Mods"
+
+#: src/lib/contentImport.ts
+msgid "Mods, resource packs and shaders"
+msgstr "Mods, resource packs and shaders"
+
+#: src/lib/settingsSearch.ts
+msgid "Mods, resource packs, shaders and modpacks from CurseForge"
+msgstr "Mods, resource packs, shaders and modpacks from CurseForge"
+
+#: src/lib/settingsSearch.ts
+msgid "Mods, resource packs, shaders and modpacks from Modrinth"
+msgstr "Mods, resource packs, shaders and modpacks from Modrinth"
+
+#: src/lib/settingsSearch.ts
+msgid "More detail in the launcher log"
+msgstr "More detail in the launcher log"
+
+#: src/lib/skins.ts
+msgid "My skin"
+msgstr "My skin"
+
+#: src/lib/gameSettings.ts
+msgid "NAME=value pairs set for the game"
+msgstr "NAME=value pairs set for the game"
+
+#: src/lib/downloads.ts
+msgid "Needs manual download"
+msgstr "Needs manual download"
+
+#: src/lib/skins.ts
+msgid "New skin"
+msgstr "New skin"
+
+#: src/lib/downloads.ts
+msgid "No connection"
+msgstr "No connection"
+
+#: src/lib/downloads.ts
+msgid "No Java for this system"
+msgstr "No Java for this system"
+
+#: src/lib/importing.ts
+msgid "No linked modpack"
+msgstr "No linked modpack"
+
+#: src/lib/servers.ts
+msgid "No players"
+msgstr "No players"
+
+#: src/lib/downloads.ts
+msgid "No release yet"
+msgstr "No release yet"
+
+#. An instance sets no value of its own here
+#. Nothing of this kind to import
+#: src/lib/importing.ts
+#: src/lib/settings.ts
+msgid "None"
+msgstr "None"
+
+#: src/lib/importing.ts
+msgid "Not in the modpack"
+msgstr "Not in the modpack"
+
+#: src/lib/mainAction.ts
+msgid "Not installed"
+msgstr "Not installed"
+
+#: src/lib/importing.ts
+msgid "Not played yet"
+msgstr "Not played yet"
+
+#. No memory setting to import
+#: src/lib/importing.ts
+msgid "Not set"
+msgstr "Not set"
+
+#: src/lib/storage.ts
+msgid "Nothing"
+msgstr "Nothing"
+
+#: src/lib/importing.ts
+msgid "Nothing changes in Prism Launcher."
+msgstr "Nothing changes in Prism Launcher."
+
+#: src/lib/importing.ts
+msgid "Nothing changes in the CurseForge app."
+msgstr "Nothing changes in the CurseForge app."
+
+#: src/lib/importing.ts
+msgid "Nothing changes in the Modrinth App."
+msgstr "Nothing changes in the Modrinth App."
+
+#: src/lib/importing.ts
+msgid "Nothing to copy"
+msgstr "Nothing to copy"
+
+#. State of a switch an instance sets
+#: src/lib/settings.ts
+msgid "Off"
+msgstr "Off"
+
+#: src/lib/settingsSearch.ts
+msgid "Old logs"
+msgstr "Old logs"
+
+#: src/lib/gameSettings.ts
+msgid "Older automatic backups of a world are deleted"
+msgstr "Older automatic backups of a world are deleted"
+
+#. State of a switch an instance sets
+#: src/lib/settings.ts
+msgid "On"
+msgstr "On"
+
+#: src/lib/settingsSearch.ts
+msgid "Only for instances with schematics"
+msgstr "Only for instances with schematics"
+
+#: src/lib/skin-model/paint.ts
+msgid "Only the outer layer can be erased"
+msgstr "Only the outer layer can be erased"
+
+#: src/lib/settingsSearch.ts
+msgid "Opened first in Add content and Add instance"
+msgstr "Opened first in Add content and Add instance"
+
+#: src/lib/settingsSearch.ts
+msgid "Optional, for direct access to CurseForge"
+msgstr "Optional, for direct access to CurseForge"
+
+#: src/lib/sections.ts
+msgid "Options"
+msgstr "Options"
+
+#: src/lib/importing.ts
+msgid "Options and keybinds"
+msgstr "Options and keybinds"
+
+#. Camera mode of the schematic viewer
+#: src/lib/viewerKeys.ts
+msgid "Orbit"
+msgstr "Orbit"
+
+#: src/lib/viewerKeys.ts
+msgid "Orbit, Fly, Walk"
+msgstr "Orbit, Fly, Walk"
+
+#. Kind of a download that is not a modpack, mod, resource pack or shader
+#: src/lib/downloads.ts
+msgid "Other"
+msgstr "Other"
+
+#: src/lib/importing.ts
+msgid "Other files"
+msgstr "Other files"
+
+#. Skin layer: the one over the base layer
+#: src/lib/skin-model/paint.ts
+msgid "Outer"
+msgstr "Outer"
+
+#: src/lib/sections.ts
+msgid "Overview"
+msgstr "Overview"
+
+#: src/lib/update.ts
+msgid "Package saved to {folder}. Install it over this launcher."
+msgstr "Package saved to {folder}. Install it over this launcher."
+
+#: src/lib/settingsSearch.ts
+msgid "Page shown when the launcher opens"
+msgstr "Page shown when the launcher opens"
+
+#: src/lib/settingsSearch.ts
+msgid "Parallel downloads"
+msgstr "Parallel downloads"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Pencil"
+msgstr "Pencil"
+
+#: src/lib/mainAction.ts
+msgid "Pinned to {version}"
+msgstr "Pinned to {version}"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Pixel grid"
+msgstr "Pixel grid"
+
+#: src/lib/mainAction.ts
+msgid "Play"
+msgstr "Play"
+
+#: src/lib/viewerKeys.ts
+msgid "Play or pause"
+msgstr "Play or pause"
+
+#: src/lib/saves.ts
+msgid "Played under a minute"
+msgstr "Played under a minute"
+
+#: src/lib/hooks.ts
+msgid "Post-exit command"
+msgstr "Post-exit command"
+
+#: src/lib/hooks.ts
+msgid "Pre-launch command"
+msgstr "Pre-launch command"
+
+#: src/lib/downloads.ts
+#: src/lib/mainAction.ts
+msgid "Preparing"
+msgstr "Preparing"
+
+#. Release channel of the launcher
+#: src/lib/launcher.ts
+msgid "preview"
+msgstr "preview"
+
+#. Name of a launcher
+#: src/lib/importing.ts
+msgid "Prism Launcher"
+msgstr "Prism Launcher"
+
+#. Release channel of the launcher
+#: src/lib/launcher.ts
+msgid "production"
+msgstr "production"
+
+#: src/lib/troubleshooting.ts
+msgid "Project data, web cache, leftover downloads and thumbnails"
+msgstr "Project data, web cache, leftover downloads and thumbnails"
+
+#: src/lib/troubleshooting.ts
+msgid "Project data, web cache, leftover downloads and thumbnails. The web cache is cleared at the next launcher start."
+msgstr "Project data, web cache, leftover downloads and thumbnails. The web cache is cleared at the next launcher start."
+
+#: src/lib/downloads.ts
+msgid "Queued"
+msgstr "Queued"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Redo"
+msgstr "Redo"
+
+#: src/lib/settingsSearch.ts
+msgid "Reduce motion"
+msgstr "Reduce motion"
+
+#: src/lib/settingsSearch.ts
+msgid "Reinstall Java"
+msgstr "Reinstall Java"
+
+#. Release type of a file
+#: src/lib/contents/versions.ts
+msgid "Release"
+msgstr "Release"
+
+#: src/lib/settingsSearch.ts
+msgid "Release notes"
+msgstr "Release notes"
+
+#: src/lib/settingsSearch.ts
+msgid "Release types offered as updates"
+msgstr "Release types offered as updates"
+
+#: src/lib/downloads.ts
+msgid "Release unavailable"
+msgstr "Release unavailable"
+
+#: src/lib/settingsSearch.ts
+msgid "Removes the Java installed by the launcher. Downloaded again when needed"
+msgstr "Removes the Java installed by the launcher. Downloaded again when needed"
+
+#: src/lib/mainAction.ts
+msgid "Removing"
+msgstr "Removing"
+
+#: src/lib/downloads.ts
+msgid "Repair · {file}"
+msgstr "Repair · {file}"
+
+#: src/lib/mainAction.ts
+msgid "Repairing"
+msgstr "Repairing"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Replace color"
+msgstr "Replace color"
+
+#: src/lib/importing.ts
+msgid "Replacing removes the old instance with its worlds, settings and screenshots after the import."
+msgstr "Replacing removes the old instance with its worlds, settings and screenshots after the import."
+
+#: src/lib/viewerKeys.ts
+msgid "Reset"
+msgstr "Reset"
+
+#: src/lib/settingsSearch.ts
+msgid "Reset all settings"
+msgstr "Reset all settings"
+
+#: src/lib/gameSettings.ts
+msgid "Reset Java settings"
+msgstr "Reset Java settings"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Reset rotation"
+msgstr "Reset rotation"
+
+#: src/lib/contents/kinds.ts
+msgid "Resource pack"
+msgstr "Resource pack"
+
+#: src/lib/contents/kinds.ts
+msgid "Resource packs"
+msgstr "Resource packs"
+
+#: src/lib/importing.ts
+msgid "Resource packs and shaders"
+msgstr "Resource packs and shaders"
+
+#: src/lib/gameSettings.ts
+msgid "Restore the minimized launcher"
+msgstr "Restore the minimized launcher"
+
+#: src/lib/settingsSearch.ts
+msgid "Restores all defaults. Instance options, accounts and the CurseForge key are kept"
+msgstr "Restores all defaults. Instance options, accounts and the CurseForge key are kept"
+
+#: src/lib/gameSettings.ts
+msgid "Restores the default Java, arguments and variables"
+msgstr "Restores the default Java, arguments and variables"
+
+#: src/lib/settingsSearch.ts
+msgid "Rich Presence"
+msgstr "Rich Presence"
+
+#. Face of a body part in the skin editor
+#: src/lib/skin-model/paint.ts
+msgid "right"
+msgstr "right"
+
+#: src/lib/skin-model/paint.ts
+msgid "Right arm"
+msgstr "Right arm"
+
+#: src/lib/skin-model/paint.ts
+msgid "Right arm is hidden. Show it to paint."
+msgstr "Right arm is hidden. Show it to paint."
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Right drag to rotate, hold Space and drag to move"
+msgstr "Right drag to rotate, hold Space and drag to move"
+
+#: src/lib/skin-model/paint.ts
+msgid "Right leg"
+msgstr "Right leg"
+
+#: src/lib/skin-model/paint.ts
+msgid "Right leg is hidden. Show it to paint."
+msgstr "Right leg is hidden. Show it to paint."
+
+#: src/lib/mainAction.ts
+msgid "Running"
+msgstr "Running"
+
+#: src/lib/hooks.ts
+msgid "Runs after the game closes"
+msgstr "Runs after the game closes"
+
+#: src/lib/hooks.ts
+msgid "Runs before the game starts. A failure cancels the launch"
+msgstr "Runs before the game starts. A failure cancels the launch"
+
+#. Section of an instance: its saved worlds and their backups
+#: src/lib/sections.ts
+#: src/lib/settingsSearch.ts
+msgid "Saves"
+msgstr "Saves"
+
+#: src/lib/announce.ts
+#: src/lib/update.ts
+msgid "Saving update"
+msgstr "Saving update"
+
+#: src/lib/schematics.ts
+msgid "Schematic"
+msgstr "Schematic"
+
+#: src/lib/importing.ts
+#: src/lib/sections.ts
+#: src/lib/settingsSearch.ts
+msgid "Schematics"
+msgstr "Schematics"
+
+#: src/lib/importing.ts
+#: src/lib/sections.ts
+#: src/lib/settingsSearch.ts
+msgid "Screenshots"
+msgstr "Screenshots"
+
+#: src/lib/settingsSearch.ts
+msgid "Screenshots and videos of the open instance"
+msgstr "Screenshots and videos of the open instance"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Scroll to zoom, hold Space and drag to move"
+msgstr "Scroll to zoom, hold Space and drag to move"
+
+#. What a click does in the schematic viewer: picks a block
+#: src/lib/viewerKeys.ts
+msgid "Select"
+msgstr "Select"
+
+#: src/lib/jvm.ts
+msgid "Select Java"
+msgstr "Select Java"
+
+#: src/lib/optionsForm.ts
+msgid "Select Java or switch back to Launcher"
+msgstr "Select Java or switch back to Launcher"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Separate parts"
+msgstr "Separate parts"
+
+#: src/lib/downloads.ts
+msgid "Server error"
+msgstr "Server error"
+
+#: src/lib/importing.ts
+msgid "Server list"
+msgstr "Server list"
+
+#: src/lib/settingsSearch.ts
+msgid "Servers"
+msgstr "Servers"
+
+#: src/lib/contents/kinds.ts
+msgid "Shader"
+msgstr "Shader"
+
+#: src/lib/contents/kinds.ts
+msgid "Shaders"
+msgstr "Shaders"
+
+#: src/lib/settingsSearch.ts
+msgid "Show instance on Discord"
+msgstr "Show instance on Discord"
+
+#: src/lib/settingsSearch.ts
+msgid "Show server on Discord"
+msgstr "Show server on Discord"
+
+#: src/lib/settingsSearch.ts
+msgid "Show what changed after an update"
+msgstr "Show what changed after an update"
+
+#: src/lib/settingsSearch.ts
+msgid "Show what you play on Discord"
+msgstr "Show what you play on Discord"
+
+#: src/lib/settingsSearch.ts
+msgid "Shown while the launcher is minimized or in the background"
+msgstr "Shown while the launcher is minimized or in the background"
+
+#: src/lib/downloads.ts
+msgid "Signed out"
+msgstr "Signed out"
+
+#: src/lib/loading.ts
+msgid "Signing in"
+msgstr "Signing in"
+
+#: src/lib/downloads.ts
+msgid "Site unreachable"
+msgstr "Site unreachable"
+
+#: src/lib/gameWindow.ts
+msgid "Size after leaving fullscreen"
+msgstr "Size after leaving fullscreen"
+
+#: src/lib/settingsSearch.ts
+msgid "Size of text and controls"
+msgstr "Size of text and controls"
+
+#: src/lib/gameWindow.ts
+msgid "Size the game opens with"
+msgstr "Size the game opens with"
+
+#: src/lib/skins.ts
+msgid "Skin"
+msgstr "Skin"
+
+#: src/lib/settingsSearch.ts
+msgid "Space used by instances, Minecraft, Java, logs and the cache"
+msgstr "Space used by instances, Minecraft, Java, logs and the cache"
+
+#: src/lib/saves.ts
+msgid "Spectator"
+msgstr "Spectator"
+
+#: src/lib/settingsSearch.ts
+msgid "Start page"
+msgstr "Start page"
+
+#: src/lib/gameSettings.ts
+msgid "Start the game in fullscreen"
+msgstr "Start the game in fullscreen"
+
+#: src/lib/mainAction.ts
+msgid "Starting"
+msgstr "Starting"
+
+#: src/lib/update.ts
+msgid "Starting download"
+msgstr "Starting download"
+
+#: src/lib/mainAction.ts
+msgid "Stop"
+msgstr "Stop"
+
+#: src/lib/downloads.ts
+msgid "Stopped unexpectedly"
+msgstr "Stopped unexpectedly"
+
+#: src/lib/saves.ts
+msgid "Survival"
+msgstr "Survival"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Swap views"
+msgstr "Swap views"
+
+#: src/lib/settingsSearch.ts
+msgid "System window frame"
+msgstr "System window frame"
+
+#: src/App.tsx
+msgid "That instance is no longer installed."
+msgstr "That instance is no longer installed."
+
+#: src/lib/skin-model/paint.ts
+msgid "The base layer is hidden. Select it to paint."
+msgstr "The base layer is hidden. Select it to paint."
+
+#: src/lib/mainAction.ts
+msgid "The game is running"
+msgstr "The game is running"
+
+#: src/lib/instances.ts
+msgid "The install was canceled."
+msgstr "The install was canceled."
+
+#: src/lib/launcher.ts
+msgid "The launcher closed unexpectedly last time."
+msgstr "The launcher closed unexpectedly last time."
+
+#: src/lib/mainAction.ts
+msgid "The launcher is busy"
+msgstr "The launcher is busy"
+
+#: src/lib/skin-model/paint.ts
+msgid "The outer layer is hidden. Select it to paint."
+msgstr "The outer layer is hidden. Select it to paint."
+
+#: src/lib/hooks.ts
+msgid "The post-exit command failed"
+msgstr "The post-exit command failed"
+
+#: src/lib/hooks.ts
+msgid "The pre-launch command failed"
+msgstr "The pre-launch command failed"
+
+#: src/lib/troubleshooting.ts
+msgid "The web cache is cleared at the next launcher start"
+msgstr "The web cache is cleared at the next launcher start"
+
+#: src/lib/troubleshooting.ts
+msgid "The web cache is in use, so it is cleared at the next launcher start."
+msgstr "The web cache is in use, so it is cleared at the next launcher start."
+
+#: src/lib/hooks.ts
+msgid "The wrapper command failed"
+msgstr "The wrapper command failed"
+
+#: src/lib/settingsSearch.ts
+msgid "Theme"
+msgstr "Theme"
+
+#: src/lib/mainAction.ts
+msgid "This account is banned from Createrington"
+msgstr "This account is banned from Createrington"
+
+#: src/lib/schematics.ts
+msgid "This name is reserved by Windows."
+msgstr "This name is reserved by Windows."
 
 #: src/lib/format.ts
 msgid "today"
@@ -35,6 +1644,158 @@ msgstr "today"
 msgid "Today"
 msgstr "Today"
 
+#. Face of a body part in the skin editor
+#: src/lib/skin-model/paint.ts
+msgid "top"
+msgstr "top"
+
+#: src/lib/failure.ts
+msgid "Try again"
+msgstr "Try again"
+
+#: src/lib/failure.ts
+msgid "Try again in {minutes} min"
+msgstr "Try again in {minutes} min"
+
+#: src/lib/failure.ts
+msgid "Try again in {seconds} s"
+msgstr "Try again in {seconds} s"
+
+#. Main button of a modpack that a banned account cannot install
+#: src/lib/mainAction.ts
+msgid "Unavailable"
+msgstr "Unavailable"
+
+#: src/lib/overview.ts
+msgid "Under a minute"
+msgstr "Under a minute"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Undo"
+msgstr "Undo"
+
+#: src/lib/downloads.ts
+msgid "Unexpected response"
+msgstr "Unexpected response"
+
+#: src/lib/settingsSearch.ts
+msgid "Unused game files"
+msgstr "Unused game files"
+
+#: src/lib/mainAction.ts
+msgid "Up to date"
+msgstr "Up to date"
+
+#. Button: updates the modpack
+#: src/lib/mainAction.ts
+msgid "Update"
+msgstr "Update"
+
+#: src/lib/downloads.ts
+msgid "Update · {file}"
+msgstr "Update · {file}"
+
+#: src/lib/mainAction.ts
+msgid "Update available"
+msgstr "Update available"
+
+#: src/lib/settingsSearch.ts
+msgid "Updates available"
+msgstr "Updates available"
+
+#: src/lib/mainAction.ts
+msgid "Updating"
+msgstr "Updating"
+
+#: src/lib/settingsSearch.ts
+msgid "Uploads the launcher log to mclo.gs, where anyone with the link can read it"
+msgstr "Uploads the launcher log to mclo.gs, where anyone with the link can read it"
+
+#: src/lib/settingsSearch.ts
+msgid "Usage"
+msgstr "Usage"
+
+#: src/lib/settingsSearch.ts
+msgid "Use the title bar of the system"
+msgstr "Use the title bar of the system"
+
+#: src/lib/settingsSearch.ts
+msgid "Variables"
+msgstr "Variables"
+
+#: src/lib/settingsSearch.ts
+msgid "Verbose logging"
+msgstr "Verbose logging"
+
+#: src/lib/sections.ts
+msgid "Versions"
+msgstr "Versions"
+
+#: src/lib/mainAction.ts
+msgid "Waiting for another instance"
+msgstr "Waiting for another instance"
+
+#: src/lib/mainAction.ts
+msgid "Waiting for another launcher"
+msgstr "Waiting for another launcher"
+
+#. Camera mode of the schematic viewer
+#: src/lib/viewerKeys.ts
+msgid "Walk"
+msgstr "Walk"
+
+#: src/lib/gameSettings.ts
+msgid "What the launcher does while you play"
+msgstr "What the launcher does while you play"
+
+#: src/lib/settingsSearch.ts
+msgid "When an install, update or repair fails while the launcher is in the background"
+msgstr "When an install, update or repair fails while the launcher is in the background"
+
+#: src/lib/settingsSearch.ts
+msgid "When an install, update or repair finishes"
+msgstr "When an install, update or repair finishes"
+
+#: src/lib/settingsSearch.ts
+msgid "When off, updates are checked on the Content page only"
+msgstr "When off, updates are checked on the Content page only"
+
+#: src/lib/gameSettings.ts
+msgid "When the game closes"
+msgstr "When the game closes"
+
+#: src/lib/settingsSearch.ts
+msgid "When the game crashes while the launcher is in the background"
+msgstr "When the game crashes while the launcher is in the background"
+
+#: src/lib/gameSettings.ts
+msgid "When the game starts"
+msgstr "When the game starts"
+
+#: src/lib/settingsSearch.ts
+msgid "When the launcher, an instance or its content has a newer version"
+msgstr "When the launcher, an instance or its content has a newer version"
+
+#: src/lib/gameWindow.ts
+msgid "Width and height must be whole numbers."
+msgstr "Width and height must be whole numbers."
+
+#: src/lib/gameSettings.ts
+msgid "Window size"
+msgstr "Window size"
+
+#: src/lib/importing.ts
+msgid "Worlds"
+msgstr "Worlds"
+
+#: src/lib/settingsSearch.ts
+msgid "Worlds and backups of the open instance"
+msgstr "Worlds and backups of the open instance"
+
+#: src/lib/hooks.ts
+msgid "Wrapper command"
+msgstr "Wrapper command"
+
 #: src/lib/format.ts
 msgid "yesterday"
 msgstr "yesterday"
@@ -42,3 +1803,19 @@ msgstr "yesterday"
 #: src/lib/format.ts
 msgid "Yesterday"
 msgstr "Yesterday"
+
+#: src/lib/settingsSearch.ts
+msgid "Your servers and who is online"
+msgstr "Your servers and who is online"
+
+#: src/lib/gameSettings.ts
+msgid "Zips every world you played into the backups folder"
+msgstr "Zips every world you played into the backups folder"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Zoom in"
+msgstr "Zoom in"
+
+#: src/lib/skin-model/editorKeys.ts
+msgid "Zoom out"
+msgstr "Zoom out"

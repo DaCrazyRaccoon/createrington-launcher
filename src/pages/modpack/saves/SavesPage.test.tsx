@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { screen, within } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { MainAction } from "@/hooks/use-main-action";
@@ -198,7 +199,7 @@ describe("SavesPage, a world", () => {
     await user.click(
       screen.getByRole("button", { name: "Actions for New World" }),
     );
-    expect(screen.getByText(PLAYING_HINT)).toBeTruthy();
+    expect(screen.getByText(i18n._(PLAYING_HINT))).toBeTruthy();
     const item = screen.getByRole("menuitem", { name: "Back up" });
     expect(item.getAttribute("aria-disabled")).toBe("true");
     await user.click(item);

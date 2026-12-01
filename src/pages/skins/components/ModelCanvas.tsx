@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import {
   useEffect,
   useRef,
@@ -50,7 +51,7 @@ interface ModelCanvasProps {
 function partLabel(editor: SkinEditorState, part: number): string {
   return editor.shown.size === 1 && editor.shown.has(part)
     ? "Show the whole player"
-    : `Show only the ${PART_NAMES[part].toLowerCase()}`;
+    : `Show only the ${i18n._(PART_NAMES[part]).toLowerCase()}`;
 }
 
 export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
@@ -266,7 +267,7 @@ export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
               dots.current[part] = dot;
             }}
             type="button"
-            aria-label={`Turn the ${PART_NAMES[part].toLowerCase()}`}
+            aria-label={`Turn the ${i18n._(PART_NAMES[part]).toLowerCase()}`}
             className="border-primary bg-background focus-ring absolute top-0 left-0 size-3.5 cursor-grab rounded-full border-2 opacity-0 transition-opacity outline-none"
             style={DOT_PLACE}
             onPointerDown={(event) => {
@@ -287,12 +288,12 @@ export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
         ))}
       <div className="absolute top-2 left-2 flex gap-1.5">
         <Hint
-          text={EDITOR_KEYS.apart.label}
+          text={i18n._(EDITOR_KEYS.apart.label)}
           keys={EDITOR_KEYS.apart.keys}
           side="right"
         >
           <IconButton
-            label={EDITOR_KEYS.apart.label}
+            label={i18n._(EDITOR_KEYS.apart.label)}
             pressed={editor.apart}
             className={FLOATING}
             onClick={editor.toggleApart}
@@ -301,9 +302,9 @@ export function ModelCanvas({ editor, moving, large }: ModelCanvasProps) {
           </IconButton>
         </Hint>
         {editor.posed && (
-          <Hint text={RESET_LABEL} side="right">
+          <Hint text={i18n._(RESET_LABEL)} side="right">
             <IconButton
-              label={RESET_LABEL}
+              label={i18n._(RESET_LABEL)}
               className={FLOATING}
               onClick={() => {
                 figure.putBack();

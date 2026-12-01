@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { useState } from "react";
 import {
   AlertDialog,
@@ -55,7 +56,7 @@ export function ExistingInstanceDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Modpack already in library</AlertDialogTitle>
           <AlertDialogDescription>
-            {shown ? existingLine(shown) : ""} {REPLACE_NOTE}
+            {shown ? existingLine(shown) : ""} {i18n._(REPLACE_NOTE)}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {existing.length > 1 && (

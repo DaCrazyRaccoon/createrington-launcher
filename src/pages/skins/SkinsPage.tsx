@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Button, DropdownMenuItem } from "@createrington/ui";
 import { Pencil, Plus, TextCursorInput, Trash2 } from "lucide-react";
+import { i18n } from "@lingui/core";
 import { useFileDrop } from "@/hooks/use-file-drop";
 import { menuPointOf, type MenuPoint } from "@/lib/menuPoint";
 import { blankSheet } from "@/lib/skin-model/paint";
@@ -118,7 +119,7 @@ export function SkinsPage({ notice }: SkinsPageProps) {
 
   function paintNew() {
     setPainting({
-      name: PAINTED_SKIN_NAME,
+      name: i18n._(PAINTED_SKIN_NAME),
       start: blankSheet("classic"),
       variant: "classic",
       replaces: null,
@@ -230,7 +231,7 @@ export function SkinsPage({ notice }: SkinsPageProps) {
                         <Plus className="size-5" />
                       </span>
                       <span className="truncate text-[12.5px] leading-tight">
-                        {NEW_SKIN_NAME}
+                        {i18n._(NEW_SKIN_NAME)}
                       </span>
                     </button>
                   )}

@@ -1,3 +1,5 @@
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, t } from "@lingui/core/macro";
 import type { Tool } from "./paint";
 
 export type Surface = "sheet" | "model";
@@ -24,38 +26,48 @@ export interface EditorPress {
 
 export interface ToolRow {
   tool: Tool;
-  label: string;
+  label: MessageDescriptor;
   keys: string;
 }
 
 export const TOOLS: ToolRow[] = [
-  { tool: "pencil", label: "Pencil", keys: "B" },
-  { tool: "eraser", label: "Eraser", keys: "E" },
-  { tool: "fill", label: "Fill", keys: "G" },
-  { tool: "pick", label: "Color picker", keys: "I" },
-  { tool: "replace", label: "Replace color", keys: "R" },
-  { tool: "lighten", label: "Lighten", keys: "L" },
-  { tool: "darken", label: "Darken", keys: "D" },
+  { tool: "pencil", label: msg`Pencil`, keys: "B" },
+  { tool: "eraser", label: msg`Eraser`, keys: "E" },
+  {
+    tool: "fill",
+    label: msg({ message: "Fill", comment: "Skin editor tool: fills an area" }),
+    keys: "G",
+  },
+  { tool: "pick", label: msg`Color picker`, keys: "I" },
+  { tool: "replace", label: msg`Replace color`, keys: "R" },
+  { tool: "lighten", label: msg`Lighten`, keys: "L" },
+  { tool: "darken", label: msg`Darken`, keys: "D" },
 ];
 
 export const EDITOR_KEYS = {
-  mirror: { label: "Mirror", keys: "M" },
-  grid: { label: "Pixel grid", keys: "H" },
-  undo: { label: "Undo", keys: "Ctrl Z" },
-  redo: { label: "Redo", keys: "Ctrl Y" },
-  zoomIn: { label: "Zoom in", keys: "+" },
-  zoomOut: { label: "Zoom out", keys: "-" },
-  fit: { label: "Fit to view", keys: "0" },
-  swap: { label: "Swap views", keys: "V" },
-  apart: { label: "Separate parts", keys: "X" },
+  mirror: {
+    label: msg({
+      message: "Mirror",
+      comment: "Skin editor toggle: paints the other side of the player too",
+    }),
+    keys: "M",
+  },
+  grid: { label: msg`Pixel grid`, keys: "H" },
+  undo: { label: msg`Undo`, keys: "Ctrl Z" },
+  redo: { label: msg`Redo`, keys: "Ctrl Y" },
+  zoomIn: { label: msg`Zoom in`, keys: "+" },
+  zoomOut: { label: msg`Zoom out`, keys: "-" },
+  fit: { label: msg`Fit to view`, keys: "0" },
+  swap: { label: msg`Swap views`, keys: "V" },
+  apart: { label: msg`Separate parts`, keys: "X" },
 };
 
 export const ZOOM_STEP = 1.5;
-export const RESET_LABEL = "Reset rotation";
-export const PAN_HINT = "Scroll to zoom, hold Space and drag to move";
-export const MODEL_HINT = "Drag beside the player to rotate, scroll to zoom";
-export const BESIDE_HINT = "Drag here to rotate, scroll to zoom";
-export const ZOOMED_HINT = "Right drag to rotate, hold Space and drag to move";
+export const RESET_LABEL = msg`Reset rotation`;
+export const PAN_HINT = msg`Scroll to zoom, hold Space and drag to move`;
+export const MODEL_HINT = msg`Drag beside the player to rotate, scroll to zoom`;
+export const BESIDE_HINT = msg`Drag here to rotate, scroll to zoom`;
+export const ZOOMED_HINT = msg`Right drag to rotate, hold Space and drag to move`;
 
 const SIMPLE: Record<string, EditorAction> = {
   m: { act: "mirror" },
@@ -82,7 +94,7 @@ export function editorActionOf(press: EditorPress): EditorAction | null {
 }
 
 export function swapLabel(stage: Surface): string {
-  return stage === "sheet" ? "Enlarge model" : "Enlarge sheet";
+  return stage === "sheet" ? t`Enlarge model` : t`Enlarge sheet`;
 }
 
 export function restingLine(
@@ -90,7 +102,7 @@ export function restingLine(
   stage: Surface,
   modelFramed: boolean,
 ): string {
-  if ((over ?? stage) === "sheet") return PAN_HINT;
-  if (!modelFramed) return ZOOMED_HINT;
-  return over === "model" ? BESIDE_HINT : MODEL_HINT;
+  if ((over ?? stage) === "sheet") return i18n._(PAN_HINT);
+  if (!modelFramed) return i18n._(ZOOMED_HINT);
+  return i18n._(over === "model" ? BESIDE_HINT : MODEL_HINT);
 }

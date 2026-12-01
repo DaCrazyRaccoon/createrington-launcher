@@ -15,6 +15,7 @@ import {
   SquareArrowOutUpRight,
   Trash2,
 } from "lucide-react";
+import { i18n } from "@lingui/core";
 import { worldKey, type Saves } from "@/pages/modpack/saves/hooks/use-saves";
 import {
   backedUpLine,
@@ -69,7 +70,7 @@ function chipsOf(world: WorldRow, minecraft: string | null): Chip[] {
   if (world.hardcore) {
     chips.push({ text: "Hardcore", tone: "destructive" });
   } else if (world.mode) {
-    chips.push({ text: MODE_LABELS[world.mode], tone: "neutral" });
+    chips.push({ text: i18n._(MODE_LABELS[world.mode]), tone: "neutral" });
   }
   if (world.cheats) chips.push({ text: "Cheats", tone: "neutral" });
   return chips;

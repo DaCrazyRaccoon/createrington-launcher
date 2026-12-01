@@ -1,16 +1,18 @@
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import type { ContentKind } from "../generated/ContentKind";
 import type { PackFolder } from "../generated/PackFolder";
 
 interface KindLabels {
-  one: string;
-  many: string;
+  one: MessageDescriptor;
+  many: MessageDescriptor;
 }
 
 const KIND_LABELS: Partial<Record<ContentKind, KindLabels>> = {
-  mod: { one: "Mod", many: "Mods" },
-  resourcepack: { one: "Resource pack", many: "Resource packs" },
-  shader: { one: "Shader", many: "Shaders" },
-  modpack: { one: "Modpack", many: "Modpacks" },
+  mod: { one: msg`Mod`, many: msg`Mods` },
+  resourcepack: { one: msg`Resource pack`, many: msg`Resource packs` },
+  shader: { one: msg`Shader`, many: msg`Shaders` },
+  modpack: { one: msg`Modpack`, many: msg`Modpacks` },
 };
 
 export const KIND_OF_FOLDER: Record<PackFolder, ContentKind> = {
@@ -22,9 +24,11 @@ export const KIND_OF_FOLDER: Record<PackFolder, ContentKind> = {
 export const PACK_FOLDERS = Object.keys(KIND_OF_FOLDER) as PackFolder[];
 
 export function kindLabel(kind: ContentKind): string {
-  return KIND_LABELS[kind]?.one ?? kind;
+  const labels = KIND_LABELS[kind];
+  return labels ? i18n._(labels.one) : kind;
 }
 
 export function kindsLabel(kind: ContentKind): string {
-  return KIND_LABELS[kind]?.many ?? kind;
+  const labels = KIND_LABELS[kind];
+  return labels ? i18n._(labels.many) : kind;
 }

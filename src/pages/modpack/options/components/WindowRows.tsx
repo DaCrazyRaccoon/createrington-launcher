@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { Switch } from "@createrington/ui";
 import type { OptionsForm } from "@/pages/modpack/options/hooks/use-options-form";
 import { OverrideRow } from "@/pages/modpack/options/components/OverrideRow";
@@ -35,7 +36,7 @@ function SizeRow({ settings, form, disabled }: WindowRowsProps) {
 
   return (
     <OverrideRow
-      name={ROWS.windowSize.name}
+      name={i18n._(ROWS.windowSize.name)}
       hint={problem ?? sizeHintOf(fullscreen)}
       problem={problem !== null}
       own={own}
@@ -77,8 +78,8 @@ export function WindowRows(props: WindowRowsProps) {
     <>
       <SizeRow {...props} />
       <OverrideRow
-        name={ROWS.fullscreen.name}
-        hint={ROWS.fullscreen.hint}
+        name={i18n._(ROWS.fullscreen.name)}
+        hint={i18n._(ROWS.fullscreen.hint)}
         own={own}
         disabled={disabled}
         onChoose={(next) => form.choose("fullscreen", next)}
@@ -91,7 +92,7 @@ export function WindowRows(props: WindowRowsProps) {
           }
           disabled={disabled || !own}
           className="disabled:cursor-default"
-          aria-label={ROWS.fullscreen.name}
+          aria-label={i18n._(ROWS.fullscreen.name)}
           onCheckedChange={(on) => draft.change({ fullscreen: on })}
         />
       </OverrideRow>

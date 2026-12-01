@@ -1,4 +1,5 @@
 import { Switch } from "@createrington/ui";
+import { i18n } from "@lingui/core";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import type { SettingsValues } from "@/lib/settingsForm";
@@ -38,7 +39,7 @@ export function NotificationsRows() {
         <SettingRow setting={ROWS.desktop}>
           <Switch
             checked={values.desktopNotifications}
-            aria-label={ROWS.desktop.name}
+            aria-label={i18n._(ROWS.desktop.name)}
             onCheckedChange={(on) => change({ desktopNotifications: on })}
           />
         </SettingRow>
@@ -51,7 +52,7 @@ export function NotificationsRows() {
               <Blocked reason={unseen ? DESKTOP_ONLY_HINT : null} wrapped>
                 <Switch
                   checked={values[field]}
-                  aria-label={ROWS[setting].name}
+                  aria-label={i18n._(ROWS[setting].name)}
                   onCheckedChange={(on) => change({ [field]: on })}
                 />
               </Blocked>

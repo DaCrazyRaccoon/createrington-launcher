@@ -1,5 +1,5 @@
 import { sizeLabel } from "@/lib/format";
-import { WEBVIEW_LATER, type CacheUsage } from "@/lib/troubleshooting";
+import { webCacheInUseText, type CacheUsage } from "@/lib/troubleshooting";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 const CACHE_LINES: { name: string; of: (usage: CacheUsage) => number }[] = [
@@ -26,7 +26,7 @@ export function ClearCacheDialog({
     <ConfirmDialog
       open={open}
       title="Clear cache?"
-      description={`The web cache is in use, so it ${WEBVIEW_LATER}.`}
+      description={webCacheInUseText()}
       confirmLabel="Clear"
       tone="destructive"
       onClose={onClose}

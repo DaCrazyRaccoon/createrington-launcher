@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { useState } from "react";
 import {
   Button,
@@ -36,7 +37,8 @@ import type { Importing } from "@/pages/library/hooks/use-import";
 const KIND_ROWS = 12;
 
 function launcherLabel(found: FoundInstance): string {
-  return OTHER_LAUNCHERS.find(({ id }) => id === found.launcher)?.label ?? "";
+  const other = OTHER_LAUNCHERS.find(({ id }) => id === found.launcher);
+  return other ? i18n._(other.label) : "";
 }
 
 function KindRow({
@@ -48,7 +50,7 @@ function KindRow({
 }) {
   const present = isPresent(holding);
   const amount = holdingAmount(holding, importing.sizes);
-  const label = IMPORT_KIND_LABELS[holding.kind];
+  const label = i18n._(IMPORT_KIND_LABELS[holding.kind]);
   return (
     <RowLabel
       disabled={!present}

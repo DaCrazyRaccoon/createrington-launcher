@@ -5,6 +5,7 @@ import {
   SelectValue,
   Switch,
 } from "@createrington/ui";
+import { i18n } from "@lingui/core";
 import type { LauncherUpdates, StartPage } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { Choices } from "@/pages/settings/components/Choices";
@@ -54,7 +55,7 @@ export function PreferencesRows() {
           >
             <SelectTrigger
               size="sm"
-              aria-label={ROWS.startPage.name}
+              aria-label={i18n._(ROWS.startPage.name)}
               className="w-40"
             >
               <SelectValue />
@@ -72,7 +73,7 @@ export function PreferencesRows() {
       <SettingsSection title="Updates">
         <SettingRow setting={ROWS.launcherUpdates}>
           <Choices
-            name={ROWS.launcherUpdates.name}
+            name={i18n._(ROWS.launcherUpdates.name)}
             value={values.launcherUpdates}
             options={LAUNCHER_UPDATES}
             onChoose={(launcherUpdates) => change({ launcherUpdates })}
@@ -81,7 +82,7 @@ export function PreferencesRows() {
         <SettingRow setting={ROWS.releaseNotes}>
           <Switch
             checked={values.releaseNotesShown}
-            aria-label={ROWS.releaseNotes.name}
+            aria-label={i18n._(ROWS.releaseNotes.name)}
             onCheckedChange={(on) => change({ releaseNotesShown: on })}
           />
         </SettingRow>
@@ -91,7 +92,7 @@ export function PreferencesRows() {
           <SettingRow key={field} setting={ROWS[setting]}>
             <Switch
               checked={values[field]}
-              aria-label={ROWS[setting].name}
+              aria-label={i18n._(ROWS[setting].name)}
               onCheckedChange={(on) => change({ [field]: on })}
             />
           </SettingRow>

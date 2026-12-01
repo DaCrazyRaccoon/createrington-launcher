@@ -5,6 +5,7 @@ import {
   SelectValue,
   Switch,
 } from "@createrington/ui";
+import { i18n } from "@lingui/core";
 import { SITE_LABELS } from "@/lib/contents";
 import type { ContentSite, ReleaseLevel } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
@@ -54,7 +55,7 @@ export function ContentRows() {
           >
             <SelectTrigger
               size="sm"
-              aria-label={ROWS.releases.name}
+              aria-label={i18n._(ROWS.releases.name)}
               className="w-60"
             >
               <SelectValue />
@@ -71,7 +72,7 @@ export function ContentRows() {
         <SettingRow setting={ROWS.onStart}>
           <Switch
             checked={values.contentUpdatesOnStart}
-            aria-label={ROWS.onStart.name}
+            aria-label={i18n._(ROWS.onStart.name)}
             onCheckedChange={(on) => change({ contentUpdatesOnStart: on })}
           />
         </SettingRow>
@@ -79,7 +80,7 @@ export function ContentRows() {
       <SettingsSection title="Sources">
         <SettingRow setting={ROWS.site}>
           <Choices
-            name={ROWS.site.name}
+            name={i18n._(ROWS.site.name)}
             value={values.defaultSite}
             options={SITES}
             onChoose={(defaultSite) => change({ defaultSite })}
@@ -88,7 +89,7 @@ export function ContentRows() {
         <SettingRow setting={ROWS.createrington}>
           <Switch
             checked={values.createringtonPacksShown}
-            aria-label={ROWS.createrington.name}
+            aria-label={i18n._(ROWS.createrington.name)}
             onCheckedChange={(on) => change({ createringtonPacksShown: on })}
           />
         </SettingRow>
@@ -99,7 +100,7 @@ export function ContentRows() {
               <Blocked reason={last ? LAST_SITE_HINT : null} wrapped>
                 <Switch
                   checked={values[field]}
-                  aria-label={ROWS[setting].name}
+                  aria-label={i18n._(ROWS[setting].name)}
                   onCheckedChange={(on) => change({ [field]: on })}
                 />
               </Blocked>

@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { javaName, type JavaSetting, type OtherJava } from "./jvm";
 
 export interface JavaOption {
@@ -21,9 +22,10 @@ export function knownJavas(
   for (const other of others) {
     if (known.some((option) => option.path === other.path)) continue;
     const name = other.java ? javaName(other.java) : other.path;
+    const instance = other.instance;
     known.push({
       path: other.path,
-      label: `${name} · ${other.instance}`,
+      label: t`${name} · ${instance}`,
       problem: null,
     });
   }

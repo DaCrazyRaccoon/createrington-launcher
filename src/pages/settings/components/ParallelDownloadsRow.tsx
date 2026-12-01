@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { SettingRow } from "@/components/ui/setting-rows";
@@ -13,7 +14,7 @@ export function ParallelDownloadsRow() {
     <SettingRow setting={SETTING}>
       {stored && draft.values && (
         <ValueSlider
-          label={SETTING.name}
+          label={i18n._(SETTING.name)}
           value={draft.values.parallelDownloads}
           min={stored.parallelDownloads.min}
           max={stored.parallelDownloads.max}

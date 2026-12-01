@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Eraser, Trash2 } from "lucide-react";
+import { i18n } from "@lingui/core";
 import { sizeLabel } from "@/lib/format";
 import {
   freeable,
@@ -9,7 +10,7 @@ import {
 } from "@/lib/storage";
 import { showFailure, showSaved } from "@/components/toasts/show";
 import { SETTINGS } from "@/lib/settingsSearch";
-import { cacheHint, WEBVIEW_LATER } from "@/lib/troubleshooting";
+import { cacheHint, webCacheLaterText } from "@/lib/troubleshooting";
 import { BusyButton } from "@/pages/settings/components/BusyButton";
 import { ClearCacheDialog } from "@/pages/settings/components/ClearCacheDialog";
 import { ParallelDownloadsRow } from "@/pages/settings/components/ParallelDownloadsRow";
@@ -79,7 +80,7 @@ export function StorageRows({ open, busy }: StorageRowsProps) {
     cache
       .clear()
       .then(() => {
-        showSaved("Cache cleared", `The web cache ${WEBVIEW_LATER}`);
+        showSaved("Cache cleared", webCacheLaterText());
         storage.refresh();
       })
       .catch(showFailure);
@@ -87,7 +88,7 @@ export function StorageRows({ open, busy }: StorageRowsProps) {
 
   return (
     <>
-      <SettingsSection title={ROWS.usage.name}>
+      <SettingsSection title={i18n._(ROWS.usage.name)}>
         <SettingBlock setting={ROWS.usage}>
           <UsageBreakdown
             instances={storage.instances}

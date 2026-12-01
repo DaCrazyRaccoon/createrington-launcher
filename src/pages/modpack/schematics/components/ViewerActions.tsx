@@ -1,4 +1,5 @@
 import { Camera, Check, CircleDot, RotateCcw, Sun } from "lucide-react";
+import { i18n } from "@lingui/core";
 import { VIEWER_KEYS } from "@/lib/viewerKeys";
 import { Hint } from "@/components/ui/hint";
 import { ViewerButton } from "@/pages/modpack/schematics/components/ViewerButton";
@@ -31,9 +32,9 @@ export function ViewerActions({
 }: ViewerActionsProps) {
   return (
     <div className={VIEW_GROUP}>
-      <Hint text={LIGHTING.label} keys={LIGHTING.shown} side="bottom">
+      <Hint text={i18n._(LIGHTING.label)} keys={LIGHTING.shown} side="bottom">
         <ViewerButton
-          label={LIGHTING.label}
+          label={i18n._(LIGHTING.label)}
           pressed={lit}
           disabled={!ready}
           onClick={onLighting}
@@ -41,9 +42,9 @@ export function ViewerActions({
           <Sun />
         </ViewerButton>
       </Hint>
-      <Hint text={CAPTURE.label} keys={CAPTURE.shown} side="bottom">
+      <Hint text={i18n._(CAPTURE.label)} keys={CAPTURE.shown} side="bottom">
         <ViewerButton
-          label={CAPTURE.label}
+          label={i18n._(CAPTURE.label)}
           disabled={!ready}
           onClick={onCapture}
         >
@@ -61,8 +62,12 @@ export function ViewerActions({
           <CircleDot />
         </ViewerButton>
       </Hint>
-      <Hint text={RESET.label} keys={RESET.shown} side="bottom">
-        <ViewerButton label={RESET.label} disabled={!ready} onClick={onReset}>
+      <Hint text={i18n._(RESET.label)} keys={RESET.shown} side="bottom">
+        <ViewerButton
+          label={i18n._(RESET.label)}
+          disabled={!ready}
+          onClick={onReset}
+        >
           <RotateCcw />
         </ViewerButton>
       </Hint>

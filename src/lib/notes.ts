@@ -1,4 +1,5 @@
 import type { ReleaseNotes } from "./generated/ReleaseNotes";
+import { dateLabel } from "./format";
 import { invoke } from "./invoke";
 
 export type { ChangeKind } from "./generated/ChangeKind";
@@ -21,7 +22,5 @@ export function markReleaseNotesSeen(): Promise<void> {
 
 export function releaseDay(date: string): string | null {
   const day = new Date(`${date}T12:00:00`);
-  return Number.isNaN(day.getTime())
-    ? null
-    : day.toLocaleDateString(undefined, DAY);
+  return Number.isNaN(day.getTime()) ? null : dateLabel(day, DAY);
 }

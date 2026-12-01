@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { expect, test } from "vitest";
 import { isSection, SECTION_LABELS, SECTIONS } from "./sections";
 
@@ -14,7 +15,7 @@ test("the sections come in the order the sidebar shows them", () => {
 });
 
 test("every section has a label", () => {
-  expect(SECTIONS.map((section) => SECTION_LABELS[section])).toEqual([
+  expect(SECTIONS.map((section) => i18n._(SECTION_LABELS[section]))).toEqual([
     "Overview",
     "Versions",
     "Content",

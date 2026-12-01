@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { useRef, useState, type ReactNode } from "react";
 import { Button, cn } from "@createrington/ui";
 import { FolderOpen, RefreshCw } from "lucide-react";
@@ -89,14 +90,18 @@ export function SavesPage({
         backup.folder ? worldAt.get(backup.folder)?.name : undefined,
       ),
   );
-  const changeReason = locked ? PLAYING_HINT : changing ? CHANGING_HINT : null;
+  const changeReason = locked
+    ? i18n._(PLAYING_HINT)
+    : changing
+      ? CHANGING_HINT
+      : null;
   const playReason =
     action.playing || gameElsewhere
-      ? PLAYING_HINT
+      ? i18n._(PLAYING_HINT)
       : action.busy
-        ? BUSY_HINT
+        ? i18n._(BUSY_HINT)
         : action.refusal === "banned"
-          ? BANNED_HINT
+          ? i18n._(BANNED_HINT)
           : changing
             ? CHANGING_HINT
             : null;

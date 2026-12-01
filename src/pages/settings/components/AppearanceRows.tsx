@@ -1,4 +1,5 @@
 import { Switch } from "@createrington/ui";
+import { i18n } from "@lingui/core";
 import type { ReduceMotion } from "@/lib/settings";
 import { SETTINGS } from "@/lib/settingsSearch";
 import { Choices } from "@/pages/settings/components/Choices";
@@ -29,14 +30,14 @@ export function AppearanceRows() {
       <SettingsSection>
         <SettingRow setting={ROWS.theme} stacked>
           <ThemeCards
-            name={ROWS.theme.name}
+            name={i18n._(ROWS.theme.name)}
             value={values.theme}
             onChoose={(theme) => change({ theme })}
           />
         </SettingRow>
         <SettingRow setting={ROWS.scale}>
           <ValueSlider
-            label={ROWS.scale.name}
+            label={i18n._(ROWS.scale.name)}
             value={values.interfaceScale}
             min={scale.min}
             max={scale.max}
@@ -48,7 +49,7 @@ export function AppearanceRows() {
         </SettingRow>
         <SettingRow setting={ROWS.motion}>
           <Choices
-            name={ROWS.motion.name}
+            name={i18n._(ROWS.motion.name)}
             value={values.reduceMotion}
             options={MOTION}
             onChoose={(reduceMotion) => change({ reduceMotion })}
@@ -57,7 +58,7 @@ export function AppearanceRows() {
         <SettingRow setting={ROWS.frame}>
           <Switch
             checked={values.systemWindowFrame}
-            aria-label={ROWS.frame.name}
+            aria-label={i18n._(ROWS.frame.name)}
             onCheckedChange={(on) => change({ systemWindowFrame: on })}
           />
         </SettingRow>

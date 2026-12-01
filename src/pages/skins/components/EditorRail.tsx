@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import {
   Eraser,
   FlipHorizontal2,
@@ -37,9 +38,9 @@ export function EditorRail({ editor }: { editor: SkinEditorState }) {
       {TOOLS.map(({ tool, label, keys }) => {
         const Icon = TOOL_ICONS[tool];
         return (
-          <Hint key={tool} text={label} keys={keys} side="right">
+          <Hint key={tool} text={i18n._(label)} keys={keys} side="right">
             <IconButton
-              label={label}
+              label={i18n._(label)}
               selected={editor.tool === tool}
               aria-pressed={editor.tool === tool}
               className="size-8"
@@ -52,12 +53,12 @@ export function EditorRail({ editor }: { editor: SkinEditorState }) {
       })}
       <span aria-hidden className="bg-border my-1 h-px w-6" />
       <Hint
-        text={EDITOR_KEYS.mirror.label}
+        text={i18n._(EDITOR_KEYS.mirror.label)}
         keys={EDITOR_KEYS.mirror.keys}
         side="right"
       >
         <IconButton
-          label={EDITOR_KEYS.mirror.label}
+          label={i18n._(EDITOR_KEYS.mirror.label)}
           pressed={editor.mirror}
           className="size-8"
           onClick={editor.toggleMirror}
@@ -66,12 +67,12 @@ export function EditorRail({ editor }: { editor: SkinEditorState }) {
         </IconButton>
       </Hint>
       <Hint
-        text={EDITOR_KEYS.grid.label}
+        text={i18n._(EDITOR_KEYS.grid.label)}
         keys={EDITOR_KEYS.grid.keys}
         side="right"
       >
         <IconButton
-          label={EDITOR_KEYS.grid.label}
+          label={i18n._(EDITOR_KEYS.grid.label)}
           pressed={editor.grid}
           className="size-8"
           onClick={editor.toggleGrid}

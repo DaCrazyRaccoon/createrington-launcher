@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { useState } from "react";
 import { Switch } from "@createrington/ui";
 import { Copy, FolderOpen, Share2, Trash2, Wrench } from "lucide-react";
@@ -93,14 +94,14 @@ export function OptionsPage({
           {stored && values && (
             <SettingsSection title="Game">
               <OverrideRow
-                name={MEMORY}
+                name={i18n._(MEMORY)}
                 hint="How much memory this instance may use"
                 own={values.memoryOwn}
                 disabled={action.playing}
                 onChoose={(own) => form.choose("memory", own)}
               >
                 <MemorySlider
-                  label={MEMORY}
+                  label={i18n._(MEMORY)}
                   memoryMb={values.memoryOwn ? values.customMb : launcherMb}
                   range={stored.memory}
                   disabled={!values.memoryOwn || action.playing}

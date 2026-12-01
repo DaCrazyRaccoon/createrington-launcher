@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
+import { i18n } from "@lingui/core";
 import {
   searchesSettings,
   searchSettings,
@@ -112,7 +113,7 @@ export function SettingsNav({ sections, onFind }: SettingsNavProps) {
                             className="h-auto min-h-9 py-2 leading-snug"
                             onClick={() => pick(section, setting)}
                           >
-                            {setting.name}
+                            {i18n._(setting.name)}
                           </NavItem>
                         </li>
                       ))}

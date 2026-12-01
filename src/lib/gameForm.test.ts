@@ -3,11 +3,10 @@ import {
   gameFieldOf,
   isJvmDefault,
   NO_JVM_EXTRAS,
-  SIZE_REFUSED,
   sizePatchOf,
+  sizeRefusal,
   switchOf,
 } from "./gameForm";
-import { SIZE_NOT_WHOLE } from "./gameWindow";
 
 describe("gameFieldOf", () => {
   test.each([
@@ -29,11 +28,11 @@ describe("gameFieldOf", () => {
   });
 });
 
-describe("SIZE_REFUSED", () => {
+describe("sizeRefusal", () => {
   test("names the width, where the size row shows it", () => {
-    expect(SIZE_REFUSED).toEqual({
+    expect(sizeRefusal()).toEqual({
       field: "windowWidth",
-      message: SIZE_NOT_WHOLE,
+      message: "Width and height must be whole numbers.",
     });
   });
 });

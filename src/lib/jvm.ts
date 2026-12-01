@@ -1,3 +1,4 @@
+import { msg, t } from "@lingui/core/macro";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { JavaInfo } from "./generated/JavaInfo";
 import type { JavaSetting } from "./generated/JavaSetting";
@@ -13,19 +14,18 @@ import { hooksKey } from "./hooks";
 
 export type { JavaInfo, JavaSetting, JvmSettings, OtherJava, PickedJava };
 
-export const LAUNCHER_JAVA = "Launcher's Java";
+export const LAUNCHER_JAVA = msg`Launcher's Java`;
 export const FLAGS_EXAMPLE =
   "-XX:+UseStringDeduplication -Dfml.earlyWindowControl=false";
 export const ENVIRONMENT_EXAMPLE = "MESA_GL_VERSION_OVERRIDE=4.5";
 
 export function chooseJavaFile(): Promise<string | null> {
-  return open({ multiple: false, directory: false, title: "Select Java" });
+  return open({ multiple: false, directory: false, title: t`Select Java` });
 }
 
 export function javaName(java: JavaInfo): string {
-  return java.vendor
-    ? `Java ${java.version} by ${java.vendor}`
-    : `Java ${java.version}`;
+  const { version, vendor } = java;
+  return vendor ? t`Java ${version} by ${vendor}` : `Java ${version}`;
 }
 
 export function flagsInEffect(jvm: JvmSettings): string {

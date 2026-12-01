@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import type { CrashCause } from "./game";
 
 export interface Crash {
@@ -6,17 +7,24 @@ export interface Crash {
 }
 
 export function crashText({ code, cause }: Crash): string {
-  const exit = code === null ? "" : ` (exit code ${code})`;
   if (cause?.kind === "out-of-memory") {
-    return `Minecraft ran out of memory${exit}. Allocate more in Options.`;
+    return code === null
+      ? t`Minecraft ran out of memory. Allocate more in Options.`
+      : t`Minecraft ran out of memory (exit code ${code}). Allocate more in Options.`;
   }
   if (cause?.kind === "bad-flag") {
-    return cause.flag
-      ? `Java rejected the argument ${cause.flag}${exit}. Disable arguments to start without them, or fix it in Options.`
-      : `Java rejected the arguments it was started with${exit}. Disable arguments to start without them, or fix them in Options.`;
+    const { flag } = cause;
+    if (flag) {
+      return code === null
+        ? t`Java rejected the argument ${flag}. Disable arguments to start without them, or fix it in Options.`
+        : t`Java rejected the argument ${flag} (exit code ${code}). Disable arguments to start without them, or fix it in Options.`;
+    }
+    return code === null
+      ? t`Java rejected the arguments it was started with. Disable arguments to start without them, or fix them in Options.`
+      : t`Java rejected the arguments it was started with (exit code ${code}). Disable arguments to start without them, or fix them in Options.`;
   }
-  if (code === null) return "Minecraft was stopped from outside.";
-  return `Minecraft exited with code ${code}.`;
+  if (code === null) return t`Minecraft was stopped from outside.`;
+  return t`Minecraft exited with code ${code}.`;
 }
 
 export function isFlagRefusal(cause: CrashCause | null): boolean {

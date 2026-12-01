@@ -1,5 +1,4 @@
 import { describe, expect, test } from "vitest";
-import { SIZE_NOT_WHOLE } from "./gameWindow";
 import {
   JVM_RESET,
   optionsChangeOf,
@@ -275,7 +274,7 @@ describe("optionsRefusalOf", () => {
 
     expect(optionsRefusalOf({ ...VALUES, windowOwn: true, ...typed })).toEqual({
       field: "windowWidth",
-      message: SIZE_NOT_WHOLE,
+      message: "Width and height must be whole numbers.",
     });
     expect(optionsRefusalOf({ ...VALUES, ...typed })).toBeNull();
   });

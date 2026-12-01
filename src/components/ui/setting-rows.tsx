@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 import { Button, cn } from "@createrington/ui";
+import { i18n } from "@lingui/core";
 import type { Setting } from "@/lib/settingsSearch";
 import { Caption } from "@/components/ui/caption";
 
@@ -51,12 +52,12 @@ type SettingTextProps = Named & {
 export function SettingText({
   setting,
   name,
-  hint = setting?.hint,
+  hint = setting?.hint && i18n._(setting.hint),
   problem,
 }: SettingTextProps) {
   return (
     <div>
-      <p className="font-medium">{name ?? setting?.name}</p>
+      <p className="font-medium">{name ?? (setting && i18n._(setting.name))}</p>
       {hint && (
         <p
           className={cn(

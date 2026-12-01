@@ -7,6 +7,7 @@ import type { ContentKind } from "../generated/ContentKind";
 import type { ContentSite } from "../generated/ContentSite";
 import type { ContentSort } from "../generated/ContentSort";
 import type { FiltersOffered } from "../generated/FiltersOffered";
+import { numberLabel } from "../format";
 import { invokeFor } from "../instances";
 import { invoke } from "../invoke";
 
@@ -126,7 +127,7 @@ export function categoryGroups(
 }
 
 export function resultCount(total: number, most: number | null): string {
-  const shown = total.toLocaleString("en-US");
+  const shown = numberLabel(total);
   return most !== null && total >= most ? `${shown}+` : shown;
 }
 

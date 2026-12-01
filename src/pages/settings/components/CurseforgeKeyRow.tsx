@@ -1,5 +1,6 @@
 import { Button, Input } from "@createrington/ui";
 import { Trash2 } from "lucide-react";
+import { i18n } from "@lingui/core";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { problemOf } from "@/lib/draft";
 import { SETTINGS } from "@/lib/settingsSearch";
@@ -33,7 +34,7 @@ export function CurseforgeKeyRow() {
           type="password"
           autoComplete="off"
           spellCheck={false}
-          aria-label={SETTING.name}
+          aria-label={i18n._(SETTING.name)}
           aria-invalid={refusal !== null || undefined}
           placeholder="Paste your key"
           value={held ? MASK : (typed ?? "")}

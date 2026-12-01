@@ -1,3 +1,5 @@
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { MOVEMENT_KEYS } from "./schematic/movement";
 
 export type ViewerAction =
@@ -30,7 +32,7 @@ export interface KeyEvent extends KeyPress {
 export interface ViewerKey {
   key: string;
   shown: string;
-  label: string;
+  label: MessageDescriptor;
 }
 
 export interface KeyRow {
@@ -65,33 +67,77 @@ export type KeyRoute =
   | { to: "tab" };
 
 export const VIEWER_KEYS: Record<ViewerAction, ViewerKey> = {
-  play: { key: " ", shown: "Space", label: "Play or pause" },
-  "layer-down": { key: "[", shown: "[", label: "Layer down" },
-  "layer-up": { key: "]", shown: "]", label: "Layer up" },
-  orbit: { key: "1", shown: "1", label: "Orbit" },
-  flight: { key: "2", shown: "2", label: "Fly" },
-  walk: { key: "3", shown: "3", label: "Walk" },
-  drag: { key: "h", shown: "H", label: "Drag" },
-  pick: { key: "v", shown: "V", label: "Select" },
-  lighting: { key: "l", shown: "L", label: "Lighting" },
-  capture: { key: "c", shown: "C", label: "Capture" },
-  reset: { key: "r", shown: "R", label: "Reset" },
+  play: { key: " ", shown: "Space", label: msg`Play or pause` },
+  "layer-down": { key: "[", shown: "[", label: msg`Layer down` },
+  "layer-up": { key: "]", shown: "]", label: msg`Layer up` },
+  orbit: {
+    key: "1",
+    shown: "1",
+    label: msg({
+      message: "Orbit",
+      comment: "Camera mode of the schematic viewer",
+    }),
+  },
+  flight: {
+    key: "2",
+    shown: "2",
+    label: msg({
+      message: "Fly",
+      comment: "Camera mode of the schematic viewer",
+    }),
+  },
+  walk: {
+    key: "3",
+    shown: "3",
+    label: msg({
+      message: "Walk",
+      comment: "Camera mode of the schematic viewer",
+    }),
+  },
+  drag: {
+    key: "h",
+    shown: "H",
+    label: msg({
+      message: "Drag",
+      comment: "What a click does in the schematic viewer: moves the view",
+    }),
+  },
+  pick: {
+    key: "v",
+    shown: "V",
+    label: msg({
+      message: "Select",
+      comment: "What a click does in the schematic viewer: picks a block",
+    }),
+  },
+  lighting: { key: "l", shown: "L", label: msg`Lighting` },
+  capture: {
+    key: "c",
+    shown: "C",
+    label: msg({
+      message: "Capture",
+      comment: "Button: takes a picture of the schematic",
+    }),
+  },
+  reset: { key: "r", shown: "R", label: msg`Reset` },
 };
 
-const HELP: { what?: string; actions: ViewerAction[] }[] = [
-  { actions: ["play"] },
-  { what: "Layer down or up", actions: ["layer-down", "layer-up"] },
-  { actions: ["orbit", "flight", "walk"] },
-  { actions: ["drag", "pick"] },
-  { actions: ["lighting"] },
-  { actions: ["capture"] },
-  { actions: ["reset"] },
+const HELP: { what: MessageDescriptor; actions: ViewerAction[] }[] = [
+  { what: VIEWER_KEYS.play.label, actions: ["play"] },
+  { what: msg`Layer down or up`, actions: ["layer-down", "layer-up"] },
+  { what: msg`Orbit, Fly, Walk`, actions: ["orbit", "flight", "walk"] },
+  { what: msg`Drag, Select`, actions: ["drag", "pick"] },
+  { what: VIEWER_KEYS.lighting.label, actions: ["lighting"] },
+  { what: VIEWER_KEYS.capture.label, actions: ["capture"] },
+  { what: VIEWER_KEYS.reset.label, actions: ["reset"] },
 ];
 
-export const VIEWER_KEY_ROWS: KeyRow[] = HELP.map(({ what, actions }) => ({
-  what: what ?? actions.map((action) => VIEWER_KEYS[action].label).join(", "),
-  keys: actions.map((action) => VIEWER_KEYS[action].shown).join(" "),
-}));
+export function viewerKeyRows(): KeyRow[] {
+  return HELP.map(({ what, actions }) => ({
+    what: i18n._(what),
+    keys: actions.map((action) => VIEWER_KEYS[action].shown).join(" "),
+  }));
+}
 
 const ACTIONS = new Map(
   (Object.keys(VIEWER_KEYS) as ViewerAction[]).map((action) => [

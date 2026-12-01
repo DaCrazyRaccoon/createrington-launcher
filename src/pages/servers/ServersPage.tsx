@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, cn, DropdownMenuItem } from "@createrington/ui";
 import { Copy, Play, RefreshCw, SquareArrowOutUpRight } from "lucide-react";
@@ -80,7 +81,11 @@ export function ServersPage({ notice, onJoin }: ServersPageProps) {
     row.instances
       .map((id) => known.get(id))
       .filter((listed): listed is Instance => listed !== undefined);
-  const reason = action.playing ? PLAYING_HINT : action.busy ? BUSY_HINT : null;
+  const reason = action.playing
+    ? i18n._(PLAYING_HINT)
+    : action.busy
+      ? i18n._(BUSY_HINT)
+      : null;
 
   function makeShortcut(instance: string, row: ServerRow) {
     createShortcut(instance, row.name, { server: row.key })

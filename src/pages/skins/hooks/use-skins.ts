@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { i18n } from "@lingui/core";
 import { useInstance } from "@/hooks/use-instance";
 import { useLoaded } from "@/hooks/use-loaded";
 import {
@@ -149,9 +150,9 @@ export function useSkins(): Skins {
     wearing,
     blocked:
       library.playing !== null
-        ? GAME_RUNNING_HINT
+        ? i18n._(GAME_RUNNING_HINT)
         : profile.offline
-          ? OFFLINE_HINT
+          ? i18n._(OFFLINE_HINT)
           : null,
     isWorn: (skin) => isWorn(skin, profile),
     pick(skin) {

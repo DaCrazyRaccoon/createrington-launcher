@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { useState, type KeyboardEvent } from "react";
 import { Button } from "@createrington/ui";
 import { Combine, Download, Redo2, Undo2 } from "lucide-react";
@@ -153,12 +154,12 @@ export function SkinEditor({
           Copy parts
         </Button>
         <Hint
-          text={EDITOR_KEYS.undo.label}
+          text={i18n._(EDITOR_KEYS.undo.label)}
           keys={EDITOR_KEYS.undo.keys}
           side="bottom"
         >
           <IconButton
-            label={EDITOR_KEYS.undo.label}
+            label={i18n._(EDITOR_KEYS.undo.label)}
             className="size-8"
             disabled={!editor.canUndo}
             onClick={editor.undo}
@@ -167,12 +168,12 @@ export function SkinEditor({
           </IconButton>
         </Hint>
         <Hint
-          text={EDITOR_KEYS.redo.label}
+          text={i18n._(EDITOR_KEYS.redo.label)}
           keys={EDITOR_KEYS.redo.keys}
           side="bottom"
         >
           <IconButton
-            label={EDITOR_KEYS.redo.label}
+            label={i18n._(EDITOR_KEYS.redo.label)}
             className="size-8"
             disabled={!editor.canRedo}
             onClick={editor.redo}

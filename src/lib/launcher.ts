@@ -1,3 +1,5 @@
+import { i18n, type MessageDescriptor } from "@lingui/core";
+import { msg, plural, t } from "@lingui/core/macro";
 import type { Channel } from "./generated/Channel";
 import type { LastCrash } from "./generated/LastCrash";
 import type { LauncherInfo } from "./generated/LauncherInfo";
@@ -6,14 +8,20 @@ import { invoke } from "./invoke";
 
 export type { Channel, LauncherInfo };
 
-const CHANNEL_NAMES: Record<Channel, string> = {
-  dev: "dev",
-  staging: "preview",
-  production: "production",
+const CHANNEL_NAMES: Record<Channel, MessageDescriptor> = {
+  dev: msg({ message: "dev", comment: "Release channel of the launcher" }),
+  staging: msg({
+    message: "preview",
+    comment: "Release channel of the launcher",
+  }),
+  production: msg({
+    message: "production",
+    comment: "Release channel of the launcher",
+  }),
 };
 
 export function channelName(channel: Channel): string {
-  return CHANNEL_NAMES[channel];
+  return i18n._(CHANNEL_NAMES[channel]);
 }
 
 export function getLauncherInfo(): Promise<LauncherInfo> {
@@ -25,9 +33,11 @@ export function takeLastCrash(): Promise<LastCrash | null> {
 }
 
 export function launcherCrashText(count: number): string {
-  return count > 1
-    ? `The launcher closed unexpectedly ${count} times.`
-    : "The launcher closed unexpectedly last time.";
+  if (count <= 1) return t`The launcher closed unexpectedly last time.`;
+  return plural(count, {
+    one: "The launcher closed unexpectedly # time.",
+    other: "The launcher closed unexpectedly # times.",
+  });
 }
 
 export function openApplyPage(): Promise<void> {

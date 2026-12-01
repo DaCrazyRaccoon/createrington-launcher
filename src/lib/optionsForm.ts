@@ -1,7 +1,8 @@
+import { t } from "@lingui/core/macro";
 import type { Refusal } from "./draft";
 import {
   NO_JVM_EXTRAS,
-  SIZE_REFUSED,
+  sizeRefusal,
   type TypedField,
   type TypedValues,
 } from "./gameForm";
@@ -43,11 +44,6 @@ const ROWS: Record<
   fullscreen: ["fullscreenOwn", "fullscreen"],
   backups: ["backupsOwn", "backupsOnExit"],
   kept: ["keptOwn", "backupsKept"],
-};
-
-const NO_JAVA: Refusal<OptionsValues> = {
-  field: "java",
-  message: "Select Java or switch back to Launcher",
 };
 
 export const JVM_RESET: Partial<OptionsValues> = {
@@ -139,8 +135,13 @@ export function optionsChangeOf(
 export function optionsRefusalOf(
   full: OptionsValues,
 ): Refusal<OptionsValues> | null {
-  if (full.javaOwn && full.java === null) return NO_JAVA;
-  if (full.windowOwn && ownSize(full) === null) return SIZE_REFUSED;
+  if (full.javaOwn && full.java === null) {
+    return {
+      field: "java",
+      message: t`Select Java or switch back to Launcher`,
+    };
+  }
+  if (full.windowOwn && ownSize(full) === null) return sizeRefusal();
   return null;
 }
 

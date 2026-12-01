@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { i18n } from "@lingui/core";
 import {
   OwnValues,
   type OwnValue,
@@ -32,7 +33,11 @@ export function OverriddenRow({
         <SettingText setting={setting} hint={hint} problem={problem} />
         {control}
       </div>
-      <OwnValues name={setting.name} owners={owners} onOpen={onOpenOptions} />
+      <OwnValues
+        name={i18n._(setting.name)}
+        owners={owners}
+        onOpen={onOpenOptions}
+      />
       {children && <div className="mt-2">{children}</div>}
     </SettingBlock>
   );

@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import {
   SelectContent,
   SelectItem,
@@ -97,7 +98,7 @@ export function WindowRows() {
               checked={values.fullscreen}
               disabled={playing}
               className="disabled:cursor-default"
-              aria-label={ROWS.fullscreen.name}
+              aria-label={i18n._(ROWS.fullscreen.name)}
               onCheckedChange={(on) => change({ fullscreen: on })}
             />
           }
@@ -112,7 +113,7 @@ export function WindowRows() {
           >
             <SelectTrigger
               size="sm"
-              aria-label={ROWS.whilePlaying.name}
+              aria-label={i18n._(ROWS.whilePlaying.name)}
               className="w-52"
             >
               <SelectValue />
@@ -120,7 +121,7 @@ export function WindowRows() {
             <SelectContent align="end">
               {WHILE_PLAYING.map(({ value, label }) => (
                 <SelectItem key={value} value={value}>
-                  {label}
+                  {i18n._(label)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -130,7 +131,7 @@ export function WindowRows() {
           <Blocked reason={minimised ? null : ONLY_MINIMISED} wrapped>
             <Switch
               checked={values.backAfterGame}
-              aria-label={ROWS.afterGame.name}
+              aria-label={i18n._(ROWS.afterGame.name)}
               onCheckedChange={(on) => change({ backAfterGame: on })}
             />
           </Blocked>

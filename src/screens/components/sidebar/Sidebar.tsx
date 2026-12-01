@@ -15,6 +15,7 @@ import {
   SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
+import { i18n } from "@lingui/core";
 import { useInstance } from "@/hooks/use-instance";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
 import type { Navigation } from "@/hooks/use-navigation";
@@ -150,7 +151,7 @@ export function Sidebar({
                     <Icon className="size-[18px]" />
                   )
                 }
-                label={SECTION_LABELS[page]}
+                label={i18n._(SECTION_LABELS[page])}
                 spokenNote={spokenNote}
                 current={navigation.page === page}
                 collapsed={collapsed}

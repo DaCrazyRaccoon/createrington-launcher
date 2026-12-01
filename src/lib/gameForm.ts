@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import type { Refusal } from "./draft";
 import { isFailure } from "./failure";
 import type { GameFailure } from "./game";
@@ -34,10 +35,9 @@ const FIELDS: Partial<Record<GameFailureKind, GameField>> = {
   "window-size": "windowWidth",
 };
 
-export const SIZE_REFUSED: Refusal<{ windowWidth: string }> = {
-  field: "windowWidth",
-  message: SIZE_NOT_WHOLE,
-};
+export function sizeRefusal(): Refusal<{ windowWidth: string }> {
+  return { field: "windowWidth", message: i18n._(SIZE_NOT_WHOLE) };
+}
 
 export const NO_JVM_EXTRAS: JvmExtras = {
   extraFlags: "",

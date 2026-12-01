@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { Button, cn, Skeleton, Spinner } from "@createrington/ui";
 import { ChevronRight, FileUp, X } from "lucide-react";
 import { siteLabel } from "@/lib/contents";
@@ -73,7 +74,7 @@ function Rail({ importing }: { importing: Importing }) {
         return (
           <RailButton
             key={id}
-            label={label}
+            label={i18n._(label)}
             count={count}
             current={importing.source === id}
             onClick={() => importing.setSource(id)}

@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { Button, cn, Progress } from "@createrington/ui";
 import { Download, ExternalLink, Play, Square } from "lucide-react";
 import type { MainAction } from "@/hooks/use-main-action";
@@ -35,7 +36,13 @@ export function SidebarAction({
   const banned = action.refusal === "banned";
   return (
     <Hint
-      text={blocked ? PLAYING_HINT : banned ? BANNED_HINT : action.label}
+      text={
+        blocked
+          ? i18n._(PLAYING_HINT)
+          : banned
+            ? i18n._(BANNED_HINT)
+            : action.label
+      }
       side="right"
       when={() => collapsed || blocked || banned}
     >

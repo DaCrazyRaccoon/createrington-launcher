@@ -1,3 +1,4 @@
+import { i18n } from "@lingui/core";
 import { useMemo, useRef, useState } from "react";
 import {
   Button,
@@ -8,7 +9,7 @@ import {
 } from "@createrington/ui";
 import { failureText } from "@/lib/failure";
 import {
-  LAYERS,
+  layerChoices,
   PART_NAMES,
   regionsOf,
   takenLabel,
@@ -195,7 +196,7 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
               ringed
               className="w-12"
               labelOf={(part) =>
-                `${parts.has(part) ? "Deselect" : "Select"} the ${PART_NAMES[part].toLowerCase()}`
+                `${parts.has(part) ? "Deselect" : "Select"} the ${i18n._(PART_NAMES[part]).toLowerCase()}`
               }
               onPick={(part) =>
                 setParts((now) => {
@@ -207,7 +208,7 @@ function TakePart({ editor, groups, onClose }: TakeProps) {
             />
             <Choice
               label="Layer to copy"
-              options={LAYERS}
+              options={layerChoices()}
               value={layer}
               className="min-w-0 flex-1 grid-cols-3"
               onChange={setLayer}

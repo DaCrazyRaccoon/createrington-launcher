@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Switch } from "@createrington/ui";
+import { i18n } from "@lingui/core";
 import { CurseforgeKeyRow } from "@/pages/settings/components/CurseforgeKeyRow";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import { SETTINGS } from "@/lib/settingsSearch";
@@ -44,7 +45,7 @@ export function IntegrationsRows() {
             checked={presence}
             disabled={!values}
             className="disabled:cursor-default"
-            aria-label={ROWS.presence.name}
+            aria-label={i18n._(ROWS.presence.name)}
             onCheckedChange={(on) => draft.change({ discordPresence: on })}
           />
         </SettingRow>
@@ -52,7 +53,7 @@ export function IntegrationsRows() {
           <PresenceSwitch
             presence={presence}
             checked={values?.discordShowsModpack ?? false}
-            label={ROWS.modpack.name}
+            label={i18n._(ROWS.modpack.name)}
             onChange={(on) => draft.change({ discordShowsModpack: on })}
           />
         </SettingRow>
@@ -60,7 +61,7 @@ export function IntegrationsRows() {
           <PresenceSwitch
             presence={presence}
             checked={values?.discordShowsServer ?? false}
-            label={ROWS.server.name}
+            label={i18n._(ROWS.server.name)}
             onChange={(on) =>
               on
                 ? setConfirmingServer(true)
@@ -74,7 +75,7 @@ export function IntegrationsRows() {
       </SettingsSection>
       <ConfirmDialog
         open={confirmingServer}
-        title={`${ROWS.server.name}?`}
+        title={`${i18n._(ROWS.server.name)}?`}
         description="The address of every server you join from the launcher is visible to anyone who can see your Discord activity. That includes private servers and home IPs."
         confirmLabel="Show"
         onClose={() => setConfirmingServer(false)}
