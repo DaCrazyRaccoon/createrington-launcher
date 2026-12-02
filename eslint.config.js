@@ -7,6 +7,7 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 import prettierPlugin from "eslint-plugin-prettier/recommended";
 import { defineConfig, globalIgnores } from "eslint/config";
+import kebabCaseFileNames from "./eslint/kebab-case-file-names.js";
 import noRawColours from "./eslint/no-raw-colours.js";
 
 // The only raw colours the launcher draws on purpose. Everything else comes
@@ -32,6 +33,13 @@ const RAW_COLOURS_ALLOWED = [
     match: "red-600|-white$",
     in: "src/components/title-bar/title-bar.tsx",
     why: "the window close button turns red like the OS's",
+  },
+];
+
+const OTHER_FILE_NAMES_ALLOWED = [
+  {
+    files: ["src/lib/generated/**"],
+    why: "a generated file is named after its Rust type",
   },
 ];
 
@@ -200,6 +208,7 @@ export default defineConfig([
     plugins: {
       launcher: {
         rules: {
+          "kebab-case-file-names": kebabCaseFileNames,
           "no-raw-colours": noRawColours,
           ...Object.fromEntries(
             IMPORT_RULES.map((name) => [name, restrictedImports]),
@@ -209,6 +218,7 @@ export default defineConfig([
       },
     },
     rules: {
+      "launcher/kebab-case-file-names": "error",
       "launcher/no-raw-colours": ["error", { allow: RAW_COLOURS_ALLOWED }],
       "launcher/tauri-only-in-lib": [
         "error",
@@ -298,5 +308,9 @@ export default defineConfig([
   ...RAW_INVOKE_ALLOWED.map(({ files }) => ({
     files,
     rules: { "launcher/invoke-through-wrapper": "off" },
+  })),
+  ...OTHER_FILE_NAMES_ALLOWED.map(({ files }) => ({
+    files,
+    rules: { "launcher/kebab-case-file-names": "off" },
   })),
 ]);
