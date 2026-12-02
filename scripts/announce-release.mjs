@@ -137,7 +137,7 @@ if (command === "check") {
   if (status === 401) fail("the app refused LAUNCHER_PUBLISH_TOKEN");
   if (status === 404) {
     fail(
-      "the app has no publish route. LAUNCHER_PUBLISH_TOKEN_HASH is not set there, or the call went through its public address",
+      "the app has no publish route at LAUNCHER_PUBLISH_URL: check that address and that publishing is set up at the app",
     );
   }
   if (status !== 400) fail(`the app answered HTTP ${status}: ${text}`);
