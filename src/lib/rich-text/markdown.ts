@@ -1,4 +1,4 @@
-import { isWebLink } from "../webLink";
+import { isWebLink } from "../web-link";
 import { hasContent, trimmed, type RichBlock, type RichInline } from "./nodes";
 import { pictureUrl } from "./urls";
 

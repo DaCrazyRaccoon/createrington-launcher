@@ -2,7 +2,7 @@ import { waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { renderThumbnail } from "@/lib/schematic/scene";
 import type { SchematicRow } from "@/lib/schematics";
-import { logError } from "@/lib/uiLog";
+import { logError } from "@/lib/ui-log";
 import { renderHookWith } from "@/test/render";
 import {
   thumbnailKey,
@@ -10,8 +10,8 @@ import {
 } from "./use-schematic-thumbnails";
 
 vi.mock("@/lib/schematic/scene", () => ({ renderThumbnail: vi.fn() }));
-vi.mock("@/lib/uiLog", async (original) => ({
-  ...(await original<typeof import("@/lib/uiLog")>()),
+vi.mock("@/lib/ui-log", async (original) => ({
+  ...(await original<typeof import("@/lib/ui-log")>()),
   logError: vi.fn(),
 }));
 

@@ -51,7 +51,7 @@ const RAW_INVOKE_ALLOWED = [
     files: ["src/lib/invoke.ts"],
     why: "the wrapper every other command goes through",
   },
-  { files: ["src/lib/uiLog.ts"], why: "a failure to log is not logged again" },
+  { files: ["src/lib/ui-log.ts"], why: "a failure to log is not logged again" },
 ];
 
 // src/components and src/hooks are what pages and screens share, so they import

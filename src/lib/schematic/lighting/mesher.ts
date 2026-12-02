@@ -16,7 +16,7 @@ import {
   shadeAt,
   type Shades,
 } from "./smooth";
-import { logError } from "../../uiLog";
+import { logError } from "../../ui-log";
 import type { Vec3 } from "../vectors";
 import type { MeshedBlock, PartLighting } from "./types";
 import { soakedWater, takeWater } from "./water";

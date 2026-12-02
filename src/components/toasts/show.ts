@@ -15,7 +15,7 @@ import {
   type BackupsMade,
 } from "@/lib/backups";
 import { failureText } from "@/lib/failure";
-import type { Finished } from "@/lib/mainAction";
+import type { Finished } from "@/lib/main-action";
 import { noticeOnDesktop, wantsNotice } from "@/lib/notices";
 
 const TOAST_MS = 6000;

@@ -11,7 +11,7 @@ import {
   updateShare,
   updateStage,
 } from "./announce";
-import { labelOnly, type InstallProgress } from "./mainAction";
+import { labelOnly, type InstallProgress } from "./main-action";
 
 const downloading: InstallProgress = {
   label: "Downloading",

@@ -19,7 +19,7 @@ import {
   type ShownRun,
 } from "./downloads";
 import { cancelInstall, type InstallFailureKind } from "./install";
-import { labelOnly } from "./mainAction";
+import { labelOnly } from "./main-action";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 

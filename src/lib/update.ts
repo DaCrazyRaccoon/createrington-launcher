@@ -4,7 +4,7 @@ import { numberLabel } from "./format";
 import type { UpdateDownload } from "./generated/UpdateDownload";
 import type { UpdateOffer } from "./generated/UpdateOffer";
 import { invoke } from "./invoke";
-import { megabytes } from "./mainAction";
+import { megabytes } from "./main-action";
 
 export type { UpdateDownload, UpdateOffer };
 

@@ -5,7 +5,7 @@ import {
   DropdownMenuTrigger,
 } from "@createrington/ui";
 import { useLastShown } from "@/hooks/use-last-shown";
-import type { MenuPoint } from "@/lib/menuPoint";
+import type { MenuPoint } from "@/lib/menu-point";
 
 interface ContextMenuProps {
   at: MenuPoint | null;

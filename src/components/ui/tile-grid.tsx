@@ -11,9 +11,9 @@ import {
 } from "react";
 import { cn } from "@createrington/ui";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { pictureKeeper } from "@/lib/keptPictures";
-import { tileGridShape } from "@/lib/tileGrid";
-import { tileColumns } from "@/lib/trackWidths";
+import { pictureKeeper } from "@/lib/kept-pictures";
+import { tileGridShape } from "@/lib/tile-grid";
+import { tileColumns } from "@/lib/track-widths";
 import { PICTURE_TILE_TEXT_HEIGHT } from "@/components/ui/picture-tile";
 
 const MIN_TILE_WIDTH = 240;

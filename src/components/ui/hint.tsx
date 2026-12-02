@@ -1,6 +1,6 @@
 import { useState, type FocusEvent, type ReactElement } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@createrington/ui";
-import { isFocusByKeyboard } from "@/lib/keyboardFocus";
+import { isFocusByKeyboard } from "@/lib/keyboard-focus";
 
 interface HintProps {
   text: string;

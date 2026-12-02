@@ -1,10 +1,10 @@
 import { invoke as invokeCommand } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { invoke, invokeBytes, onUpdateRequired } from "./invoke";
-import { logCommandFailure } from "./uiLog";
+import { logCommandFailure } from "./ui-log";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-vi.mock("./uiLog", () => ({ logCommandFailure: vi.fn() }));
+vi.mock("./ui-log", () => ({ logCommandFailure: vi.fn() }));
 
 const asked = vi.mocked(invokeCommand);
 const REFUSED = { kind: "not-found", message: "There is no such file." };

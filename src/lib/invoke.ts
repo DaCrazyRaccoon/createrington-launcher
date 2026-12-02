@@ -1,7 +1,7 @@
 import { invoke as invokeCommand } from "@tauri-apps/api/core";
 import { hasKind } from "./failure";
 import { listenerSet } from "./listeners";
-import { logCommandFailure } from "./uiLog";
+import { logCommandFailure } from "./ui-log";
 
 const updateRequiredListeners = listenerSet();
 

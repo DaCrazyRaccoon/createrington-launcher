@@ -9,7 +9,7 @@ import type {
   DownloadItem,
   RunningDownload,
 } from "@/lib/downloads";
-import { labelOnly } from "@/lib/mainAction";
+import { labelOnly } from "@/lib/main-action";
 import { deferred, fails, type Commands } from "@/test/backend";
 import { renderHookWith } from "@/test/render";
 import { useDownloads } from "./use-downloads";

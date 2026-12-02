@@ -12,7 +12,7 @@ import {
 } from "@/lib/skin-model/pose";
 import type { SkinRenderer } from "@/lib/skin-model/renderer";
 import { shareLabel } from "@/lib/skin-model/viewport";
-import { loadChunk } from "@/lib/uiLog";
+import { loadChunk } from "@/lib/ui-log";
 import type { SkinEditorState } from "@/pages/skins/hooks/use-skin-editor";
 
 const LONGEST_STEP_MS = 100;

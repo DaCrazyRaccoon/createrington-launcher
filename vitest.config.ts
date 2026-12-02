@@ -10,16 +10,16 @@ const DOM_TEST_TIMEOUT_MS = 15_000;
 const WITH_DOM = [
   "src/*.test.{ts,tsx}",
   "src/!(lib)/**/*.test.{ts,tsx}",
-  "src/lib/browserGuard.test.ts",
-  "src/lib/cutOff.test.ts",
+  "src/lib/browser-guard.test.ts",
+  "src/lib/cut-off.test.ts",
   "src/lib/frame.test.ts",
-  "src/lib/keyboardFocus.test.ts",
+  "src/lib/keyboard-focus.test.ts",
   "src/lib/language.test.ts",
-  "src/lib/keptPictures.test.ts",
+  "src/lib/kept-pictures.test.ts",
   "src/lib/rich-text/**/*.test.ts",
-  "src/lib/rowOpening.test.ts",
-  "src/lib/titleBar.test.ts",
-  "src/lib/viewerKeys.test.ts",
+  "src/lib/row-opening.test.ts",
+  "src/lib/title-bar.test.ts",
+  "src/lib/viewer-keys.test.ts",
   "src/lib/window.test.ts",
 ];
 

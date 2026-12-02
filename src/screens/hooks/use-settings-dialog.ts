@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { SettingsSection } from "@/lib/settingsSearch";
+import type { SettingsSection } from "@/lib/settings-search";
 
 export interface SettingsDialogState {
   open: boolean;

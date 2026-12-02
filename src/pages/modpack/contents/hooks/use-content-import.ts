@@ -6,7 +6,7 @@ import {
   importFiles,
   planImport,
   type ImportFile,
-} from "@/lib/contentImport";
+} from "@/lib/content-import";
 import { failureText } from "@/lib/failure";
 
 export interface ContentImport {

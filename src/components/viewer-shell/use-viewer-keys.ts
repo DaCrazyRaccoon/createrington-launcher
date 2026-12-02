@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from "react";
-import { keyRoute, type CanvasKeys } from "@/lib/viewerKeys";
+import { keyRoute, type CanvasKeys } from "@/lib/viewer-keys";
 import { useLatest } from "@/hooks/use-latest";
 
 interface ViewerKeys {

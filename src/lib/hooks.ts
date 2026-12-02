@@ -1,6 +1,6 @@
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, t } from "@lingui/core/macro";
-import type { TypedField } from "./gameForm";
+import type { TypedField } from "./game-form";
 import type { Hook } from "./generated/Hook";
 import type { HookFailure } from "./generated/HookFailure";
 import type { HookSettings } from "./generated/HookSettings";

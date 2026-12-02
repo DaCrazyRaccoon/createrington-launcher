@@ -4,7 +4,7 @@ import { showFailure } from "@/components/toasts/show";
 import type { InstanceState } from "@/hooks/use-instance";
 import type { Navigation } from "@/hooks/use-navigation";
 import type { Instance } from "@/lib/instances";
-import type { OpenIntent } from "@/lib/mainAction";
+import type { OpenIntent } from "@/lib/main-action";
 import type { FeaturedPack } from "@/lib/packs";
 import { fails, type Commands } from "@/test/backend";
 import { renderHookWith } from "@/test/render";

@@ -27,7 +27,7 @@ import {
   type ContentEnvironment,
   type Narrowing,
 } from "@/lib/contents";
-import { keepOpenOnTitleBar } from "@/lib/titleBar";
+import { keepOpenOnTitleBar } from "@/lib/title-bar";
 import { DialogBottom, DialogContent, DialogTop } from "@/components/ui/dialog";
 import { RowLabel } from "@/components/ui/row";
 import { Choice } from "@/components/filter-fields";

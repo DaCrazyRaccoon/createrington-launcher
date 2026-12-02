@@ -17,7 +17,7 @@ import {
   settingsFieldOf,
   settingsValuesOf,
   type SettingsValues,
-} from "@/lib/settingsForm";
+} from "@/lib/settings-form";
 import { useDraft, type Draft, type Store } from "@/hooks/use-draft";
 
 export interface SettingsForm {

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { toast } from "@createrington/ui";
 import { invoke } from "@/lib/invoke";
-import type { Finished } from "@/lib/mainAction";
+import type { Finished } from "@/lib/main-action";
 import { setWantedNotices } from "@/lib/notices";
 import {
   showFailure,
