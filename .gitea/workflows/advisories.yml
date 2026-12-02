@@ -14,7 +14,7 @@ env:
 
 jobs:
   audit:
-    runs-on: hetzner
+    runs-on: ${{ vars.RUNNER_BUILDS }}
     env:
       CARGO_DENY_VERSION: "0.20.2"
     steps:
@@ -63,7 +63,7 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_AUDIT_WEBHOOK }}
           NPM_FAILED: ${{ steps.npm.outcome == 'failure' }}
           RUST_FAILED: ${{ steps.rust.outcome == 'failure' }}
-          RUN_URL: https://gitea.matejhoz.com/${{ github.repository }}/actions/runs/${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}
           REPOSITORY: ${{ github.repository }}
         run: |
           if [ -z "$DISCORD_WEBHOOK_URL" ]; then
