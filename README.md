@@ -38,7 +38,7 @@ msgstr ""
 - Add no web address the English does not have.
 - Leave `en.po` and `progress.json` alone: both are written from the source.
 
-Send the file as a pull request against `dev`. For a language that has no file yet, open an issue first.
+Send the file as a pull request against `dev`. A check may then call `progress.json` or the layout of your file stale. That is not a fault of your translation: both are brought up to date when your change is taken in. For a language that has no file yet, open an issue first.
 
 ## License
 
