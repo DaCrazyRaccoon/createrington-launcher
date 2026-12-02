@@ -1,7 +1,7 @@
 import { act, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { Hint } from "@/components/ui/hint";
-import { followKeyboardFocus } from "@/lib/keyboardFocus";
+import { followKeyboardFocus } from "@/lib/keyboard-focus";
 import { renderWith } from "@/test/render";
 
 let stop: () => void;

@@ -7,7 +7,7 @@ import type { Session } from "@/hooks/use-session";
 import type { Profile } from "@/lib/auth";
 import type { CurseforgeAccess } from "@/lib/curseforge";
 import type { Instance } from "@/lib/instances";
-import { canAskSite } from "@/lib/mainAction";
+import { canAskSite } from "@/lib/main-action";
 import type { Modpack } from "@/lib/modpack";
 import { showBackedUp, showFinished } from "@/components/toasts/show";
 

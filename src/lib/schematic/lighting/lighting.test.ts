@@ -22,11 +22,11 @@ import {
   type PartLighting,
   type Water,
 } from ".";
-import { logError } from "../../uiLog";
+import { logError } from "../../ui-log";
 import type { Bounds, Vec3 } from "../vectors";
 import { FastMesh, type Packed } from "./mesh";
 
-vi.mock("../../uiLog", () => ({ logError: vi.fn() }));
+vi.mock("../../ui-log", () => ({ logError: vi.fn() }));
 
 function face(points: Vec3[]): Quad {
   const [a, b, c, d] = points.map(([x, y, z]) => new Vector(x, y, z));

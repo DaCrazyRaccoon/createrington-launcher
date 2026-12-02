@@ -1,6 +1,6 @@
 import { siteNamed, type ContentSite } from "../contents";
 import type { ProjectSource } from "../generated/ProjectSource";
-import { isWebLink } from "../webLink";
+import { isWebLink } from "../web-link";
 
 // The window's CSP (img-src in tauri.conf.json) blocks a picture of a host it does not name.
 const PICTURE_HOSTS = ["cdn.modrinth.com", "media.forgecdn.net"];

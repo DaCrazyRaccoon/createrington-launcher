@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { listenerSet } from "./listeners";
-import { percent, type InstallProgress } from "./mainAction";
+import { percent, type InstallProgress } from "./main-action";
 import { isDownloaded, type UpdateDownload } from "./update";
 
 export const REPEAT_MS = 10_000;

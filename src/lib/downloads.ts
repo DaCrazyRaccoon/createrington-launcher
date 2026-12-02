@@ -20,7 +20,7 @@ import {
   percent,
   statusProgress,
   type InstallProgress,
-} from "./mainAction";
+} from "./main-action";
 
 export type {
   DownloadAction,

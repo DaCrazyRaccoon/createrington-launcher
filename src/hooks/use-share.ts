@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useRef, useState } from "react";
 import { failureText } from "@/lib/failure";
-import { isWebLink } from "@/lib/webLink";
+import { isWebLink } from "@/lib/web-link";
 
 export type ShareState =
   | { status: "idle" }

@@ -10,7 +10,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useLastShown } from "@/hooks/use-last-shown";
 import type { ProjectDetails } from "@/lib/contents";
 import { pictureUrl } from "@/lib/rich-text";
-import { keepOpenOnTitleBar } from "@/lib/titleBar";
+import { keepOpenOnTitleBar } from "@/lib/title-bar";
 import { DialogContent } from "@/components/ui/dialog";
 
 function PictureDialog({

@@ -1,7 +1,7 @@
 import type { RefObject } from "react";
 import { t } from "@lingui/core/macro";
 import { Input } from "@createrington/ui";
-import { GAMES_OWN_SIZE } from "@/lib/gameWindow";
+import { GAMES_OWN_SIZE } from "@/lib/game-window";
 
 interface WindowSizeFieldsProps {
   width: string;

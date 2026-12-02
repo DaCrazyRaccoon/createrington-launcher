@@ -1,7 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import { Button, cn } from "@createrington/ui";
 import { i18n } from "@lingui/core";
-import type { Setting } from "@/lib/settingsSearch";
+import type { Setting } from "@/lib/settings-search";
 import { Caption } from "@/components/ui/caption";
 
 interface SettingActionProps extends Omit<

@@ -26,7 +26,7 @@ import {
   summary,
   type Activity,
   type Refusal,
-} from "@/lib/mainAction";
+} from "@/lib/main-action";
 import { modpackOf, type Modpack } from "@/lib/modpack";
 import {
   featuredOf,

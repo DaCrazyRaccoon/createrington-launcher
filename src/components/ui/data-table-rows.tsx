@@ -19,7 +19,7 @@ import {
 import { t } from "@lingui/core/macro";
 import type { LucideIcon } from "lucide-react";
 import { useVirtualRows } from "@/components/ui/use-virtual-rows";
-import { rowOpening } from "@/lib/rowOpening";
+import { rowOpening } from "@/lib/row-opening";
 import { Hint } from "@/components/ui/hint";
 
 export const ACTION_BUTTON_WIDTH = 38;

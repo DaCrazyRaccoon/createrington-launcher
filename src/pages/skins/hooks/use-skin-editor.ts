@@ -6,7 +6,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { createEditing, type Editing } from "@/lib/skin-model/editing";
-import { restingLine, type Surface } from "@/lib/skin-model/editorKeys";
+import { restingLine, type Surface } from "@/lib/skin-model/editor-keys";
 import { createFigure, type Figure } from "@/lib/skin-model/figure";
 import {
   colourAt,
@@ -21,7 +21,7 @@ import {
   type Region,
   type Tool,
 } from "@/lib/skin-model/paint";
-import { hoverLine } from "@/lib/skin-model/paintLabels";
+import { hoverLine } from "@/lib/skin-model/paint-labels";
 import { EVERY_PART, SHEET_SIDE, type Layer } from "@/lib/skin-model/parts";
 import { shareLabel } from "@/lib/skin-model/viewport";
 import type { SkinVariant } from "@/lib/skins";

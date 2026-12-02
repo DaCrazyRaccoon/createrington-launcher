@@ -3,7 +3,7 @@ import { DropdownMenuItem } from "@createrington/ui";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { ContextMenu } from "@/components/ui/context-menu";
-import type { MenuPoint } from "@/lib/menuPoint";
+import type { MenuPoint } from "@/lib/menu-point";
 import { renderWith } from "@/test/render";
 
 interface Setup {

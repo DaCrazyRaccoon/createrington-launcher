@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { JavaSelect } from "@/components/java-select";
 import { showFailure } from "@/components/toasts/show";
-import type { JavaOption } from "@/lib/javaOptions";
+import type { JavaOption } from "@/lib/java-options";
 import { fails, type Commands } from "@/test/backend";
 import { renderWith } from "@/test/render";
 

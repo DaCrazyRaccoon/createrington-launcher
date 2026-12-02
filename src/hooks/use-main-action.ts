@@ -52,7 +52,7 @@ import {
   type Ran,
   type Refusal,
   type Retry,
-} from "@/lib/mainAction";
+} from "@/lib/main-action";
 import { showFailure } from "@/components/toasts/show";
 
 export interface MainActionInput {

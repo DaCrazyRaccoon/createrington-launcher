@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Page } from "@/hooks/use-navigation";
-import { runsAtOnce, type OpenIntent } from "@/lib/mainAction";
+import { runsAtOnce, type OpenIntent } from "@/lib/main-action";
 import type { LaunchRequest } from "@/lib/shortcuts";
 import { showFailure } from "@/components/toasts/show";
 import { showWindow } from "@/lib/window";

@@ -1,6 +1,6 @@
 import type { ComponentProps, HTMLAttributes } from "react";
 import { cn } from "@createrington/ui";
-import { rowOpening } from "@/lib/rowOpening";
+import { rowOpening } from "@/lib/row-opening";
 
 const LIST_ROW = "border-border grid h-14 items-center border-b outline-none";
 const OPENS =

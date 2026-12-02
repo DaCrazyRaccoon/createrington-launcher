@@ -9,7 +9,7 @@ import type { OptionsChange } from "./generated/OptionsChange";
 import type { OtherJava } from "./generated/OtherJava";
 import type { PickedJava } from "./generated/PickedJava";
 import { backupsKey } from "./backups";
-import { launcherWindowKey } from "./gameWindow";
+import { launcherWindowKey } from "./game-window";
 import { hooksKey } from "./hooks";
 
 export type { JavaInfo, JavaSetting, JvmSettings, OtherJava, PickedJava };

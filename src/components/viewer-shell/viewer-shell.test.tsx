@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { CanvasKeys } from "@/lib/viewerKeys";
+import type { CanvasKeys } from "@/lib/viewer-keys";
 import { renderWith } from "@/test/render";
 import { ViewerShell } from "./viewer-shell";
 

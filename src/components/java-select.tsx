@@ -7,7 +7,7 @@ import {
 } from "@createrington/ui";
 import { t } from "@lingui/core/macro";
 import { Select } from "@/components/ui/select";
-import type { JavaOption } from "@/lib/javaOptions";
+import type { JavaOption } from "@/lib/java-options";
 import { chooseJavaFile } from "@/lib/jvm";
 import { showFailure } from "@/components/toasts/show";
 

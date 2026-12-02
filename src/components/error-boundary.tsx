@@ -4,7 +4,7 @@ import { Button } from "@createrington/ui";
 import { FolderOpen } from "lucide-react";
 import { openLogFolder } from "@/lib/logs";
 import { showFailure } from "@/components/toasts/show";
-import { logError } from "@/lib/uiLog";
+import { logError } from "@/lib/ui-log";
 import { TitleBar } from "@/components/title-bar/title-bar";
 
 interface ErrorBoundaryProps {

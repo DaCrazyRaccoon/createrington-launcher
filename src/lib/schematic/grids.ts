@@ -12,7 +12,7 @@ import { castRay, type Ray } from "./camera";
 import { copycatStateName, copycatTag } from "./copycats";
 import type { MeshedBlock, OpaqueAt } from "./lighting";
 import { drawnName, partsTag } from "./parts";
-import { cellAround, placementOf, rayInto } from "./subLevels";
+import { cellAround, placementOf, rayInto } from "./sub-levels";
 import { WHOLE_BLOCK, type Box, type Vec3 } from "./vectors";
 import type { Solids } from "./walking";
 
