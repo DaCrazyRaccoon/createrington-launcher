@@ -1,5 +1,11 @@
 <img src=".github/banner.webp" alt="Createrington Launcher" width="100%">
 
+<p align="center">
+  <a href="https://createrington.com"><img src=".github/link-website.png" alt="createrington.com" height="62"></a>
+  &nbsp;
+  <a href="https://discord.gg/mtF6MDHj4Z"><img src=".github/link-discord.png" alt="Join the Discord" height="62"></a>
+</p>
+
 The desktop launcher of the Createrington Minecraft server. It signs you in with your Microsoft account, installs the server's modpack and starts the game, on Windows and Linux.
 
 > Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
@@ -43,3 +49,9 @@ Send the file as a pull request against `dev`. A check may then call `progress.j
 ## License
 
 The source is published to be read, and so that changes and translations can be proposed. It is not open source: all rights are reserved, see [LICENSE](LICENSE). Code taken from other projects is listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+---
+
+<p align="center">
+  <a href="https://api.createrington.com"><img src="https://api.createrington.com/banner@2x.png" alt="Createrington Skin API. Any skin, any pose, one request." width="840"></a>
+</p>
