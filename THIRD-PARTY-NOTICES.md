@@ -36,6 +36,15 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Create: Copycats+
+
+- **Source:** <https://github.com/copycats-plus/copycats>
+- **Authors:** Lysine, Bennyboy1695, Redcat_XVIII
+- **License:** none. Create: Copycats+ is all rights reserved.
+- **Where:** the folder `src/lib/schematic/copycats/`, except the two shapes named below under other mods.
+
+The shapes in that folder are a translation of the model code of Create: Copycats+. They are part of the launcher with the written permission of the mod's author. That permission was given for this launcher: it gives nobody else a right to this code, and neither does any file of this repository.
+
 ## Create: More Girder
 
 - **Source:** <https://github.com/Agent772/Create-More-Girder>
@@ -107,12 +116,3 @@ The parts taken from Steam 'n' Rails and from Create: Blocks & Bogies are free s
 The license is in [LICENSES/LGPL-3.0.txt](LICENSES/LGPL-3.0.txt), and the GNU General Public License it builds on in [LICENSES/GPL-3.0.txt](LICENSES/GPL-3.0.txt).
 
 The launcher as a whole is a work that uses these parts. [LICENSE](LICENSE) allows you to change them, to build the launcher with your changed version for your own use, and to reverse engineer the launcher to debug such a change.
-
-## Create: Copycats+
-
-- **Source:** <https://github.com/copycats-plus/copycats>
-- **Authors:** Lysine, Bennyboy1695, Redcat_XVIII
-- **License:** none. Create: Copycats+ is all rights reserved.
-- **Where:** the folder `src/lib/schematic/copycats/`, except the two shapes named above under other mods.
-
-The shapes in that folder are a translation of the model code of Create: Copycats+. They are part of the launcher with the written permission of the mod's author. That permission was given for this launcher: it gives nobody else a right to this code, and neither does any file of this repository.
