@@ -4,7 +4,7 @@ import { percentLabel } from "./format";
 import { SOURCE_LANGUAGE, type Language } from "./language";
 
 export const TRANSLATIONS_PAGE =
-  "https://github.com/matejhozlar/createrington-launcher-localization";
+  "https://github.com/matejhozlar/createrington-launcher";
 const COMPLETE = 100;
 const shares: Partial<Record<Language, number>> = progress;
 
