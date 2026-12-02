@@ -42,6 +42,12 @@
     "targets": ["nsis", "appimage", "deb"],
     "icon": ["icons/icon.ico", "icons/icon.png"],
     "category": "Game",
+    "resources": {
+      "../LICENSE": "LICENSE",
+      "../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md",
+      "../LICENSES/LGPL-3.0.txt": "LICENSES/LGPL-3.0.txt",
+      "../LICENSES/GPL-3.0.txt": "LICENSES/GPL-3.0.txt"
+    },
     "linux": {
       "deb": {
         "depends": ["libdbus-1-3"]

@@ -4,6 +4,8 @@ The launcher's schematic viewer draws the blocks of several Minecraft mods the w
 
 No model and no texture of any mod is part of this repository or of the launcher. The viewer reads them from the mod files a player has installed.
 
+The source of the launcher, with every part named here, is published at <https://github.com/matejhozlar/createrington-launcher>, and the source of a release at the tag of its version. This file, [LICENSE](LICENSE) and the texts in `LICENSES/` come with every installer of the launcher, next to the program.
+
 The libraries the launcher is built with are not listed here. Their licenses come with them through `Cargo.lock` and `pnpm-lock.yaml`.
 
 ## Create
