@@ -4,7 +4,7 @@ This software and its accompanying source code, documentation, assets, and any
 related materials (the "Software") are the proprietary property of Matej Hozlar
 ("the Author") and are protected by copyright law and international treaties.
 
-NO LICENSE IS GRANTED.
+EXCEPT AS STATED IN THIS FILE, NO LICENSE IS GRANTED.
 
 The source code is published so that it can be read, and so that changes and
 translations can be proposed to the Author. No part of the Software may be
@@ -15,9 +15,12 @@ the prior express written permission of the Author, except as far as it is
 needed to propose a change to the Author in the repository the Author
 publishes the Software in.
 
+You may install and run the builds of the Software that the Author publishes,
+for your own use.
+
 Access to the Software, including via source repositories, build artifacts, or
-deployed services, does not grant any license or right of use beyond what has
-been explicitly authorized in writing by the Author.
+deployed services, does not grant any license or right of use beyond what this
+file states or the Author has explicitly authorized in writing.
 
 The name Createrington, its logo and the artwork of its modpacks are not
 licensed to anyone by this file or by any other file of the Software.
