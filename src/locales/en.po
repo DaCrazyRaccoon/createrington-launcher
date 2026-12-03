@@ -1720,6 +1720,7 @@ msgstr "Download the file from {site}"
 msgid "Download update"
 msgstr "Download update"
 
+#. Under "Java will be reinstalled": Java is what is downloaded, later
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Downloaded again when an instance needs it"
 msgstr "Downloaded again when an instance needs it"

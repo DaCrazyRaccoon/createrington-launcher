@@ -96,7 +96,11 @@ export function TroubleshootingRows({ busy }: TroubleshootingRowsProps) {
       .then(() =>
         showSaved(
           t`Java will be reinstalled`,
-          t`Downloaded again when an instance needs it`,
+          t({
+            message: "Downloaded again when an instance needs it",
+            comment:
+              'Under "Java will be reinstalled": Java is what is downloaded, later',
+          }),
         ),
       )
       .catch(showFailure)
