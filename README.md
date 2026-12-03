@@ -33,7 +33,7 @@ Translations, bug reports and proposed changes are welcome: [CONTRIBUTING.md](CO
 
 ## Security
 
-TODO
+TODO. Until this is written, report a vulnerability by email to [admin@createrington.com](mailto:admin@createrington.com), not in a public issue.
 
 ## Support
 
