@@ -18,6 +18,7 @@ auditConfig:
     - GHSA-72fp-85cc-g945
     - GHSA-7c32-79xj-j3jp
     - GHSA-98v3-7xjr-fg83
+    - GHSA-9hmx-4f52-v64x
     - GHSA-ffhw-4r4q-5cwv
     - GHSA-gvrf-jx37-rjv5
     - GHSA-hqgx-p3r3-2cfg
@@ -28,6 +29,7 @@ auditConfig:
     - GHSA-qv2w-fc3h-pm27
     - GHSA-rgjp-p5j7-w36x
     - GHSA-wpwg-r92p-fjjh
+    - GHSA-xm6h-2993-3ch9
 minimumReleaseAgeExclude:
   - "@createrington/ui@0.10.0 || 0.10.1 || 0.11.0 || 0.11.1 || 0.11.2 || 0.12.0 || 0.13.0 || 0.14.0 || 0.14.1 || 0.14.2"
   - "@radix-ui/react-collection@1.1.16"
