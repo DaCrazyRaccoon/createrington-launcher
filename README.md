@@ -1,54 +1,51 @@
-<img src=".github/banner.webp" alt="Createrington Launcher" width="100%">
-
-<p align="center">
-  <a href="https://createrington.com"><img src=".github/link-website.png" alt="createrington.com" height="62"></a>
-  &nbsp;
-  <a href="https://discord.gg/mtF6MDHj4Z"><img src=".github/link-discord.png" alt="Join the Discord" height="62"></a>
+<p>
+  <img src=".github/banner.webp" alt="Createrington Launcher" width="100%">
 </p>
 
-The desktop launcher of the Createrington Minecraft server. It signs you in with your Microsoft account, installs the server's modpack and starts the game, on Windows and Linux.
+<p align="center">
+  <a href="https://createrington.com"><img src="https://img.shields.io/badge/createrington.com-ffb900?style=for-the-badge" alt="createrington.com"></a>
+  <a href="https://discord.gg/mtF6MDHj4Z"><img src="https://img.shields.io/badge/Join%20the%20Discord-5865f2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Discord"></a>
+</p>
+
+# Createrington Launcher
+
+The desktop launcher of the Createrington Minecraft server, for Windows and Linux. It signs you in with your Microsoft account, installs the server's modpack and starts the game.
+
+If you are here to play and not to read code, head to [createrington.com](https://createrington.com). The launcher is in testing with the community, and there is no public download yet.
 
 > Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
 
-## What it does
+## Development
 
-- Signs you in with your Microsoft account and keeps the tokens in the vault of your system.
-- Installs the server's modpack with the Java and the NeoForge it needs, and updates it when a new release is out.
-- Installs other modpacks from CurseForge and Modrinth, each as an instance of its own.
-- Adds mods, resource packs and shaders from both sites to an instance.
-- Brings your instances over from other launchers.
-- Lists the worlds of an instance, backs them up and restores them.
-- Shows your screenshots, and your Create schematics in 3D with the materials they need.
-- Keeps your skins, with an editor that paints on the model, and puts one on.
-- Updates itself.
+The launcher is a [Tauri](https://tauri.app) app: a window written in TypeScript on top of Rust.
 
-## Status
-
-The launcher is in testing with the Createrington community, and there is no public download yet.
+| Part   | Path                     | What it is                                                                    |
+| ------ | ------------------------ | ----------------------------------------------------------------------------- |
+| Window | [`src`](src)             | The interface, in React                                                       |
+| Shell  | [`src-tauri`](src-tauri) | The Tauri app: the window, its commands, the installer and the updater        |
+| Crates | [`crates`](crates)       | Everything that touches the network, the disk or the game, one crate per area |
 
 The source cannot be built outside the project yet, because one of the packages it needs is not published.
 
-## Translating
+## Contributing
 
-The launcher is written in English, and every other language is a file in [`src/locales`](src/locales): `sk.po` for Slovak, `cs.po` for Czech, `de.po` for German, `fr.po` for French. A text nobody has translated yet is shown in English, so a language can grow a few texts at a time.
+Translations, bug reports and proposed changes are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how. A translation needs nothing but a text editor.
 
-To help, open the file of your language in a PO editor such as Poedit, or in a text editor, and write the text in your language into the `msgstr` under its English:
+## Security
 
-```po
-msgid "Show in folder"
-msgstr ""
-```
+TODO
 
-- Keep every value in braces (`{name}`) and every element (`<0>`, `</0>`) as the English has it. You may move them to where your language wants them.
-- A text that counts (`{count, plural, one {# world} other {# worlds}}`) takes the forms your language has, each with the whole text.
-- Add no web address the English does not have.
-- Leave `en.po` and `progress.json` alone: both are written from the source.
+## Support
 
-Send the file as a pull request against `dev`. A check may then call `progress.json` or the layout of your file stale. That is not a fault of your translation: both are brought up to date when your change is taken in. For a language that has no file yet, open an issue first.
+For help with the launcher or the server, ask on the [Discord server](https://discord.gg/mtF6MDHj4Z).
 
 ## License
 
-The source is published to be read, and so that changes and translations can be proposed. It is not open source: all rights are reserved, see [LICENSE](LICENSE). Code taken from other projects is listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+The source is published to be read, and so that changes and translations can be proposed. It is not open source: all rights are reserved, see [LICENSE](LICENSE).
+
+That is where the launcher starts. Whether it moves to a more open license will be decided later, and until then nothing but the LICENSE file holds.
+
+Code taken from other projects is listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ---
 
