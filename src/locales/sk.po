@@ -9,16 +9,16 @@ msgstr ""
 
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 msgid ".jar and .zip files"
-msgstr ""
+msgstr "Súbory .jar a .zip"
 
 #: src/pages/skins/components/add-skin-dialog.tsx
 msgid ".png file"
-msgstr ""
+msgstr "Súbor .png"
 
 #. placeholder {0}: files.length
 #: src/lib/content-import.ts
 msgid "{0, plural, one {{added} of # file will be imported} other {{added} of # files will be imported}}"
-msgstr ""
+msgstr "{added, plural, one {# z {0, plural, one {# súboru} other {# súborov}} bude importovaný} few {# z {0, plural, one {# súboru} other {# súborov}} budú importované} other {# z {0, plural, one {# súboru} other {# súborov}} bude importovaných}}"
 
 #. placeholder {0}: progress.filesTotal
 #: src/lib/main-action.ts
@@ -1638,47 +1638,47 @@ msgstr ""
 #. Release channel of the launcher
 #: src/lib/launcher.ts
 msgid "dev"
-msgstr ""
+msgstr "dev"
 
 #: src/lib/settings-search.ts
 msgid "Diagnostic info"
-msgstr ""
+msgstr "Diagnostické informácie"
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Diagnostic info saved"
-msgstr ""
+msgstr "Diagnostické informácie uložené"
 
 #: src/screens/hooks/use-crash-notice.ts
 msgid "Diagnostics"
-msgstr ""
+msgstr "Diagnostika"
 
 #: src/screens/components/main-notice.tsx
 msgid "Disable arguments"
-msgstr ""
+msgstr "Vypnúť argumenty"
 
 #: src/pages/modpack/versions/components/changelog-dialog.tsx
 msgid "Disabled"
-msgstr ""
+msgstr "Vypnuté"
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "Disassemble"
-msgstr ""
+msgstr "Rozobrať"
 
 #: src/components/save-bar.tsx
 #: src/pages/modpack/schematics/components/schematic-viewer.tsx
 #: src/pages/modpack/schematics/components/viewer-header.tsx
 #: src/pages/skins/components/skin-editor.tsx
 msgid "Discard"
-msgstr ""
+msgstr "Zahodiť"
 
 #: src/pages/modpack/schematics/components/schematic-viewer.tsx
 #: src/pages/skins/components/skin-editor.tsx
 msgid "Discard changes?"
-msgstr ""
+msgstr "Zahodiť zmeny?"
 
 #: src/lib/downloads.ts
 msgid "Disk full"
-msgstr ""
+msgstr "Disk je plný"
 
 #: src/components/content-detail/failure-strip.tsx
 #: src/components/site-search/search-results.tsx
@@ -1688,52 +1688,52 @@ msgstr ""
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 #: src/pages/modpack/contents/contents-page.tsx
 msgid "Dismiss"
-msgstr ""
+msgstr "Skryť"
 
 #. Button: downloads the launcher's update
 #. Button: downloads the launcher's update
 #: src/screens/hooks/use-update-notices.ts
 msgid "Download"
-msgstr ""
+msgstr "Stiahnuť"
 
 #: src/screens/required-update-screen.tsx
 msgid "Download {version}"
-msgstr ""
+msgstr "Stiahnuť {version}"
 
 #: src/lib/downloads.ts
 msgid "Download failed"
-msgstr ""
+msgstr "Stiahnutie zlyhalo"
 
 #: src/screens/required-update-screen.tsx
 msgid "Download installer"
-msgstr ""
+msgstr "Stiahnuť inštalátor"
 
 #: src/lib/downloads.ts
 msgid "Download refused"
-msgstr ""
+msgstr "Stiahnutie zamietnuté"
 
 #: src/pages/modpack/contents/components/manual-download-dialog.tsx
 msgid "Download the file from {site}"
-msgstr ""
+msgstr "Stiahnuť súbor z {site}"
 
 #: src/screens/components/sidebar/sidebar.tsx
 msgid "Download update"
-msgstr ""
+msgstr "Stiahnuť aktualizáciu"
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Downloaded again when an instance needs it"
-msgstr ""
+msgstr "Stiahne sa znova, keď ju bude inštancia potrebovať"
 
 #: src/lib/main-action.ts
 #: src/screens/components/sidebar/sidebar.tsx
 #: src/screens/gate.tsx
 #: src/screens/required-update-screen.tsx
 msgid "Downloading"
-msgstr ""
+msgstr "Sťahovanie"
 
 #: src/lib/announce.ts
 msgid "Downloading update"
-msgstr ""
+msgstr "Sťahovanie aktualizácie"
 
 #: src/lib/downloads.ts
 #: src/pages/downloads/downloads-page.tsx
