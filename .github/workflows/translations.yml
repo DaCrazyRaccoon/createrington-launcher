@@ -1,0 +1,42 @@
+name: Translations
+
+on:
+  pull_request:
+    paths:
+      - src/locales/**
+      - scripts/locales.mjs
+      - scripts/locale-problems.mjs
+      - .github/workflows/translations.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: translations-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  translations:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24.22.3"
+
+      # The whole install needs a package that is not published, so only the
+      # two packages the check reads with are installed, next to the checkout.
+      - name: Install what the check needs
+        run: |
+          PACKAGES=$(node -p "const all = { ...require('./package.json').dependencies, ...require('./package.json').devDependencies }; ['@lingui/format-po', '@messageformat/parser'].map((name) => name + '@' + all[name]).join(' ')")
+          mkdir "$RUNNER_TEMP/check"
+          cd "$RUNNER_TEMP/check"
+          npm init --yes > /dev/null
+          npm install --ignore-scripts --no-audit --no-fund $PACKAGES
+          ln -s "$RUNNER_TEMP/check/node_modules" "$GITHUB_WORKSPACE/node_modules"
+
+      - name: Check the translations
+        run: node scripts/locales.mjs --translations
