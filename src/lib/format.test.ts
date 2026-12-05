@@ -1,13 +1,13 @@
 import { describe, expect, test } from "vitest";
 import {
-  counted,
-  countedGrouped,
   dayInSentence,
   dayLabel,
   dayOf,
-  plural,
+  listLabel,
+  percentLabel,
   sizeLabel,
   textMatches,
+  whenInSentence,
   whenLabel,
 } from "./format";
 
@@ -46,34 +46,19 @@ describe("sizeLabel", () => {
   });
 });
 
-describe("plural", () => {
-  test("leaves the noun alone for one and adds an s for any other count", () => {
-    expect(plural(1, "file")).toBe("file");
-    expect(plural(0, "file")).toBe("files");
-    expect(plural(2, "resource pack")).toBe("resource packs");
-  });
-
-  test("turns a y after a consonant into ies", () => {
-    expect(plural(3, "entry")).toBe("entries");
-    expect(plural(1, "entry")).toBe("entry");
-    expect(plural(3, "day")).toBe("days");
+describe("percentLabel", () => {
+  test("shows a share as a whole percent without grouping", () => {
+    expect(percentLabel(0.45)).toBe("45%");
+    expect(percentLabel(1)).toBe("100%");
+    expect(percentLabel(12.5)).toBe("1250%");
   });
 });
 
-describe("counted", () => {
-  test("puts the count before the noun it inflects", () => {
-    expect(counted(1, "world")).toBe("1 world");
-    expect(counted(0, "world")).toBe("0 worlds");
-    expect(counted(219, "mod")).toBe("219 mods");
-  });
-});
-
-describe("countedGrouped", () => {
-  test("sets the thousands of a large count apart", () => {
-    expect(countedGrouped(30559, "player")).toBe("30,559 players");
-    expect(countedGrouped(1234567, "player")).toBe("1,234,567 players");
-    expect(countedGrouped(1, "player")).toBe("1 player");
-    expect(countedGrouped(999, "player")).toBe("999 players");
+describe("listLabel", () => {
+  test("joins names the way the language lists them", () => {
+    expect(listLabel(["a"])).toBe("a");
+    expect(listLabel(["a", "b", "c"])).toBe("a, b, c");
+    expect(listLabel([])).toBe("");
   });
 });
 
@@ -180,5 +165,20 @@ describe("whenLabel", () => {
     expect(whenLabel(eve, newYear)).toBe(
       `Yesterday, ${eve.toLocaleTimeString(undefined, TIME)}`,
     );
+  });
+});
+
+describe("whenInSentence", () => {
+  test("writes the named days in lower case and a date as whenLabel does", () => {
+    const early = new Date(2026, 9, 25, 0, 5);
+    expect(whenInSentence(early, NOW)).toBe(
+      `today, ${early.toLocaleTimeString(undefined, TIME)}`,
+    );
+    const late = new Date(2026, 9, 24, 23, 55);
+    expect(whenInSentence(late, NOW)).toBe(
+      `yesterday, ${late.toLocaleTimeString(undefined, TIME)}`,
+    );
+    const older = new Date(2026, 9, 4, 18, 2);
+    expect(whenInSentence(older, NOW)).toBe(whenLabel(older, NOW));
   });
 });

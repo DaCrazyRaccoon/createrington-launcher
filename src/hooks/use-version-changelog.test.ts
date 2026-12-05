@@ -84,7 +84,7 @@ describe("useVersionChangelog", () => {
       expect(result.current.changelog).toMatchObject({
         file: OLDER,
         loading: false,
-        failure: "The site could not be asked.",
+        failure: "Could not load the changelog.",
       }),
     );
   });

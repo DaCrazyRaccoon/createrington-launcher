@@ -124,6 +124,8 @@ plain_settings! {
     reduce_motion: ReduceMotion = ReduceMotion::default(),
     #[serde(deserialize_with = "readable")]
     theme: Theme = Theme::default(),
+    #[serde(deserialize_with = "readable")]
+    language: Language = Language::default(),
 }
 
 /// What the window shows when the launcher opens.
@@ -158,6 +160,47 @@ pub enum Theme {
     Oled,
     Light,
     System,
+}
+
+/// The language of the window's texts, as a code like `sk`. English until chosen otherwise. Which languages there are is the window's to know: a code it has no texts for shows English.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(ts_rs::TS), ts(export, type = "string"))]
+#[serde(transparent)]
+pub struct Language(String);
+
+impl Language {
+    const ENGLISH: &'static str = "en";
+    const LONGEST: usize = 16;
+
+    /// The code. It holds letters, digits and hyphens only, so it can be written into a script as it is.
+    pub fn code(&self) -> &str {
+        &self.0
+    }
+
+    fn is_code(text: &str) -> bool {
+        (2..=Self::LONGEST).contains(&text.len())
+            && text.starts_with(|first: char| first.is_ascii_lowercase())
+            && text
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || character == '-')
+    }
+}
+
+impl Default for Language {
+    fn default() -> Self {
+        Self(Self::ENGLISH.to_owned())
+    }
+}
+
+impl<'de> Deserialize<'de> for Language {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let code = String::deserialize(deserializer)?;
+        if Self::is_code(&code) {
+            Ok(Self(code))
+        } else {
+            Err(serde::de::Error::custom("not the code of a language"))
+        }
+    }
 }
 
 /// The size of the window's text and controls in percent, a step of the range a player can choose.
@@ -277,6 +320,51 @@ mod tests {
             );
         }
         assert!((InterfaceScale::nearest(120.0).factor() - 1.2).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn a_language_is_a_code_that_can_stand_in_a_script() {
+        for code in ["en", "sk", "pt-BR", "zh-Hans", "fil"] {
+            let language: Language = serde_json::from_value(Value::from(code)).unwrap();
+            assert_eq!(language.code(), code);
+        }
+        for refused in [
+            "",
+            "s",
+            "Sk",
+            "sk\";alert(1)//",
+            "sk<script>",
+            "sk sk",
+            "a-very-long-code-of-a-language",
+        ] {
+            assert!(
+                serde_json::from_value::<Language>(Value::from(refused)).is_err(),
+                "{refused}"
+            );
+        }
+        assert!(serde_json::from_value::<Language>(Value::from(7)).is_err());
+        assert_eq!(Language::default().code(), "en");
+    }
+
+    #[test]
+    fn a_language_this_launcher_cannot_read_is_english_and_leaves_the_rest() {
+        let stored: Preferences =
+            serde_json::from_str(r#"{"language":"<b>","theme":"light"}"#).unwrap();
+        assert_eq!(stored.language, Language::default());
+        assert_eq!(stored.theme, Theme::Light);
+
+        let chosen: Preferences = serde_json::from_str(r#"{"language":"sk"}"#).unwrap();
+        assert_eq!(chosen.language.code(), "sk");
+        let written = serde_json::to_value(Written(&chosen)).unwrap();
+        assert_eq!(written, serde_json::json!({ "language": "sk" }));
+    }
+
+    struct Written<'a>(&'a Preferences);
+
+    impl Serialize for Written<'_> {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            self.0.write_chosen(serializer)
+        }
     }
 
     #[test]

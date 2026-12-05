@@ -643,7 +643,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "writes golden.jsonl from the tables: only for tables that were checked against the mod, as docs/blocks-and-bogies.md says"]
+    #[ignore = "writes golden.jsonl from the tables: only for tables that were checked against the mod"]
     fn the_golden_file_is_written_from_the_tables() {
         let number = |value: f32| {
             let rounded = (f64::from(value) * 1e4).round() / 1e4 + 0.0;

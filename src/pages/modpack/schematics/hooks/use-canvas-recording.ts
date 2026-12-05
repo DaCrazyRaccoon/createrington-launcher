@@ -5,13 +5,12 @@ import {
   useState,
   type RefObject,
 } from "react";
+import { t } from "@lingui/core/macro";
 import { captureName, revealVideo, saveVideo } from "@/lib/screenshots";
 import { showFailure, showSaved } from "@/components/toasts/show";
 
 const FRAMES_PER_SECOND = 60;
 const TYPES = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
-const SAVED_TITLE = "Saved to Videos";
-const SHOW_LABEL = "Show";
 
 export function useCanvasRecording(
   canvas: RefObject<HTMLCanvasElement | null>,
@@ -47,8 +46,11 @@ export function useCanvasRecording(
       const video = new Blob(parts, { type: made.mimeType || "video/webm" });
       saveVideo(captureName(name, started), video).then(
         (file) =>
-          showSaved(SAVED_TITLE, file, {
-            label: SHOW_LABEL,
+          showSaved(t`Saved to Videos`, file, {
+            label: t({
+              message: "Show",
+              comment: "Button in a toast: shows the saved video in its folder",
+            }),
             onClick: () => void revealVideo(file).catch(showFailure),
           }),
         showFailure,
@@ -71,6 +73,7 @@ export function useCanvasRecording(
   useEffect(() => {
     if (!recording) return;
     let frame = 0;
+    // A canvas stream gets no frames from a canvas that is not drawn again.
     const keep = () => {
       redraw();
       frame = requestAnimationFrame(keep);

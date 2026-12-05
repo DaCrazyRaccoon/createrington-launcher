@@ -28,6 +28,7 @@ const CREATERINGTON: &str = "Createrington";
 const MAIN_PACK_SLUG: &str = "createrington";
 const UNNAMED_FOLDER: &str = "Modpack";
 const FOLDER_NAME_LENGTH: usize = 64;
+// Linux takes 255 bytes per name: the rest is room for the number of a taken name and for what the name of a game log puts around it.
 const FOLDER_NAME_BYTES: usize = 200;
 
 /// What tells one instance from another. It is made up when the instance is created and says nothing about what the instance holds.

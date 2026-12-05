@@ -41,7 +41,7 @@ describe("useShare", () => {
     await waitFor(() =>
       expect(result.current.state).toEqual({
         status: "failed",
-        message: "The log could not be shared.",
+        message: "Could not share the log.",
       }),
     );
   });
@@ -65,7 +65,7 @@ describe("useShare", () => {
     await waitFor(() =>
       expect(result.current.state).toEqual({
         status: "failed",
-        message: "The log could not be shared.",
+        message: "Could not share the log.",
       }),
     );
   });

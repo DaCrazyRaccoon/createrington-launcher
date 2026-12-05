@@ -235,6 +235,7 @@ impl Saves {
         instance: &Instance,
         game_running: impl FnOnce() -> bool,
     ) -> Result<Changing<'_>, SavesError> {
+        // Claimed before the question, as the game claims before it asks here: the other way round a game and a change could both start on one world.
         if !self.held().insert(instance.id.clone()) {
             return Err(SavesError::Busy);
         }
@@ -593,7 +594,7 @@ fn kept_when_refused(
         stays.display()
     );
     Some(format!(
-        "The world that was replaced could not be moved to the recycle bin. It is kept in the saves folder as {}.",
+        "Could not move the replaced world to the recycle bin. It is kept in the saves folder as {}.",
         name_of(&stays)
     ))
 }

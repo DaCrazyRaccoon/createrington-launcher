@@ -115,7 +115,7 @@ describe("ContentDetail", () => {
     });
 
     expect(await screen.findByText("Installed")).toBeTruthy();
-    expect(screen.queryByText("Not available")).toBeNull();
+    expect(screen.queryByText("Unavailable")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Install / })).toBeNull();
   });
 
@@ -126,7 +126,7 @@ describe("ContentDetail", () => {
         Promise.resolve({ ...LISTED, files: [], unfit: [], newest: null }),
     });
 
-    expect(await screen.findByText("Not available")).toBeTruthy();
+    expect(await screen.findByText("Unavailable")).toBeTruthy();
   });
 
   test("a version the answer marks as unfit cannot be installed", async () => {
@@ -138,6 +138,6 @@ describe("ContentDetail", () => {
       await screen.findByRole("button", { name: "Install 2.0.0" }),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Install 3.0.0" })).toBeNull();
-    expect(screen.getByText("Not available")).toBeTruthy();
+    expect(screen.getByText("Unavailable")).toBeTruthy();
   });
 });

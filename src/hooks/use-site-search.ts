@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   activeFilters,
@@ -83,7 +84,6 @@ interface Shown<Hits> {
   hits: Hits;
 }
 
-const UNKNOWN_FAILURE = "The site could not be asked.";
 const NONE_ANSWERED: ReadonlyMap<string, never> = new Map<string, never>();
 const NONE_LISTED: ReadonlyMap<string, ContentCategory[]> = new Map();
 
@@ -145,7 +145,7 @@ export function useSiteSearch<Hits extends { sort: ContentSort }>(
         setShown(null);
         setFailure({
           key,
-          message: failureText(error, UNKNOWN_FAILURE),
+          message: failureText(error, t`Could not load the results.`),
         });
       });
     return () => {

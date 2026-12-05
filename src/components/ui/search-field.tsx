@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { t } from "@lingui/core/macro";
 import { cn, Input } from "@createrington/ui";
 import { Search } from "lucide-react";
 import { ClearButton } from "@/components/ui/clear-button";
@@ -18,7 +19,7 @@ interface SearchFieldProps {
 export function SearchField({
   value,
   label,
-  placeholder = "Search",
+  placeholder = t`Search`,
   className,
   inputClassName,
   autoFocus,
@@ -49,7 +50,7 @@ export function SearchField({
       />
       {value && !disabled && (
         <ClearButton
-          label="Clear search"
+          label={t`Clear search`}
           className="absolute top-1/2 right-1 -translate-y-1/2"
           onClick={() => {
             onChange("");

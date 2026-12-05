@@ -218,6 +218,7 @@ export function createSkinRenderer(
   gl.enable(gl.DEPTH_TEST);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  // Premultiplied all the way: straight alpha with antialiasing darkens every edge.
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   gl.clearColor(0, 0, 0, 0);
 
@@ -341,6 +342,8 @@ export function createSkinRenderer(
           gl.drawArrays(gl.TRIANGLES, boxStartOf(index, outer), BOX_VERTICES);
         });
       };
+      // The game draws the body layer opaque: blended, its half-transparent pixels would be
+      // see-through here and not in the game.
       gl.uniform1f(uniforms.solid, 1);
       gl.uniform1f(uniforms.dim, stance.layer === "outer" ? 1 : 0);
       layer(false);

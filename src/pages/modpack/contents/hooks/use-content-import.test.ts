@@ -1,6 +1,6 @@
 import { act, waitFor } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
-import type { ImportFile } from "@/lib/contentImport";
+import type { ImportFile } from "@/lib/content-import";
 import { deferred, fails, type Args, type Commands } from "@/test/backend";
 import { renderHookWith } from "@/test/render";
 import { useContentImport } from "./use-content-import";
@@ -121,7 +121,7 @@ describe("useContentImport, reading files", () => {
     backend.answer("content_import_plan", () => Promise.reject(new Error("x")));
     act(() => result.current.take([JADE_PATH]));
     await waitFor(() =>
-      expect(result.current.failure).toBe("The files could not be read."),
+      expect(result.current.failure).toBe("Could not read the files."),
     );
   });
 

@@ -1,14 +1,22 @@
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import type { Page } from "./generated/Page";
 
 export const SECTION_LABELS = {
-  overview: "Overview",
-  versions: "Versions",
-  contents: "Contents",
-  saves: "Saves",
-  screenshots: "Screenshots",
-  schematics: "Schematics",
-  options: "Options",
-} as const satisfies Partial<Record<Page, string>>;
+  overview: msg`Overview`,
+  versions: msg`Versions`,
+  contents: msg({
+    message: "Content",
+    comment: "Section of an instance: its mods, resource packs and shaders",
+  }),
+  saves: msg({
+    message: "Saves",
+    comment: "Section of an instance: its saved worlds and their backups",
+  }),
+  screenshots: msg`Screenshots`,
+  schematics: msg`Schematics`,
+  options: msg`Options`,
+} satisfies Partial<Record<Page, MessageDescriptor>>;
 
 export type ModpackSection = keyof typeof SECTION_LABELS;
 

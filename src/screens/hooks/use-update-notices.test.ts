@@ -179,7 +179,7 @@ describe("useUpdateNotices, the launcher", () => {
     expect(showSaved).toHaveBeenCalledTimes(1);
     expect(showSaved).toHaveBeenCalledWith(
       "Launcher update downloaded",
-      "The installer is in /home/player/Downloads. Run it to update.",
+      "Installer saved to /home/player/Downloads. Run it to update.",
     );
     expect(showFailure).not.toHaveBeenCalled();
   });
@@ -227,7 +227,7 @@ describe("useUpdateNotices, the modpack and its content", () => {
       expect.objectContaining({
         key: "content:first",
         description: "2 updates for Createrington",
-        sentence: "Createrington has 2 updates for its content.",
+        sentence: "Createrington has 2 content updates.",
       }),
     ]);
     expect(shownUpdates()[0].action?.label).toBe("View");

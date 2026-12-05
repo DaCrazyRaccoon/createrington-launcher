@@ -1,5 +1,6 @@
+import { i18n } from "@lingui/core";
+import { msg, plural, t } from "@lingui/core/macro";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { countedGrouped } from "./format";
 import type { Profile } from "./generated/Profile";
 import type { DefaultSkin } from "./generated/DefaultSkin";
 import type { OfferedSkins } from "./generated/OfferedSkins";
@@ -35,12 +36,12 @@ export interface Skin {
 const SKIN_EXTENSION = "png";
 const NO_SKINS: OfferedSkins = { defaults: [], trending: [] };
 
-export const NEW_SKIN_NAME = "New skin";
-export const PAINTED_SKIN_NAME = "My skin";
+export const NEW_SKIN_NAME = msg`New skin`;
+export const PAINTED_SKIN_NAME = msg`My skin`;
 export const LONGEST_SKIN_NAME = 40;
 export const LONGEST_PLAYER_NAME = 16;
-export const GAME_RUNNING_HINT = "Close the game to change your skin";
-export const OFFLINE_HINT = "Minecraft cannot be reached right now";
+export const GAME_RUNNING_HINT = msg`Close the game to change your skin`;
+export const OFFLINE_HINT = msg`Could not reach Minecraft`;
 
 export function listSavedSkins(): Promise<SavedSkin[]> {
   return invoke<SavedSkin[]>("skins_saved");
@@ -89,7 +90,7 @@ export function exportSkin(path: string, image: string): Promise<void> {
 export function chooseSkinTarget(name: string): Promise<string | null> {
   return save({
     defaultPath: `${fileNameOf(name)}.${SKIN_EXTENSION}`,
-    filters: [{ name: "Skin", extensions: [SKIN_EXTENSION] }],
+    filters: [{ name: t`Skin`, extensions: [SKIN_EXTENSION] }],
   });
 }
 
@@ -103,16 +104,17 @@ export function imageOf(dataUrl: string): string {
 }
 
 export function paintedNameOf(skin: Skin | null): string {
-  if (!skin) return PAINTED_SKIN_NAME;
-  if (skin.saved) return skin.name ?? PAINTED_SKIN_NAME;
-  return skin.name ? `${skin.name} (edited)` : PAINTED_SKIN_NAME;
+  if (!skin) return i18n._(PAINTED_SKIN_NAME);
+  const { name } = skin;
+  if (skin.saved) return name ?? i18n._(PAINTED_SKIN_NAME);
+  return name ? t`${name} (edited)` : i18n._(PAINTED_SKIN_NAME);
 }
 
 export function chooseSkinFile(): Promise<string | null> {
   return open({
     multiple: false,
     directory: false,
-    filters: [{ name: "Skin", extensions: [SKIN_EXTENSION] }],
+    filters: [{ name: t`Skin`, extensions: [SKIN_EXTENSION] }],
   });
 }
 
@@ -139,7 +141,7 @@ export function skinOfDefault(skin: DefaultSkin): Skin {
     key: `texture:${skin.texture}`,
     name: skin.name,
     caption: null,
-    note: "Default skin",
+    note: t`Default skin`,
     picture: skin.url,
     variant: skin.variant,
     texture: skin.texture,
@@ -152,8 +154,11 @@ export function skinOfTrending(skin: TrendingSkin): Skin {
   return {
     key: `texture:${skin.texture}`,
     name: null,
-    caption: countedGrouped(skin.players, "player"),
-    note: `Worn by ${countedGrouped(skin.players, "player")}`,
+    caption: plural(skin.players, { one: "# player", other: "# players" }),
+    note: plural(skin.players, {
+      one: "Worn by # player",
+      other: "Worn by # players",
+    }),
     picture: skin.url,
     variant: skin.variant,
     texture: skin.texture,

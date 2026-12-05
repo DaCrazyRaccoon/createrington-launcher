@@ -25,7 +25,6 @@ env:
   CARGO_INCREMENTAL: "0"
   PACKAGE_NAME: createrington-launcher
   WINDOWS_TARGET: x86_64-pc-windows-msvc
-  MAVEN_BASE_URL: https://maven.createrington.com
   MAVEN_PREFIX: launcher/staging
   MAVEN_KEEP: "5"
 
@@ -34,17 +33,22 @@ jobs:
     if: >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.merged == true
-    runs-on: hetzner
+    runs-on: ${{ vars.RUNNER_BUILDS }}
     container:
       image: gitea/runner-images:ubuntu-24.04@sha256:ad6cef290707552be4a2eefb9240b5f470353d906e529f6b28d7626ab8a6bee3
     env:
       INFISICAL_API_URL: ${{ secrets.INFISICAL_API_URL }}
-      INFISICAL_PROJECT_ID: 6c5e1f33-9b1f-4ac2-a3d4-fe6990950dad
+      INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
+      MAVEN_BASE_URL: ${{ vars.MAVEN_BASE_URL }}
       PUBLISH: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'true') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event_name == 'pull_request' && 'staging' || github.ref }}
+
+      - name: Validate the workflow variables
+        run: |
+          : "${INFISICAL_PROJECT_ID:?}" "${MAVEN_BASE_URL:?}"
 
       - name: Setup
         uses: ./.gitea/actions/setup
@@ -174,18 +178,24 @@ jobs:
     if: >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.merged == true
-    runs-on: hetzner
+    runs-on: ${{ vars.RUNNER_BUILDS }}
     container:
       image: gitea/runner-images:ubuntu-22.04@sha256:bd774a01d19d5863768355269f8d53811e39a400d1667a4b2ed0909552751640
     env:
       INFISICAL_API_URL: ${{ secrets.INFISICAL_API_URL }}
-      INFISICAL_PROJECT_ID: 6c5e1f33-9b1f-4ac2-a3d4-fe6990950dad
+      INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
+      MAVEN_BASE_URL: ${{ vars.MAVEN_BASE_URL }}
+      APT_MIRROR: ${{ vars.APT_MIRROR }}
       PUBLISH: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'true') }}
       APPIMAGE_EXTRACT_AND_RUN: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event_name == 'pull_request' && 'staging' || github.ref }}
+
+      - name: Validate the workflow variables
+        run: |
+          : "${INFISICAL_PROJECT_ID:?}" "${MAVEN_BASE_URL:?}" "${APT_MIRROR:?}"
 
       - name: Setup
         uses: ./.gitea/actions/setup
@@ -208,6 +218,7 @@ jobs:
             build-essential pkg-config file patchelf squashfs-tools desktop-file-utils
             libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev libdbus-1-dev
           runner-sources: "false"
+          mirror: ${{ env.APT_MIRROR }}
 
       - name: Setup Rust
         uses: ./.gitea/actions/setup-rust

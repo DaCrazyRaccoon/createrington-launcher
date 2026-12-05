@@ -15,7 +15,7 @@ use crate::{
     java::JavaProbe,
     memory::{self, MemorySettings},
     notices::{LauncherUpdates, Notifications},
-    preferences::{InterfaceScale, Opening, Theme},
+    preferences::{InterfaceScale, Language, Opening, Theme},
     stored::{self, InstanceSettings, LastView, LauncherSettings, Stored, Write},
 };
 
@@ -46,6 +46,8 @@ pub struct WindowSettings {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartSettings {
     pub window: WindowSettings,
+    /// The language the window's page is told before it runs.
+    pub language: Language,
     pub verbose_logging: bool,
     pub parallel_downloads: ParallelDownloads,
     /// Where the settings file was moved because it held no valid settings, so the player can be told once. The defaults apply.
@@ -242,6 +244,7 @@ impl Settings {
                 theme: launcher.preferences.theme,
                 system_window_frame: launcher.preferences.system_window_frame,
             },
+            language: launcher.preferences.language,
             verbose_logging: launcher.preferences.verbose_logging,
             parallel_downloads: launcher.parallel_downloads,
             set_aside,

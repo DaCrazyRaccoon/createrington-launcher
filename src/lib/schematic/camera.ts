@@ -1,6 +1,6 @@
 import { mat4 } from "gl-matrix";
 import type { SchematicView } from "../schematics";
-import { cornersOf } from "./subLevels";
+import { cornersOf } from "./sub-levels";
 import { transformed, type Bounds, type Box, type Vec3 } from "./vectors";
 
 export interface Orbit {

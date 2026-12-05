@@ -4,10 +4,8 @@ import {
   byTone,
   colourAt,
   coloursOf,
-  ERASER_HINT,
   fillAt,
   hexOf,
-  hoverLine,
   isOpen,
   isWhole,
   lineBetween,
@@ -18,7 +16,6 @@ import {
   paintsAlongADrag,
   previewOf,
   regionAt,
-  regionLabel,
   regionsOf,
   replaceAt,
   rgbOf,
@@ -26,7 +23,6 @@ import {
   shadeAt,
   shadeOf,
   shownColours,
-  takenLabel,
   typedColour,
   usedLast,
   WHOLE_SKIN,
@@ -50,11 +46,16 @@ describe("the regions of a skin", () => {
 
   it("name the face a pixel belongs to, and none between the faces", () => {
     const regions = regionsOf("classic");
-    const face = regionAt(regions, 8, 8);
-    const hat = regionAt(regions, 40, 8);
-
-    expect(face && regionLabel(face)).toBe("Head, front");
-    expect(hat && regionLabel(hat)).toBe("Head, front, outer layer");
+    expect(regionAt(regions, 8, 8)).toMatchObject({
+      part: 0,
+      face: "front",
+      outer: false,
+    });
+    expect(regionAt(regions, 40, 8)).toMatchObject({
+      part: 0,
+      face: "front",
+      outer: true,
+    });
     expect(regionAt(regions, 0, 0)).toBeNull();
     expect(regionAt(regions, 63, 0)).toBeNull();
   });
@@ -455,64 +456,9 @@ describe("taking parts of another skin", () => {
       hexOf(3, 0, 0),
     ]);
   });
-
-  it("names what the button takes", () => {
-    expect(takenLabel(new Set())).toBe("Take a part");
-    expect(takenLabel(new Set([0]))).toBe("Take the head");
-    expect(takenLabel(new Set([2]))).toBe("Take the right arm");
-    expect(takenLabel(new Set([0, 1, 2]))).toBe("Take 3 parts");
-    expect(takenLabel(EVERY_PART)).toBe("Take the whole skin");
-  });
 });
 
-describe("the line under the stage", () => {
-  const regions = regionsOf("classic");
-  const pixels = empty();
-  paintAt(pixels, regions, [8, 8], RED, false);
-
-  it("names the face under the pointer, and nothing between the faces", () => {
-    expect(hoverLine(pixels, regions, "pencil", [8, 8], 0)).toBe("Head, front");
-    expect(hoverLine(pixels, regions, "pencil", [0, 0], 0)).toBeNull();
-  });
-
-  it("says why nothing paints on what is hidden", () => {
-    const headBase: Focus = { shown: new Set([0]), layer: "base" };
-
-    expect(hoverLine(pixels, regions, "pencil", [20, 20], 0, headBase)).toBe(
-      "Body is hidden. Show it to paint on it.",
-    );
-    expect(hoverLine(pixels, regions, "pencil", [40, 8], 0, headBase)).toBe(
-      "The outer layer is hidden. Pick it to paint on it.",
-    );
-    expect(
-      hoverLine(pixels, regions, "pencil", [8, 8], 0, {
-        shown: EVERY_PART,
-        layer: "outer",
-      }),
-    ).toBe("The base layer is hidden. Pick it to paint on it.");
-  });
-
-  it("says that the base layer cannot be erased", () => {
-    expect(hoverLine(pixels, regions, "eraser", [8, 8], 0)).toBe(ERASER_HINT);
-    expect(hoverLine(pixels, regions, "eraser", [40, 8], 0)).toBe(
-      "Head, front, outer layer",
-    );
-  });
-
-  it("counts what Replace would change", () => {
-    const headOnly: Focus = { shown: new Set([0]), layer: "both" };
-
-    expect(hoverLine(pixels, regions, "replace", [8, 8], 1)).toBe(
-      `Replace ${RED} on 1 pixel`,
-    );
-    expect(hoverLine(pixels, regions, "replace", [8, 8], 12, headOnly)).toBe(
-      `Replace ${RED} on 12 pixels of what is shown`,
-    );
-    expect(hoverLine(pixels, regions, "replace", [9, 9], 0)).toBe(
-      "Head, front",
-    );
-  });
-
+describe("a drag", () => {
   it("knows which tools paint along a drag", () => {
     expect(
       (["pencil", "eraser", "lighten", "darken"] as const).every(

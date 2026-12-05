@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "@lingui/core/macro";
 import { Button, cn } from "@createrington/ui";
 import { Save, Undo2 } from "lucide-react";
 import type { Draft } from "@/hooks/use-draft";
 import type { DraftValues } from "@/lib/draft";
 
-const CHANGED = "You have unsaved changes";
 const LIT = {
   outlineColor: "var(--primary)",
   backgroundColor: "color-mix(in oklab, var(--secondary) 80%, var(--primary))",
@@ -70,7 +70,7 @@ export function SaveBar({ draft, fade, className }: SaveBarProps) {
             problem && "text-destructive",
           )}
         >
-          {problem ?? CHANGED}
+          {problem ?? t`Unsaved changes`}
         </p>
         <Button
           variant="ghost"
@@ -79,11 +79,11 @@ export function SaveBar({ draft, fade, className }: SaveBarProps) {
           onClick={draft.revert}
         >
           <Undo2 />
-          Revert
+          {t`Discard`}
         </Button>
         <Button tone="primary" size="sm" loading={saving} onClick={draft.save}>
           <Save />
-          Save
+          {t`Save`}
         </Button>
       </div>
     </>

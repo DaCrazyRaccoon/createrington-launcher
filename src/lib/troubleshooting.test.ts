@@ -1,10 +1,6 @@
+import { i18n } from "@lingui/core";
 import { describe, expect, test, vi } from "vitest";
-import {
-  CACHE_HINT,
-  cacheHint,
-  WEBVIEW_LATER,
-  type CacheUsage,
-} from "./troubleshooting";
+import { CACHE_HINT, cacheHint, type CacheUsage } from "./troubleshooting";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 
@@ -21,16 +17,16 @@ function usage(webviewClearing: boolean): CacheUsage {
 
 describe("cacheHint", () => {
   test("says what the cache holds", () => {
-    expect(cacheHint(usage(false))).toBe(CACHE_HINT);
-    expect(cacheHint(null)).toBe(CACHE_HINT);
+    expect(cacheHint(usage(false))).toBe(i18n._(CACHE_HINT));
+    expect(cacheHint(null)).toBe(i18n._(CACHE_HINT));
   });
 
-  test("adds that the web cache goes at the next start while it waits to be cleared", () => {
+  test("adds that the web cache is cleared at the next start while it waits", () => {
     expect(cacheHint(usage(true))).toBe(
-      `${CACHE_HINT}. The web cache ${WEBVIEW_LATER}.`,
+      `${i18n._(CACHE_HINT)}. The web cache is cleared at the next launcher start.`,
     );
     expect(cacheHint(usage(true))).toContain(
-      "The web cache goes when the launcher starts next.",
+      "The web cache is cleared at the next launcher start.",
     );
   });
 });

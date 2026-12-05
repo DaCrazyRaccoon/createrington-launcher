@@ -7,11 +7,11 @@ use crate::{address::InvalidAddress, list::ListError};
 /// Why the servers could not be listed or changed. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
 pub enum ServersError {
-    #[error("The launcher could not read what it keeps about servers.")]
+    #[error("Could not read the saved server data.")]
     Store(#[from] DbError),
-    #[error("The launcher could not prepare to ask about players.")]
+    #[error("Could not prepare the player lookup.")]
     Client(#[source] reqwest::Error),
-    #[error("The server list of the instance could not be read.")]
+    #[error("Could not read the server list of the instance.")]
     List(#[from] ListError),
     #[error(transparent)]
     Address(#[from] InvalidAddress),
@@ -76,7 +76,7 @@ mod tests {
         assert_eq!(failure.kind, ServersFailureKind::Address);
         assert_eq!(
             failure.message,
-            "The port has to be a number from 1 to 65535."
+            "The port must be a number from 1 to 65535."
         );
         let value = serde_json::to_value(failure).unwrap();
         assert_eq!(value["kind"], "address");

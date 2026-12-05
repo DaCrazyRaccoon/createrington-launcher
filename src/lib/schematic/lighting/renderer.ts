@@ -110,6 +110,8 @@ export class SunlitRenderer extends StructureRenderer {
     extent: Bounds,
   ) {
     super(gl, structure, resources, options);
+    // Alpha blends apart from color: blended alike, a captured picture loses the colors
+    // the window shows.
     gl.blendFuncSeparate(
       gl.SRC_ALPHA,
       gl.ONE_MINUS_SRC_ALPHA,
@@ -197,6 +199,8 @@ export class SunlitRenderer extends StructureRenderer {
   }
 
   setShader(shader: WebGLProgram): void {
+    // WebGL keeps the arrays of the last shader on: a deleted buffer left on one breaks the
+    // draws of the next.
     if (shader !== this.program()) this.disableArrays();
     super.setShader(shader);
   }
@@ -402,6 +406,7 @@ export class SunlitRenderer extends StructureRenderer {
     }
   }
 
+  // Not deepslate's own: that one asks the GPU for every location again on every draw.
   protected setVertexAttr(
     name: string,
     size: number,

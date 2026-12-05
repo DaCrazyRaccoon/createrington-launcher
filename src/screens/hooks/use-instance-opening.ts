@@ -1,7 +1,7 @@
 import type { InstanceState } from "@/hooks/use-instance";
 import type { Navigation } from "@/hooks/use-navigation";
 import { carryImport, type ImportStarted } from "@/lib/importing";
-import { runsAtOnce, type OpenIntent } from "@/lib/mainAction";
+import { runsAtOnce, type OpenIntent } from "@/lib/main-action";
 import { getPackInstance, type FeaturedPack } from "@/lib/packs";
 import { showFailure } from "@/components/toasts/show";
 

@@ -1,12 +1,13 @@
-@import "tailwindcss";
+/* Without source() Tailwind also reads every other text file of the checkout and puts the class names it finds there into the stylesheet. */
+@import "tailwindcss" source("../src");
 @import "tw-animate-css";
 @import "@createrington/ui/styles/theme.css";
 @import "./light.css";
 @import "./oled.css";
+/* Sonner adds its styles at runtime, which the content security policy of a build refuses: without this the toasts look right only in dev. */
 @import "sonner/dist/styles.css";
 
 @source "../node_modules/@createrington/ui/dist";
-@source not "../.local";
 
 :root {
   --title-bar-height: 2.25rem;
@@ -56,6 +57,7 @@ body {
 
 @keyframes skeleton-in {
   from {
+    /* Not opacity: the pulse animates that too and would show the skeleton during its 200 ms delay. */
     filter: opacity(0);
   }
 }

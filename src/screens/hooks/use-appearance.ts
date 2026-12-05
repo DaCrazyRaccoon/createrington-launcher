@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { chooseFrame } from "@/lib/frame";
+import { chooseLanguage } from "@/lib/language";
 import { chooseMotion } from "@/lib/motion";
 import type { LauncherValues } from "@/lib/settings";
 import { chooseTheme } from "@/lib/theme";
@@ -12,6 +13,7 @@ export function useAppearance({ stored }: AppearanceInput) {
   const reduceMotion = stored?.reduceMotion;
   const theme = stored?.theme;
   const systemFrame = stored?.systemWindowFrame;
+  const language = stored?.language;
 
   useEffect(() => {
     if (reduceMotion) chooseMotion(reduceMotion);
@@ -24,4 +26,8 @@ export function useAppearance({ stored }: AppearanceInput) {
   useEffect(() => {
     if (systemFrame !== undefined) chooseFrame(systemFrame);
   }, [systemFrame]);
+
+  useEffect(() => {
+    if (language) chooseLanguage(language);
+  }, [language]);
 }

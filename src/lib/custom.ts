@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import type { Instance } from "./generated/Instance";
 import type { LoaderKind } from "./generated/LoaderKind";
 import type { LoaderVersion } from "./generated/LoaderVersion";
@@ -41,7 +42,7 @@ export function customGameName(
   minecraftVersion: string,
   loader: LoaderChoice | null,
 ): string {
-  const game = `Minecraft ${minecraftVersion}`;
-  if (!loader) return game;
-  return `${game} with ${loaderLine(loader.kind, loader.version)}`;
+  if (!loader) return `Minecraft ${minecraftVersion}`;
+  const loaderWithVersion = loaderLine(loader.kind, loader.version);
+  return t`Minecraft ${minecraftVersion} with ${loaderWithVersion}`;
 }

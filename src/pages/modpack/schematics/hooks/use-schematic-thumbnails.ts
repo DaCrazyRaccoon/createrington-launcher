@@ -4,7 +4,7 @@ import {
   viewSchematic,
   type SchematicRow,
 } from "@/lib/schematics";
-import { loadChunk, logError } from "@/lib/uiLog";
+import { loadChunk, logError } from "@/lib/ui-log";
 
 const WIDTH = 640;
 const HEIGHT = 360;

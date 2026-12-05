@@ -85,6 +85,7 @@ impl Caps {
     }
 }
 
+// The mod's `GirderCapAccumulator` step by step, its quirks and tolerances included: tidied up, a cut no longer closes where the game closes it.
 fn joined_across(
     ring: &mut Vec<usize>,
     edges: &mut [Edge],

@@ -70,12 +70,12 @@ describe("FiltersDialog", () => {
 
   test("takes as many categories as the site does", async () => {
     const { user } = renderDialog({ ...FILTERS_OFFERED, mostCategories: 2 });
-    expect(screen.getByText("0 of 2 picked")).toBeTruthy();
+    expect(screen.getByText("0 of 2 selected")).toBeTruthy();
 
     await user.click(screen.getByRole("checkbox", { name: "Storage" }));
     await user.click(screen.getByRole("checkbox", { name: "Technology" }));
 
-    expect(screen.getByText("2 of 2 picked")).toBeTruthy();
+    expect(screen.getByText("2 of 2 selected")).toBeTruthy();
     const third = screen.getByRole("checkbox", { name: "Utility" });
     expect(third).toHaveProperty("disabled", true);
   });

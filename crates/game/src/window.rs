@@ -45,6 +45,7 @@ pub(crate) fn has_window(processes: &[u32]) -> bool {
     })
 }
 
+// Minecraft maps these once it opens its window: a library it maps earlier would count as the window.
 #[cfg(target_os = "linux")]
 const WINDOW_LIBRARIES: [&str; 2] = ["libglfw", "liblwjgl_opengl"];
 

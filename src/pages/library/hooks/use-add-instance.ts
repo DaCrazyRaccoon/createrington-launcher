@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { i18n } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { projectKey, type ContentFile, type ContentSite } from "@/lib/contents";
 import { failureText, hasKind } from "@/lib/failure";
 import { useLoaded } from "@/hooks/use-loaded";
@@ -36,7 +38,7 @@ export interface Failed {
   message: string;
 }
 
-const ADD_FAILURE = "The modpack could not be added.";
+const ADD_FAILURE = msg`Could not install the modpack.`;
 
 function searchedSiteOf(packSite: PackSite): ContentSite {
   return packSite === "createrington" ? "modrinth" : packSite;
@@ -96,7 +98,7 @@ export function useAddInstance(
           if (mounted.current && !hasKind(error, "cancelled")) {
             setInstallFailure({
               key,
-              message: failureText(error, ADD_FAILURE),
+              message: failureText(error, i18n._(ADD_FAILURE)),
             });
           }
         })

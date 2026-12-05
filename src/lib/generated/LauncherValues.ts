@@ -2,6 +2,7 @@
 import type { BackupsKeptSetting } from "./BackupsKeptSetting";
 import type { ContentSite } from "./ContentSite";
 import type { InterfaceScaleSetting } from "./InterfaceScaleSetting";
+import type { Language } from "./Language";
 import type { LauncherHooks } from "./LauncherHooks";
 import type { LauncherJvm } from "./LauncherJvm";
 import type { LauncherUpdates } from "./LauncherUpdates";
@@ -106,4 +107,5 @@ export type LauncherValues = {
   verboseLogging: boolean;
   reduceMotion: ReduceMotion;
   theme: Theme;
+  language: Language;
 };

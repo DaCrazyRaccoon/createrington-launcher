@@ -64,9 +64,9 @@ describe("ErrorState", () => {
 
 describe("EmptyState", () => {
   test("is one line when it has neither a title nor an action", () => {
-    renderWith(<EmptyState>Nothing matches.</EmptyState>);
+    renderWith(<EmptyState>No results</EmptyState>);
 
-    expect(screen.getByText("Nothing matches.")).toBeTruthy();
+    expect(screen.getByText("No results")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
 

@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { i18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import { useInstance } from "@/hooks/use-instance";
 import { useLoaded } from "@/hooks/use-loaded";
 import {
@@ -56,8 +58,8 @@ export interface Skins {
   pick: (skin: Skin) => void;
   setVariant: (variant: SkinVariant) => void;
   wear: () => void;
-  choose: () => void;
-  add: (paths: string[]) => void;
+  choose: () => Promise<boolean>;
+  add: (paths: string[]) => boolean;
   remove: (skin: Skin) => void;
   rename: (skin: Skin, name: string) => Promise<void>;
   keepPainted: (
@@ -72,9 +74,6 @@ export interface Skins {
   ) => Promise<WornPainted>;
   exportPainted: (painted: Painted, name: string) => void;
 }
-
-const WORN_TITLE = "Skin changed";
-const WORN_TEXT = "The game shows it the next time you start it.";
 
 export function useSkins(): Skins {
   const { profile, session, library } = useInstance();
@@ -117,7 +116,7 @@ export function useSkins(): Skins {
     return wearSkin(source, arms).then((wearer) => {
       session.worn(wearer);
       setArms(null);
-      showSaved(WORN_TITLE, WORN_TEXT);
+      showSaved(t`Skin applied`, t`Shows the next time you start the game.`);
       return saved.reload();
     });
   }
@@ -149,9 +148,9 @@ export function useSkins(): Skins {
     wearing,
     blocked:
       library.playing !== null
-        ? GAME_RUNNING_HINT
+        ? i18n._(GAME_RUNNING_HINT)
         : profile.offline
-          ? OFFLINE_HINT
+          ? i18n._(OFFLINE_HINT)
           : null,
     isWorn: (skin) => isWorn(skin, profile),
     pick(skin) {
@@ -168,16 +167,22 @@ export function useSkins(): Skins {
         .finally(() => setWearing(false));
     },
     choose() {
-      chooseSkinFile()
-        .then((path) => {
+      return chooseSkinFile().then(
+        (path) => {
           if (path) added(path);
-        })
-        .catch(showFailure);
+          return path !== null;
+        },
+        (error: unknown) => {
+          showFailure(error);
+          return false;
+        },
+      );
     },
     add(paths) {
       const path = paths.find(isSkinFile);
       if (path) added(path);
-      else showFailure({ message: "A skin is a PNG file." });
+      else showFailure({ message: t`A skin must be a PNG file.` });
+      return path !== undefined;
     },
     remove(skin) {
       if (!skin.saved) return;
@@ -195,7 +200,7 @@ export function useSkins(): Skins {
       setWearing(true);
       return kept(painted, name, replaces)
         .then((skin) => {
-          showSaved("Skin saved", `${skin.name} is in your skins.`);
+          showSaved(t`Skin saved`, skin.name);
           return skin;
         })
         .catch((error: unknown) => {
@@ -227,7 +232,7 @@ export function useSkins(): Skins {
         .then((path) => {
           if (!path) return;
           return exportSkin(path, painted.image).then(() =>
-            showSaved("Skin saved as a file", path),
+            showSaved(t`Skin exported`, path),
           );
         })
         .catch(showFailure);

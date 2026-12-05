@@ -84,10 +84,10 @@ describe("the state of an available update", () => {
 
   test("a saved update says where it is and what to do with it", () => {
     expect(savedLine(SAVED)).toBe(
-      "The installer is in /home/player/Downloads. Run it to update.",
+      "Installer saved to /home/player/Downloads. Run it to update.",
     );
     expect(savedLine({ ...SAVED, manual: true })).toBe(
-      "The package is in /home/player/Downloads. Install it over this launcher.",
+      "Package saved to /home/player/Downloads. Install it over this launcher.",
     );
     for (const other of [OFFERED, INSTALLING, SAVING, FAILED, null]) {
       expect(savedLine(other)).toBeNull();
@@ -147,7 +147,7 @@ describe("screenOf", () => {
 
 describe("the download of an update in words", () => {
   test("counts megabytes until the download is whole, then installs", () => {
-    expect(updateProgressLine(null)).toBe("Starting the download");
+    expect(updateProgressLine(null)).toBe("Starting download");
     expect(updateProgressLine(HALF)).toBe("5 of 10 MB");
     expect(
       updateProgressLine({ downloaded: 5_000_000, total: null, whole: false }),
@@ -158,7 +158,7 @@ describe("the download of an update in words", () => {
         total: 10_000_000,
         whole: true,
       }),
-    ).toBe("Installing the update");
+    ).toBe("Installing update");
   });
 
   test("a download that is saved for the player ends in saving", () => {
@@ -168,7 +168,7 @@ describe("the download of an update in words", () => {
         { downloaded: 10_000_000, total: 10_000_000, whole: true },
         true,
       ),
-    ).toBe("Saving the update");
+    ).toBe("Saving update");
   });
 
   test("a download is whole when Rust says so, whatever its size is said to be", () => {
@@ -179,7 +179,7 @@ describe("the download of an update in words", () => {
       whole: false,
     };
     expect(isDownloaded(unsized)).toBe(true);
-    expect(updateProgressLine(unsized)).toBe("Installing the update");
+    expect(updateProgressLine(unsized)).toBe("Installing update");
     expect(updatePercent(unsized)).toBe(100);
     expect(isDownloaded(unchecked)).toBe(false);
     expect(updateProgressLine(unchecked)).toBe("10 of 10 MB");

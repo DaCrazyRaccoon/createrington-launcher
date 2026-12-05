@@ -109,8 +109,7 @@ describe("useSession at the start", () => {
     await waitFor(() =>
       expect(showFailure).toHaveBeenCalledWith({
         kind: "session-expired",
-        message:
-          "The sign-in of Alex has expired. Add the account again to play as it.",
+        message: "Alex's sign-in expired. Add the account again.",
       }),
     );
   });

@@ -604,7 +604,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "Minecraft allows only a few skin changes in a short time. Try again in a minute."
+            "Too many skin changes in a short time. Try again in a minute."
         );
     }
 
@@ -652,7 +652,10 @@ mod tests {
             }
         );
         let nobody = skins.of_player("Nobody").await.unwrap_err();
-        assert_eq!(nobody.to_string(), "No player goes by that name.");
+        assert_eq!(
+            nobody.to_string(),
+            "Could not find a player with this name."
+        );
     }
 
     #[tokio::test]

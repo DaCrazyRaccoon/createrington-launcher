@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { t } from "@lingui/core/macro";
 import {
   addsAny,
   chooseContentFiles,
   importFiles,
   planImport,
   type ImportFile,
-} from "@/lib/contentImport";
+} from "@/lib/content-import";
 import { failureText } from "@/lib/failure";
 
 export interface ContentImport {
@@ -19,9 +20,6 @@ export interface ContentImport {
   add: () => void;
   dismissFailure: () => void;
 }
-
-const READ_FAILURE = "The files could not be read.";
-const ADD_FAILURE = "The files could not be added.";
 
 export interface ContentImportInput {
   instance: string;
@@ -62,7 +60,7 @@ export function useContentImport({
         })
         .catch((error: unknown) => {
           if (plans.current === turn) {
-            setFailure(failureText(error, READ_FAILURE));
+            setFailure(failureText(error, t`Could not read the files.`));
           }
         })
         .finally(() => {
@@ -86,7 +84,7 @@ export function useContentImport({
       .then((chosen) => {
         if (chosen && chosen.length > 0) take(chosen);
       })
-      .catch(() => setFailure(READ_FAILURE));
+      .catch(() => setFailure(t`Could not read the files.`));
   }, [take]);
 
   const add = useCallback(() => {
@@ -100,7 +98,7 @@ export function useContentImport({
       .catch((error: unknown) => {
         onReload();
         if (!mounted.current) return;
-        setFailure(failureText(error, ADD_FAILURE));
+        setFailure(failureText(error, t`Could not import the files.`));
         plan(paths);
       })
       .finally(() => {

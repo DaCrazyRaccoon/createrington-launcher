@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { t } from "@lingui/core/macro";
 import {
   installContent,
   isManual,
@@ -62,8 +63,6 @@ export interface AddContent
   installElsewhere: (file: ContentFile) => void;
 }
 
-const UNKNOWN_FAILURE = "The site could not be asked.";
-const INSTALL_FAILURE = "The content could not be installed.";
 const NONE_INSTALLED: ReadonlySet<string> = new Set();
 const IDLE: AddStep = { kind: "idle" };
 
@@ -138,7 +137,7 @@ export function useAddContent({
         })
         .catch((error: unknown) => {
           if (hasKind(error, "cancelled")) return;
-          const message = failureText(error, INSTALL_FAILURE);
+          const message = failureText(error, t`Could not install the content.`);
           if (mounted.current) setActionFailure(message);
           else onLostFailure(message);
         })
@@ -199,7 +198,7 @@ export function useAddContent({
         .catch((error: unknown) => {
           if (plans.current !== request) return;
           setStep(IDLE);
-          setActionFailure(failureText(error, UNKNOWN_FAILURE));
+          setActionFailure(failureText(error, t`Could not load the file.`));
         });
     },
     [start],

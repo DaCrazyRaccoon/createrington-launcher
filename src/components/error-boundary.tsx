@@ -1,9 +1,10 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { t } from "@lingui/core/macro";
 import { Button } from "@createrington/ui";
 import { FolderOpen } from "lucide-react";
 import { openLogFolder } from "@/lib/logs";
 import { showFailure } from "@/components/toasts/show";
-import { logError } from "@/lib/uiLog";
+import { logError } from "@/lib/ui-log";
 import { TitleBar } from "@/components/title-bar/title-bar";
 
 interface ErrorBoundaryProps {
@@ -38,14 +39,14 @@ export class ErrorBoundary extends Component<
       <div className="bg-background text-foreground flex h-full flex-col">
         <TitleBar />
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 text-sm">
-          <p>The launcher ran into a problem. Close it and open it again.</p>
+          <p>{t`Something went wrong. Restart the launcher.`}</p>
           <Button
             variant="outline"
             size="sm"
             onClick={() => openLogFolder().catch(showFailure)}
           >
             <FolderOpen />
-            Open the log folder
+            {t`Open logs`}
           </Button>
         </div>
       </div>

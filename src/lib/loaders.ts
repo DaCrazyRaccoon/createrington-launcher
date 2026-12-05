@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import type { LoaderKind } from "./generated/LoaderKind";
 
 export interface Game {
@@ -37,22 +38,31 @@ export function loaderPartsOf(id: string): LoaderParts {
 
 export function loaderLine(loader: string, version: string | null): string {
   const name = loaderName(loader);
-  return version ? `${name} ${version}` : name;
+  return version ? t`${name} ${version}` : name;
 }
 
 export function gameLine(game: Game): string;
 export function gameLine(game: Game | null): string | null;
 export function gameLine(game: Game | null): string | null {
   if (!game) return null;
-  const loader = game.loader ? loaderName(game.loader) : "Minecraft";
-  return `${loader} ${game.minecraftVersion}`;
+  const minecraftVersion = game.minecraftVersion;
+  if (!game.loader) return t`Minecraft ${minecraftVersion}`;
+  const loader = loaderName(game.loader);
+  return t({
+    message: `${loader} ${minecraftVersion}`,
+    comment: "A loader and the Minecraft version it runs on: NeoForge 1.21.1",
+  });
 }
 
 export function gameDetails(game: Game): string;
 export function gameDetails(game: Game | null): string | null;
 export function gameDetails(game: Game | null): string | null {
   if (!game) return null;
-  const minecraft = `Minecraft ${game.minecraftVersion}`;
-  if (!game.loader) return minecraft;
-  return `${loaderLine(game.loader, game.loaderVersion)} · ${minecraft}`;
+  const minecraftVersion = game.minecraftVersion;
+  if (!game.loader) return t`Minecraft ${minecraftVersion}`;
+  const loader = loaderName(game.loader);
+  const loaderVersion = game.loaderVersion;
+  return loaderVersion
+    ? t`${loader} ${loaderVersion} · Minecraft ${minecraftVersion}`
+    : t`${loader} · Minecraft ${minecraftVersion}`;
 }

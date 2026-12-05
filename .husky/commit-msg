@@ -1,2 +1,1 @@
-node scripts/check-em-dashes.mjs --message "$1"
 node scripts/check-commit-subjects.mjs --message "$1"

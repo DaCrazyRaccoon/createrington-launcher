@@ -176,6 +176,7 @@ impl<A: AppContent> Curseforge<A> {
             _ => return self.app_files_by_id(ids).await,
         };
         let ask = |id: Option<u64>| {
+            // Boxed because `join!` holds its arms inline: four requests made the future of a content install too large for the 1 MB stack of the main thread on Windows, which ends the launcher without a word.
             Box::pin(async move {
                 match id {
                     Some(id) => Some(self.app.content_file(id).await.map_err(app_error)),

@@ -1,8 +1,10 @@
+import { t } from "@lingui/core/macro";
 import { follow } from "./events";
+import { numberLabel } from "./format";
 import type { UpdateDownload } from "./generated/UpdateDownload";
 import type { UpdateOffer } from "./generated/UpdateOffer";
 import { invoke } from "./invoke";
-import { megabytes } from "./mainAction";
+import { megabytes } from "./main-action";
 
 export type { UpdateDownload, UpdateOffer };
 
@@ -59,8 +61,8 @@ export function savedLine(update: AvailableUpdate | null): string | null {
   if (update?.state.status !== "saved") return null;
   const { folder } = update.state;
   return update.manual
-    ? `The package is in ${folder}. Install it over this launcher.`
-    : `The installer is in ${folder}. Run it to update.`;
+    ? t`Package saved to ${folder}. Install it over this launcher.`
+    : t`Installer saved to ${folder}. Run it to update.`;
 }
 
 export function failureOf(update: AvailableUpdate | null): string | null {
@@ -126,12 +128,14 @@ export function updateProgressLine(
   progress: UpdateDownload | null,
   saving = false,
 ): string {
-  if (!progress) return "Starting the download";
+  if (!progress) return t`Starting download`;
   if (isDownloaded(progress)) {
-    return saving ? "Saving the update" : "Installing the update";
+    return saving ? t`Saving update` : t`Installing update`;
   }
-  if (progress.total === null) return `${megabytes(progress.downloaded)} MB`;
-  return `${megabytes(progress.downloaded)} of ${megabytes(progress.total)} MB`;
+  const done = numberLabel(megabytes(progress.downloaded));
+  if (progress.total === null) return t`${done} MB`;
+  const total = numberLabel(megabytes(progress.total));
+  return t`${done} of ${total} MB`;
 }
 
 export function updatePercent(progress: UpdateDownload | null): number {

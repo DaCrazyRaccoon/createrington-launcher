@@ -1,6 +1,6 @@
+import { plural, t } from "@lingui/core/macro";
 import { useEffect, useRef } from "react";
 import type { LauncherUpdate } from "@/hooks/use-launcher-update";
-import { counted } from "@/lib/format";
 import { setWantedNotices, wantedNotices } from "@/lib/notices";
 import type { LauncherValues } from "@/lib/settings";
 import { showFailure, showSaved, showUpdate } from "@/components/toasts/show";
@@ -16,10 +16,6 @@ interface UpdateNoticesInput {
   onContents: boolean;
   onUpdatePack: () => void;
   onOpenContents: () => void;
-}
-
-function updatesText(count: number): string {
-  return counted(count, "update");
 }
 
 export function useUpdateNotices(input: UpdateNoticesInput): void {
@@ -47,11 +43,19 @@ export function useUpdateNotices(input: UpdateNoticesInput): void {
     if (!offered || version === null) return;
     showUpdate({
       key: `launcher:${version}`,
-      title: "Launcher update available",
-      description: `Version ${version}`,
-      sentence: `Version ${version} of the launcher is available.`,
+      title: t`Launcher update available`,
+      description: t`Version ${version}`,
+      sentence: t`Version ${version} of the launcher is available.`,
       action: {
-        label: manual ? "Download" : "Update",
+        label: manual
+          ? t({
+              message: "Download",
+              comment: "Button: downloads the launcher's update",
+            })
+          : t({
+              message: "Update",
+              comment: "Button: installs the launcher's update",
+            }),
         onClick: () => latest.current.launcher.install(),
       },
     });
@@ -63,7 +67,10 @@ export function useUpdateNotices(input: UpdateNoticesInput): void {
       failure,
       downloadable
         ? {
-            label: "Download",
+            label: t({
+              message: "Download",
+              comment: "Button: downloads the launcher's update",
+            }),
             onClick: () => latest.current.launcher.download(),
           }
         : undefined,
@@ -71,18 +78,24 @@ export function useUpdateNotices(input: UpdateNoticesInput): void {
   }, [failure, downloadable]);
 
   useEffect(() => {
-    if (saved !== null) showSaved("Launcher update downloaded", saved);
+    if (saved !== null) showSaved(t`Launcher update downloaded`, saved);
   }, [saved]);
 
   useEffect(() => {
     if (!ready || packUpdate === null) return;
     showUpdate({
       key: `pack:${instance}:${packUpdate}`,
-      title: "Modpack update available",
-      description: `${modpack} ${packUpdate}`,
-      sentence: `${modpack} ${packUpdate} is available.`,
+      title: t`Modpack update available`,
+      description: t({
+        message: `${modpack} ${packUpdate}`,
+        comment: "A modpack's name and the version it can update to",
+      }),
+      sentence: t`${modpack} ${packUpdate} is available.`,
       action: {
-        label: "Update",
+        label: t({
+          message: "Update",
+          comment: "Button: updates the modpack",
+        }),
         onClick: () => latest.current.onUpdatePack(),
       },
     });
@@ -92,11 +105,20 @@ export function useUpdateNotices(input: UpdateNoticesInput): void {
     if (!ready || contentUpdates === 0 || onContents) return;
     showUpdate({
       key: `content:${instance}`,
-      title: "Content updates available",
-      description: `${updatesText(contentUpdates)} for ${modpack}`,
-      sentence: `${modpack} has ${updatesText(contentUpdates)} for its content.`,
+      title: t`Content updates available`,
+      description: plural(contentUpdates, {
+        one: `# update for ${modpack}`,
+        other: `# updates for ${modpack}`,
+      }),
+      sentence: plural(contentUpdates, {
+        one: `${modpack} has # content update.`,
+        other: `${modpack} has # content updates.`,
+      }),
       action: {
-        label: "View",
+        label: t({
+          message: "View",
+          comment: "Button: opens the instance's content updates",
+        }),
         onClick: () => latest.current.onOpenContents(),
       },
     });

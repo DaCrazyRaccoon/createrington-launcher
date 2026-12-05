@@ -5,10 +5,32 @@ overrides:
   source-map-js@<1.2.2: ^1.2.2
 auditConfig:
   ignoreGhsas:
-    # picomatch ReDoS: no release fixes it yet (4.0.7 is the newest), and it
-    # reaches only dev tools (vite, vitest, knip, lint-staged), never the
-    # bundle. Drop this line once picomatch 4.0.8 is out and the lockfile has it.
-    - GHSA-fc5q-39xc-vjpf
+    # tar 7: fixed only in tar 8, whose extract no longer returns the stream
+    # the installer of @infisical/cli pipes into, and tar comes with nothing
+    # else. Each needs a crafted archive, and that installer extracts one
+    # archive only: the release it downloads from Infisical's GitHub, on Linux
+    # and macOS, whose binary scripts/check-infisical.mjs then checks. Drop
+    # these lines once @infisical/cli moves to tar 8.
+    - GHSA-25mm-r35j-6hgm
+    - GHSA-3wwj-8j6r-q339
+    - GHSA-4pf9-5fpx-xmr6
+    - GHSA-6wwr-g865-f46r
+    - GHSA-72fp-85cc-g945
+    - GHSA-7c32-79xj-j3jp
+    - GHSA-9239-v992-p74f
+    - GHSA-98v3-7xjr-fg83
+    - GHSA-9hmx-4f52-v64x
+    - GHSA-ffhw-4r4q-5cwv
+    - GHSA-gvrf-jx37-rjv5
+    - GHSA-hqgx-p3r3-2cfg
+    - GHSA-jmj2-9c5q-vw73
+    - GHSA-mhqm-9wj8-w7r4
+    - GHSA-mpg7-vg3p-wc3m
+    - GHSA-p96f-8xj2-g85p
+    - GHSA-qv2w-fc3h-pm27
+    - GHSA-rgjp-p5j7-w36x
+    - GHSA-wpwg-r92p-fjjh
+    - GHSA-xm6h-2993-3ch9
 minimumReleaseAgeExclude:
   - "@createrington/ui@0.10.0 || 0.10.1 || 0.11.0 || 0.11.1 || 0.11.2 || 0.12.0 || 0.13.0 || 0.14.0 || 0.14.1 || 0.14.2"
   - "@radix-ui/react-collection@1.1.16"

@@ -16,9 +16,10 @@ import {
   TableHead,
   TableRow,
 } from "@createrington/ui";
+import { t } from "@lingui/core/macro";
 import type { LucideIcon } from "lucide-react";
 import { useVirtualRows } from "@/components/ui/use-virtual-rows";
-import { rowOpening } from "@/lib/rowOpening";
+import { rowOpening } from "@/lib/row-opening";
 import { Hint } from "@/components/ui/hint";
 
 export const ACTION_BUTTON_WIDTH = 38;
@@ -66,6 +67,8 @@ const Moving = createContext(false);
 
 function Late({ children }: { children: ReactNode }) {
   const moving = useContext(Moving);
+  // The switch and the buttons are most of what a row costs: drawn with it, a fast drag of the
+  // scrollbar drops frames.
   const settled = useDeferredValue(true, !moving);
   return settled ? children : null;
 }
@@ -174,7 +177,7 @@ export function DataTableHeadRow<T>({
       ))}
       {hasActions && (
         <TableHead style={ACTIONS_EDGE} className={cn("px-4", look)}>
-          <span className="sr-only">Actions</span>
+          <span className="sr-only">{t`Actions`}</span>
         </TableHead>
       )}
     </TableRow>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { t } from "@lingui/core/macro";
 import { Button, cn } from "@createrington/ui";
 import type { SiteSearch } from "@/hooks/use-site-search";
 import { CurseforgeUnavailable } from "@/components/curseforge-unavailable";
@@ -48,14 +49,14 @@ export function SearchResults<Hit>({
         <div className="flex h-full items-center justify-center p-6">
           <Notice title={search.failure}>
             <Button variant="outline" size="sm" onClick={search.dismissFailure}>
-              Dismiss
+              {t`Dismiss`}
             </Button>
           </Notice>
         </div>
       ) : search.results === null ? (
         <LoadingRows rows={loadingRows} wide={wide} />
       ) : search.results.projects.length === 0 ? (
-        <EmptyState>Nothing matches.</EmptyState>
+        <EmptyState>{t`No results`}</EmptyState>
       ) : (
         <div className={cn(search.loading && "opacity-60")}>
           {search.results.projects.map(children)}

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { t } from "@lingui/core/macro";
 import {
   Button,
   Dialog,
@@ -9,7 +10,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useLastShown } from "@/hooks/use-last-shown";
 import type { ProjectDetails } from "@/lib/contents";
 import { pictureUrl } from "@/lib/rich-text";
-import { keepOpenOnTitleBar } from "@/lib/titleBar";
+import { keepOpenOnTitleBar } from "@/lib/title-bar";
 import { DialogContent } from "@/components/ui/dialog";
 
 function PictureDialog({
@@ -24,6 +25,8 @@ function PictureDialog({
   const index = useLastShown(shown);
   if (index === null || !pictures[index]) return null;
   const several = pictures.length > 1;
+  const number = index + 1;
+  const count = pictures.length;
   const move = (step: number) =>
     onShow((index + step + pictures.length) % pictures.length);
 
@@ -44,10 +47,10 @@ function PictureDialog({
         }}
       >
         <DialogTitle className="sr-only">
-          Picture {index + 1} of {pictures.length}
+          {t`Picture ${number} of ${count}`}
         </DialogTitle>
         <DialogDescription className="sr-only">
-          A picture of the project at full size
+          {t`A picture of the project at full size`}
         </DialogDescription>
         <img
           src={pictures[index]}
@@ -60,7 +63,7 @@ function PictureDialog({
             <Button
               tone="secondary"
               size="icon-sm"
-              aria-label="Previous picture"
+              aria-label={t`Previous picture`}
               className="absolute top-1/2 left-2 -translate-y-1/2"
               onClick={() => move(-1)}
             >
@@ -69,7 +72,7 @@ function PictureDialog({
             <Button
               tone="secondary"
               size="icon-sm"
-              aria-label="Next picture"
+              aria-label={t`Next picture`}
               className="absolute top-1/2 right-2 -translate-y-1/2"
               onClick={() => move(1)}
             >
@@ -93,23 +96,27 @@ export function DetailGallery({ details }: { details: ProjectDetails | null }) {
     <>
       {gallery.length > 0 && (
         <div className="flex shrink-0 gap-2 overflow-x-auto pb-1">
-          {gallery.map((source, index) => (
-            <button
-              key={source}
-              type="button"
-              aria-label={`Show picture ${index + 1} of ${gallery.length}`}
-              className="bg-muted h-21 w-37.5 shrink-0 cursor-pointer overflow-hidden rounded-md"
-              onClick={() => setPicture(index)}
-            >
-              <img
-                src={source}
-                alt=""
-                loading="lazy"
-                draggable={false}
-                className="size-full object-cover"
-              />
-            </button>
-          ))}
+          {gallery.map((source, index) => {
+            const number = index + 1;
+            const count = gallery.length;
+            return (
+              <button
+                key={source}
+                type="button"
+                aria-label={t`Show picture ${number} of ${count}`}
+                className="bg-muted h-21 w-37.5 shrink-0 cursor-pointer overflow-hidden rounded-md"
+                onClick={() => setPicture(index)}
+              >
+                <img
+                  src={source}
+                  alt=""
+                  loading="lazy"
+                  draggable={false}
+                  className="size-full object-cover"
+                />
+              </button>
+            );
+          })}
         </div>
       )}
       <PictureDialog pictures={gallery} shown={picture} onShow={setPicture} />

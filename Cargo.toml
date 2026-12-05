@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["src-tauri", "crates/*", "xtask"]
+members = ["src-tauri", "crates/*"]
 
 [workspace.package]
-version = "0.5.8"
+version = "0.5.9"
 edition = "2021"
 publish = false
 

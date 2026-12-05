@@ -77,7 +77,7 @@ describe("starredFirst", () => {
 describe("playersLine", () => {
   test("counts the players of an online server and says nothing otherwise", () => {
     expect(playersLine(status())).toBe("7/40");
-    expect(playersLine(status({ online: 0 }))).toBe("Nobody is playing");
+    expect(playersLine(status({ online: 0 }))).toBe("No players");
     expect(playersLine(status({ state: "offline" }))).toBe("");
     expect(playersLine(status({ state: "unknown" }))).toBe("");
   });

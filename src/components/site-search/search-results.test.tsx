@@ -54,7 +54,7 @@ describe("SearchResults", () => {
 
     expect(screen.getByText("Sodium")).toBeTruthy();
     expect(screen.getByText("Jade")).toBeTruthy();
-    expect(screen.queryByText("Nothing matches.")).toBeNull();
+    expect(screen.queryByText("No results")).toBeNull();
   });
 
   test("holds the place of the rows until the first answer", () => {
@@ -62,13 +62,13 @@ describe("SearchResults", () => {
 
     expect(container.querySelector("[aria-busy='true']")).not.toBeNull();
     expect(screen.queryByText("Sodium")).toBeNull();
-    expect(screen.queryByText("Nothing matches.")).toBeNull();
+    expect(screen.queryByText("No results")).toBeNull();
   });
 
   test("says so when nothing matches", () => {
     renderWith(results(searchWith({ results: { projects: [] } })));
 
-    expect(screen.getByText("Nothing matches.")).toBeTruthy();
+    expect(screen.getByText("No results")).toBeTruthy();
   });
 
   test("shows a failure in place of the rows until it is dismissed", async () => {
@@ -99,7 +99,7 @@ describe("SearchResults", () => {
     );
 
     expect(screen.getByRole("alert").textContent).toContain(
-      "CurseForge is not available",
+      "CurseForge unavailable",
     );
     expect(screen.queryByText("Modrinth did not answer.")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Open Settings" }));

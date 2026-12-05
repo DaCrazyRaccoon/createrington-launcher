@@ -26,10 +26,10 @@ describe("labels", () => {
     const problem = "The backup could not be made.";
     expect(
       backupProblemText({ worlds: 0, failed: 0, problem }, "Createrington"),
-    ).toBe("Worlds of Createrington were not backed up. " + problem);
+    ).toBe("Could not back up the worlds of Createrington. " + problem);
     expect(
       backupProblemText({ worlds: 0, failed: 1, problem }, "Createrington"),
-    ).toBe("1 world of Createrington was not backed up. " + problem);
+    ).toBe("Could not back up 1 world of Createrington. " + problem);
     expect(
       backupProblemText({ worlds: 2, failed: 1, problem }, "Createrington"),
     ).toBe(

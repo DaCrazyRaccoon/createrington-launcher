@@ -1,4 +1,5 @@
 import { Button, Skeleton } from "@createrington/ui";
+import { t } from "@lingui/core/macro";
 import type { ContentDetail as Detail } from "@/components/content-detail/use-content-detail";
 import type { ProjectSource } from "@/lib/contents";
 import { formatOf } from "@/lib/rich-text";
@@ -23,12 +24,12 @@ export function DetailDescription({
         className="text-foreground/85 max-w-[70ch]"
       />
     ) : (
-      <p className="text-muted-foreground">The project has no description.</p>
+      <p className="text-muted-foreground">{t`No description`}</p>
     )
   ) : detail.detailsFailure ? (
     <Notice title={detail.detailsFailure}>
       <Button variant="outline" size="sm" onClick={detail.retry}>
-        Try again
+        {t`Try again`}
       </Button>
     </Notice>
   ) : (

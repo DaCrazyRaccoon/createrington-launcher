@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { t } from "@lingui/core/macro";
 import type { Camera } from "@/lib/schematic/camera";
 import type { Scene } from "@/lib/schematic/scene";
 import { captureName, saveScreenshot } from "@/lib/screenshots";
@@ -19,8 +20,6 @@ interface SchematicCaptureOptions {
   onOpenScreenshots?: () => void;
 }
 
-const SAVED_TITLE = "Saved to Screenshots";
-const SHOW_LABEL = "Show";
 const SHOT_MS = 1500;
 
 export function useSchematicCapture({
@@ -49,10 +48,13 @@ export function useSchematicCapture({
         window.clearTimeout(shotTimer.current);
         shotTimer.current = window.setTimeout(() => setShot(false), SHOT_MS);
         showSaved(
-          SAVED_TITLE,
+          t`Saved to Screenshots`,
           file,
           onOpenScreenshots && {
-            label: SHOW_LABEL,
+            label: t({
+              message: "Show",
+              comment: "Button in a toast: opens the saved screenshot",
+            }),
             onClick: onOpenScreenshots,
           },
         );

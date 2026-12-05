@@ -1,6 +1,6 @@
 import type { ComponentProps, MouseEvent } from "react";
 import { cn, TableBody, TableHeader } from "@createrington/ui";
-import { trackWidths } from "@/lib/trackWidths";
+import { trackWidths } from "@/lib/track-widths";
 import {
   ACTION_BUTTON_WIDTH,
   DataTableHeadRow,

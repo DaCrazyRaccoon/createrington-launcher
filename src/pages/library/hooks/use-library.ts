@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { t } from "@lingui/core/macro";
 import { useLoaded } from "@/hooks/use-loaded";
 import type { MainAction } from "@/hooks/use-main-action";
 import { isTurnedAway, type Profile } from "@/lib/auth";
@@ -25,7 +26,7 @@ import {
   summary,
   type Activity,
   type Refusal,
-} from "@/lib/mainAction";
+} from "@/lib/main-action";
 import { modpackOf, type Modpack } from "@/lib/modpack";
 import {
   featuredOf,
@@ -234,7 +235,7 @@ export function useLibrary(
         );
         const plays = playing === instance.id;
         const busy = run !== undefined || plays;
-        const label = run ? "Installing" : plays ? "Stop" : null;
+        const label = run ? t`Installing` : plays ? t`Stop` : null;
         const refusal = refusalOf(
           instance.origin.source === "createrington",
           membership,
@@ -247,7 +248,11 @@ export function useLibrary(
           about: instance.project?.summary ?? null,
           game: gameLine(pack?.game ?? null),
           lastPlayed: played[instance.id] ?? null,
-          summary: run ? "Installing" : plays ? "Running" : summary(IDLE, pack),
+          summary: run
+            ? t`Installing`
+            : plays
+              ? t`Running`
+              : summary(IDLE, pack),
           tone: statusTone(actionOf(pack), busy, pack?.behind ?? false),
           progress: run ? percent(run.progress) : null,
           action: actionOf(pack),

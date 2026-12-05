@@ -54,6 +54,7 @@ pub(crate) fn zip_world(world: &Path, folder: &str, to: &Path) -> io::Result<()>
         let mut zip = ZipWriter::new(BufWriter::new(File::create(&part)?));
         let options = SimpleFileOptions::default()
             .compression_method(CompressionMethod::Deflated)
+            // Region files are compressed already: a higher level takes longer and saves little.
             .compression_level(Some(1))
             .large_file(true);
         let mut folders = vec![(world.to_owned(), folder.to_owned())];

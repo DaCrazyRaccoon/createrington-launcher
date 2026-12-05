@@ -1,5 +1,57 @@
 [
   {
+    "version": "0.5.9",
+    "date": "2026-12-05",
+    "summary": "You can now pick the launcher's language, add a skin from one button, and uninstalling on Windows frees the space of the shared game files.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Choose your language",
+        "description": "Settings has a new Language row under Appearance with Czech, French, German and Slovak. Each language shows how much of it is translated so far, and anything not translated yet stays in English. Only a few texts are translated so far, starting with Slovak."
+      },
+      {
+        "type": "added",
+        "title": "Help translate the launcher",
+        "description": "A new row in Settings opens the page where you can help translate the launcher."
+      },
+      {
+        "type": "added",
+        "title": "Start a skin from an existing one",
+        "description": "A new skin can start from a blank skin, the skin you wear now or one of the trending skins."
+      },
+      {
+        "type": "added",
+        "title": "License included",
+        "description": "Every installer now comes with the launcher's license and the notices for code taken from other mods."
+      },
+      {
+        "type": "changed",
+        "title": "One Add button on the Skins page",
+        "description": "The Skins page now has a single Add button. Its dialog lets you import a skin file, open the skin of a player or start a new skin, each on its own tab."
+      },
+      {
+        "type": "changed",
+        "title": "Uninstalling frees up space on Windows",
+        "description": "Uninstalling the launcher on Windows now also removes the shared game files (Java, Minecraft and the mod loaders). Your instances, settings and logs are kept, and updating the launcher removes nothing."
+      },
+      {
+        "type": "improved",
+        "title": "Clearer wording",
+        "description": "Texts across the launcher, including error messages and your Discord status, are shorter and use the same words for the same things."
+      },
+      {
+        "type": "fixed",
+        "title": "Clearer errors on a mod's page",
+        "description": "When a mod's details or versions cannot be loaded, the page now says which of them failed instead of showing a general error."
+      },
+      {
+        "type": "fixed",
+        "title": "Copy parts button",
+        "description": "The text of the Copy parts button in the skin editor is now centered."
+      }
+    ]
+  },
+  {
     "version": "0.5.8",
     "date": "2026-11-29",
     "summary": "Installing and updating mods works again on Windows, and new custom instances are ready for your mods right away.",

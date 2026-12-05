@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { i18n } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import {
   createCustomInstance,
   customGameName,
@@ -32,7 +34,7 @@ export interface CustomInstance {
   dismissFailure: () => void;
 }
 
-const CREATE_FAILURE = "The instance could not be created.";
+const CREATE_FAILURE = msg`Could not create the instance.`;
 const NONE_ANSWERED: ReadonlyMap<string, LoaderVersion[]> = new Map();
 
 function keyOf(loader: LoaderKind, minecraftVersion: string): string {
@@ -144,7 +146,7 @@ export function useCustomInstance(
       .then((instance) => onCreated(instance))
       .catch((error: unknown) => {
         if (mounted.current) {
-          setFailure(failureText(error, CREATE_FAILURE));
+          setFailure(failureText(error, i18n._(CREATE_FAILURE)));
         }
       })
       .finally(() => {

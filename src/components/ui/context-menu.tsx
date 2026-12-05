@@ -5,7 +5,7 @@ import {
   DropdownMenuTrigger,
 } from "@createrington/ui";
 import { useLastShown } from "@/hooks/use-last-shown";
-import type { MenuPoint } from "@/lib/menuPoint";
+import type { MenuPoint } from "@/lib/menu-point";
 
 interface ContextMenuProps {
   at: MenuPoint | null;
@@ -35,6 +35,8 @@ export function ContextMenu({
         event.target instanceof Node && content.current?.contains(event.target);
       if (!inside && event.cancelable) event.preventDefault();
     };
+    // Without passive: false the WebView takes a wheel listener on window as passive and
+    // ignores preventDefault.
     const options = { capture: true, passive: false };
     window.addEventListener("wheel", holdStill, options);
     window.addEventListener("touchmove", holdStill, options);

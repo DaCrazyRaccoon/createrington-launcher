@@ -19,7 +19,7 @@ import {
   type ShownRun,
 } from "./downloads";
 import { cancelInstall, type InstallFailureKind } from "./install";
-import { labelOnly } from "./mainAction";
+import { labelOnly } from "./main-action";
 
 vi.mock("./invoke", () => ({ invoke: vi.fn() }));
 
@@ -79,7 +79,7 @@ describe("reasonOf", () => {
     expect(reasonOf(entry("failed", "pack-gone"))).toBe(
       "Modpack no longer offered",
     );
-    expect(reasonOf(entry("interrupted", null))).toBe("Launcher was closed");
+    expect(reasonOf(entry("interrupted", null))).toBe("Launcher closed");
   });
 
   test("says nothing for a failure it has no words for, and for a download that went well", () => {
@@ -279,7 +279,7 @@ describe("announced downloads", () => {
     await stopped;
     asked[0].refuse({
       kind: "cancelled",
-      message: "The install was cancelled.",
+      message: "The install was canceled.",
     });
     await expect(running).rejects.toMatchObject({ kind: "cancelled" });
     await expect(queued).rejects.toMatchObject({ kind: "cancelled" });

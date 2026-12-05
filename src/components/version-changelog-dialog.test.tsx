@@ -5,7 +5,7 @@ import { SERVED_FILE } from "@/test/content";
 import { renderWith } from "@/test/render";
 import { VersionChangelogDialog } from "./version-changelog-dialog";
 
-const NO_CHANGELOG = "The author wrote no changelog for this version.";
+const NO_CHANGELOG = "No changelog for this version";
 
 function renderDialog(change: Partial<Changelog> = {}, installed = false) {
   const onClose = vi.fn();
@@ -68,10 +68,10 @@ describe("VersionChangelogDialog", () => {
   });
 
   test("says why the changelog could not be read", () => {
-    renderDialog({ failure: "The site could not be asked." });
+    renderDialog({ failure: "Could not load the changelog." });
 
     expect(
-      within(dialog()).getByText("The site could not be asked."),
+      within(dialog()).getByText("Could not load the changelog."),
     ).toBeTruthy();
     expect(within(dialog()).queryByText(NO_CHANGELOG)).toBeNull();
   });

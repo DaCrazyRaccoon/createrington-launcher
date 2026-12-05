@@ -1,0 +1,62 @@
+name: Rust
+
+on:
+  pull_request:
+    paths:
+      - crates/**
+      - src-tauri/**
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .github/workflows/rust.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  crates:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev libdbus-1-dev
+
+      - name: Install the pinned toolchain
+        run: |
+          CHANNEL=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$CHANNEL" --profile minimal --component rustfmt --component clippy
+
+      - name: Cache the cargo registry and the target directory
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-crates-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-crates-${{ hashFiles('rust-toolchain.toml') }}-
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      # The shell in src-tauri compiles the built window in, and the window's
+      # packages cannot be installed here, so only the crates are compiled.
+      - name: Lint
+        run: cargo clippy --workspace --exclude createrington-launcher --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --exclude createrington-launcher --locked

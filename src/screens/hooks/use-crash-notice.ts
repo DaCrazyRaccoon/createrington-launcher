@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import { useEffect, useRef } from "react";
 import { launcherCrashText, takeLastCrash } from "@/lib/launcher";
 import { showFailure } from "@/components/toasts/show";
@@ -14,7 +15,7 @@ export function useCrashNotice(onDiagnostics: () => void): void {
       .then((crash) => {
         if (!crash) return;
         showFailure(launcherCrashText(crash.count), {
-          label: "Diagnostics",
+          label: t`Diagnostics`,
           onClick: () => latest.current(),
         });
       })

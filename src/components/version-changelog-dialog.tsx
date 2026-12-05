@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import {
   Dialog,
   DialogDescription,
@@ -8,7 +9,7 @@ import type { Changelog } from "@/hooks/use-version-changelog";
 import { formatDate, releaseTypeLabel, releaseTypeTone } from "@/lib/contents";
 import { sizeLabel } from "@/lib/format";
 import { formatOf } from "@/lib/rich-text";
-import { keepOpenOnTitleBar } from "@/lib/titleBar";
+import { keepOpenOnTitleBar } from "@/lib/title-bar";
 import { DialogContent, DialogTop } from "@/components/ui/dialog";
 import { Pill } from "@/components/ui/pill";
 import { RichText } from "@/components/rich-text";
@@ -31,7 +32,7 @@ export function VersionChangelogDialog({
   const { file } = changelog;
   const date = formatDate(file.publishedAt);
   const subtitle = [
-    date ? `Released ${date}` : null,
+    date ? t`Released ${date}` : null,
     file.fileName,
     sizeLabel(file.size),
   ]
@@ -56,7 +57,7 @@ export function VersionChangelogDialog({
             <Pill tone={releaseTypeTone(file.releaseType)}>
               {releaseTypeLabel(file.releaseType)}
             </Pill>
-            {installed && <Pill tone="neutral">Installed</Pill>}
+            {installed && <Pill tone="neutral">{t`Installed`}</Pill>}
           </DialogTitle>
           <DialogDescription className="truncate">{subtitle}</DialogDescription>
         </DialogTop>
@@ -78,7 +79,7 @@ export function VersionChangelogDialog({
             />
           ) : (
             <p className="text-muted-foreground">
-              The author wrote no changelog for this version.
+              {t`No changelog for this version`}
             </p>
           )}
         </div>

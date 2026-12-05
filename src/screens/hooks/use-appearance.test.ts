@@ -1,10 +1,19 @@
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { chooseFrame, usesSystemFrameNow } from "@/lib/frame";
+import { languageAsked } from "@/lib/language";
 import { chooseMotion, isMotionReduced } from "@/lib/motion";
 import type { LauncherValues } from "@/lib/settings";
 import { chooseTheme, lookNow } from "@/lib/theme";
+import { reloadWindowWith } from "@/lib/window";
 import { renderHookWith } from "@/test/render";
 import { useAppearance } from "./use-appearance";
+
+vi.mock("@/lib/window", async (original) => ({
+  ...(await original<typeof import("@/lib/window")>()),
+  reloadWindowWith: vi.fn((name: string, value: string) =>
+    window.history.replaceState(null, "", `?${name}=${value}`),
+  ),
+}));
 
 function stored(values: Partial<LauncherValues>): LauncherValues {
   return values as LauncherValues;
@@ -26,6 +35,18 @@ describe("useAppearance", () => {
     chooseTheme("dark");
     chooseMotion("system");
     chooseFrame(false);
+    window.history.replaceState(null, "", window.location.pathname);
+    vi.mocked(reloadWindowWith).mockClear();
+  });
+
+  test("reloads the window into a language that was picked, and not for the one it shows", () => {
+    const change = start(stored({ language: "en" }));
+    expect(reloadWindowWith).not.toHaveBeenCalled();
+
+    change(stored({ language: "sk" }));
+
+    expect(languageAsked()).toBe("sk");
+    expect(reloadWindowWith).toHaveBeenCalledTimes(1);
   });
 
   test("leaves the look as it is until the settings are read", () => {

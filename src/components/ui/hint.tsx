@@ -1,6 +1,6 @@
 import { useState, type FocusEvent, type ReactElement } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@createrington/ui";
-import { isFocusByKeyboard } from "@/lib/keyboardFocus";
+import { isFocusByKeyboard } from "@/lib/keyboard-focus";
 
 interface HintProps {
   text: string;
@@ -33,6 +33,7 @@ export function Hint({ text, keys, side, when, children }: HintProps) {
         collisionPadding={WINDOW_EDGE_GAP_PX}
         className="pointer-events-none z-70 max-w-64 wrap-anywhere"
       >
+        {/* z-10: the arrow is drawn after the text and would cut off the text's descenders. */}
         {keys ? (
           <span className="relative z-10 inline-flex items-center gap-1.5 align-top">
             {text}

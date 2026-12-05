@@ -7,25 +7,25 @@ use serde::Serialize;
 /// Why the screenshots could not be listed or one of them could not be handled. The text is what the player reads.
 #[derive(Debug, thiserror::Error)]
 pub enum ScreenshotsError {
-    #[error("The screenshots folder could not be read.")]
+    #[error("Could not read the screenshots folder.")]
     Folder(#[source] io::Error),
-    #[error("There is no such screenshot.")]
+    #[error("This screenshot no longer exists.")]
     Unknown,
-    #[error("The screenshot could not be read.")]
+    #[error("Could not read the screenshot.")]
     Read(#[source] io::Error),
-    #[error("The screenshot is not a picture the launcher can show.")]
+    #[error("The launcher cannot show this screenshot.")]
     Decode(#[source] image::ImageError),
-    #[error("The screenshot could not be deleted.")]
+    #[error("Could not delete the screenshot.")]
     Delete(#[source] io::Error),
-    #[error("The screenshot could not be copied.")]
+    #[error("Could not copy the screenshot.")]
     Clipboard(#[source] arboard::Error),
-    #[error("The picture is not one the launcher can save.")]
+    #[error("The launcher cannot save this picture.")]
     Picture,
-    #[error("The picture could not be saved.")]
+    #[error("Could not save the picture.")]
     Save(#[source] io::Error),
-    #[error("The video is not one the launcher can save.")]
+    #[error("The launcher cannot save this video.")]
     Video,
-    #[error("The video could not be saved.")]
+    #[error("Could not save the video.")]
     VideoSave(#[source] io::Error),
     /// Work off the async runtime never answered: it panicked, or the launcher is closing.
     #[error("Working on the screenshots stopped unexpectedly. Try again.")]
@@ -111,7 +111,7 @@ mod tests {
     fn failure_carries_the_kind_and_the_text_the_player_reads() {
         let failure = ScreenshotsFailure::from(ScreenshotsError::Unknown);
         assert_eq!(failure.kind, ScreenshotsFailureKind::UnknownScreenshot);
-        assert_eq!(failure.message, "There is no such screenshot.");
+        assert_eq!(failure.message, "This screenshot no longer exists.");
         let value = serde_json::to_value(failure).unwrap();
         assert_eq!(value["kind"], "unknown-screenshot");
         assert_eq!(value.as_object().unwrap().len(), 2);

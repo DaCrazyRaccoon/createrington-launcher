@@ -246,7 +246,7 @@ async fn a_replaced_world_the_recycle_bin_refuses_stays_a_world_of_its_own() {
         assert_eq!(
             restored.replaced_stays,
             Some(format!(
-                "The world that was replaced could not be moved to the recycle bin. It is kept in the saves folder as {kept}."
+                "Could not move the replaced world to the recycle bin. It is kept in the saves folder as {kept}."
             ))
         );
         assert_eq!(region_of(&instance, "New World"), vec![7u8; 4096]);

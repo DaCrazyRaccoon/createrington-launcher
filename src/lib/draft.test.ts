@@ -13,7 +13,7 @@ describe("refusal", () => {
   test("has a sentence of its own for a failure without one", () => {
     expect(refusal<Values>(null, new Error("x"))).toEqual({
       field: null,
-      message: "The settings could not be saved.",
+      message: "Could not save the settings.",
     });
   });
 });

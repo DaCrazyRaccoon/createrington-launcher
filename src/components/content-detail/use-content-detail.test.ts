@@ -85,6 +85,25 @@ describe("useContentDetail", () => {
     expect(result.current.newest).toBeNull();
   });
 
+  test("a failure without words of its own names what did not load", async () => {
+    const { result } = renderHookWith(
+      () => useContentDetail(ASKED, "modrinth", "sodium", 0),
+      {
+        content_details: () => Promise.reject("broken"),
+        content_versions: () => Promise.reject("broken"),
+      },
+    );
+
+    await waitFor(() =>
+      expect(result.current.detailsFailure).toBe("Could not load the project."),
+    );
+    await waitFor(() =>
+      expect(result.current.versionsFailure).toBe(
+        "Could not load the versions.",
+      ),
+    );
+  });
+
   test("a later page asked alone after an install still names it", async () => {
     let installed: string | null = null;
     const { result, refresh } = start(({ page: asked }) =>

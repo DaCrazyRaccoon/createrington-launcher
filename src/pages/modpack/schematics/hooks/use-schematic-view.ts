@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { t } from "@lingui/core/macro";
 import { failureText } from "@/lib/failure";
 import {
   viewSchematic,
@@ -12,7 +13,6 @@ export interface SchematicViewState {
   swapping: boolean;
 }
 
-const UNKNOWN_FAILURE = "The schematic could not be shown.";
 const NOTHING: SchematicViewState = {
   view: null,
   failure: null,
@@ -50,7 +50,7 @@ export function useSchematicView(
       })
       .catch((error: unknown) => {
         if (stale) return;
-        const failure = failureText(error, UNKNOWN_FAILURE);
+        const failure = failureText(error, t`Could not load the schematic.`);
         setLoaded({ of: key, swapped, view: null, failure });
       });
     return () => {

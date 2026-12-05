@@ -1,5 +1,5 @@
 import type { SkinVariant } from "../generated/SkinVariant";
-import { loadChunk } from "../uiLog";
+import { loadChunk } from "../ui-log";
 import {
   FIGURE,
   frontOf,

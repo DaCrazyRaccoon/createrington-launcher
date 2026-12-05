@@ -29,7 +29,7 @@ pub struct WindowSize {
 /// Why a window size the player typed was not kept. The text is what the player reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "The window is between {} and {} pixels wide and high.",
+    "The window must be between {} and {} pixels wide and high.",
     WindowSize::LEAST,
     WindowSize::MOST
 )]
@@ -449,7 +449,7 @@ mod tests {
         assert_eq!(WindowSize::checked(0, 0), Err(WindowSizeRefused));
         assert_eq!(
             WindowSizeRefused.to_string(),
-            "The window is between 320 and 16384 pixels wide and high."
+            "The window must be between 320 and 16384 pixels wide and high."
         );
     }
 

@@ -1,7 +1,7 @@
 import { useLatest } from "@/hooks/use-latest";
 import { useLoaded } from "@/hooks/use-loaded";
 import { refusal } from "@/lib/draft";
-import { gameFieldOf } from "@/lib/gameForm";
+import { gameFieldOf } from "@/lib/game-form";
 import { flagsOffChange, launcherKeyOf } from "@/lib/jvm";
 import {
   JVM_RESET,
@@ -11,7 +11,7 @@ import {
   rowChoiceOf,
   type OptionsValues,
   type OverrideRow,
-} from "@/lib/optionsForm";
+} from "@/lib/options-form";
 import {
   getOptions,
   saveOptions,

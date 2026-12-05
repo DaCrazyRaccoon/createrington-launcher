@@ -1,16 +1,16 @@
 import { screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ErrorBoundary } from "@/components/error-boundary";
-import { logError } from "@/lib/uiLog";
+import { logError } from "@/lib/ui-log";
 import { renderWith } from "@/test/render";
 
 vi.mock("@/components/toasts/show", () => ({ showFailure: vi.fn() }));
-vi.mock("@/lib/uiLog", async (original) => ({
-  ...(await original<typeof import("@/lib/uiLog")>()),
+vi.mock("@/lib/ui-log", async (original) => ({
+  ...(await original<typeof import("@/lib/ui-log")>()),
   logError: vi.fn(),
 }));
 
-const PROBLEM = "The launcher ran into a problem. Close it and open it again.";
+const PROBLEM = "Something went wrong. Restart the launcher.";
 
 function Page({ broken }: { broken: boolean }) {
   if (broken) throw new Error("no such section");
@@ -82,9 +82,7 @@ describe("ErrorBoundary", () => {
       { logs_open: null },
     );
 
-    await user.click(
-      screen.getByRole("button", { name: "Open the log folder" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Open logs" }));
 
     await waitFor(() => expect(backend.argsOf("logs_open")).toHaveLength(1));
   });

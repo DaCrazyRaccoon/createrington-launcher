@@ -18,7 +18,7 @@ test("says that the settings were unreadable and where the old file is kept", as
 
   await waitFor(() =>
     expect(showFailure).toHaveBeenCalledWith(
-      "The launcher settings could not be read, so the defaults apply. The old file is kept as settings.broken.json.",
+      "Could not read the launcher settings, so the defaults apply. The old file is kept as settings.broken.json.",
     ),
   );
 });

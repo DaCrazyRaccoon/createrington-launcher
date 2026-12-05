@@ -6,6 +6,14 @@ export function showWindow(): Promise<void> {
   return invoke<void>("window_show");
 }
 
+export function reloadWindowWith(name: string, value: string) {
+  const address = new URL(window.location.href);
+  address.searchParams.set(name, value);
+  window.location.replace(address);
+}
+
+// Outside Tauri (pnpm dev:web) getCurrentWindow throws: called inside then(), it rejects
+// as a command does.
 export function minimizeWindow(): Promise<void> {
   return Promise.resolve().then(() => getCurrentWindow().minimize());
 }

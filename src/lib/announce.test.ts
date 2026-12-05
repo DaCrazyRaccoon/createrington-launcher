@@ -11,7 +11,7 @@ import {
   updateShare,
   updateStage,
 } from "./announce";
-import { labelOnly, type InstallProgress } from "./mainAction";
+import { labelOnly, type InstallProgress } from "./main-action";
 
 const downloading: InstallProgress = {
   label: "Downloading",
@@ -46,9 +46,9 @@ describe("shouldSpeak", () => {
 describe("lines", () => {
   it("name the action, its step and the percent", () => {
     const stage = actionStage("Installing", downloading);
-    expect(stage).toBe("Installing, downloading");
+    expect(stage).toBe("Installing, Downloading");
     expect(spokenLine(stage, actionShare(downloading))).toBe(
-      "Installing, downloading, 40 percent",
+      "Installing, Downloading, 40 percent",
     );
   });
 
@@ -59,29 +59,29 @@ describe("lines", () => {
   });
 
   it("keep a waiting line whole and leave out a percent that is unknown", () => {
-    const waiting = labelOnly("Waiting for another instance to finish");
+    const waiting = labelOnly("Waiting for another instance");
     expect(actionStage("Updating", waiting)).toBe(
-      "Updating, waiting for another instance to finish",
+      "Updating, Waiting for another instance",
     );
     expect(actionShare(waiting)).toBeNull();
     expect(actionShare({ ...downloading, measuring: true })).toBeNull();
   });
 
   it("follow a launcher update from download to install", () => {
-    expect(updateStage(null)).toBe("Downloading the update");
+    expect(updateStage(null)).toBe("Downloading update");
     expect(updateShare(null)).toBeNull();
     const half = { downloaded: 50, total: 200, whole: false };
-    expect(updateStage(half)).toBe("Downloading the update");
+    expect(updateStage(half)).toBe("Downloading update");
     expect(updateShare(half)).toBe(25);
     const whole = { downloaded: 200, total: 200, whole: true };
-    expect(updateStage(whole)).toBe("Installing the update");
-    expect(updateStage(half, true)).toBe("Downloading the update");
-    expect(updateStage(whole, true)).toBe("Saving the update");
+    expect(updateStage(whole)).toBe("Installing update");
+    expect(updateStage(half, true)).toBe("Downloading update");
+    expect(updateStage(whole, true)).toBe("Saving update");
     expect(updateShare(whole)).toBeNull();
     const unsized = { downloaded: 200, total: null, whole: true };
-    expect(updateStage(unsized)).toBe("Installing the update");
+    expect(updateStage(unsized)).toBe("Installing update");
     const unchecked = { downloaded: 200, total: 200, whole: false };
-    expect(updateStage(unchecked)).toBe("Downloading the update");
+    expect(updateStage(unchecked)).toBe("Downloading update");
     expect(updateShare(unchecked)).toBe(100);
     expect(
       updateShare({ downloaded: 50, total: null, whole: false }),

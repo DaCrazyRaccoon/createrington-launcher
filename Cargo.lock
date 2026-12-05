@@ -695,7 +695,7 @@ dependencies = [
 
 [[package]]
 name = "createrington-launcher"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "launcher-api",
  "launcher-auth",
@@ -2542,7 +2542,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-api"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "form_urlencoded",
  "httpdate",
@@ -2559,7 +2559,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-auth"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -2582,7 +2582,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-content"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "launcher-api",
  "launcher-core",
@@ -2598,7 +2598,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-core"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "jiff 1.0.1",
  "launcher-testing",
@@ -2615,7 +2615,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-game"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "launcher-api",
  "launcher-auth",
@@ -2637,7 +2637,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-import"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "jiff 1.0.1",
  "launcher-api",
@@ -2656,7 +2656,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-install"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "async-trait",
  "launcher-api",
@@ -2681,14 +2681,14 @@ dependencies = [
 
 [[package]]
 name = "launcher-nbt"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "launcher-presence"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "launcher-core",
  "launcher-testing",
@@ -2702,7 +2702,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-saves"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "flate2",
  "jiff 1.0.1",
@@ -2721,7 +2721,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-schematics"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -2742,7 +2742,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-screenshots"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -2761,7 +2761,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-servers"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "base64 0.22.1",
  "hickory-resolver",
@@ -2781,7 +2781,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-shortcuts"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "image",
  "launcher-core",
@@ -2800,7 +2800,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-skins"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -2819,7 +2819,7 @@ dependencies = [
 
 [[package]]
 name = "launcher-testing"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "launcher-core",
  "launcher-install",
@@ -6831,15 +6831,6 @@ checksum = "ec1cdab258fb55c0da61328dc52c8764709b249011b2cad0454c72f0bf10a1f6"
 dependencies = [
  "libc",
  "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "xtask"
-version = "0.5.8"
-dependencies = [
- "proc-macro2",
- "syn 2.0.119",
- "thiserror 2.0.21",
 ]
 
 [[package]]

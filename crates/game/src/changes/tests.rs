@@ -13,7 +13,7 @@ use crate::{
     notices::LauncherUpdates,
     overridable::Own,
     overrides::PickedJava,
-    preferences::{ReduceMotion, StartPage, Theme},
+    preferences::{Language, ReduceMotion, StartPage, Theme},
     sources::ContentSite,
     testing::{
         fake_java, fake_java_info, instance_in, other_instance_in, profile_asking_for, settings_in,
@@ -144,6 +144,7 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
                 verbose_logging: Some(true),
                 reduce_motion: Some(ReduceMotion::Off),
                 theme: Some(Theme::System),
+                language: Some(serde_json::from_value(serde_json::json!("sk")).unwrap()),
             },
             backups_kept: Some(50),
             parallel_downloads: Some(32),
@@ -153,6 +154,7 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
         .unwrap();
 
     assert_eq!(stored.preferences.theme, Theme::System);
+    assert_eq!(stored.preferences.language.code(), "sk");
     assert!(!stored.preferences.curseforge_shown && stored.preferences.modrinth_shown);
     assert_eq!(stored.preferences.default_site, ContentSite::Modrinth);
     assert_eq!(stored.preferences.update_releases, ReleaseLevel::Release);
@@ -261,7 +263,8 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
             "verboseLogging": true,
             "interfaceScale": 130,
             "reduceMotion": "off",
-            "theme": "system"
+            "theme": "system",
+            "language": "sk"
         })
     );
     let refused = settings_in(&dir)
@@ -331,6 +334,7 @@ async fn every_launcher_change_is_stored_in_one_write_and_defaults_are_left_out(
                 verbose_logging: Some(false),
                 reduce_motion: Some(ReduceMotion::System),
                 theme: Some(Theme::Dark),
+                language: Some(Language::default()),
             },
             backups_kept: Some(5),
             parallel_downloads: Some(16),
@@ -1019,7 +1023,7 @@ async fn a_java_too_old_for_the_game_is_refused_and_one_kept_before_the_game_was
         .unwrap_err();
     assert_eq!(
         refused.to_string(),
-        "Java 17.0.15 is too old for this version of Minecraft, which asks for Java 21."
+        "Java 17.0.15 is too old for this version of Minecraft, which needs Java 21."
     );
     let too_old = JavaProblem::TooOld {
         java: java.clone(),
@@ -1113,10 +1117,11 @@ async fn the_window_gets_every_launcher_setting_in_one_flat_record_defaults_incl
 
     let fields = sent.as_object().unwrap();
     assert!(!fields.contains_key("preferences"));
-    assert_eq!(fields.len(), 37);
+    assert_eq!(fields.len(), 38);
     assert_eq!(sent["discordPresence"], true);
     assert_eq!(sent["discordShowsServer"], false);
     assert_eq!(sent["theme"], "dark");
+    assert_eq!(sent["language"], "en");
     assert_eq!(sent["whilePlaying"], "minimised");
     assert_eq!(sent["windowSize"], serde_json::Value::Null);
     assert_eq!(sent["backupsKept"]["count"], 5);

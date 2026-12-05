@@ -9,7 +9,7 @@ import {
   type RichFormat,
   type RichInline,
 } from ".";
-import { isWebLink } from "../webLink";
+import { isWebLink } from "../web-link";
 
 const text = (value: string): RichInline => ({ kind: "text", text: value });
 const code = (value: string): RichInline => ({ kind: "code", text: value });

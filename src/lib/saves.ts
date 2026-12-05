@@ -1,3 +1,5 @@
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural, t } from "@lingui/core/macro";
 import { dayInSentence, textMatches } from "./format";
 import type { Backup } from "./generated/Backup";
 import type { GameMode } from "./generated/GameMode";
@@ -5,19 +7,17 @@ import type { Restore } from "./generated/Restore";
 import type { Restored } from "./generated/Restored";
 import type { WorldRow } from "./generated/WorldRow";
 import { invokeFor } from "./instances";
-import { playedLabel } from "./overview";
+import { playedOf } from "./overview";
 
 export type { Backup, GameMode, Restore, Restored, WorldRow };
 
 export const MAX_WORLD_NAME = 32;
 
-const SECONDS_PER_MINUTE = 60;
-
-export const MODE_LABELS: Record<GameMode, string> = {
-  survival: "Survival",
-  creative: "Creative",
-  adventure: "Adventure",
-  spectator: "Spectator",
+export const MODE_LABELS: Record<GameMode, MessageDescriptor> = {
+  survival: msg`Survival`,
+  creative: msg`Creative`,
+  adventure: msg`Adventure`,
+  spectator: msg`Spectator`,
 };
 
 const RELEASE = /^\d+(\.\d+)*$/;
@@ -121,12 +121,17 @@ export function worldMatches(world: WorldRow, query: string): boolean {
 
 export function playedLine(seconds: number | null): string | null {
   if (seconds === null) return null;
-  if (seconds < SECONDS_PER_MINUTE) return "Played under a minute";
-  return `${playedLabel(seconds)} played`;
+  const played = playedOf(seconds);
+  if (!played) return t`Played under a minute`;
+  const amount = played.amount;
+  return played.unit === "minutes"
+    ? plural(amount, { one: "# minute played", other: "# minutes played" })
+    : plural(amount, { one: "# hour played", other: "# hours played" });
 }
 
 export function backedUpLine(madeAtSeconds: number, now: Date): string {
-  return `Backed up ${dayInSentence(new Date(madeAtSeconds * 1000), now)}`;
+  const day = dayInSentence(new Date(madeAtSeconds * 1000), now);
+  return t`Backed up ${day}`;
 }
 
 export function newestBackupOf(

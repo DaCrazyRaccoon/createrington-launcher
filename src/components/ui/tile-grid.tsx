@@ -11,9 +11,9 @@ import {
 } from "react";
 import { cn } from "@createrington/ui";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { pictureKeeper } from "@/lib/keptPictures";
-import { tileGridShape } from "@/lib/tileGrid";
-import { tileColumns } from "@/lib/trackWidths";
+import { pictureKeeper } from "@/lib/kept-pictures";
+import { tileGridShape } from "@/lib/tile-grid";
+import { tileColumns } from "@/lib/track-widths";
 import { PICTURE_TILE_TEXT_HEIGHT } from "@/components/ui/picture-tile";
 
 const MIN_TILE_WIDTH = 240;
@@ -23,7 +23,10 @@ const PADDING_X = 24;
 const PADDING_TOP = 16;
 const PADDING_BOTTOM = 20;
 const OVERSCAN_ROWS = 2;
+// The WebView never tells Rust that a request was cancelled, so every picture a drag of the
+// scrollbar passes is decoded unless its tile waits with asking.
 const STAY_MS = 100;
+// 600 kept pictures held about 1 GB in the GPU process.
 const KEPT_WINDOWS = 3;
 
 const SPACING: CSSProperties = {
@@ -184,6 +187,7 @@ export function TilePicture({
       if (!picture) return;
       if (!picture.hasAttribute("src")) picture.src = src;
       return () => {
+        // An empty src would fire an error, and the page would mark the picture as broken.
         if (!picture.complete) picture.removeAttribute("src");
       };
     },

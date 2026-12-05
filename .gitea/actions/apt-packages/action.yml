@@ -6,8 +6,11 @@ inputs:
     description: The names of the packages, separated by spaces or line breaks.
     required: true
   runner-sources:
-    description: Read the sources apt finds in the container, the file the hetzner runner mounts there among them, which lists Ubuntu 24.04. A job of that runner whose image is another release turns this off and takes the packages of the image's own release from the same mirror.
+    description: Read the sources apt finds in the container, the file the runner mounts there among them, which lists Ubuntu 24.04. A job of that runner whose image is another release turns this off and takes the packages of the image's own release from the mirror it names.
     default: "true"
+  mirror:
+    description: The Ubuntu mirror the packages come from when runner-sources is off.
+    default: ""
 
 runs:
   using: composite
@@ -17,7 +20,7 @@ runs:
       env:
         PACKAGES: ${{ inputs.packages }}
         RUNNER_SOURCES: ${{ inputs.runner-sources }}
-        MIRROR: http://mirror.hetzner.com/ubuntu
+        MIRROR: ${{ inputs.mirror }}
       run: |
         if dpkg -s $PACKAGES > /dev/null 2>&1; then
           echo "Already installed"
@@ -28,6 +31,7 @@ runs:
         RELEASE=$(. /etc/os-release && echo "$VERSION_ID")
         SOURCES=()
         if [ "$RUNNER_SOURCES" != "true" ]; then
+          : "${MIRROR:?the mirror input is needed without the sources of the runner}"
           CODENAME=$(. /etc/os-release && echo "$VERSION_CODENAME")
           LIST="$(mktemp -d)/sources.list"
           FROM="[signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg]"

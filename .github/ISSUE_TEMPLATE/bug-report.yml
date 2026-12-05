@@ -1,0 +1,25 @@
+name: Bug report
+description: Something in the launcher does not work as it should.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic info
+      description: >-
+        In the launcher, open Settings, Troubleshooting and find Bug report.
+        Save the diagnostic info and drag the file into this field. It holds the
+        version of the launcher, your system, your instances, your settings and
+        the last 200 lines of the launcher's log and of the game's log. Look
+        through it first: a log can name folders of your computer and your
+        player name. If the launcher does not start, write its version and your
+        system here instead.
+    validations:
+      required: true

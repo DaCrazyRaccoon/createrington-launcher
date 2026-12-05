@@ -168,7 +168,7 @@ describe("usePendingRequests", () => {
     expect(showFailure).not.toHaveBeenCalled();
   });
 
-  test("says that another instance is being played and shows the window", async () => {
+  test("says that another instance is running and shows the window", async () => {
     const { launch, onDone, backend } = start({
       pending: LAUNCH,
       playing: "other",
@@ -178,7 +178,7 @@ describe("usePendingRequests", () => {
     expect(launch).not.toHaveBeenCalled();
     expect(showFailure).toHaveBeenCalledWith({
       kind: "game-running",
-      message: "Another instance is being played.",
+      message: "Another instance is running.",
     });
     await waitFor(() => expect(backend.argsOf("window_show")).toHaveLength(1));
   });

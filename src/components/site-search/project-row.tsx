@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { t } from "@lingui/core/macro";
 import { Skeleton } from "@createrington/ui";
 import { Download } from "lucide-react";
 import { formatCount } from "@/lib/contents";
@@ -39,7 +40,7 @@ export function ProjectRow({
 }) {
   return (
     <ListRow
-      label={`Open the detail of ${name}`}
+      label={t`Open the detail of ${name}`}
       className={wide ? WIDE : NARROW}
       onOpen={onOpen}
     >

@@ -13,7 +13,7 @@ use std::{convert::Infallible, path::PathBuf, sync::Arc};
 use launcher_auth::{system_vault, AccountsFile, Auth, Build, KeyringStore, MembershipFile};
 use launcher_content::{Categories, Changelogs, CurseforgeKey, Modrinth, Searches};
 use launcher_core::{config, crash::CrashNote, launch::LaunchRequest, startup::Startup};
-use launcher_game::{Game, LogShare, Mask, Settings, StartSettings, WindowSettings};
+use launcher_game::{Game, Language, LogShare, Mask, Settings, StartSettings, WindowSettings};
 use launcher_install::{AppHost, Installers, Instances, Layout, PackSites, ParallelDownloads};
 use launcher_presence::Presence;
 use launcher_saves::Saves;
@@ -152,6 +152,7 @@ fn open_windows(
     app: &App,
     layout: &Layout,
     settings: WindowSettings,
+    language: &Language,
     started_by_shortcut: bool,
 ) -> SetupResult<()> {
     let WindowSettings {
@@ -159,6 +160,7 @@ fn open_windows(
         theme,
         system_window_frame: frame,
     } = settings;
+    // Before the first window, which holds these files open: after it they could not be cleared.
     match launcher_install::clear_marked_webview(layout) {
         Ok(true) => log::info!("the web cache was cleared"),
         Ok(false) => {}
@@ -168,8 +170,9 @@ fn open_windows(
     for window in windows.iter().filter(|window| !window.create) {
         let built = WebviewWindowBuilder::from_config(app.handle(), window)?
             .data_directory(layout.webview())
-            .initialization_script(window::theme_script(theme, frame))
+            .initialization_script(window::start_script(theme, frame, language))
             .decorations(frame)
+            // Hidden until it is scaled and minimized, or it shows for a frame at the wrong size.
             .visible(false)
             .focused(!started_by_shortcut)
             .build()?;
@@ -255,6 +258,8 @@ pub fn run() {
             let layout = Layout::new(&root);
             let start = manage_accounts_and_settings(app, &build, &layout)?;
             let verbose = start.verbose_logging;
+            // Before the instances and the window: until it counts, a second game or a change of the
+            // instance could start under the one that still runs.
             let found = app.state::<Game>().find_run();
             manage_instances_and_pages(app, build, root, &layout, start.parallel_downloads)?;
             if let Some(found) = found {
@@ -263,7 +268,13 @@ pub fn run() {
                     found,
                 ));
             }
-            open_windows(app, &layout, start.window, launched.is_some())?;
+            open_windows(
+                app,
+                &layout,
+                start.window,
+                &start.language,
+                launched.is_some(),
+            )?;
             app.state::<Startup>().window_shown();
             let info = config::launcher_info();
             log::info!(

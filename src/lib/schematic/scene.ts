@@ -107,6 +107,7 @@ export async function createScene(
   const chunks = grids.flatMap((grid) => grid.chunks);
   const extent = boundsOf(view);
   const center = centerOf(extent);
+  // The frames between these steps keep a large schematic from freezing the window.
   await nextFrame();
   const resources = resourcesOf(view, atlas, meshData);
   const swaps = view.palette.map((block) =>
