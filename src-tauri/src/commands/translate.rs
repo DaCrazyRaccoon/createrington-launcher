@@ -36,6 +36,8 @@ enum TranslateError {
     Save(#[source] io::Error),
     #[error("The file is too large to save.")]
     TooLong,
+    #[error("The translations are too many to keep.")]
+    TooMany,
     #[error("No file was saved yet.")]
     NothingSaved,
 }
@@ -106,6 +108,10 @@ pub(crate) async fn translate_work_keep(
     language: Language,
     work: BTreeMap<String, String>,
 ) -> Result<(), ShellFailure> {
+    let size: usize = work.iter().map(|(id, text)| id.len() + text.len()).sum();
+    if size > LONGEST_FILE {
+        return Err(TranslateError::TooMany.into());
+    }
     let file = work_file(&app, &language)?;
     blocking(move || {
         state::write_to_disk(&file, &Work { texts: work }).map_err(TranslateError::Keep)
