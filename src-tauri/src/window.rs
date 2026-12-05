@@ -198,7 +198,7 @@ pub(crate) fn open_translate(
     settings: launcher_game::WindowSettings,
     language: &Language,
 ) -> tauri::Result<()> {
-    if let Some(window) = app.get_webview_window(TRANSLATE_WINDOW) {
+    if let Some(window) = translate(app) {
         window.unminimize()?;
         window.show()?;
         return window.set_focus();
@@ -253,10 +253,15 @@ fn put_beside_main(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()>
     window.set_position(tauri::PhysicalPosition::new(x, at.y))
 }
 
+#[cfg(translate)]
+pub(crate) fn translate(app: &AppHandle) -> Option<WebviewWindow> {
+    app.get_webview_window(TRANSLATE_WINDOW)
+}
+
 /// The translate window goes with the main one: left open it would keep the launcher running with nothing to translate.
 #[cfg(translate)]
 pub(crate) fn close_translate(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(TRANSLATE_WINDOW) {
+    if let Some(window) = translate(app) {
         let _ = window.destroy();
     }
 }

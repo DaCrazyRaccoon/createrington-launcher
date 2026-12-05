@@ -1,12 +1,81 @@
-use std::sync::Arc;
+use std::{
+    collections::BTreeMap,
+    io,
+    path::PathBuf,
+    sync::{Arc, Mutex, PoisonError},
+};
 
-use launcher_game::Settings;
-use tauri::{AppHandle, State};
+use launcher_core::{
+    causes::with_causes,
+    files::write_whole_to_disk,
+    state::{self, Versioned},
+};
+use launcher_game::{Language, Settings};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::DialogExt;
+use tokio::sync::oneshot;
 
 use crate::{
-    error::{ShellError, ShellFailure},
-    window,
+    error::{ShellError, ShellFailure, ShellFailureKind},
+    open, window,
 };
+
+const WORK_FOLDER: &str = "translations";
+const LONGEST_FILE: usize = 4 * 1024 * 1024;
+
+static SAVED: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+#[derive(Debug, thiserror::Error)]
+enum TranslateError {
+    #[error("Could not read the translations kept on this computer.")]
+    Read(#[source] io::Error),
+    #[error("Could not keep the translations on this computer.")]
+    Keep(#[source] io::Error),
+    #[error("Could not save the file.")]
+    Save(#[source] io::Error),
+    #[error("The file is too large to save.")]
+    TooLong,
+    #[error("No file was saved yet.")]
+    NothingSaved,
+}
+
+impl From<TranslateError> for ShellFailure {
+    fn from(error: TranslateError) -> Self {
+        log::warn!("{}", with_causes(&error));
+        Self {
+            kind: ShellFailureKind::Launcher,
+            message: error.to_string(),
+        }
+    }
+}
+
+/// What a translator typed for one language on top of the catalogue of the build, by message id.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Work {
+    #[serde(default)]
+    texts: BTreeMap<String, String>,
+}
+
+impl Versioned for Work {
+    const FORMAT: u32 = 1;
+}
+
+fn work_file(app: &AppHandle, language: &Language) -> Result<PathBuf, ShellFailure> {
+    let data = window::layout(app).map_err(ShellError::from)?.data();
+    Ok(data
+        .join(WORK_FOLDER)
+        .join(format!("{}.json", language.code())))
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, TranslateError> + Send + 'static,
+) -> Result<T, ShellFailure> {
+    let done = tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(ShellError::from)?;
+    Ok(done?)
+}
 
 #[tauri::command]
 pub(crate) async fn translate_open(
@@ -16,4 +85,80 @@ pub(crate) async fn translate_open(
     let start = settings.start_settings().await;
     window::open_translate(&app, start.window, &start.language).map_err(ShellError::from)?;
     Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn translate_work(
+    app: AppHandle,
+    language: Language,
+) -> Result<BTreeMap<String, String>, ShellFailure> {
+    let file = work_file(&app, &language)?;
+    blocking(move || {
+        let work: Work = state::read_to_change(&file).map_err(TranslateError::Read)?;
+        Ok(work.texts)
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn translate_work_keep(
+    app: AppHandle,
+    language: Language,
+    work: BTreeMap<String, String>,
+) -> Result<(), ShellFailure> {
+    let file = work_file(&app, &language)?;
+    blocking(move || {
+        state::write_to_disk(&file, &Work { texts: work }).map_err(TranslateError::Keep)
+    })
+    .await
+}
+
+async fn pick_file(app: &AppHandle, language: &Language) -> Option<PathBuf> {
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Save the translation")
+        .set_file_name(format!("{}.po", language.code()))
+        .add_filter("Translation", &["po"]);
+    if let Ok(downloads) = app.path().download_dir() {
+        dialog = dialog.set_directory(downloads);
+    }
+    if let Some(translate) = window::translate(app) {
+        dialog = dialog.set_parent(&translate);
+    }
+    let (sender, receiver) = oneshot::channel();
+    dialog.save_file(move |picked| {
+        let _ = sender.send(picked);
+    });
+    receiver.await.ok()??.into_path().ok()
+}
+
+#[tauri::command]
+pub(crate) async fn translate_save(
+    app: AppHandle,
+    language: Language,
+    text: String,
+) -> Result<Option<String>, ShellFailure> {
+    if text.len() > LONGEST_FILE {
+        return Err(TranslateError::TooLong.into());
+    }
+    let Some(path) = pick_file(&app, &language).await else {
+        return Ok(None);
+    };
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned());
+    let written = path.clone();
+    blocking(move || write_whole_to_disk(&written, text.as_bytes()).map_err(TranslateError::Save))
+        .await?;
+    log::info!("translation saved at {}", path.display());
+    *SAVED.lock().unwrap_or_else(PoisonError::into_inner) = Some(path);
+    Ok(name)
+}
+
+#[tauri::command]
+pub(crate) async fn translate_saved_reveal(app: AppHandle) -> Result<(), ShellFailure> {
+    let saved = SAVED.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let path = saved.ok_or(TranslateError::NothingSaved)?;
+    Ok(open::reveal(&app, path)?)
 }
