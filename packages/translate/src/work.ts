@@ -43,6 +43,11 @@ export function typedOf(entry: Entry, work: Work): string {
   return shape ? writtenOf(shape, typed) : "";
 }
 
+/** Whether a counted text is being written in boxes that are not whole yet. It makes no message then, and the saved file keeps what the build has for it. */
+export function isHalfWritten(entry: Entry, work: Work): boolean {
+  return boxesIn(entry, work) !== null && typedOf(entry, work) === "";
+}
+
 export function faultsIn(entry: Entry, work: Work): CountedFault[] {
   const boxes = boxesIn(entry, work);
   const shape = boxes && shapeOf(entry.english);

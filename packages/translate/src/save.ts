@@ -1,5 +1,5 @@
 import { readPo, writtenPo, type Source } from "./catalogue";
-import { faultsIn, typedOf, type Work } from "./work";
+import { faultsIn, isHalfWritten, typedOf, type Work } from "./work";
 
 export interface PoFile {
   name: string;
@@ -27,6 +27,7 @@ export async function fileOf(source: Source, work: Work): Promise<PoFile> {
       leftOut += 1;
       continue;
     }
+    if (isHalfWritten(entry, work)) continue;
     written.translation = text;
     if (entry.translation === "") fresh += 1;
   }

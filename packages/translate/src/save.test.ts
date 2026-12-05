@@ -123,3 +123,35 @@ test("writes the boxes of a counted text as braces, and leaves the file alone un
   expect(faulty.text).toBe(source.file);
   expect(faulty).toMatchObject({ translated: 0, leftOut: 1 });
 });
+
+test("keeps the translation of the build while the boxes written over it are not whole", async () => {
+  const built = "{amount, plural, one {# hodina} other {# hodín}}";
+  const source = await sourceOf(
+    HEAD("en") +
+      counted("{amount, plural, one {# hour played} other {# hours played}}"),
+    HEAD("sk") + counted(built),
+    "sk",
+  );
+  const [hours] = [...source.catalogue.keys()];
+  const boxes = (by: string, forms: Record<string, string>) => ({
+    [hours]: { by, parts: {}, sentence: { amount: forms } },
+  });
+
+  const emptied = await fileOf(source, boxes("amount", { one: "# hodina" }));
+  const switched = await fileOf(
+    source,
+    boxes("other", { one: "# hodina", other: "# hodín" }),
+  );
+  const retyped = await fileOf(
+    source,
+    boxes("amount", { one: "# hodina", other: "# hodiny" }),
+  );
+
+  expect(emptied.text).toBe(source.file);
+  expect(emptied).toMatchObject({ translated: 1, fresh: 0, leftOut: 0 });
+  expect(switched.text).toBe(source.file);
+  expect(retyped.text).toBe(
+    HEAD("sk") + counted("{amount, plural, one {# hodina} other {# hodiny}}"),
+  );
+  expect(retyped).toMatchObject({ translated: 1, fresh: 0, leftOut: 0 });
+});
