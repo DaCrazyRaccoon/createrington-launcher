@@ -1,23 +1,52 @@
-import { setupI18n, type Messages } from "@lingui/core";
+import type { Messages } from "@lingui/core";
 import { compileMessageOrThrow } from "@lingui/message-utils/compileMessage";
-import { isCounted, type Catalogue, type Entry } from "./catalogue";
-import { faultsOf, type Fault } from "./problems.mjs";
-import { drawnTextOf, type Values } from "./probe/record";
+import type { Catalogue, Entry } from "./catalogue";
+import {
+  blankOf,
+  countedOf,
+  faultsOfCounted,
+  shapeOf,
+  writtenOf,
+  type Counted,
+  type CountedFault,
+} from "./counted";
+import { faultsOf } from "./problems.mjs";
+
+/** What a translator typed for one text: its message, or the boxes of a counted text. */
+export type Typed = string | Counted;
 
 /** What a translator typed on top of the catalogue of the build, by message id. An empty text takes a translation of the build away. */
-export type Work = Readonly<Record<string, string>>;
+export type Work = Readonly<Record<string, Typed>>;
 
 export type Status = "none" | "done" | "yours" | "problem";
 
-export function canBeTyped(entry: Entry): boolean {
-  return !isCounted(entry.english);
+function boxesIn(entry: Entry, work: Work): Counted | null {
+  const typed = work[entry.id];
+  return typed === undefined || typeof typed === "string" ? null : typed;
 }
 
+/** The boxes of a counted text: the ones typed, else what the message reads as. `null` for a text that counts nothing, and for a message the boxes cannot hold. */
+export function boxesOf(entry: Entry, work: Work): Counted | null {
+  const shape = shapeOf(entry.english);
+  if (!shape) return null;
+  const text = typedOf(entry, work);
+  return (
+    boxesIn(entry, work) ?? (text === "" ? blankOf(shape) : countedOf(text))
+  );
+}
+
+/** The message of a text: what was typed, else what the build has. Boxes that are not whole yet make none. */
 export function typedOf(entry: Entry, work: Work): string {
-  return work[entry.id] ?? entry.translation;
+  const typed = work[entry.id] ?? entry.translation;
+  if (typeof typed === "string") return typed;
+  const shape = shapeOf(entry.english);
+  return shape ? writtenOf(shape, typed) : "";
 }
 
-export function faultsIn(entry: Entry, work: Work): Fault[] {
+export function faultsIn(entry: Entry, work: Work): CountedFault[] {
+  const boxes = boxesIn(entry, work);
+  const shape = boxes && shapeOf(entry.english);
+  if (boxes && shape) return faultsOfCounted(entry.english, shape, boxes);
   const text = typedOf(entry, work);
   return text === "" ? [] : faultsOf(entry.english, text);
 }
@@ -27,9 +56,11 @@ export function isChanged(entry: Entry, work: Work): boolean {
 }
 
 export function statusOf(entry: Entry, work: Work): Status {
+  const faulty = faultsIn(entry, work).length > 0;
+  if (faulty && boxesIn(entry, work)) return "problem";
   if (typedOf(entry, work) === "") return "none";
   if (!isChanged(entry, work)) return "done";
-  return faultsIn(entry, work).length > 0 ? "problem" : "yours";
+  return faulty ? "problem" : "yours";
 }
 
 export function isLeftToDo(entry: Entry, work: Work): boolean {
@@ -37,11 +68,13 @@ export function isLeftToDo(entry: Entry, work: Work): boolean {
   return status === "none" || status === "problem";
 }
 
-export function withTyped(work: Work, entry: Entry, text: string): Work {
+export function withTyped(work: Work, entry: Entry, typed: Typed): Work {
   const others = Object.fromEntries(
     Object.entries(work).filter(([id]) => id !== entry.id),
   );
-  return text === entry.translation ? others : { ...others, [entry.id]: text };
+  return typed === entry.translation
+    ? others
+    : { ...others, [entry.id]: typed };
 }
 
 function entriesIn(catalogue: Catalogue, work: Work): Entry[] {
@@ -65,7 +98,7 @@ export function translatedIn(catalogue: Catalogue, work: Work): number {
   return translated;
 }
 
-const BREAKS_THE_TEXT: readonly Fault["kind"][] = ["braces", "elements"];
+const BREAKS_THE_TEXT: readonly CountedFault["kind"][] = ["braces", "elements"];
 
 /** The message the launcher draws for a text: what is typed, or the English while nothing is typed or what is typed cannot be drawn. */
 export function shownOf(entry: Entry, work: Work): string {
@@ -82,22 +115,4 @@ export function messagesOf(entries: readonly Entry[], work: Work): Messages {
       compileMessageOrThrow(shownOf(entry, work)),
     ]),
   );
-}
-
-/** What a typed text makes with the values the launcher has for it right now, `null` when it makes nothing yet. */
-export function madeOf(
-  text: string,
-  language: string,
-  values: Values,
-): string | null {
-  try {
-    const made = compileMessageOrThrow(text);
-    const i18n = setupI18n({
-      locale: language,
-      messages: { [language]: { made } },
-    });
-    return drawnTextOf(i18n._("made", values));
-  } catch {
-    return null;
-  }
 }

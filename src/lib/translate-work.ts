@@ -1,7 +1,8 @@
+import type { Work } from "@createrington/translate/window";
 import { invoke } from "./invoke";
 import type { Language } from "./language";
 
-export type TranslationWork = Readonly<Record<string, string>>;
+export type TranslationWork = Work;
 
 export function getTranslationWork(
   language: Language,

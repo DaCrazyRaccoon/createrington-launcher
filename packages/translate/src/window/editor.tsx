@@ -1,11 +1,10 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
-import { TriangleAlert } from "lucide-react";
 import type { Entry } from "../catalogue";
 import { languageName } from "../languages";
 import type { Values } from "../probe/record";
-import { problemOf } from "../wording";
+import { madeOf } from "../made";
 import { faultsOf } from "../problems.mjs";
-import { madeOf } from "../work";
+import { Faults } from "./parts";
 import { tokensOf, withToken, type Token } from "./putting-in";
 
 interface EditorProps {
@@ -100,22 +99,7 @@ export function Editor({
           Makes <b className="text-foreground font-medium">{made}</b>
         </p>
       )}
-      {faults.length > 0 && (
-        <div
-          role="status"
-          className="border-destructive/35 bg-destructive/8 flex items-start gap-2.5 rounded-lg border px-3 py-2 text-[13px]"
-        >
-          <TriangleAlert className="text-destructive mt-0.5 size-4 shrink-0" />
-          <div className="flex flex-col gap-1">
-            {faults.map((fault) => (
-              <p key={fault.kind}>{problemOf(fault)}</p>
-            ))}
-            <p className="text-muted-foreground">
-              Kept here, and left out of the saved file until it is right.
-            </p>
-          </div>
-        </div>
-      )}
+      <Faults faults={faults} language={language} />
     </>
   );
 }

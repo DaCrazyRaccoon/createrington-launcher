@@ -1,10 +1,13 @@
 import { Fragment, useEffect, useRef } from "react";
 import { Button, cn } from "@createrington/ui";
 import { EyeOff, Info, Volume2 } from "lucide-react";
-import { formsOf, isCounted, shortOf, type Entry } from "../catalogue";
-import { canBeTyped, statusOf, typedOf, type Work } from "../work";
+import { isCounted, type Entry } from "../catalogue";
+import { englishLines, isWhole, sampleOf, shapeOf, shortOf } from "../counted";
+import { drawnTextOf } from "../probe/record";
+import { boxesOf, statusOf, typedOf, type Typed, type Work } from "../work";
+import { CountedEditor } from "./counted-editor";
 import { Editor } from "./editor";
-import { Dot, Pill } from "./parts";
+import { Dot, Pill, Val } from "./parts";
 import type { Row } from "./screen";
 
 interface TextRowProps {
@@ -14,8 +17,24 @@ interface TextRowProps {
   language: string;
   open: boolean;
   onOpen: () => void;
-  onType: (text: string) => void;
+  onType: (typed: Typed) => void;
   onNext: () => void;
+}
+
+function shortEnglish(entry: Entry): string {
+  const shape = shapeOf(entry.english);
+  return shape ? drawnTextOf(shortOf(shape, shape.english)) : entry.english;
+}
+
+function shortTyped({ row, entry, work, language }: TextRowProps): string {
+  const shape = shapeOf(entry.english);
+  const model = boxesOf(entry, work);
+  if (!shape || !model) return typedOf(entry, work);
+  if (!isWhole(shape, model)) return "";
+  const screen = row.gone ? [] : row.values;
+  return drawnTextOf(
+    sampleOf({ english: entry.english, shape, model, language, screen }),
+  );
 }
 
 const TOKEN = /(\{\w+\}|<\/?\d+\/?>|#)/;
@@ -23,18 +42,15 @@ const TOKEN = /(\{\w+\}|<\/?\d+\/?>|#)/;
 function Marked({ text }: { text: string }) {
   return (
     <>
-      {text.split(TOKEN).map((piece, at) =>
-        at % 2 === 1 ? (
-          <span
-            key={at}
-            className="bg-secondary text-primary rounded px-1 font-mono text-xs"
-          >
-            {piece}
-          </span>
-        ) : (
-          <Fragment key={at}>{piece}</Fragment>
-        ),
-      )}
+      {text
+        .split(TOKEN)
+        .map((piece, at) =>
+          at % 2 === 1 ? (
+            <Val key={at}>{piece}</Val>
+          ) : (
+            <Fragment key={at}>{piece}</Fragment>
+          ),
+        )}
     </>
   );
 }
@@ -53,7 +69,8 @@ function Pills({ row, entry }: { row: Row; entry: Entry }) {
   );
 }
 
-function ClosedRow({ row, entry, work, onOpen }: TextRowProps) {
+function ClosedRow(props: TextRowProps) {
+  const { row, entry, work, onOpen } = props;
   const status = statusOf(entry, work);
   return (
     <button
@@ -67,7 +84,7 @@ function ClosedRow({ row, entry, work, onOpen }: TextRowProps) {
       <Dot status={status} />
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">
-          {shortOf(entry.english)}
+          {shortEnglish(entry)}
         </span>
         <span
           className={cn(
@@ -75,7 +92,7 @@ function ClosedRow({ row, entry, work, onOpen }: TextRowProps) {
             status === "none" && "opacity-55",
           )}
         >
-          {typedOf(entry, work) || "Not translated"}
+          {shortTyped(props) || "Not translated"}
         </span>
       </span>
       <Pills row={row} entry={entry} />
@@ -86,7 +103,9 @@ function ClosedRow({ row, entry, work, onOpen }: TextRowProps) {
 function OpenRow({ row, entry, work, language, onType, onNext }: TextRowProps) {
   const whole = useRef<HTMLDivElement>(null);
   const text = typedOf(entry, work);
-  const typed = canBeTyped(entry);
+  const shape = shapeOf(entry.english);
+  const boxes = boxesOf(entry, work);
+  const screen = row.gone ? [] : row.values;
   const [file, ...others] = entry.files;
 
   useEffect(() => {
@@ -97,17 +116,21 @@ function OpenRow({ row, entry, work, language, onType, onNext }: TextRowProps) {
     <div
       ref={whole}
       role="group"
-      aria-label={shortOf(entry.english)}
+      aria-label={shortEnglish(entry)}
       className="border-primary/35 bg-card mx-2 my-1.5 flex flex-col gap-2.5 rounded-xl border p-3.5"
     >
       <div className="flex items-start gap-2.5">
         <Dot status={statusOf(entry, work)} />
         <p className="min-w-0 flex-1 text-[15px] font-semibold select-text">
-          {formsOf(entry.english).map((form) => (
-            <span key={form} className="block">
-              <Marked text={form} />
-            </span>
-          ))}
+          {shape ? (
+            englishLines(entry.english, shape, screen).map((line) => (
+              <span key={line} className="block">
+                {line}
+              </span>
+            ))
+          ) : (
+            <Marked text={entry.english} />
+          )}
         </p>
         <Pills row={row} entry={entry} />
       </div>
@@ -120,29 +143,31 @@ function OpenRow({ row, entry, work, language, onType, onNext }: TextRowProps) {
           {note}
         </p>
       ))}
-      {typed ? (
+      {shape && boxes ? (
+        <CountedEditor
+          entry={entry}
+          shape={shape}
+          model={boxes}
+          language={language}
+          screen={screen}
+          onChange={onType}
+          onNext={onNext}
+        />
+      ) : (
         <Editor
           entry={entry}
           text={text}
           language={language}
-          values={row.gone ? undefined : row.values[0]}
+          values={screen[0]}
           onType={onType}
           onNext={onNext}
         />
-      ) : (
-        <>
-          <p
-            className={cn(
-              "border-input bg-input/30 min-h-9 rounded-md border px-2.5 py-1.5 break-words select-text",
-              text === "" && "text-muted-foreground",
-            )}
-          >
-            {text || "Not translated"}
-          </p>
-          <p className="text-muted-foreground text-[13px]">
-            A counted text cannot be written here yet.
-          </p>
-        </>
+      )}
+      {shape && !boxes && (
+        <p className="text-muted-foreground text-[13px]">
+          Written with braces the boxes cannot hold. Clear the box to write it
+          in boxes.
+        </p>
       )}
       {row.gone && (
         <p className="text-muted-foreground flex items-center gap-1.5 text-[13px]">
@@ -155,7 +180,7 @@ function OpenRow({ row, entry, work, language, onType, onNext }: TextRowProps) {
           {file}
           {others.length > 0 && ` and ${others.length} more`}
         </p>
-        {typed && (
+        {!(shape && boxes) && (
           <Button
             variant="ghost"
             size="sm"

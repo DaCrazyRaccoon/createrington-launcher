@@ -11,13 +11,13 @@ import type { WindowLink } from "../link";
 import { fileOf } from "../save";
 import { numberLabel } from "../wording";
 import {
-  canBeTyped,
   changedIn,
   isLeftToDo,
   messagesOf,
   statusOf,
   translatedIn,
   withTyped,
+  type Typed,
   type Work,
 } from "../work";
 import { LanguageSelect } from "./language-select";
@@ -127,13 +127,13 @@ function Translating({
     const after = [...ids.slice(at + 1), ...ids.slice(0, at)];
     const untranslated = after.find((id) => {
       const entry = catalogue?.get(id);
-      return entry && canBeTyped(entry) && statusOf(entry, work) === "none";
+      return entry && statusOf(entry, work) === "none";
     });
     open(untranslated ?? after[0] ?? from);
   }
 
-  function type(entry: Entry, text: string) {
-    const next = withTyped(work, entry, text);
+  function type(entry: Entry, typed: Typed) {
+    const next = withTyped(work, entry, typed);
     change(next);
     link.send({ type: "texts", messages: messagesOf([entry], next) });
   }
@@ -255,7 +255,7 @@ function Translating({
                           language={language}
                           open={row.id === picked}
                           onOpen={() => open(row.id)}
-                          onType={(text) => type(entry, text)}
+                          onType={(typed) => type(entry, typed)}
                           onNext={() => openNext(row.id)}
                         />
                       )

@@ -85,3 +85,41 @@ test("takes a translation away and skips a text the build does not have", async 
   expect(file.text).toBe(HEAD("sk") + texts("", ""));
   expect(file).toMatchObject({ translated: 0, fresh: 0, leftOut: 0 });
 });
+
+const counted = (translation: string) => `
+#: src/lib/saves.ts
+msgid "{amount, plural, one {# hour played} other {# hours played}}"
+msgstr "${translation}"
+`;
+
+test("writes the boxes of a counted text as braces, and leaves the file alone until they are whole", async () => {
+  const source = await sourceOf(
+    HEAD("en") +
+      counted("{amount, plural, one {# hour played} other {# hours played}}"),
+    HEAD("sk") + counted(""),
+    "sk",
+  );
+  const [hours] = [...source.catalogue.keys()];
+  const boxes = (forms: Record<string, string>) => ({
+    [hours]: { by: "amount", parts: {}, sentence: { amount: forms } },
+  });
+
+  const half = await fileOf(source, boxes({ one: "# hodina" }));
+  const whole = await fileOf(
+    source,
+    boxes({ one: "# hodina", few: "# hodiny", other: "# hodín" }),
+  );
+  const faulty = await fileOf(source, boxes({ other: "# hodín {navyse}" }));
+
+  expect(half.text).toBe(source.file);
+  expect(half).toMatchObject({ translated: 0, fresh: 0, leftOut: 0 });
+  expect(whole.text).toBe(
+    HEAD("sk") +
+      counted(
+        "{amount, plural, one {# hodina} few {# hodiny} other {# hodín}}",
+      ),
+  );
+  expect(whole).toMatchObject({ translated: 1, fresh: 1, leftOut: 0 });
+  expect(faulty.text).toBe(source.file);
+  expect(faulty).toMatchObject({ translated: 0, leftOut: 1 });
+});

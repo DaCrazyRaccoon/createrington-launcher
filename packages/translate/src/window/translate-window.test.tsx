@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Catalogue, Entry } from "../catalogue";
 import { linkedPair, type FromWindow, type Shown } from "../link";
-import type { Work } from "../work";
+import { messagesOf, type Work } from "../work";
 import { TranslateWindow, type Files } from "./translate-window";
 
 const entry = (
@@ -186,15 +186,103 @@ test("opens the row of a text picked in the launcher, in a closed group too", ()
   screen.getByRole("group", { name: "Play" });
 });
 
-test("shows a counted text by its forms when it is open", async () => {
+test("shows a counted text as the launcher draws it when it is open", async () => {
   const { show, user } = open();
   show(SCREEN);
 
   await user.click(screen.getByRole("button", { name: /hours played/ }));
 
   const opened = screen.getByRole("group", { name: "# hours played" });
-  expect(opened.textContent).toContain("# hour played");
-  expect(opened.textContent).toContain("# hours played");
+  expect(opened.querySelector("p")?.textContent).toBe(
+    "1 hour played12 hours played",
+  );
+  expect(
+    within(opened).queryByRole("button", { name: "Same as English" }),
+  ).toBeNull();
+});
+
+test("writes a counted text in boxes: kept at once, and in the launcher once it is whole", async () => {
+  const { show, texts, files, user } = open();
+  show(SCREEN);
+  await user.click(screen.getByRole("button", { name: /hours played/ }));
+
+  await user.type(
+    screen.getByRole("textbox", { name: "The sentence for 1" }),
+    "# hodina",
+  );
+
+  const half = {
+    by: "amount",
+    parts: {},
+    sentence: { amount: { one: "# hodina" } },
+  };
+  expect(last(files.keep.mock.calls)).toEqual(["sk", { hours: half }]);
+  expect(last(texts())).toEqual(
+    messagesOf([CATALOGUE.get("hours") as Entry], {}),
+  );
+  screen.getByText("2 of 7 translated · 29 %");
+
+  await user.type(
+    screen.getByRole("textbox", { name: "The sentence for 0, 5, 6 …" }),
+    "# hodín",
+  );
+
+  const whole = {
+    ...half,
+    sentence: { amount: { one: "# hodina", other: "# hodín" } },
+  };
+  expect(last(files.keep.mock.calls)).toEqual(["sk", { hours: whole }]);
+  expect(last(texts())).toEqual(
+    messagesOf([CATALOGUE.get("hours") as Entry], {
+      hours: "{amount, plural, one {# hodina} other {# hodín}}",
+    }),
+  );
+  screen.getByText("3 of 7 translated · 43 %");
+  screen.getByText("1 changed, kept on this computer");
+});
+
+test("lists a counted text by what it makes on the launcher's screen", async () => {
+  const { show } = open({
+    work: {
+      hours: {
+        by: "amount",
+        parts: {},
+        sentence: { amount: { one: "# hodina", other: "# hodín" } },
+      },
+    },
+  });
+  show(SCREEN);
+
+  screen.getByRole("button", { name: /# hours played12 hodínCounted$/ });
+});
+
+test("opens a counted translation the boxes cannot hold as its braces, and in boxes once it is emptied", async () => {
+  const { show, box, user } = open({
+    work: { hours: "{amount, plural, offset:1 other {# hodín}}" },
+  });
+  show(SCREEN);
+
+  await user.click(screen.getByRole("button", { name: /hours played/ }));
+
+  expect(box().value).toBe("{amount, plural, offset:1 other {# hodín}}");
+  screen.getByText(/Written with braces the boxes cannot hold/);
+
+  await user.clear(box());
+
+  screen.getByRole("textbox", { name: "The sentence for 1" });
+  expect(screen.queryByText(/Written with braces/)).toBeNull();
+});
+
+test("goes on to a counted text nobody translated", async () => {
+  const { show, user } = open();
+  show(SCREEN);
+  await user.click(
+    screen.getByRole("button", { name: /^Open the log folder/ }),
+  );
+
+  await user.click(screen.getByRole("button", { name: /^Next/ }));
+
+  screen.getByRole("group", { name: "# hours played" });
 });
 
 test("can leave out what is translated", async () => {
@@ -305,12 +393,18 @@ test("Enter goes to the next text nobody translated, past the others", async () 
   expect(box().value).toBe("");
 
   await user.type(box(), "x{Enter}");
-  screen.getByRole("group", { name: "Play" });
+  screen.getByRole("group", { name: "# hours played" });
 });
 
 test("Next opens the following row when everything is translated", async () => {
   const { show, user } = open({
-    work: { reset: "a", open: "b", play: "c", download: "{version}" },
+    work: {
+      reset: "a",
+      open: "b",
+      play: "c",
+      download: "{version}",
+      hours: "{amount, plural, other {#}}",
+    },
   });
   show(SCREEN);
   await user.click(screen.getByRole("button", { name: /Diagnostic info/ }));
@@ -330,16 +424,6 @@ test("takes the English as the translation", async () => {
   expect(box().value).toBe("Download {version}");
   expect(last(texts())).toEqual({ download: ["Download ", ["version"]] });
   screen.getByText("3 of 7 translated · 43 %");
-});
-
-test("a counted text cannot be typed yet", async () => {
-  const { show, user } = open();
-  show(SCREEN);
-
-  await user.click(screen.getByRole("button", { name: /hours played/ }));
-
-  expect(screen.queryByRole("textbox")).toBeNull();
-  screen.getByText("A counted text cannot be written here yet.");
 });
 
 test("leaves out a text with a problem too when only the untranslated are asked for", async () => {
