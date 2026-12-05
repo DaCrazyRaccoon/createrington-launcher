@@ -187,6 +187,7 @@ export default defineConfig([
       "src/components/ui/dialog.tsx",
       "src/components/ui/tabs.tsx",
       "src/components/ui/select.tsx",
+      "packages/translate/src/window/language-select.tsx",
     ],
     rules: {
       "no-restricted-imports": "off",
