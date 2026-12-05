@@ -7,7 +7,7 @@ import {
 } from "@createrington/ui";
 import { i18n, type MessageDescriptor } from "@lingui/core";
 import { msg, t } from "@lingui/core/macro";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Languages } from "lucide-react";
 import { percentLabel } from "@/lib/format";
 import { LANGUAGES, languageShown } from "@/lib/language";
 import { languageLabel, TRANSLATIONS_PAGE } from "@/lib/languages";
@@ -18,6 +18,8 @@ import { ThemeCards } from "@/pages/settings/components/theme-cards";
 import { useSettings } from "@/pages/settings/hooks/use-settings";
 import type { SettingsValues } from "@/lib/settings-form";
 import { openPage } from "@/components/open-page";
+import { showFailure } from "@/components/toasts/show";
+import { enterTranslateMode } from "@/lib/translate-mode";
 import {
   SettingAction,
   SettingRow,
@@ -96,12 +98,22 @@ export function AppearanceRows() {
           </Select>
         </SettingRow>
         <SettingRow setting={ROWS.translate}>
-          <SettingAction
-            label={t`Open the translations on GitHub`}
-            onClick={() => openPage(TRANSLATIONS_PAGE)}
-          >
-            <ExternalLink />
-          </SettingAction>
+          <div className="flex shrink-0 gap-2">
+            {__TRANSLATE__ && (
+              <SettingAction
+                label={t`Translate in a window next to the launcher`}
+                onClick={() => enterTranslateMode().catch(showFailure)}
+              >
+                <Languages />
+              </SettingAction>
+            )}
+            <SettingAction
+              label={t`Open the translations on GitHub`}
+              onClick={() => openPage(TRANSLATIONS_PAGE)}
+            >
+              <ExternalLink />
+            </SettingAction>
+          </div>
         </SettingRow>
         <SettingRow setting={ROWS.scale}>
           <ValueSlider

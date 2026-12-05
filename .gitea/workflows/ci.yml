@@ -96,6 +96,14 @@ jobs:
       - name: Check bundle size
         run: node scripts/check-bundle-size.mjs
 
+      - name: Build UI as a production build
+        run: pnpm build:web
+        env:
+          LAUNCHER_CHANNEL: production
+
+      - name: Check the production build has no translate window
+        run: node scripts/check-bundle-size.mjs --without-translate-window
+
   unused:
     runs-on: ${{ vars.RUNNER_CHECKS }}
     steps:

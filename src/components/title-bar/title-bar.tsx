@@ -4,6 +4,7 @@ import { cn } from "@createrington/ui";
 import { ArrowLeft, ArrowRight, Copy, Minus, Square, X } from "lucide-react";
 import icon from "../../../src-tauri/icons/icon.png";
 import type { Navigation } from "@/hooks/use-navigation";
+import { Translating } from "@/components/title-bar/translating";
 import { useSystemFrame } from "@/components/title-bar/use-system-frame";
 import { useWindowMaximized } from "@/components/title-bar/use-window-maximized";
 import {
@@ -14,6 +15,7 @@ import {
 import { IconButton } from "@/components/ui/icon-button";
 
 interface TitleBarProps {
+  title?: string;
   navigation?: Navigation;
   children?: ReactNode;
 }
@@ -21,7 +23,13 @@ interface TitleBarProps {
 const ARROW_BUTTON = "size-7";
 const WINDOW_BUTTON = "h-9 w-11.5 rounded-none [&_svg]:size-3.5";
 
-export function TitleBar({ navigation, children }: TitleBarProps) {
+const LAUNCHER = "Createrington Launcher";
+
+export function TitleBar({
+  title = LAUNCHER,
+  navigation,
+  children,
+}: TitleBarProps) {
   const maximized = useWindowMaximized();
   const own = !useSystemFrame();
   if (!own && !navigation && !children) return null;
@@ -43,9 +51,7 @@ export function TitleBar({ navigation, children }: TitleBarProps) {
             draggable={false}
             className="pointer-events-none size-4"
           />
-          <span className="pointer-events-none truncate">
-            Createrington Launcher
-          </span>
+          <span className="pointer-events-none truncate">{title}</span>
         </div>
       ) : (
         <div className="w-2" />
@@ -74,6 +80,7 @@ export function TitleBar({ navigation, children }: TitleBarProps) {
         data-tauri-drag-region={own || undefined}
         className="flex-1 self-stretch"
       />
+      {__TRANSLATE__ && <Translating />}
       {children && (
         <>
           {children}

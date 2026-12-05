@@ -4804,6 +4804,10 @@ msgstr ""
 msgid "Total"
 msgstr ""
 
+#: src/pages/settings/components/appearance-rows.tsx
+msgid "Translate in a window next to the launcher"
+msgstr ""
+
 #: src/lib/settings-search.ts
 msgid "Translations are written by the community on GitHub"
 msgstr ""

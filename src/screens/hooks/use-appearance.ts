@@ -4,6 +4,7 @@ import { chooseLanguage } from "@/lib/language";
 import { chooseMotion } from "@/lib/motion";
 import type { LauncherValues } from "@/lib/settings";
 import { chooseTheme } from "@/lib/theme";
+import { isTranslating } from "@/lib/translate-mode";
 
 interface AppearanceInput {
   stored: LauncherValues | null;
@@ -28,6 +29,6 @@ export function useAppearance({ stored }: AppearanceInput) {
   }, [systemFrame]);
 
   useEffect(() => {
-    if (language) chooseLanguage(language);
+    if (language && !isTranslating()) chooseLanguage(language);
   }, [language]);
 }

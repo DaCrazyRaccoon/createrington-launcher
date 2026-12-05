@@ -6,6 +6,10 @@ export function showWindow(): Promise<void> {
   return invoke<void>("window_show");
 }
 
+export function reloadWindow() {
+  window.location.reload();
+}
+
 export function reloadWindowWith(name: string, value: string) {
   const address = new URL(window.location.href);
   address.searchParams.set(name, value);
