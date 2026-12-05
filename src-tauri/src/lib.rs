@@ -195,6 +195,15 @@ fn open_windows(
                 }
             });
         });
+        #[cfg(translate)]
+        {
+            let closing = app.handle().clone();
+            built.on_window_event(move |event| {
+                if matches!(event, tauri::WindowEvent::Destroyed) {
+                    window::close_translate(&closing);
+                }
+            });
+        }
         match window::fit_scale(&built, scale) {
             Ok(true) => built.center()?,
             Ok(false) => {}
@@ -289,6 +298,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(translate)]
+            commands::translate::translate_open,
             commands::launcher::launcher_info,
             commands::launcher::crash_last_take,
             commands::launcher::apply_open,
