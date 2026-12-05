@@ -26,7 +26,7 @@ function sourceOf(language: string): Promise<string> {
   return load ? load() : Promise.reject(new Error(`no ${language}.po`));
 }
 
-export function TranslateApp() {
+export function TranslateScreen() {
   const [language, setLanguage] = useState(
     () => languageToTranslate(LANGUAGES, languageStored()) ?? SOURCE_LANGUAGE,
   );

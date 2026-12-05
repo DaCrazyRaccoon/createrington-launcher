@@ -2,7 +2,7 @@ import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import { StrictMode } from "react";
 import ReactDOM from "react-dom/client";
-import { TranslateApp } from "@/components/translate-app";
+import { TranslateScreen } from "@/screens/translate-screen";
 import { chooseFrame, followWindowFrame } from "@/lib/frame";
 import { followKeyboardFocus } from "@/lib/keyboard-focus";
 import { loadLanguage } from "@/lib/language";
@@ -30,7 +30,7 @@ function show() {
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <StrictMode>
       <I18nProvider i18n={i18n}>
-        <TranslateApp />
+        <TranslateScreen />
       </I18nProvider>
     </StrictMode>,
   );
