@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   Button,
   Dialog,
@@ -43,6 +44,10 @@ export function SavedDialog({
   onHowTo,
   onClose,
 }: SavedDialogProps) {
+  const [last, setLast] = useState(saved);
+  if (saved !== null && saved !== last) setLast(saved);
+  const shown = saved ?? last;
+
   return (
     <Dialog
       open={saved !== null}
@@ -50,7 +55,7 @@ export function SavedDialog({
         if (!open) onClose();
       }}
     >
-      {saved && (
+      {shown && (
         <DialogContent
           className="max-w-[calc(100%-2rem)] sm:max-w-md"
           onOpenAutoFocus={(event) => {
@@ -59,10 +64,10 @@ export function SavedDialog({
           }}
         >
           <DialogHeader className="text-left">
-            <DialogTitle>{saved.savedAs} saved</DialogTitle>
+            <DialogTitle>{shown.savedAs} saved</DialogTitle>
             <DialogDescription>
-              {numberLabel(saved.translated)} of {numberLabel(saved.of)} texts
-              are translated, {numberLabel(saved.fresh)} of them new since the
+              {numberLabel(shown.translated)} of {numberLabel(shown.of)} texts
+              are translated, {numberLabel(shown.fresh)} of them new since the
               build.
             </DialogDescription>
           </DialogHeader>
@@ -71,10 +76,10 @@ export function SavedDialog({
               <FileCheck className="text-muted-foreground" />
               The file passes the same check the repository runs.
             </li>
-            {saved.leftOut > 0 && (
+            {shown.leftOut > 0 && (
               <li className={LINE}>
                 <TriangleAlert className="text-destructive" />
-                {leftOutLine(saved.leftOut)}
+                {leftOutLine(shown.leftOut)}
               </li>
             )}
             <li className={LINE}>
@@ -82,7 +87,7 @@ export function SavedDialog({
               <span>
                 Send it as a pull request that replaces{" "}
                 <span className="font-mono text-xs">
-                  {folder}/{saved.name}
+                  {folder}/{shown.name}
                 </span>
                 , or attach it to an issue on GitHub.
               </span>
