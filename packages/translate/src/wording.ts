@@ -31,11 +31,11 @@ function problemOfValues(wanted: string[], given: string[]): string {
 export function problemOf(fault: Fault): string {
   switch (fault.kind) {
     case "braces":
-      return "A brace opens or closes without its pair. A value goes in with its button under the box.";
+      return "A brace opens or closes without its pair.";
     case "values":
       return problemOfValues(fault.wanted, fault.given);
     case "elements":
-      return "The marks like <0> and </0> differ from the English. They wrap the words the launcher draws in its own way, so the translation keeps every one of them.";
+      return "The marks like <0> and </0> differ from the English.";
     default:
       return `The English has no such address: ${fault.added.join(", ")}. A translation adds none.`;
   }
