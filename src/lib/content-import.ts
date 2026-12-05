@@ -41,10 +41,11 @@ export function addsAny(files: readonly ImportFile[]): boolean {
   return files.some((file) => file.verdict === "add");
 }
 
-export function importSummary(files: readonly ImportFile[] | null): string {
-  if (!files || files.length === 0) return "";
-  const added = files.filter((file) => file.verdict === "add").length;
-  return plural(files.length, {
+export function importSummary(listed: readonly ImportFile[] | null): string {
+  if (!listed || listed.length === 0) return "";
+  const added = listed.filter((file) => file.verdict === "add").length;
+  const files = listed.length;
+  return plural(files, {
     one: `${added} of # file will be imported`,
     other: `${added} of # files will be imported`,
   });

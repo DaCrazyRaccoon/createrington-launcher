@@ -133,6 +133,7 @@ export function SwapPicker({
       : null;
   const word = familyWord(from.id);
   const name = from.name;
+  const count = from.count;
   const included = listNames(
     members.map((member) => {
       const block = member.name;
@@ -152,7 +153,7 @@ export function SwapPicker({
             {t`Swap ${name}`}
           </span>
           <span className="text-muted-foreground text-xs tabular-nums">
-            {plural(from.count, { one: "# block", other: "# blocks" })}
+            {plural(count, { one: "# block", other: "# blocks" })}
           </span>
         </div>
         <CloseButton label={t`Close`} onClick={onClose} />

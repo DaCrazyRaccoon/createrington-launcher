@@ -151,11 +151,12 @@ export function skinOfDefault(skin: DefaultSkin): Skin {
 }
 
 export function skinOfTrending(skin: TrendingSkin): Skin {
+  const players = skin.players;
   return {
     key: `texture:${skin.texture}`,
     name: null,
-    caption: plural(skin.players, { one: "# player", other: "# players" }),
-    note: plural(skin.players, {
+    caption: plural(players, { one: "# player", other: "# players" }),
+    note: plural(players, {
       one: "Worn by # player",
       other: "Worn by # players",
     }),
