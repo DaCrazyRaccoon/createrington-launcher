@@ -16,7 +16,8 @@ export function worldsLabel(count: number): string {
 }
 
 export function backedUpText(made: BackupsMade, modpack: string): string {
-  return plural(made.worlds, {
+  const { worlds } = made;
+  return plural(worlds, {
     one: `# world of ${modpack}`,
     other: `# worlds of ${modpack}`,
   });

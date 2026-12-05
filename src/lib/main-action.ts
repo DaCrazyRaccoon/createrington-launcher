@@ -360,7 +360,8 @@ export function megabytes(bytes: number): number {
 
 function filesFigure(progress: InstallProgress): string {
   const done = numberLabel(progress.filesDone);
-  return plural(progress.filesTotal, {
+  const files = progress.filesTotal;
+  return plural(files, {
     one: `${done} of # file`,
     other: `${done} of # files`,
   });

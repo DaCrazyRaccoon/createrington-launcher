@@ -207,6 +207,7 @@ function FilePane({ file }: { file: PackFile }) {
     const site = siteLabel(preview.site);
     const version = preview.version;
     const game = gameLine(preview.game);
+    const files = preview.files;
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
         <SummaryCard
@@ -214,7 +215,7 @@ function FilePane({ file }: { file: PackFile }) {
           name={preview.name}
           line={
             <span className="truncate">
-              {plural(preview.files, {
+              {plural(files, {
                 one: `${site} · ${version} · ${game} · # file`,
                 other: `${site} · ${version} · ${game} · # files`,
               })}
@@ -272,7 +273,8 @@ function footerLine(importing: Importing, source: ImportSource | null): string {
   if (source === null || source === "file") return "";
   const scan = importing.scans[source];
   if (!scan || scan === "failed" || !scan.installed) return "";
-  return plural(scan.found.length, {
+  const instances = scan.found.length;
+  return plural(instances, {
     one: "# instance",
     other: "# instances",
   });

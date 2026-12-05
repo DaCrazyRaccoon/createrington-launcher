@@ -139,10 +139,11 @@ export function regionLabel(region: Region): string {
 }
 
 export function takenLabel(parts: ReadonlySet<number>): string {
-  if (parts.size === 0) return t`Copy parts`;
-  if (parts.size === PART_COUNT) return t`Copy all`;
-  if (parts.size > 1) {
-    return plural(parts.size, { one: "Copy # part", other: "Copy # parts" });
+  const count = parts.size;
+  if (count === 0) return t`Copy parts`;
+  if (count === PART_COUNT) return t`Copy all`;
+  if (count > 1) {
+    return plural(count, { one: "Copy # part", other: "Copy # parts" });
   }
   const [only] = parts;
   return i18n._(COPY_PART[only]);

@@ -176,9 +176,8 @@ export function holdingAmount(
 ): string | null {
   if (!isPresent(holding) || holding.kind === "memory") return "";
   if (holding.kind === "mods") {
-    return holding.count === null
-      ? ""
-      : plural(holding.count, { one: "# mod", other: "# mods" });
+    const mods = holding.count;
+    return mods === null ? "" : plural(mods, { one: "# mod", other: "# mods" });
   }
   if (sizes === null) return null;
   const size = sizes.find((one) => one.kind === holding.kind);
