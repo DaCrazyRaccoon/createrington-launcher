@@ -37,12 +37,7 @@ export function withToken(
   end: number,
   { open, close }: Token,
 ): Typed {
-  const before = text.slice(0, start);
-  if (close !== "") {
-    const wrapped = `${before}${open}${text.slice(start, end)}${close}`;
-    return { text: wrapped + text.slice(end), caret: wrapped.length };
-  }
-  const gap = before !== "" && !/\s$/.test(before) ? " " : "";
-  const put = `${before}${gap}${open}`;
+  const inside = close === "" ? "" : text.slice(start, end);
+  const put = `${text.slice(0, start)}${open}${inside}${close}`;
   return { text: put + text.slice(end), caret: put.length };
 }

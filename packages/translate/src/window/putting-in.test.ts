@@ -12,12 +12,12 @@ test("lists the values of a text once, then the marks of its elements", () => {
   expect(tokensOf("Reset")).toEqual([]);
 });
 
-test("puts a value in at the caret, apart from the word before it", () => {
+test("puts a value in exactly at the caret", () => {
   const [version] = tokensOf("v{version}");
 
-  expect(withToken("Stiahnuť", 8, 8, version)).toEqual({
-    text: "Stiahnuť {version}",
-    caret: 18,
+  expect(withToken("v", 1, 1, version)).toEqual({
+    text: "v{version}",
+    caret: 10,
   });
   expect(withToken("Stiahnuť  !", 9, 9, version)).toEqual({
     text: "Stiahnuť {version} !",
