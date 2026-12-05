@@ -1,3 +1,32 @@
+## v0.5.9 (2026-12-05)
+
+### Added
+
+- Add a Language setting under Appearance with Czech, French, German and Slovak, showing how much of each is translated and falling back to English for the rest
+- Add a Help translate row to Settings that opens the page where the launcher's translations are written
+- Start a new skin from a blank one, the applied skin or a trending one
+- Ship the license and the third-party notices with every installer
+
+### Changed
+
+- Add a skin through one Add dialog with Import, Player and New tabs, in place of the three buttons of the Skins page
+- Remove the shared game files (Java, the Minecraft client, the loaders) when the launcher is uninstalled on Windows, keeping the instances, settings and logs
+- Shorten and unify the wording across the window and in the messages from the launcher, including the Discord status and American English window buttons
+
+### Fixed
+
+- Show "Could not load the versions" or "Could not load the project" instead of a generic failure on a mod's page
+- Fix the text of the Copy parts button in the skin editor sitting off center
+
+### Internal
+
+- Put every text of the window through a translation library, with `pnpm locales` to keep the language files in step and `pnpm locales:check` to refuse a broken translation
+- Name every file under `src/` in kebab-case, held by a lint rule
+- State the license of the launcher and the notices of the code taken from other mods, and add a readme, a contributing guide and issue templates
+- Check the translations and the crates of a pull request from outside contributors
+- Remove the `xtask` crate, and drop the em dash and comment checks
+- Update `cross-spawn` for its command injection advisory and record the unreachable `tar` advisories as ignored in the audit
+
 ## v0.5.8 (2026-11-29)
 
 ### Fixed
