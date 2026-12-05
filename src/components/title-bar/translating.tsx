@@ -14,7 +14,7 @@ export function Translating() {
   return (
     <button
       type="button"
-      className="focus-visible:ring-focus mr-2 rounded-full outline-none focus-visible:ring-2"
+      className="focus-ring-inset mr-2 rounded-full outline-none"
       onClick={() => openTranslateWindow().catch(showFailure)}
     >
       <Pill tone="primary">
