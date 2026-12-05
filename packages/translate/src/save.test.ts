@@ -85,3 +85,73 @@ test("takes a translation away and skips a text the build does not have", async 
   expect(file.text).toBe(HEAD("sk") + texts("", ""));
   expect(file).toMatchObject({ translated: 0, fresh: 0, leftOut: 0 });
 });
+
+const counted = (translation: string) => `
+#: src/lib/saves.ts
+msgid "{amount, plural, one {# hour played} other {# hours played}}"
+msgstr "${translation}"
+`;
+
+test("writes the boxes of a counted text as braces, and leaves the file alone until they are whole", async () => {
+  const source = await sourceOf(
+    HEAD("en") +
+      counted("{amount, plural, one {# hour played} other {# hours played}}"),
+    HEAD("sk") + counted(""),
+    "sk",
+  );
+  const [hours] = [...source.catalogue.keys()];
+  const boxes = (forms: Record<string, string>) => ({
+    [hours]: { by: "amount", parts: {}, sentence: { amount: forms } },
+  });
+
+  const half = await fileOf(source, boxes({ one: "# hodina" }));
+  const whole = await fileOf(
+    source,
+    boxes({ one: "# hodina", few: "# hodiny", other: "# hodín" }),
+  );
+  const faulty = await fileOf(source, boxes({ other: "# hodín {navyse}" }));
+
+  expect(half.text).toBe(source.file);
+  expect(half).toMatchObject({ translated: 0, fresh: 0, leftOut: 0 });
+  expect(whole.text).toBe(
+    HEAD("sk") +
+      counted(
+        "{amount, plural, one {# hodina} few {# hodiny} other {# hodín}}",
+      ),
+  );
+  expect(whole).toMatchObject({ translated: 1, fresh: 1, leftOut: 0 });
+  expect(faulty.text).toBe(source.file);
+  expect(faulty).toMatchObject({ translated: 0, leftOut: 1 });
+});
+
+test("keeps the translation of the build while the boxes written over it are not whole", async () => {
+  const built = "{amount, plural, one {# hodina} other {# hodín}}";
+  const source = await sourceOf(
+    HEAD("en") +
+      counted("{amount, plural, one {# hour played} other {# hours played}}"),
+    HEAD("sk") + counted(built),
+    "sk",
+  );
+  const [hours] = [...source.catalogue.keys()];
+  const boxes = (by: string, forms: Record<string, string>) => ({
+    [hours]: { by, parts: {}, sentence: { amount: forms } },
+  });
+
+  const emptied = await fileOf(source, boxes("amount", { one: "# hodina" }));
+  const switched = await fileOf(
+    source,
+    boxes("other", { one: "# hodina", other: "# hodín" }),
+  );
+  const retyped = await fileOf(
+    source,
+    boxes("amount", { one: "# hodina", other: "# hodiny" }),
+  );
+
+  expect(emptied.text).toBe(source.file);
+  expect(emptied).toMatchObject({ translated: 1, fresh: 0, leftOut: 0 });
+  expect(switched.text).toBe(source.file);
+  expect(retyped.text).toBe(
+    HEAD("sk") + counted("{amount, plural, one {# hodina} other {# hodiny}}"),
+  );
+  expect(retyped).toMatchObject({ translated: 1, fresh: 0, leftOut: 0 });
+});

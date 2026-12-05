@@ -1,4 +1,5 @@
-import type { Fault } from "./problems.mjs";
+import type { BoxFault, CountedFault } from "./counted";
+import { exactOf, numberFormsOf } from "./numbers";
 
 const all = new Intl.ListFormat("en", { type: "conjunction" });
 const whole = new Intl.NumberFormat("en");
@@ -28,7 +29,17 @@ function problemOfValues(wanted: string[], given: string[]): string {
   return problems.join(" ");
 }
 
-export function problemOf(fault: Fault): string {
+function problemOfBox({ part, form, missing }: BoxFault, language: string) {
+  const exact = form !== null && exactOf(form) !== null ? [form] : [];
+  const numbers = numberFormsOf(language, exact).find(
+    (one) => one.key === form,
+  )?.label;
+  const box = numbers ? `the box for ${numbers}` : "the sentence";
+  const where = part === null ? box : `the words for {${part}}, ${box}`;
+  return `${all.format(missing)} ${missing.length === 1 ? "is" : "are"} missing from ${where}. The launcher puts something there, so the translation needs it too.`;
+}
+
+export function problemOf(fault: CountedFault, language: string): string {
   switch (fault.kind) {
     case "braces":
       return "A brace opens or closes without its pair.";
@@ -36,6 +47,8 @@ export function problemOf(fault: Fault): string {
       return problemOfValues(fault.wanted, fault.given);
     case "elements":
       return "The marks like <0> and </0> differ from the English.";
+    case "box":
+      return problemOfBox(fault, language);
     default:
       return `The English has no such address: ${fault.added.join(", ")}. A translation adds none.`;
   }

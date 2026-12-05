@@ -3,7 +3,7 @@ import { faultsOf } from "./problems.mjs";
 import { problemOf } from "./wording";
 
 const problems = (english: string, typed: string) =>
-  faultsOf(english, typed).map(problemOf);
+  faultsOf(english, typed).map((fault) => problemOf(fault, "sk"));
 
 test("says which value a translation lost, and why it matters", () => {
   expect(problems("Download {version}", "Stiahnuť")).toEqual([
@@ -30,4 +30,26 @@ test("words a brace without its pair, changed marks and an added address", () =>
   expect(problems("Open the page", "Open https://other.example")).toEqual([
     "The English has no such address: https://other.example. A translation adds none.",
   ]);
+});
+
+test("says which box of a counted text lost what it has to carry", () => {
+  const box = { kind: "box" as const, missing: ["{size}"] };
+
+  expect(problemOf({ ...box, part: null, form: "few" }, "sk")).toBe(
+    "{size} is missing from the box for 2, 3, 4. The launcher puts something there, so the translation needs it too.",
+  );
+  expect(problemOf({ ...box, part: null, form: "=0" }, "sk")).toBe(
+    "{size} is missing from the box for 0. The launcher puts something there, so the translation needs it too.",
+  );
+  expect(problemOf({ ...box, part: null, form: null }, "sk")).toBe(
+    "{size} is missing from the sentence. The launcher puts something there, so the translation needs it too.",
+  );
+  expect(
+    problemOf(
+      { kind: "box", part: "worlds", form: "other", missing: ["<0>", "</0>"] },
+      "sk",
+    ),
+  ).toBe(
+    "<0> and </0> are missing from the words for {worlds}, the box for 0, 5, 6 …. The launcher puts something there, so the translation needs it too.",
+  );
 });

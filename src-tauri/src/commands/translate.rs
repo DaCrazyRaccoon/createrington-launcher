@@ -52,11 +52,57 @@ impl From<TranslateError> for ShellFailure {
     }
 }
 
+type Forms = BTreeMap<String, String>;
+
+/// The boxes of a counted text: the words of each number, and the sentence for each number it can change with.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct Boxes {
+    by: Option<String>,
+    #[serde(default)]
+    parts: BTreeMap<String, Forms>,
+    #[serde(default)]
+    sentence: BTreeMap<String, Forms>,
+}
+
+/// What a translator typed for one text: its message, or the boxes of a counted text.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum Typed {
+    Message(String),
+    Boxes(Boxes),
+}
+
+fn size_of(groups: &BTreeMap<String, Forms>) -> usize {
+    groups
+        .iter()
+        .map(|(name, forms)| {
+            let texts: usize = forms
+                .iter()
+                .map(|(form, text)| form.len() + text.len())
+                .sum();
+            name.len() + texts
+        })
+        .sum()
+}
+
+impl Typed {
+    fn size(&self) -> usize {
+        match self {
+            Self::Message(text) => text.len(),
+            Self::Boxes(boxes) => {
+                boxes.by.as_ref().map_or(0, String::len)
+                    + size_of(&boxes.parts)
+                    + size_of(&boxes.sentence)
+            }
+        }
+    }
+}
+
 /// What a translator typed for one language on top of the catalogue of the build, by message id.
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Work {
     #[serde(default)]
-    texts: BTreeMap<String, String>,
+    texts: BTreeMap<String, Typed>,
 }
 
 impl Versioned for Work {
@@ -93,7 +139,7 @@ pub(crate) async fn translate_open(
 pub(crate) async fn translate_work(
     app: AppHandle,
     language: Language,
-) -> Result<BTreeMap<String, String>, ShellFailure> {
+) -> Result<BTreeMap<String, Typed>, ShellFailure> {
     let file = work_file(&app, &language)?;
     blocking(move || {
         let work: Work = state::read_to_change(&file).map_err(TranslateError::Read)?;
@@ -106,9 +152,9 @@ pub(crate) async fn translate_work(
 pub(crate) async fn translate_work_keep(
     app: AppHandle,
     language: Language,
-    work: BTreeMap<String, String>,
+    work: BTreeMap<String, Typed>,
 ) -> Result<(), ShellFailure> {
-    let size: usize = work.iter().map(|(id, text)| id.len() + text.len()).sum();
+    let size: usize = work.iter().map(|(id, typed)| id.len() + typed.size()).sum();
     if size > LONGEST_FILE {
         return Err(TranslateError::TooMany.into());
     }
@@ -167,4 +213,24 @@ pub(crate) async fn translate_saved_reveal(app: AppHandle) -> Result<(), ShellFa
     let saved = SAVED.lock().unwrap_or_else(PoisonError::into_inner).clone();
     let path = saved.ok_or(TranslateError::NothingSaved)?;
     Ok(open::reveal(&app, path)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kept_work_holds_messages_and_boxes() {
+        let kept = r##"{"texts":{"download":"Stiahnuť {version}","hours":{"by":"amount","parts":{},"sentence":{"amount":{"one":"# hodina","other":"# hodín"}}}}}"##;
+
+        let work: Work = serde_json::from_str(kept).unwrap();
+
+        assert!(matches!(work.texts["download"], Typed::Message(_)));
+        assert!(matches!(work.texts["hours"], Typed::Boxes(_)));
+        assert_eq!(
+            work.texts["hours"].size(),
+            "amountamountone# hodinaother# hodín".len()
+        );
+        assert_eq!(serde_json::to_string(&work).unwrap(), kept);
+    }
 }

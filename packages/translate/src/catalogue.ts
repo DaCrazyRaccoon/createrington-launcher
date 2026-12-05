@@ -60,18 +60,6 @@ export async function sourceOf(
   return { language, catalogue: entries, file: translated };
 }
 
-const COUNTED = /^\{\w+, plural, one \{(.*)\} other \{(.*)\}\}$/;
-
 export function isCounted(english: string): boolean {
   return /\{\w+, plural,/.test(english);
-}
-
-export function formsOf(english: string): string[] {
-  const whole = COUNTED.exec(english);
-  return whole ? [whole[1], whole[2]] : [english];
-}
-
-export function shortOf(english: string): string {
-  const forms = formsOf(english);
-  return forms[forms.length - 1];
 }

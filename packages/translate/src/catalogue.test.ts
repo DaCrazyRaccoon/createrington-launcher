@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { formsOf, isCounted, shortOf, sourceOf } from "./catalogue";
+import { isCounted, sourceOf } from "./catalogue";
 
 const ENGLISH = `msgid ""
 msgstr ""
@@ -76,13 +76,9 @@ test("a text missing from the language's file is not translated", async () => {
   ]);
 });
 
-test("shows a counted text by its forms", () => {
-  const counted =
-    "{0, plural, one {{done} of # file} other {{done} of # files}}";
-
-  expect(isCounted(counted)).toBe(true);
+test("knows a counted text", () => {
+  expect(
+    isCounted("{0, plural, one {{done} of # file} other {{done} of # files}}"),
+  ).toBe(true);
   expect(isCounted("Download {version}")).toBe(false);
-  expect(formsOf(counted)).toEqual(["{done} of # file", "{done} of # files"]);
-  expect(shortOf(counted)).toBe("{done} of # files");
-  expect(shortOf("Discard")).toBe("Discard");
 });

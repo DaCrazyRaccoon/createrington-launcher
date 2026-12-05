@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
 import type { Catalogue, Entry } from "./catalogue";
+import { madeOf } from "./made";
 import {
-  canBeTyped,
+  boxesOf,
   changedIn,
   faultsIn,
   isLeftToDo,
-  madeOf,
   messagesOf,
   shownOf,
   statusOf,
@@ -84,9 +84,55 @@ test("counts what is changed and what is translated", () => {
   expect(translatedIn(CATALOGUE, { download: "Stiahnuť {version}" })).toBe(2);
 });
 
-test("a counted text is not typed yet", () => {
-  expect(canBeTyped(HOURS)).toBe(false);
-  expect(canBeTyped(DOWNLOAD)).toBe(true);
+const WHOLE = {
+  by: "amount",
+  parts: {},
+  sentence: {
+    amount: { one: "# hodina", few: "# hodiny", other: "# hodín" },
+  },
+};
+const HALF = { ...WHOLE, sentence: { amount: { one: "# hodina" } } };
+const WRITTEN =
+  "{amount, plural, one {# hodina} few {# hodiny} other {# hodín}}";
+
+test("reads a counted text as boxes: the ones typed, else the message, else empty ones", () => {
+  expect(boxesOf(DOWNLOAD, {})).toBeNull();
+  expect(boxesOf(HOURS, {})).toEqual({ by: "amount", parts: {}, sentence: {} });
+  expect(boxesOf(HOURS, { hours: HALF })).toBe(HALF);
+  expect(boxesOf({ ...HOURS, translation: WRITTEN }, {})).toEqual(WHOLE);
+  expect(boxesOf(HOURS, { hours: "{amount} hodín" })).toBeNull();
+});
+
+test("the message of a counted text is the braces its boxes make, and nothing until they are whole", () => {
+  expect(typedOf(HOURS, { hours: WHOLE })).toBe(WRITTEN);
+  expect(typedOf(HOURS, { hours: HALF })).toBe("");
+  expect(statusOf(HOURS, { hours: WHOLE })).toBe("yours");
+  expect(statusOf(HOURS, { hours: HALF })).toBe("none");
+  expect(statusOf({ ...HOURS, translation: WRITTEN }, { hours: WHOLE })).toBe(
+    "done",
+  );
+  expect(shownOf(HOURS, { hours: HALF })).toBe(HOURS.english);
+  expect(messagesOf([HOURS], { hours: WHOLE })).toEqual(
+    messagesOf([HOURS], { hours: WRITTEN }),
+  );
+});
+
+test("a box that lost a value is a problem before the text is whole", () => {
+  const lost = {
+    by: "files",
+    parts: {},
+    sentence: { files: { one: "# súbor" } },
+  };
+  const done = entry(
+    "done",
+    "{files, plural, one {{done} of # file} other {{done} of # files}}",
+  );
+
+  expect(faultsIn(done, { done: lost })).toEqual([
+    { kind: "box", part: null, form: "one", missing: ["{done}"] },
+  ]);
+  expect(statusOf(done, { done: lost })).toBe("problem");
+  expect(isLeftToDo(done, { done: lost })).toBe(true);
 });
 
 test("the launcher draws what is typed, and the English while that cannot be drawn", () => {

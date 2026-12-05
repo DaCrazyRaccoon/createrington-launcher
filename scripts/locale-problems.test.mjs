@@ -56,6 +56,24 @@ describe("problemsOf", () => {
     ]);
   });
 
+  test("takes a mark that every form of a plural carries", () => {
+    const english =
+      "<0>{more, plural, one {{first} and # more} other {{first} and # more}}</0> require it.";
+
+    expect(
+      problemsOf(
+        english,
+        "{more, plural, one {<0>{first} + #</0> a.} few {<0>{first} + #</0> b.} other {<0>{first} + #</0> c.}}",
+      ),
+    ).toEqual([]);
+    expect(
+      problemsOf(
+        english,
+        "{more, plural, one {<0>{first} + #</0> a.} other {{first} + # c.}}",
+      ),
+    ).toEqual(["the elements (<0>, </0>) differ from the English"]);
+  });
+
   test("refuses braces that do not close", () => {
     const [problem] = problemsOf(
       "{count, plural, one {# world} other {# worlds}}",
