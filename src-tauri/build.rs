@@ -13,6 +13,10 @@ fn main() {
     println!("cargo:rerun-if-env-changed=LAUNCHER_CHANNEL");
     println!("cargo:rerun-if-env-changed={CONFIG_OVERLAY}");
     println!("cargo:rerun-if-changed={CONFIG_FILE}");
+    println!("cargo:rustc-check-cfg=cfg(translate)");
+    if config::channel() != config::Channel::Production {
+        println!("cargo:rustc-cfg=translate");
+    }
     check_identifier();
     tauri_build::build()
 }

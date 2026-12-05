@@ -1,0 +1,14 @@
+{
+  "identifier": "translate",
+  "description": "Capability for the translate window, added at run time in builds that have it",
+  "windows": ["translate"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-destroy"
+  ]
+}

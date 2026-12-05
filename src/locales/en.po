@@ -4804,6 +4804,10 @@ msgstr "top"
 msgid "Total"
 msgstr "Total"
 
+#: src/pages/settings/components/appearance-rows.tsx
+msgid "Translate in a window next to the launcher"
+msgstr "Translate in a window next to the launcher"
+
 #: src/lib/settings-search.ts
 msgid "Translations are written by the community on GitHub"
 msgstr "Translations are written by the community on GitHub"

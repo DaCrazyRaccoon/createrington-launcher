@@ -13,6 +13,7 @@ import { loadLanguage } from "@/lib/language";
 import { chooseMotion, followSystemMotion } from "@/lib/motion";
 import { getLauncherSettings } from "@/lib/settings";
 import { chooseTheme, followSystemTheme } from "@/lib/theme";
+import { startTranslateMode } from "@/lib/translate-mode";
 import { logUncaught } from "@/lib/ui-log";
 import { followCloseRequests } from "@/lib/window";
 import "@/index.css";
@@ -47,5 +48,7 @@ function show() {
   );
 }
 
-if (language) void language.then(show);
+const translating = startTranslateMode();
+if (language || translating)
+  void Promise.all([language, translating]).then(show);
 else show();

@@ -1,6 +1,11 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["scripts/*.mjs", "lingui.config.ts"],
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.mjs", "lingui.config.ts", "src/translate-window.tsx"]
+    },
+    "packages/translate": {}
+  },
   "ignore": [".*/**"],
   "ignoreBinaries": ["rustfmt"],
   "ignoreExportsUsedInFile": true

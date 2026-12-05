@@ -177,3 +177,86 @@ fn is_main_hidden(app: &AppHandle) -> bool {
         .and_then(|window| window.is_visible().ok())
         .is_some_and(|visible| !visible)
 }
+
+#[cfg(translate)]
+const TRANSLATE_WINDOW: &str = "translate";
+#[cfg(translate)]
+const TRANSLATE_PAGE: &str = "translate.html";
+#[cfg(translate)]
+const TRANSLATE_SIZE: (f64, f64) = (480.0, 716.0);
+#[cfg(translate)]
+const TRANSLATE_LEAST: (f64, f64) = (400.0, 480.0);
+#[cfg(translate)]
+const GAP_TO_MAIN: i32 = 8;
+#[cfg(translate)]
+static TRANSLATE_ALLOWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Opens the translate window next to the main one, or brings it to the front when it is open.
+#[cfg(translate)]
+pub(crate) fn open_translate(
+    app: &AppHandle,
+    settings: launcher_game::WindowSettings,
+    language: &Language,
+) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window(TRANSLATE_WINDOW) {
+        window.unminimize()?;
+        window.show()?;
+        return window.set_focus();
+    }
+    // Added when the window is first asked for, not at every start: a launcher nobody translates in pays nothing for it.
+    if !TRANSLATE_ALLOWED.load(std::sync::atomic::Ordering::Acquire) {
+        app.add_capability(include_str!("../translate-capability.json"))?;
+        TRANSLATE_ALLOWED.store(true, std::sync::atomic::Ordering::Release);
+    }
+    let frame = settings.system_window_frame;
+    let window = tauri::WebviewWindowBuilder::new(
+        app,
+        TRANSLATE_WINDOW,
+        tauri::WebviewUrl::App(TRANSLATE_PAGE.into()),
+    )
+    .title("Translate the launcher")
+    .inner_size(TRANSLATE_SIZE.0, TRANSLATE_SIZE.1)
+    .min_inner_size(TRANSLATE_LEAST.0, TRANSLATE_LEAST.1)
+    // One process has one web folder: with another one the window is refused.
+    .data_directory(layout(app)?.webview())
+    .initialization_script(start_script(settings.theme, frame, language))
+    .decorations(frame)
+    .shadow(true)
+    .visible(false)
+    .build()?;
+    paint_theme(&window, settings.theme)?;
+    window.set_zoom(settings.interface_scale.factor())?;
+    if let Err(error) = put_beside_main(app, &window) {
+        log::warn!("could not place the translate window: {error}");
+    }
+    window.show()
+}
+
+#[cfg(translate)]
+fn put_beside_main(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
+    let Some(main) = main(app) else {
+        return Ok(());
+    };
+    let Some(monitor) = main.current_monitor()? else {
+        return Ok(());
+    };
+    let width = |size: tauri::PhysicalSize<u32>| i32::try_from(size.width).unwrap_or(i32::MAX);
+    let at = main.outer_position()?;
+    let own = width(window.outer_size()?);
+    let area = monitor.work_area();
+    let start = area.position.x;
+    let end = start.saturating_add(width(area.size));
+    let right_of_main =
+        at.x.saturating_add(width(main.outer_size()?))
+            .saturating_add(GAP_TO_MAIN);
+    let x = right_of_main.min(end.saturating_sub(own)).max(start);
+    window.set_position(tauri::PhysicalPosition::new(x, at.y))
+}
+
+/// The translate window goes with the main one: left open it would keep the launcher running with nothing to translate.
+#[cfg(translate)]
+pub(crate) fn close_translate(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(TRANSLATE_WINDOW) {
+        let _ = window.destroy();
+    }
+}

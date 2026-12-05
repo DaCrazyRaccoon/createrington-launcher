@@ -1,0 +1,19 @@
+{
+  "name": "@createrington/translate",
+  "private": true,
+  "license": "UNLICENSED",
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    "./probe": "./src/probe/probe.ts",
+    "./window": "./src/window/index.ts",
+    "./languages": "./src/languages.ts"
+  },
+  "dependencies": {
+    "@createrington/ui": "^0.14.2",
+    "@lingui/core": "6.12.0",
+    "@lingui/format-po": "6.12.0",
+    "lucide-react": "^0.563.0",
+    "react": "^19.1.0"
+  }
+}

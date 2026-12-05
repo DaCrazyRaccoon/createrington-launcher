@@ -18,6 +18,8 @@ pub(crate) mod settings;
 pub(crate) mod shortcuts;
 pub(crate) mod skins;
 pub(crate) mod storage;
+#[cfg(translate)]
+pub(crate) mod translate;
 pub(crate) mod troubleshooting;
 pub(crate) mod update;
 

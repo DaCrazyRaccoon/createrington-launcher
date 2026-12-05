@@ -1,10 +1,14 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import process from "node:process";
 
 const BUDGETS = {
   entry: 1_000_000,
   chunk: 400_000,
   css: 140_000,
 };
+
+const WITHOUT_TRANSLATE_WINDOW = "--without-translate-window";
+const TRANSLATE_TRACES = ["createrington-translate", "translate_open"];
 
 const dist = new URL("../dist/", import.meta.url);
 const assets = new URL("assets/", dist);
@@ -52,6 +56,23 @@ check(
     .reduce((total, file) => total + sizeOf(file), 0),
   "css",
 );
+
+if (process.argv.includes(WITHOUT_TRANSLATE_WINDOW)) {
+  const traces = files.filter(
+    (file) =>
+      file === "translate" ||
+      (file.endsWith(".js") &&
+        TRANSLATE_TRACES.some((trace) =>
+          readFileSync(new URL(file, assets), "utf8").includes(trace),
+        )),
+  );
+  if (existsSync(new URL("translate.html", dist)))
+    traces.push("translate.html");
+  console.log(`translate window: in ${traces.length} files`);
+  for (const trace of traces) {
+    problems.push(`${trace} holds the translate window in a production build`);
+  }
+}
 
 if (problems.length > 0) {
   console.error("Bundle size check failed:");
