@@ -9,10 +9,17 @@ function last<T>(all: readonly T[]): T | undefined {
   return all[all.length - 1];
 }
 
-function start() {
+function start(redraw: () => void = () => undefined) {
   const i18n = setupI18n({
     locale: "en",
-    messages: { en: { saves: "Saves", hours: "{n} hours played" } },
+    messages: {
+      en: {
+        saves: "Saves",
+        hours: "{n} hours played",
+        heading: "Reset",
+        button: "Reset",
+      },
+    },
   });
   const links = linkedPair();
   const heard: FromProbe[] = [];
@@ -23,6 +30,7 @@ function start() {
     i18n,
     link: links.probe,
     language: "sk",
+    redraw: () => redraw(),
     onLanguage,
     onLeave,
   });
@@ -156,6 +164,73 @@ test("hands a new language and the end to the launcher", () => {
   expect(onLanguage).toHaveBeenCalledWith("cs");
   links.window.send({ type: "bye" });
   expect(onLeave).toHaveBeenCalledOnce();
+});
+
+test("shows a typed text once the page is drawn again, and lists it as before", async () => {
+  const drawn = vi.fn(() => {
+    document.body.innerHTML = `<h1>${i18n._("saves")}</h1>`;
+  });
+  const { i18n, links, screens } = start(drawn);
+  drawn();
+  await vi.waitFor(() => expect(screens()).toHaveLength(1));
+
+  links.window.send({ type: "texts", messages: { saves: ["Zahodiť"] } });
+
+  await vi.waitFor(() =>
+    expect(document.querySelector("h1")?.textContent).toBe("Zahodiť"),
+  );
+  expect(drawn).toHaveBeenCalledTimes(2);
+  links.window.send({ type: "here" });
+  expect(last(screens())).toBe("saves");
+});
+
+test("writes a text the page did not draw again where it stands", async () => {
+  const { i18n, links, screens } = start();
+  document.body.innerHTML = `<p>${i18n._("hours", { n: 12 })}</p><button aria-label="${i18n._("saves")}"></button>`;
+  await vi.waitFor(() => expect(screens()).toHaveLength(1));
+
+  links.window.send({ type: "texts", messages: { hours: [["n"], " h"] } });
+  links.window.send({ type: "texts", messages: { saves: ["Zahodiť"] } });
+
+  await vi.waitFor(() =>
+    expect(document.querySelector("p")?.textContent).toBe("12 h"),
+  );
+  expect(document.querySelector("button")?.getAttribute("aria-label")).toBe(
+    "Zahodiť",
+  );
+  links.window.send({ type: "here" });
+  expect(last(screens())).toBe("hours,saves");
+});
+
+test("goes on from a typed text to the next key", async () => {
+  const { i18n, links, screens } = start();
+  document.body.innerHTML = `<h1>${i18n._("saves")}</h1>`;
+  await vi.waitFor(() => expect(screens()).toHaveLength(1));
+  const heading = () => document.querySelector("h1")?.textContent;
+
+  links.window.send({ type: "texts", messages: { saves: ["Zahodi"] } });
+  await vi.waitFor(() => expect(heading()).toBe("Zahodi"));
+  links.window.send({ type: "texts", messages: { saves: ["Zahodiť"] } });
+  await vi.waitFor(() => expect(heading()).toBe("Zahodiť"));
+  links.window.send({ type: "texts", messages: { saves: ["Saves"] } });
+  await vi.waitFor(() => expect(heading()).toBe("Saves"));
+});
+
+test("leaves a text alone that reads the same as another, and tells them apart from then on", async () => {
+  const draw = (heading: string) => {
+    document.body.innerHTML = `<h2>${heading}</h2><button>${i18n._("button")}</button>`;
+  };
+  const { i18n, links, screens } = start();
+  draw(i18n._("heading"));
+  await vi.waitFor(() => expect(last(screens())).toBe("heading,button"));
+
+  links.window.send({ type: "texts", messages: { heading: ["Zahodiť"] } });
+  await vi.waitFor(() => expect(last(screens())).toBe("button"));
+  expect(document.body.textContent).toBe("ResetReset");
+
+  draw(i18n._("heading"));
+  await vi.waitFor(() => expect(last(screens())).toBe("heading,button"));
+  expect(document.querySelector("button")?.textContent).toBe("Reset");
 });
 
 test("stops recording and takes its ring away when it stops", async () => {

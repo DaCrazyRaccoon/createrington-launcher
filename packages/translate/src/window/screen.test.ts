@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Shown } from "../link";
-import { groupsOf, rowsAfter } from "./screen";
+import { groupsOf, rowsAfter, rowsWithOpen } from "./screen";
 
 const place = (key: string, label: string, more = {}) => ({
   key,
@@ -33,6 +33,50 @@ test("keeps the rows of a toast that left, until the screen changes", () => {
 
   const moved = rowsAfter(toastGone, [shown("other")]);
   expect(moved.map((row) => row.id)).toEqual(["other"]);
+});
+
+test("keeps the open row where it is when its text leaves the screen, until another is opened", () => {
+  const before = rowsAfter(
+    [],
+    [shown("title", DIALOG), shown("reset", DIALOG), shown("save", DIALOG)],
+  );
+
+  const left = rowsAfter(
+    before,
+    [shown("title", DIALOG), shown("save", DIALOG)],
+    "reset",
+  );
+  expect(left.map((row) => [row.id, row.gone])).toEqual([
+    ["title", false],
+    ["reset", true],
+    ["save", false],
+  ]);
+  expect(groupsOf(left).map((group) => group.label)).toEqual([
+    "Dialog: Settings",
+  ]);
+  expect(
+    rowsAfter(left, [shown("other")], "reset").map((row) => row.id),
+  ).toEqual(["other", "reset"]);
+
+  expect(rowsWithOpen(left, "title").map((row) => row.id)).toEqual([
+    "title",
+    "save",
+  ]);
+  expect(
+    rowsAfter(before, [shown("title", DIALOG)]).map((row) => row.id),
+  ).toEqual(["title"]);
+});
+
+test("opening another row leaves the rows of a toast that left", () => {
+  const gone = rowsAfter(
+    rowsAfter([], [shown("saved", TOAST), shown("title")]),
+    [shown("title")],
+  );
+
+  expect(rowsWithOpen(gone, "title").map((row) => row.id)).toEqual([
+    "saved",
+    "title",
+  ]);
 });
 
 test("a toast that comes back is on the screen again", () => {

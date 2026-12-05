@@ -1,4 +1,5 @@
-export { catalogueOf, type Catalogue } from "../catalogue";
+export { sourceOf } from "../catalogue";
 export { linkOfWindow } from "../link";
+export type { Work } from "../work";
 export const WINDOW_TITLE = "Translate the launcher";
-export { TranslateWindow } from "./translate-window";
+export { TranslateWindow, type Files } from "./translate-window";

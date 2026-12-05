@@ -67,7 +67,7 @@ function leave(stop: () => void) {
     .then(chooseLanguage);
 }
 
-export function startTranslateMode(): Promise<void> | null {
+export function startTranslateMode(redraw: () => void): Promise<void> | null {
   if (__TRANSLATE__ && isTranslating()) {
     return Promise.all([
       import("@createrington/translate/probe"),
@@ -82,6 +82,7 @@ export function startTranslateMode(): Promise<void> | null {
           regions: [
             { selector: AROUND_THE_PAGE, label: probe.AROUND_THE_PAGE },
           ],
+          redraw,
           onLanguage: chooseLanguage,
           onLeave: () => leave(stop),
         });

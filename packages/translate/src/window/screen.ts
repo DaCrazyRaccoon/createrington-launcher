@@ -34,28 +34,50 @@ function steadyIn(rows: readonly Row[]): string {
     .join(" ");
 }
 
+/** The rows of the list after the screen changed. A passing row (a toast's) that left the screen stays until the rest of the screen changes, and the open row stays where it is, so the box a translator types in is never taken away. */
 export function rowsAfter(
   before: readonly Row[],
   now: readonly Shown[],
+  open: string | null = null,
 ): Row[] {
   const rows = now.map((shown) => ({ ...shown, gone: false }));
-  if (steadyIn(before) !== steadyIn(rows)) return rows;
+  const steady = steadyIn(before) === steadyIn(rows);
   const there = new Set(now.map((shown) => shown.id));
-  const gone = before
-    .filter((row) => row.place.passing && !there.has(row.id))
+  const left = before.filter((row) => !there.has(row.id));
+  const passed = left
+    .filter((row) => row.id !== open && steady && row.place.passing)
     .map((row) => ({ ...row, gone: true }));
-  return [...gone, ...rows];
+  const all = [...passed, ...rows];
+  const opened = left.find((row) => row.id === open);
+  if (opened) {
+    const at = before
+      .filter((row) => row === opened || !row.gone)
+      .indexOf(opened);
+    all.splice(Math.min(passed.length + at, all.length), 0, {
+      ...opened,
+      gone: true,
+    });
+  }
+  return all;
+}
+
+/** The rows once another one is opened: a row that had stayed only because it was open goes. */
+export function rowsWithOpen(rows: readonly Row[], open: string | null): Row[] {
+  return rows.filter(
+    (row) => !row.gone || row.place.passing || row.id === open,
+  );
 }
 
 export function groupsOf(rows: readonly Row[]): Group[] {
   const groups = new Map<string, Group & { rank: number }>();
   for (const row of rows) {
-    const key = row.gone ? `${row.place.key} gone` : row.place.key;
+    const passed = row.gone && row.place.passing;
+    const key = passed ? `${row.place.key} gone` : row.place.key;
     let group = groups.get(key);
     if (!group) {
       group = {
         key,
-        label: row.gone
+        label: passed
           ? `${row.place.label}, gone from the screen`
           : row.place.label,
         closed: row.place.closed,

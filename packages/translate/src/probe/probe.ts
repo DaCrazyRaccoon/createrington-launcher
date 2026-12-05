@@ -1,7 +1,14 @@
-import type { I18n } from "@lingui/core";
+import type { I18n, Messages } from "@lingui/core";
 import type { ProbeLink, Shown } from "../link";
 import { drawnTextOf, recordFormatting, recordsOf, textOf } from "./record";
-import { seenIn, WATCHED_ATTRIBUTES, type Region, type Seen } from "./scan";
+import {
+  drawAgain,
+  isInPieces,
+  seenIn,
+  WATCHED_ATTRIBUTES,
+  type Region,
+  type Seen,
+} from "./scan";
 
 export { linkOfProbe } from "../link";
 export type { Region } from "./scan";
@@ -13,6 +20,8 @@ export interface ProbeOptions {
   link: ProbeLink;
   language: string;
   regions?: readonly Region[];
+  /** Draws the whole page again, at once: a text is formatted where it is drawn, so a changed message shows only then. */
+  redraw: () => void;
   onLanguage: (code: string) => void;
   onLeave: () => void;
 }
@@ -20,6 +29,7 @@ export interface ProbeOptions {
 const RING = "data-translate-ring";
 const RING_LOOK = `[${RING}] { outline: 2px solid var(--primary, #f5b301) !important; outline-offset: 3px; }`;
 const SETTLE_MS = 80;
+const TYPING_MS = 30;
 const PLACE_ORDER = ["toast", "tooltip", "menu", "dialog", "page", "region"];
 
 function rankOf(key: string): number {
@@ -79,17 +89,21 @@ export function startProbe({
   link,
   language,
   regions = [],
+  redraw,
   onLanguage,
   onLeave,
 }: ProbeOptions): () => void {
   const body = document.body;
   const records = recordsOf();
+  const format = i18n._.bind(i18n);
   const stopRecording = recordFormatting(i18n, records);
   const dropSheet = ringSheet(document);
   let seen: Seen[] = [];
   let sent = "";
   let selected: string | null = null;
   let settling: ReturnType<typeof setTimeout> | null = null;
+  let typed: Messages = {};
+  let showing: ReturnType<typeof setTimeout> | null = null;
 
   function ring() {
     for (const element of body.querySelectorAll(`[${RING}]`)) {
@@ -114,6 +128,33 @@ export function startProbe({
 
   function lookSoon() {
     settling ??= setTimeout(look, SETTLE_MS);
+  }
+
+  function showTyped() {
+    showing = null;
+    const messages = typed;
+    typed = {};
+    const ids = new Set(Object.keys(messages));
+    const isTyped = (id: string) => ids.has(id);
+    const before = seenIn(body, records, regions).filter((one) =>
+      isTyped(one.id),
+    );
+    i18n.load(i18n.locale, messages);
+    redraw();
+    for (const one of before) {
+      if (isInPieces(one) || !one.element.isConnected) continue;
+      const now = i18n._(one.id, one.values);
+      const readTheSame = records.shownAs(textOf(one.output));
+      if (now === one.output || !readTheSame.every(({ id }) => isTyped(id))) {
+        continue;
+      }
+      drawAgain(one, now);
+    }
+    records.forget(
+      (made) =>
+        isTyped(made.id) && format(made.id, made.values) !== made.output,
+    );
+    look();
   }
 
   const observer = new MutationObserver(lookSoon);
@@ -168,6 +209,9 @@ export function startProbe({
       first?.element.scrollIntoView?.({ block: "nearest" });
     } else if (message.type === "language") {
       if (message.code !== language) onLanguage(message.code);
+    } else if (message.type === "texts") {
+      typed = { ...typed, ...message.messages };
+      showing ??= setTimeout(showTyped, TYPING_MS);
     } else {
       onLeave();
     }
@@ -178,6 +222,7 @@ export function startProbe({
 
   return () => {
     if (settling !== null) clearTimeout(settling);
+    if (showing !== null) clearTimeout(showing);
     observer.disconnect();
     for (const type of PICKING) document.removeEventListener(type, pick, true);
     for (const type of ALT) document.removeEventListener(type, keepAlt, true);

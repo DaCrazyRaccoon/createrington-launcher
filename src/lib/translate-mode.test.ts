@@ -16,6 +16,7 @@ vi.mock("./window", () => ({
 }));
 
 const { asked, commands } = askedInvoke();
+const redraw = vi.fn();
 
 function at(search: string) {
   window.history.replaceState(null, "", `${window.location.pathname}${search}`);
@@ -30,7 +31,7 @@ afterEach(() => {
 });
 
 test("stays out of the way until it is asked for", () => {
-  expect(startTranslateMode()).toBeNull();
+  expect(startTranslateMode(redraw)).toBeNull();
   expect(translatingLabelNow()).toBeNull();
 });
 
@@ -58,7 +59,7 @@ test("changes the language when the launcher shows one nobody translates", async
 
 async function translateThenClose() {
   at("?translate=1&language=sk");
-  await startTranslateMode();
+  await startTranslateMode(redraw);
   const toolWindow = linkOfWindow();
   toolWindow.send({ type: "bye" });
   await vi.waitFor(() => expect(translatingLabelNow()).toBeNull());
@@ -71,7 +72,7 @@ test("says what is translated while the window is open, and ends with it", async
   const told = vi.fn();
   const stop = onTranslatingChange(told);
 
-  await startTranslateMode();
+  await startTranslateMode(redraw);
   expect(translatingLabelNow()).toBe("Translating into Slovak");
   expect(told).toHaveBeenCalledOnce();
 

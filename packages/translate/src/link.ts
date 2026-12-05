@@ -1,3 +1,4 @@
+import type { Messages } from "@lingui/core";
 import type { Values } from "./probe/record";
 import type { Place, TextKind } from "./probe/scan";
 
@@ -17,6 +18,7 @@ export type FromWindow =
   | { type: "here" }
   | { type: "select"; id: string | null }
   | { type: "language"; code: string }
+  | { type: "texts"; messages: Messages }
   | { type: "bye" };
 
 export interface Link<Out, In> {
