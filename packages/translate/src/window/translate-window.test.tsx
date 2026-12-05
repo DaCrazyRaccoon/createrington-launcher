@@ -264,7 +264,7 @@ test("puts a value in with a click and says what the text makes", async () => {
   await user.click(screen.getByRole("button", { name: /^Download/ }));
   const opened = screen.getByRole("group", { name: "Download {version}" });
 
-  await user.type(box(), "Stiahnuť");
+  await user.type(box(), "Stiahnuť ");
   within(opened).getByRole("status");
   expect(opened.textContent).toContain(
     "{version} is missing. The launcher puts a value there, so the translation needs it too.",
@@ -421,18 +421,21 @@ test("says why the work could not be kept", async () => {
   );
 });
 
-test("keeps what was typed last when the window goes", async () => {
+test("keeps every change at once, one write at a time, and ends with the latest", async () => {
   const { show, box, files, user } = open();
+  const written: (() => void)[] = [];
+  files.keep.mockImplementation(
+    () => new Promise((done) => written.push(done)),
+  );
   show(WITH_VALUE);
   await user.click(screen.getByRole("button", { name: /^Reset/ }));
-  await user.type(box(), "Z");
-  expect(files.keep).not.toHaveBeenCalled();
 
-  window.dispatchEvent(new Event("pagehide"));
+  await user.type(box(), "Zah");
+  expect(files.keep.mock.calls).toEqual([["sk", { reset: "Z" }]]);
 
-  await vi.waitFor(() =>
-    expect(files.keep).toHaveBeenCalledWith("sk", { reset: "Z" }),
-  );
-  await new Promise((done) => setTimeout(done, 400));
-  expect(files.keep).toHaveBeenCalledOnce();
+  await act(async () => written[0]());
+  expect(files.keep.mock.calls[1]).toEqual(["sk", { reset: "Zah" }]);
+
+  await act(async () => written[1]());
+  expect(files.keep).toHaveBeenCalledTimes(2);
 });
