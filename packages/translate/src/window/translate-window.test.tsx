@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Catalogue, Entry } from "../catalogue";
 import { linkedPair, type FromWindow, type Shown } from "../link";
-import { TranslateWindow } from "./translate-window";
+import type { Work } from "../work";
+import { TranslateWindow, type Files } from "./translate-window";
 
 const entry = (
   id: string,
@@ -28,6 +29,7 @@ const CATALOGUE: Catalogue = new Map(
     }),
     entry("open", "Open the log folder"),
     entry("play", "Play"),
+    entry("download", "Download {version}"),
     entry(
       "hours",
       "{amount, plural, one {# hour played} other {# hours played}}",
@@ -53,26 +55,71 @@ const SCREEN: Shown[] = [
   { id: "hours", kind: "text", place: DIALOG, values: [{ amount: 12 }] },
   { id: "unknown", kind: "text", place: DIALOG, values: [{}] },
 ];
+const WITH_VALUE: Shown[] = [
+  { id: "reset", kind: "text", place: DIALOG, values: [{}] },
+  {
+    id: "download",
+    kind: "text",
+    place: DIALOG,
+    values: [{ version: "0.5.9" }],
+  },
+  { id: "open", kind: "spoken", place: DIALOG, values: [{}] },
+];
+const FILE = `msgid ""
+msgstr ""
+"Language: sk\\n"
+
+#. js-lingui-explicit-id
+msgid "download"
+msgstr ""
+
+#. js-lingui-explicit-id
+msgid "open"
+msgstr ""
+`;
+
+const last = <T,>(all: readonly T[]) => all[all.length - 1];
 
 afterEach(cleanup);
 
-function open(catalogue: Catalogue | null = CATALOGUE) {
+function open({
+  catalogue = CATALOGUE as Catalogue | null,
+  work = {} as Work,
+  save = () => Promise.resolve<string | null>("sk.po"),
+} = {}) {
   const links = linkedPair();
   const sent: FromWindow[] = [];
   links.probe.listen((message) => sent.push(message));
-  const onLanguage = vi.fn();
+  const files = {
+    keep: vi.fn<Files["keep"]>(() => Promise.resolve()),
+    save: vi.fn<Files["save"]>(save),
+    showSaved: vi.fn(() => Promise.resolve()),
+    howToSend: vi.fn(() => Promise.resolve()),
+    folder: "src/locales",
+  };
   render(
     <TranslateWindow
       link={links.window}
       languages={["cs", "sk"]}
       language="sk"
-      catalogue={catalogue}
-      onLanguage={onLanguage}
+      loaded={
+        catalogue && {
+          source: { language: "sk", catalogue, file: FILE },
+          work,
+        }
+      }
+      files={files}
+      onLanguage={vi.fn()}
     />,
   );
   const show = (texts: Shown[]) =>
     act(() => links.probe.send({ type: "screen", texts }));
-  return { links, sent, show, user: userEvent.setup() };
+  const texts = () =>
+    sent.flatMap((message) =>
+      message.type === "texts" ? [message.messages] : [],
+    );
+  const box = () => screen.getByRole<HTMLTextAreaElement>("textbox");
+  return { links, sent, show, texts, box, files, user: userEvent.setup() };
 }
 
 test("asks the launcher for its screen and tells it the language", () => {
@@ -80,7 +127,7 @@ test("asks the launcher for its screen and tells it the language", () => {
 
   expect(sent).toEqual([{ type: "here" }, { type: "language", code: "sk" }]);
   screen.getByText("Waiting for the launcher's window");
-  screen.getByText("2 of 6 translated · 33 %");
+  screen.getByText("2 of 7 translated · 29 %");
 });
 
 test("lists the texts on screen under what they sit in", () => {
@@ -169,4 +216,226 @@ test("tells the launcher again when it starts in another language", () => {
   const before = sent.length;
   act(() => links.probe.send({ type: "ready", language: "sk" }));
   expect(sent).toHaveLength(before);
+});
+
+test("shows what is typed in the launcher at once and keeps it", async () => {
+  const { show, texts, box, files, user } = open();
+  show(WITH_VALUE);
+  await user.click(screen.getByRole("button", { name: /^Reset/ }));
+
+  await user.type(box(), "Zahodiť");
+
+  expect(texts()).toHaveLength("Zahodiť".length);
+  expect(texts()[0]).toEqual({ reset: ["Z"] });
+  expect(last(texts())).toEqual({ reset: ["Zahodiť"] });
+  screen.getByText("3 of 7 translated · 43 %");
+  screen.getByText("1 changed, kept on this computer");
+  await vi.waitFor(() =>
+    expect(files.keep).toHaveBeenLastCalledWith("sk", { reset: "Zahodiť" }),
+  );
+});
+
+test("starts from the kept work and shows it to a launcher that starts", () => {
+  const { show, links, texts } = open({ work: { reset: "Zahodiť" } });
+  show(WITH_VALUE);
+
+  expect(texts()).toEqual([{ reset: ["Zahodiť"] }]);
+  screen.getByRole("button", { name: /^Changed here\s*Reset/ });
+  screen.getByText("3 of 7 translated · 43 %");
+
+  act(() => links.probe.send({ type: "ready", language: "sk" }));
+  expect(texts()).toHaveLength(2);
+});
+
+test("goes back to the English in the launcher when the box is emptied", async () => {
+  const { show, texts, box, user } = open({ work: { reset: "Z" } });
+  show(WITH_VALUE);
+  await user.click(screen.getByRole("button", { name: /Reset/ }));
+
+  await user.clear(box());
+
+  expect(last(texts())).toEqual({ reset: ["Reset"] });
+  expect(screen.queryByText(/kept on this computer/)).toBeNull();
+});
+
+test("puts a value in with a click and says what the text makes", async () => {
+  const { show, box, user } = open();
+  show(WITH_VALUE);
+  await user.click(screen.getByRole("button", { name: /^Download/ }));
+  const opened = screen.getByRole("group", { name: "Download {version}" });
+
+  await user.type(box(), "Stiahnuť ");
+  within(opened).getByRole("status");
+  expect(opened.textContent).toContain(
+    "{version} is missing. The launcher puts a value there, so the translation needs it too.",
+  );
+  screen.getByText("2 of 7 translated · 29 %");
+
+  await user.click(within(opened).getByRole("button", { name: "{version}" }));
+
+  expect(box().value).toBe("Stiahnuť {version}");
+  expect(document.activeElement).toBe(box());
+  expect(within(opened).queryByRole("status")).toBeNull();
+  expect(opened.textContent).toContain("Makes Stiahnuť 0.5.9");
+  screen.getByText("3 of 7 translated · 43 %");
+});
+
+test("shows a text with a problem in the launcher as far as it can be drawn", async () => {
+  const { show, texts, box, user } = open();
+  show(WITH_VALUE);
+  await user.click(screen.getByRole("button", { name: /^Download/ }));
+
+  await user.type(box(), "Stiahnuť {{version");
+
+  expect(box().value).toBe("Stiahnuť {version");
+  expect(last(texts())).toEqual({ download: ["Download ", ["version"]] });
+  expect(texts()["Stiahnuť".length]).toEqual({ download: ["Stiahnuť "] });
+});
+
+test("Enter goes to the next text nobody translated, past the others", async () => {
+  const { show, box, sent, user } = open();
+  show(SCREEN);
+  await user.click(screen.getByRole("button", { name: /^Reset/ }));
+
+  await user.type(box(), "Zahodiť{Enter}");
+
+  screen.getByRole("group", { name: "Open the log folder" });
+  expect(last(sent)).toEqual({ type: "select", id: "open" });
+  expect(document.activeElement).toBe(box());
+  expect(box().value).toBe("");
+
+  await user.type(box(), "x{Enter}");
+  screen.getByRole("group", { name: "Play" });
+});
+
+test("Next opens the following row when everything is translated", async () => {
+  const { show, user } = open({
+    work: { reset: "a", open: "b", play: "c", download: "{version}" },
+  });
+  show(SCREEN);
+  await user.click(screen.getByRole("button", { name: /Diagnostic info/ }));
+
+  await user.click(screen.getByRole("button", { name: /^Next/ }));
+
+  screen.getByRole("group", { name: "Open the log folder" });
+});
+
+test("takes the English as the translation", async () => {
+  const { show, texts, box, user } = open();
+  show(WITH_VALUE);
+  await user.click(screen.getByRole("button", { name: /^Download/ }));
+
+  await user.click(screen.getByRole("button", { name: "Same as English" }));
+
+  expect(box().value).toBe("Download {version}");
+  expect(last(texts())).toEqual({ download: ["Download ", ["version"]] });
+  screen.getByText("3 of 7 translated · 43 %");
+});
+
+test("a counted text cannot be typed yet", async () => {
+  const { show, user } = open();
+  show(SCREEN);
+
+  await user.click(screen.getByRole("button", { name: /hours played/ }));
+
+  expect(screen.queryByRole("textbox")).toBeNull();
+  screen.getByText("A counted text cannot be written here yet.");
+});
+
+test("leaves out a text with a problem too when only the untranslated are asked for", async () => {
+  const { show, user } = open({
+    work: { reset: "Zahodiť", download: "Stiahnuť" },
+  });
+  show(WITH_VALUE);
+
+  await user.click(screen.getByRole("switch"));
+
+  expect(screen.queryByRole("button", { name: /Reset/ })).toBeNull();
+  screen.getByRole("button", { name: /^Has a problem\s*Download/ });
+});
+
+test("saves the file with what was typed and says what to do with it", async () => {
+  const { show, files, user } = open({
+    work: { download: "Stiahnuť {version}", reset: "Zahodiť", open: "{x}" },
+    save: () => Promise.resolve("sk (2).po"),
+  });
+  show(WITH_VALUE);
+
+  await user.click(screen.getByRole("button", { name: "Save as…" }));
+
+  const dialog = await screen.findByRole("dialog", { name: "sk (2).po saved" });
+  expect(files.save).toHaveBeenCalledOnce();
+  const [language, text] = files.save.mock.calls[0];
+  expect(language).toBe("sk");
+  expect(text).toContain('msgid "download"\nmsgstr "Stiahnuť {version}"');
+  within(dialog).getByText(
+    "1 of 7 texts are translated, 1 of them new since the build.",
+  );
+  within(dialog).getByText(
+    "1 text with a problem is not in it. It stays kept here until it is right.",
+  );
+  expect(dialog.textContent).toContain("replaces src/locales/sk.po");
+
+  await user.click(
+    within(dialog).getByRole("button", { name: "Show in folder" }),
+  );
+  expect(files.showSaved).toHaveBeenCalledOnce();
+  await user.click(
+    within(dialog).getByRole("button", { name: "How to send it" }),
+  );
+  expect(files.howToSend).toHaveBeenCalledOnce();
+  await user.click(within(dialog).getByRole("button", { name: "Done" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("says nothing when the translator saves nowhere, and why when the file is refused", async () => {
+  const refused = { message: "Could not save the file." };
+  const answers = [() => Promise.resolve(null), () => Promise.reject(refused)];
+  const { files, user } = open({
+    save: () => answers.shift()?.() ?? Promise.resolve(null),
+  });
+
+  await user.click(screen.getByRole("button", { name: "Save as…" }));
+  await vi.waitFor(() => expect(files.save).toHaveBeenCalledOnce());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Save as…" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Could not save the file.",
+  );
+});
+
+test("says why the work could not be kept", async () => {
+  const { show, box, files, user } = open();
+  files.keep.mockRejectedValue({
+    message: "Could not keep the translations on this computer.",
+  });
+  show(WITH_VALUE);
+  await user.click(screen.getByRole("button", { name: /^Reset/ }));
+
+  await user.type(box(), "Z");
+
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Could not keep the translations on this computer.",
+  );
+});
+
+test("keeps every change at once, one write at a time, and ends with the latest", async () => {
+  const { show, box, files, user } = open();
+  const written: (() => void)[] = [];
+  files.keep.mockImplementation(
+    () => new Promise((done) => written.push(done)),
+  );
+  show(WITH_VALUE);
+  await user.click(screen.getByRole("button", { name: /^Reset/ }));
+
+  await user.type(box(), "Zah");
+  expect(files.keep.mock.calls).toEqual([["sk", { reset: "Z" }]]);
+
+  await act(async () => written[0]());
+  expect(files.keep.mock.calls[1]).toEqual(["sk", { reset: "Zah" }]);
+
+  await act(async () => written[1]());
+  expect(files.keep).toHaveBeenCalledTimes(2);
 });

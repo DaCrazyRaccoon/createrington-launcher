@@ -5,38 +5,62 @@ import {
   translatedLanguages,
 } from "@createrington/translate/languages";
 import {
-  catalogueOf,
   linkOfWindow,
+  sourceOf,
   TranslateWindow,
   WINDOW_TITLE,
+  type Files,
 } from "@createrington/translate/window";
 import { TitleBar } from "@/components/title-bar/title-bar";
 import { useLoaded } from "@/hooks/use-loaded";
 import { LANGUAGES, languageStored, SOURCE_LANGUAGE } from "@/lib/language";
+import { TRANSLATING_GUIDE, TRANSLATIONS_FOLDER } from "@/lib/languages";
+import { openLink } from "@/lib/links";
+import {
+  getTranslationWork,
+  keepTranslationWork,
+  revealSavedTranslation,
+  saveTranslationAs,
+} from "@/lib/translate-work";
 
-const sources = import.meta.glob<string>("../locales/*.po", {
+const texts = import.meta.glob<string>("../locales/*.po", {
   query: "?raw",
   import: "default",
 });
 const link = linkOfWindow();
 const offered = translatedLanguages(LANGUAGES);
+const files: Files = {
+  keep: keepTranslationWork,
+  save: saveTranslationAs,
+  showSaved: revealSavedTranslation,
+  howToSend: () => openLink(TRANSLATING_GUIDE),
+  folder: TRANSLATIONS_FOLDER,
+};
 
-function sourceOf(language: string): Promise<string> {
-  const load = sources[`../locales/${language}.po`];
+function textOf(language: string): Promise<string> {
+  const load = texts[`../locales/${language}.po`];
   return load ? load() : Promise.reject(new Error(`no ${language}.po`));
+}
+
+async function load(language: string) {
+  const [english, translated, work] = await Promise.all([
+    textOf(SOURCE_LANGUAGE),
+    textOf(language),
+    getTranslationWork(language),
+  ]);
+  return { source: await sourceOf(english, translated, language), work };
 }
 
 export function TranslateScreen() {
   const [language, setLanguage] = useState(
     () => languageToTranslate(LANGUAGES, languageStored()) ?? SOURCE_LANGUAGE,
   );
-  const { value: catalogue } = useLoaded(
-    () =>
-      Promise.all([sourceOf(SOURCE_LANGUAGE), sourceOf(language)]).then(
-        ([english, translated]) => catalogueOf(english, translated, language),
-      ),
-    { key: language },
-  );
+  const {
+    value: loaded,
+    failed,
+    error,
+    retry,
+  } = useLoaded(() => load(language), { key: language });
 
   return (
     <div className="bg-background text-foreground flex h-full flex-col">
@@ -45,7 +69,10 @@ export function TranslateScreen() {
         link={link}
         languages={offered}
         language={language}
-        catalogue={catalogue}
+        loaded={loaded}
+        unread={failed ? { error } : null}
+        onRetry={retry}
+        files={files}
         onLanguage={(code) => {
           keepLanguage(code);
           setLanguage(code);

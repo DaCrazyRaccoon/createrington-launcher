@@ -300,6 +300,14 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             #[cfg(translate)]
             commands::translate::translate_open,
+            #[cfg(translate)]
+            commands::translate::translate_work,
+            #[cfg(translate)]
+            commands::translate::translate_work_keep,
+            #[cfg(translate)]
+            commands::translate::translate_save,
+            #[cfg(translate)]
+            commands::translate::translate_saved_reveal,
             commands::launcher::launcher_info,
             commands::launcher::crash_last_take,
             commands::launcher::apply_open,

@@ -12,6 +12,7 @@ export interface Records {
   note(formatted: Formatted): void;
   shownAs(text: string): readonly Formatted[];
   shownInPiecesAs(text: string): readonly Formatted[];
+  forget(isStale: (formatted: Formatted) => boolean): void;
 }
 
 const ELEMENT_MARK = /<\/?\d+\/?>/g;
@@ -56,6 +57,17 @@ function kept(under: Map<string, Formatted[]>, text: string, made: Formatted) {
   }
 }
 
+function without(
+  under: Map<string, Formatted[]>,
+  isStale: (formatted: Formatted) => boolean,
+) {
+  for (const [text, made] of [...under]) {
+    const fresh = made.filter((one) => !isStale(one));
+    if (fresh.length === 0) under.delete(text);
+    else if (fresh.length < made.length) under.set(text, fresh);
+  }
+}
+
 export function recordsOf(): Records {
   const whole = new Map<string, Formatted[]>();
   const pieces = new Map<string, Formatted[]>();
@@ -71,6 +83,10 @@ export function recordsOf(): Records {
     },
     shownAs: (text) => whole.get(text) ?? NONE,
     shownInPiecesAs: (text) => pieces.get(text) ?? NONE,
+    forget(isStale) {
+      without(whole, isStale);
+      without(pieces, isStale);
+    },
   };
 }
 

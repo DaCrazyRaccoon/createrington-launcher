@@ -1,22 +1,28 @@
 import type { ReactNode } from "react";
 import { cn } from "@createrington/ui";
-
-export type Status = "none" | "done";
+import type { Status } from "../work";
 
 const DOTS: Record<Status, string> = {
   none: "border-muted-foreground",
   done: "border-success bg-success",
+  yours: "border-primary bg-primary",
+  problem: "border-destructive bg-destructive",
+};
+const HEARD: Partial<Record<Status, string>> = {
+  yours: "Changed here",
+  problem: "Has a problem",
 };
 
 export function Dot({ status }: { status: Status }) {
   return (
     <span
-      aria-hidden
       className={cn(
         "mt-1.5 size-2 shrink-0 rounded-full border-[1.5px]",
         DOTS[status],
       )}
-    />
+    >
+      {HEARD[status] && <span className="sr-only">{HEARD[status]}</span>}
+    </span>
   );
 }
 

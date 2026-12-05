@@ -5,6 +5,8 @@ import { SOURCE_LANGUAGE, type Language } from "./language";
 
 export const TRANSLATIONS_PAGE =
   "https://github.com/matejhozlar/createrington-launcher";
+export const TRANSLATING_GUIDE = `${TRANSLATIONS_PAGE}/blob/dev/CONTRIBUTING.md#translating`;
+export const TRANSLATIONS_FOLDER = "src/locales";
 const COMPLETE = 100;
 const shares: Partial<Record<Language, number>> = progress;
 

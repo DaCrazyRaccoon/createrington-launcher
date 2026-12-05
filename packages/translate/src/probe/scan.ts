@@ -1,4 +1,4 @@
-import { textOf, type Formatted, type Records } from "./record";
+import { drawnTextOf, textOf, type Formatted, type Records } from "./record";
 
 export type TextKind = "text" | "spoken";
 
@@ -137,6 +137,30 @@ function sentenceAround(
     parent = parent.parentElement;
   }
   return null;
+}
+
+export function isInPieces({ output }: Formatted): boolean {
+  return drawnTextOf(output) !== textOf(output);
+}
+
+/** Writes a text the page did not draw again where it stands: one held in a state, like a toast's. */
+export function drawAgain({ element, label, output }: Seen, now: string) {
+  const before = textOf(output);
+  if (label) {
+    for (const [name] of ATTRIBUTES) {
+      if (textOf(element.getAttribute(name) ?? "") === before) {
+        element.setAttribute(name, now);
+      }
+    }
+    return;
+  }
+  const walker = element.ownerDocument.createTreeWalker(
+    element,
+    NodeFilter.SHOW_TEXT,
+  );
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (textOf(node.nodeValue ?? "") === before) node.nodeValue = now;
+  }
 }
 
 export function seenIn(

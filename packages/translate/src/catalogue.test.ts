@@ -1,11 +1,5 @@
 import { expect, test } from "vitest";
-import {
-  catalogueOf,
-  formsOf,
-  isCounted,
-  shortOf,
-  translatedIn,
-} from "./catalogue";
+import { formsOf, isCounted, shortOf, sourceOf } from "./catalogue";
 
 const ENGLISH = `msgid ""
 msgstr ""
@@ -45,7 +39,7 @@ msgstr "Zahodiť"
 `;
 
 test("reads each text with its note, its files and its translation", async () => {
-  const catalogue = await catalogueOf(ENGLISH, SLOVAK, "sk");
+  const { catalogue, file, language } = await sourceOf(ENGLISH, SLOVAK, "sk");
   const entries = [...catalogue.values()];
 
   expect(entries.map((entry) => entry.english)).toEqual([
@@ -68,14 +62,18 @@ test("reads each text with its note, its files and its translation", async () =>
   expect(entries.every((entry) => catalogue.get(entry.id) === entry)).toBe(
     true,
   );
-  expect(translatedIn(catalogue)).toBe(2);
+  expect(file).toBe(SLOVAK);
+  expect(language).toBe("sk");
 });
 
 test("a text missing from the language's file is not translated", async () => {
-  const catalogue = await catalogueOf(ENGLISH, 'msgid ""\nmsgstr ""\n', "cs");
+  const { catalogue } = await sourceOf(ENGLISH, 'msgid ""\nmsgstr ""\n', "cs");
 
-  expect(translatedIn(catalogue)).toBe(0);
-  expect(catalogue.size).toBe(3);
+  expect([...catalogue.values()].map((entry) => entry.translation)).toEqual([
+    "",
+    "",
+    "",
+  ]);
 });
 
 test("shows a counted text by its forms", () => {
