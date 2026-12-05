@@ -56,6 +56,16 @@ test("changes the language when the launcher shows one nobody translates", async
   expect(reloadWindowWith).toHaveBeenCalledWith("language", "cs");
 });
 
+async function translateThenClose() {
+  at("?translate=1&language=sk");
+  await startTranslateMode();
+  const toolWindow = linkOfWindow();
+  toolWindow.send({ type: "bye" });
+  await vi.waitFor(() => expect(translatingLabelNow()).toBeNull());
+  toolWindow.close();
+  await vi.waitFor(() => expect(commands()).toEqual(["launcher_settings_get"]));
+}
+
 test("says what is translated while the window is open, and ends with it", async () => {
   at("?translate=1&language=sk");
   const told = vi.fn();
@@ -71,6 +81,28 @@ test("says what is translated while the window is open, and ends with it", async
   toolWindow.close();
   stop();
 
+  expect(told).toHaveBeenCalledTimes(2);
   expect(window.location.search).toBe("?language=sk");
-  expect(reloadWindowWith).toHaveBeenCalledWith("language", "en");
+});
+
+test("goes back to the language of the settings, as they are now", async () => {
+  await translateThenClose();
+  expect(reloadWindowWith).not.toHaveBeenCalled();
+
+  asked[0].answer({ language: "de" });
+
+  await vi.waitFor(() =>
+    expect(reloadWindowWith).toHaveBeenCalledWith("language", "de"),
+  );
+  expect(reloadWindowWith).toHaveBeenCalledOnce();
+});
+
+test("goes back to the language the window started in when the settings cannot be read", async () => {
+  await translateThenClose();
+
+  asked[0].refuse(new Error("no settings"));
+
+  await vi.waitFor(() =>
+    expect(reloadWindowWith).toHaveBeenCalledWith("language", "en"),
+  );
 });

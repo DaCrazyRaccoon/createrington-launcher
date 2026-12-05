@@ -4,9 +4,11 @@ import {
   chooseLanguage,
   languageAsked,
   LANGUAGES,
+  languageShown,
   languageStored,
 } from "./language";
 import { listenerSet } from "./listeners";
+import { getLauncherSettings } from "./settings";
 import { reloadWindow } from "./window";
 
 const ASKED = "translate";
@@ -57,7 +59,12 @@ function leave(stop: () => void) {
   label = null;
   listeners.tell();
   window.history.replaceState(null, "", addressAsked(false));
-  chooseLanguage(languageStored());
+  void getLauncherSettings()
+    .then(
+      ({ language }) => languageShown(language),
+      () => languageStored(),
+    )
+    .then(chooseLanguage);
 }
 
 export function startTranslateMode(): Promise<void> | null {
