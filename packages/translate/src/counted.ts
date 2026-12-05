@@ -69,8 +69,14 @@ const MARK = /<\/?\d+\/?>/g;
 
 const isPlural = (token: Token): token is Select => token.type === "plural";
 
-function quoted(text: string, counting: boolean): string {
-  return text.replace(counting ? /[{}#]+/g : /[{}]+/g, "'$&'");
+const twice = (apostrophes: string) => apostrophes + apostrophes;
+
+// An apostrophe right before a brace or a number sign opens a quote, so one
+// that is a letter of the text is written twice there.
+function quoted(text: string, counting: boolean, markFollows: boolean): string {
+  return text
+    .replace(markFollows ? /'+(?=[{}#])|'+$/g : /'+(?=[{}#])/g, twice)
+    .replace(counting ? /[{}#]+/g : /[{}]+/g, "'$&'");
 }
 
 function textIn(
@@ -79,9 +85,10 @@ function textIn(
   parts: Map<string, Forms> | null,
 ): string | null {
   let text = "";
-  for (const token of tokens) {
-    if (token.type === "content") text += quoted(token.value, counting);
-    else if (token.type === "argument") text += `{${token.arg}}`;
+  for (const [at, token] of tokens.entries()) {
+    if (token.type === "content") {
+      text += quoted(token.value, counting, at + 1 < tokens.length);
+    } else if (token.type === "argument") text += `{${token.arg}}`;
     else if (token.type === "octothorpe") text += "#";
     else if (isPlural(token) && parts && !token.pluralOffset) {
       const words: Record<string, string> = {};

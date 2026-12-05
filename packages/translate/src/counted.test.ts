@@ -166,6 +166,19 @@ test("keeps a brace and a number sign that are words, not marks", () => {
   expect(countedOf(writtenOf(shaped(quoted), model as Counted))).toEqual(model);
 });
 
+test("keeps an apostrophe that stands right before a value or the number", () => {
+  const elided =
+    "{count, plural, one {l''{name} et l''{other}} other {d''# x'''{'}}";
+  const joined = "l''{a, plural, other {#}} et {b, plural, other {''# it's}}";
+
+  expect(countedOf(elided)?.sentence.count).toEqual({
+    one: "l''{name} et l''{other}",
+    other: "d''# x'''{'",
+  });
+  expect(writtenOf(shaped(elided), countedOf(elided) as Counted)).toBe(elided);
+  expect(writtenOf(shaped(joined), countedOf(joined) as Counted)).toBe(joined);
+});
+
 test("a text is whole when the last box of every group is filled, and an empty box is left out", () => {
   const shape = shaped(HOURS);
   const one = withBox(blankOf(shape), null, "one", "# hodina");
