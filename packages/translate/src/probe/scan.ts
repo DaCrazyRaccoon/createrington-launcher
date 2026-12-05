@@ -16,6 +16,8 @@ export interface Region {
 
 export interface Seen extends Formatted {
   kind: TextKind;
+  /** Whether the text is an attribute of the element (a label, a placeholder) and not text inside it. */
+  label: boolean;
   element: Element;
   place: Place;
 }
@@ -90,6 +92,20 @@ function placeOf(
   return PAGE_PLACE;
 }
 
+// An element with display: contents has no box: it is not "visible" to the
+// browser and shows no outline, though its text is drawn. The shared Button
+// wraps its label in one.
+function boxOf(element: Element): Element {
+  let boxed = element;
+  while (
+    boxed.parentElement &&
+    getComputedStyle(boxed).display === "contents"
+  ) {
+    boxed = boxed.parentElement;
+  }
+  return boxed;
+}
+
 function isDrawn(element: Element): boolean {
   if (typeof element.checkVisibility === "function") {
     return element.checkVisibility({ visibilityProperty: true });
@@ -131,12 +147,22 @@ export function seenIn(
   const seen: Seen[] = [];
   const dialogOpen = body.querySelector(DIALOG) !== null;
   const sentences = new Set<Element>();
+  const boxes = new Map<Element, Element>();
+  const boxed = (element: Element) => {
+    let box = boxes.get(element);
+    if (!box) {
+      box = boxOf(element);
+      boxes.set(element, box);
+    }
+    return box;
+  };
   const drawn = new Map<Element, boolean>();
   const isShown = (element: Element) => {
-    let answer = drawn.get(element);
+    const box = boxed(element);
+    let answer = drawn.get(box);
     if (answer === undefined) {
-      answer = isDrawn(element);
-      drawn.set(element, answer);
+      answer = isDrawn(box);
+      drawn.set(box, answer);
     }
     return answer;
   };
@@ -144,9 +170,13 @@ export function seenIn(
     made: readonly Formatted[],
     element: Element,
     kind: TextKind,
+    label = false,
   ) => {
-    const where = placeOf(element, regions, dialogOpen);
-    for (const one of made) seen.push({ ...one, kind, element, place: where });
+    const box = boxed(element);
+    const where = placeOf(box, regions, dialogOpen);
+    for (const one of made) {
+      seen.push({ ...one, kind, label, element: box, place: where });
+    }
   };
 
   const walker = body.ownerDocument.createTreeWalker(
@@ -178,7 +208,7 @@ export function seenIn(
       const value = element.getAttribute(name);
       if (!value) continue;
       const made = records.shownAs(textOf(value));
-      if (made.length > 0) add(made, element, kind);
+      if (made.length > 0) add(made, element, kind, true);
     }
   }
   return seen.sort((one, other) =>

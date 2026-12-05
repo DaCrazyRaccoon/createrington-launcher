@@ -100,6 +100,53 @@ test("Alt and a click pick a text without pressing what it is on", async () => {
   expect(pressed).toHaveBeenCalledOnce();
 });
 
+test("Alt and a click on a text nobody knows press nothing and pick nothing", async () => {
+  const { i18n, heard, screens } = start();
+  document.body.innerHTML = `<section aria-label="${i18n._("saves")}"><button>Createrington</button></section>`;
+  await vi.waitFor(() => expect(screens()).toHaveLength(1));
+  const button = document.querySelector("button") as HTMLButtonElement;
+  const pressed = vi.fn();
+  button.addEventListener("click", pressed);
+  const before = heard.length;
+
+  for (const type of ["pointerdown", "mousedown", "click"]) {
+    button.dispatchEvent(new MouseEvent(type, { bubbles: true, altKey: true }));
+  }
+
+  expect(pressed).not.toHaveBeenCalled();
+  expect(heard).toHaveLength(before);
+  expect(document.querySelector("[data-translate-ring]")).toBeNull();
+});
+
+test("Alt and a click pick a button that has only a label", async () => {
+  const { i18n, heard, screens } = start();
+  document.body.innerHTML = `<button aria-label="${i18n._("saves")}"><svg></svg></button>`;
+  await vi.waitFor(() => expect(screens()).toHaveLength(1));
+  const icon = document.querySelector("svg") as SVGElement;
+
+  icon.dispatchEvent(new MouseEvent("click", { bubbles: true, altKey: true }));
+
+  expect(last(heard)).toEqual({ type: "picked", id: "saves" });
+});
+
+test("keeps the Alt key from the window while it runs, and only then", () => {
+  const press = () => {
+    const event = new KeyboardEvent("keyup", {
+      key: "Alt",
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  start();
+  expect(press()).toBe(true);
+
+  stop?.();
+  stop = null;
+  expect(press()).toBe(false);
+});
+
 test("hands a new language and the end to the launcher", () => {
   const { links, onLanguage, onLeave } = start();
 

@@ -1,6 +1,6 @@
 import type { I18n } from "@lingui/core";
 import type { ProbeLink, Shown } from "../link";
-import { recordFormatting, recordsOf } from "./record";
+import { drawnTextOf, recordFormatting, recordsOf, textOf } from "./record";
 import { seenIn, WATCHED_ATTRIBUTES, type Region, type Seen } from "./scan";
 
 export { linkOfProbe } from "../link";
@@ -18,7 +18,7 @@ export interface ProbeOptions {
 }
 
 const RING = "data-translate-ring";
-const RING_LOOK = `[${RING}] { outline: 2px solid var(--primary, #f5b301) !important; outline-offset: 3px; border-radius: 4px; }`;
+const RING_LOOK = `[${RING}] { outline: 2px solid var(--primary, #f5b301) !important; outline-offset: 3px; }`;
 const SETTLE_MS = 80;
 const PLACE_ORDER = ["toast", "tooltip", "menu", "dialog", "page", "region"];
 
@@ -63,6 +63,15 @@ function ringSheet(document: Document): (() => void) | null {
       (other) => other !== sheet,
     );
   };
+}
+
+// A click picks the text it lands on, never what merely surrounds it: a list
+// with a label of its own would otherwise answer for every text it does not know.
+function isPickedBy(target: Element, one: Seen): boolean {
+  if (!one.element.contains(target)) return false;
+  const inside = textOf(one.element.textContent ?? "");
+  if (one.label) return inside === "";
+  return one.element === target || inside === drawnTextOf(one.output);
 }
 
 export function startProbe({
@@ -120,7 +129,7 @@ export function startProbe({
     if (!(target instanceof Element)) return null;
     let nearest: Seen | null = null;
     for (const one of seen) {
-      if (!one.element.contains(target)) continue;
+      if (!isPickedBy(target, one)) continue;
       if (!nearest || nearest.element.contains(one.element)) nearest = one;
     }
     return nearest?.id ?? null;
@@ -128,17 +137,25 @@ export function startProbe({
 
   function pick(event: MouseEvent) {
     if (!event.altKey) return;
-    const id = textUnder(event.target);
-    if (id === null) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.type !== "click") return;
+    const id = textUnder(event.target);
+    if (id === null) return;
     selected = id;
     ring();
     link.send({ type: "picked", id });
   }
   const PICKING = ["pointerdown", "mousedown", "click"] as const;
   for (const type of PICKING) document.addEventListener(type, pick, true);
+
+  // On Windows a released Alt opens the window's system menu: the window
+  // then ignores the pointer and swallows the next click.
+  function keepAlt(event: KeyboardEvent) {
+    if (event.key === "Alt") event.preventDefault();
+  }
+  const ALT = ["keydown", "keyup"] as const;
+  for (const type of ALT) document.addEventListener(type, keepAlt, true);
 
   const stopListening = link.listen((message) => {
     if (message.type === "here") {
@@ -163,6 +180,7 @@ export function startProbe({
     if (settling !== null) clearTimeout(settling);
     observer.disconnect();
     for (const type of PICKING) document.removeEventListener(type, pick, true);
+    for (const type of ALT) document.removeEventListener(type, keepAlt, true);
     stopListening();
     stopRecording();
     selected = null;

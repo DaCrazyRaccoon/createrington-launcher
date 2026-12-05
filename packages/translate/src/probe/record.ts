@@ -22,6 +22,10 @@ export function textOf(raw: string): string {
   return raw.replace(/\s+/g, " ").trim();
 }
 
+export function drawnTextOf(output: string): string {
+  return textOf(output.replace(ELEMENT_MARK, ""));
+}
+
 function valuesOf(given: unknown): Values {
   if (typeof given !== "object" || given === null) return {};
   return Object.fromEntries(
@@ -60,7 +64,7 @@ export function recordsOf(): Records {
       const text = textOf(formatted.output);
       if (text === "") return;
       kept(whole, text, formatted);
-      const stripped = textOf(formatted.output.replace(ELEMENT_MARK, ""));
+      const stripped = drawnTextOf(formatted.output);
       if (stripped !== text && stripped !== "") {
         kept(pieces, stripped, formatted);
       }

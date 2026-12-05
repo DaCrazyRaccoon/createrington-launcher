@@ -49,6 +49,28 @@ describe("seenIn", () => {
     expect(found()).toEqual(["described spoken page"]);
   });
 
+  test("finds a text whose own element has no box, and names the one that has", () => {
+    note("join", "Join");
+    draw(`<button><span style="display: contents">Join</span></button>`);
+
+    const seen = seenIn(document.body, records);
+    expect(seen.map((one) => one.id)).toEqual(["join"]);
+    expect(seen[0].element.tagName).toBe("BUTTON");
+  });
+
+  test("tells a label from the text inside an element", () => {
+    note("servers", "Servers");
+    note("join", "Join");
+    draw(`<section aria-label="Servers"><button>Join</button></section>`);
+
+    expect(
+      seenIn(document.body, records).map((one) => [one.id, one.label]),
+    ).toEqual([
+      ["servers", true],
+      ["join", false],
+    ]);
+  });
+
   test("leaves out what is not drawn", () => {
     note("title", "Saves");
     draw(`<div hidden><h1>Saves</h1></div>`);
