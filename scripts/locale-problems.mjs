@@ -1,8 +1,7 @@
 import { faultsOf } from "../packages/translate/src/problems.mjs";
 
 // What is wrong with a translation of an English message, as texts for the
-// person who wrote it. The check itself is the translate window's, which runs
-// it as a translator types.
+// person who wrote it.
 
 const listed = (names) => names.join(", ") || "none";
 
