@@ -26,7 +26,7 @@ const WORK_FOLDER: &str = "translations";
 const LONGEST_FILE: usize = 4 * 1024 * 1024;
 
 // An editor on Windows may start a text file with it, and a `.po` parser reads it as part of the first word.
-const BYTE_ORDER_MARK: char = '﻿';
+const BYTE_ORDER_MARK: char = '\u{feff}';
 
 static SAVED: Mutex<Option<PathBuf>> = Mutex::new(None);
 
@@ -285,14 +285,12 @@ mod tests {
     fn a_picked_file_is_read_as_text_up_to_the_longest_file() {
         let root = Scratch::new("translate-open");
         let file = root.join("sk.po");
-        let text = "msgid \"Discard\"
-msgstr \"Zahodiť\"
-";
+        let text = "msgid \"Discard\"\nmsgstr \"Zahodiť\"\n";
 
         std::fs::write(&file, text).unwrap();
         assert_eq!(text_of(&file).unwrap(), text);
 
-        std::fs::write(&file, format!("﻿{text}")).unwrap();
+        std::fs::write(&file, format!("\u{feff}{text}")).unwrap();
         assert_eq!(text_of(&file).unwrap(), text);
 
         std::fs::write(&file, [0xff, 0xfe, 0x00]).unwrap();
