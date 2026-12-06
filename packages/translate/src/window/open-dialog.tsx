@@ -1,7 +1,7 @@
 import { Button } from "@createrington/ui";
 import { FileMinus, FilePlus, Replace, TriangleAlert } from "lucide-react";
 import { isRefused, type FileRead, type Refused, type Taking } from "../open";
-import { numberLabel } from "../wording";
+import { countedLabel } from "../wording";
 import { DialogLine, WindowDialog } from "./dialog";
 import { useLastShown } from "./use-last-shown";
 
@@ -14,9 +14,6 @@ interface OpenDialogProps {
   onClose: () => void;
 }
 
-const counted = (count: number, one: string, other: string) =>
-  `${numberLabel(count)} ${count === 1 ? one : other}`;
-
 function Lines({ unknown, taking }: FileRead & { taking: Taking }) {
   const { fresh, replaced, faulty } = taking;
   return (
@@ -24,13 +21,13 @@ function Lines({ unknown, taking }: FileRead & { taking: Taking }) {
       {fresh > 0 && (
         <DialogLine>
           <FilePlus className="text-muted-foreground" />
-          {counted(fresh, "is new here.", "are new here.")}
+          {countedLabel(fresh, "is new here.", "are new here.")}
         </DialogLine>
       )}
       {replaced > 0 && (
         <DialogLine>
           <Replace className="text-muted-foreground" />
-          {counted(
+          {countedLabel(
             replaced,
             "replaces what you typed here.",
             "replace what you typed here.",
@@ -46,7 +43,7 @@ function Lines({ unknown, taking }: FileRead & { taking: Taking }) {
       {unknown > 0 && (
         <DialogLine>
           <FileMinus className="text-muted-foreground" />
-          {counted(
+          {countedLabel(
             unknown,
             "belongs to a text this build does not have and is left out.",
             "belong to texts this build does not have and are left out.",
@@ -56,7 +53,7 @@ function Lines({ unknown, taking }: FileRead & { taking: Taking }) {
       {faulty > 0 && (
         <DialogLine>
           <TriangleAlert className="text-destructive" />
-          {counted(
+          {countedLabel(
             faulty,
             "has a problem and comes in marked red.",
             "have a problem and come in marked red.",
@@ -85,7 +82,7 @@ export function OpenDialog({ picked, onTake, onClose }: OpenDialogProps) {
       description={
         isRefused(shown)
           ? shown.reason
-          : `${shown.name} holds ${counted(shown.held, "translation", "translations")}.`
+          : `${shown.name} holds ${countedLabel(shown.held, "translation", "translations")}.`
       }
       buttons={
         <>

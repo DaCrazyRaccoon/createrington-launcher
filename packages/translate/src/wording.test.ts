@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Entry } from "./catalogue";
 import { faultsOf } from "./problems.mjs";
-import { alikeLine, problemOf } from "./wording";
+import { alikeLine, countedLabel, problemOf } from "./wording";
 
 const problems = (english: string, typed: string) =>
   faultsOf(english, typed).map((fault) => problemOf(fault, "sk"));
@@ -81,5 +81,13 @@ test("counts the other texts that read the same when one has no name", () => {
   );
   expect(alikeLine([named(null), named("Sort order")], false)).toBe(
     "Reads the same in English as 2 other texts.",
+  );
+});
+
+test("words a count for one and for any other number", () => {
+  expect(countedLabel(1, "translation", "translations")).toBe("1 translation");
+  expect(countedLabel(0, "translation", "translations")).toBe("0 translations");
+  expect(countedLabel(1192, "is new here.", "are new here.")).toBe(
+    "1,192 are new here.",
   );
 });

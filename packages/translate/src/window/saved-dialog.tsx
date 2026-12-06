@@ -6,7 +6,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import type { PoFile } from "../save";
-import { numberLabel } from "../wording";
+import { countedLabel, numberLabel } from "../wording";
 import { DialogLine, WindowDialog } from "./dialog";
 import { useLastShown } from "./use-last-shown";
 
@@ -27,9 +27,11 @@ interface SavedDialogProps {
 }
 
 function leftOutLine(count: number): string {
-  return count === 1
-    ? "1 text with a problem is not in it. It stays kept here until it is right."
-    : `${numberLabel(count)} texts with a problem are not in it. They stay kept here until they are right.`;
+  return countedLabel(
+    count,
+    "text with a problem is not in it. It stays kept here until it is right.",
+    "texts with a problem are not in it. They stay kept here until they are right.",
+  );
 }
 
 export function SavedDialog({
