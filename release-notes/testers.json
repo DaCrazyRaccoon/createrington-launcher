@@ -2,7 +2,7 @@
   {
     "version": "0.6.0",
     "date": "2026-12-06",
-    "summary": "You can now translate the launcher in a window next to it and see your translation in the launcher as you type.",
+    "summary": "You can now translate the launcher in a window next to it, see your translation in the launcher as you type, and send it in.",
     "changes": [
       {
         "type": "added",
@@ -23,6 +23,11 @@
         "type": "added",
         "title": "Save your translation and continue later",
         "description": "Your work is kept between launcher starts. You can save it as a translation file to send in, and open a saved file to continue from where you left off."
+      },
+      {
+        "type": "added",
+        "title": "Send in your translation",
+        "description": "After saving, the How to send it button opens the guide. Send the saved file as a pull request on GitHub at https://github.com/matejhozlar/createrington-launcher that replaces the file of your language, or attach it to an issue there."
       }
     ]
   },
