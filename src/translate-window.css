@@ -1,0 +1,4 @@
+/* One stylesheet for the translate window: the launcher's own, with the classes of the package added. It is built only for that page, so the main page's stylesheet does not grow. */
+@import "./index.css";
+
+@source "../packages/translate/src";

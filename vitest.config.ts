@@ -8,6 +8,7 @@ const MOST_WORKERS = 10;
 const DOM_TEST_TIMEOUT_MS = 15_000;
 
 const WITH_DOM = [
+  "packages/*/src/**/*.test.{ts,tsx}",
   "src/*.test.{ts,tsx}",
   "src/!(lib)/**/*.test.{ts,tsx}",
   "src/lib/browser-guard.test.ts",
@@ -19,12 +20,14 @@ const WITH_DOM = [
   "src/lib/rich-text/**/*.test.ts",
   "src/lib/row-opening.test.ts",
   "src/lib/title-bar.test.ts",
+  "src/lib/translate-mode.test.ts",
   "src/lib/viewer-keys.test.ts",
   "src/lib/window.test.ts",
 ];
 
 export default defineConfig({
   plugins: [lingui({ macroTransform: true })],
+  define: { __TRANSLATE__: "true" },
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),

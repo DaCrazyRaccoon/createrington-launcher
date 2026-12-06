@@ -409,7 +409,8 @@ export function countLabel(count: number): string {
 export function sizeLine(schematic: Schematic): string | null {
   if (schematic.size === null || schematic.blocks === null) return null;
   const size = schematic.size.join(" x ");
-  return plural(schematic.blocks, {
+  const blocks = schematic.blocks;
+  return plural(blocks, {
     one: `${size} · # block`,
     other: `${size} · # blocks`,
   });

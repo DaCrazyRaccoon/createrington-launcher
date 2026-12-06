@@ -15,61 +15,6 @@ msgstr "Súbory .jar a .zip"
 msgid ".png file"
 msgstr "Súbor .png"
 
-#. placeholder {0}: files.length
-#: src/lib/content-import.ts
-msgid "{0, plural, one {{added} of # file will be imported} other {{added} of # files will be imported}}"
-msgstr "{added, plural, one {# z {0, plural, one {# súboru} other {# súborov}} bude importovaný} few {# z {0, plural, one {# súboru} other {# súborov}} budú importované} other {# z {0, plural, one {# súboru} other {# súborov}} bude importovaných}}"
-
-#. placeholder {0}: progress.filesTotal
-#: src/lib/main-action.ts
-msgid "{0, plural, one {{done} of # file} other {{done} of # files}}"
-msgstr ""
-
-#. placeholder {0}: preview.files
-#: src/pages/library/components/import-tab.tsx
-msgid "{0, plural, one {{site} · {version} · {game} · # file} other {{site} · {version} · {game} · # files}}"
-msgstr ""
-
-#. placeholder {0}: schematic.blocks
-#: src/lib/schematics.ts
-msgid "{0, plural, one {{size} · # block} other {{size} · # blocks}}"
-msgstr ""
-
-#. placeholder {0}: from.count
-#: src/pages/modpack/schematics/components/swap-picker.tsx
-msgid "{0, plural, one {# block} other {# blocks}}"
-msgstr ""
-
-#. placeholder {0}: scan.found.length
-#: src/pages/library/components/import-tab.tsx
-msgid "{0, plural, one {# instance} other {# instances}}"
-msgstr ""
-
-#. placeholder {0}: holding.count
-#: src/lib/importing.ts
-msgid "{0, plural, one {# mod} other {# mods}}"
-msgstr ""
-
-#. placeholder {0}: skin.players
-#: src/lib/skins.ts
-msgid "{0, plural, one {# player} other {# players}}"
-msgstr ""
-
-#. placeholder {0}: made.worlds
-#: src/lib/backups.ts
-msgid "{0, plural, one {# world of {modpack}} other {# worlds of {modpack}}}"
-msgstr ""
-
-#. placeholder {0}: parts.size
-#: src/lib/skin-model/paint-labels.ts
-msgid "{0, plural, one {Copy # part} other {Copy # parts}}"
-msgstr ""
-
-#. placeholder {0}: skin.players
-#: src/lib/skins.ts
-msgid "{0, plural, one {Worn by # player} other {Worn by # players}}"
-msgstr ""
-
 #. Name of an icon button: its action (Play, Install, Stop) and the instance
 #: src/pages/library/components/pack-actions.tsx
 msgid "{action} {name}"
@@ -106,6 +51,10 @@ msgstr ""
 #. A block and how many the schematic has of it
 #: src/pages/modpack/schematics/components/swap-picker.tsx
 msgid "{block} ({count})"
+msgstr ""
+
+#: src/lib/schematics.ts
+msgid "{blocks, plural, one {{size} · # block} other {{size} · # blocks}}"
 msgstr ""
 
 #. Schematic viewer: blocks placed so far, of all blocks
@@ -146,6 +95,10 @@ msgstr ""
 msgid "{count, plural, one {# block edited} other {# blocks edited}}"
 msgstr ""
 
+#: src/pages/modpack/schematics/components/swap-picker.tsx
+msgid "{count, plural, one {# block} other {# blocks}}"
+msgstr ""
+
 #: src/lib/importing.ts
 msgid "{count, plural, one {# file} other {# files}}"
 msgstr ""
@@ -168,6 +121,10 @@ msgstr ""
 
 #: src/lib/backups.ts
 msgid "{count, plural, one {# world} other {# worlds}}"
+msgstr ""
+
+#: src/lib/skin-model/paint-labels.ts
+msgid "{count, plural, one {Copy # part} other {Copy # parts}}"
 msgstr ""
 
 #: src/lib/launcher.ts
@@ -230,6 +187,18 @@ msgstr ""
 msgid "{fileName}, manual download"
 msgstr ""
 
+#: src/lib/content-import.ts
+msgid "{files, plural, one {{added} of # file will be imported} other {{added} of # files will be imported}}"
+msgstr "{added, plural, one {# z {files, plural, one {# súboru} other {# súborov}} bude importovaný} few {# z {files, plural, one {# súboru} other {# súborov}} budú importované} other {# z {files, plural, one {# súboru} other {# súborov}} bude importovaných}}"
+
+#: src/lib/main-action.ts
+msgid "{files, plural, one {{done} of # file} other {{done} of # files}}"
+msgstr ""
+
+#: src/pages/library/components/import-tab.tsx
+msgid "{files, plural, one {{site} · {version} · {game} · # file} other {{site} · {version} · {game} · # files}}"
+msgstr ""
+
 #: src/lib/main-action.ts
 msgid "{files} · {size}"
 msgstr ""
@@ -249,6 +218,10 @@ msgstr ""
 
 #: src/lib/importing.ts
 msgid "{instances, plural, one {# instance of this modpack is already in your library. Import a new copy or replace it?} other {# instances of this modpack are already in your library. Import a new copy or replace one?}}"
+msgstr ""
+
+#: src/pages/library/components/import-tab.tsx
+msgid "{instances, plural, one {# instance} other {# instances}}"
 msgstr ""
 
 #: src/lib/format.ts
@@ -314,6 +287,10 @@ msgstr ""
 
 #: src/screens/hooks/use-update-notices.ts
 msgid "{modpack} {packUpdate} is available."
+msgstr ""
+
+#: src/lib/importing.ts
+msgid "{mods, plural, one {# mod} other {# mods}}"
 msgstr ""
 
 #: src/lib/importing.ts
@@ -405,6 +382,14 @@ msgstr ""
 msgid "{picked, plural, one {# of {most} selected} other {# of {most} selected}}"
 msgstr ""
 
+#: src/lib/skins.ts
+msgid "{players, plural, one {# player} other {# players}}"
+msgstr ""
+
+#: src/lib/skins.ts
+msgid "{players, plural, one {Worn by # player} other {Worn by # players}}"
+msgstr ""
+
 #. Accessible name of a world's button: the button's label (Play, Install, Update), then the world's name
 #: src/pages/modpack/saves/components/world-item.tsx
 msgid "{playLabel} {worldName}"
@@ -483,6 +468,10 @@ msgstr ""
 
 #: src/lib/backups.ts
 msgid "{worlds, plural, one {# world of {modpack} was backed up} other {# worlds of {modpack} were backed up}}, {failed, plural, one {# world was not} other {# worlds were not}}. {problem}"
+msgstr ""
+
+#: src/lib/backups.ts
+msgid "{worlds, plural, one {# world of {modpack}} other {# worlds of {modpack}}}"
 msgstr ""
 
 #: src/pages/modpack/contents/components/delete-content-dialog.tsx
@@ -4802,6 +4791,10 @@ msgstr ""
 
 #: src/pages/settings/components/usage-breakdown.tsx
 msgid "Total"
+msgstr ""
+
+#: src/pages/settings/components/appearance-rows.tsx
+msgid "Translate in a window next to the launcher"
 msgstr ""
 
 #: src/lib/settings-search.ts

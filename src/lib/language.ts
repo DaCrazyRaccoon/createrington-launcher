@@ -28,11 +28,13 @@ export function languageShown(language: Language): Language {
   return LANGUAGES.includes(language) ? language : SOURCE_LANGUAGE;
 }
 
+export function languageStored(): Language {
+  return document.documentElement.dataset.language ?? SOURCE_LANGUAGE;
+}
+
 export function languageAsked(): Language {
   return (
-    new URLSearchParams(window.location.search).get(PICKED) ??
-    document.documentElement.dataset.language ??
-    SOURCE_LANGUAGE
+    new URLSearchParams(window.location.search).get(PICKED) ?? languageStored()
   );
 }
 

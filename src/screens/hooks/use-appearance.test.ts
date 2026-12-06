@@ -49,6 +49,15 @@ describe("useAppearance", () => {
     expect(reloadWindowWith).toHaveBeenCalledTimes(1);
   });
 
+  test("keeps the language being translated, whatever the settings say", () => {
+    window.history.replaceState(null, "", "?translate=1&language=sk");
+
+    start(stored({ language: "en" }));
+
+    expect(languageAsked()).toBe("sk");
+    expect(reloadWindowWith).not.toHaveBeenCalled();
+  });
+
   test("leaves the look as it is until the settings are read", () => {
     chooseTheme("light");
     chooseMotion("on");

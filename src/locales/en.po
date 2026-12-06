@@ -15,61 +15,6 @@ msgstr ".jar and .zip files"
 msgid ".png file"
 msgstr ".png file"
 
-#. placeholder {0}: files.length
-#: src/lib/content-import.ts
-msgid "{0, plural, one {{added} of # file will be imported} other {{added} of # files will be imported}}"
-msgstr "{0, plural, one {{added} of # file will be imported} other {{added} of # files will be imported}}"
-
-#. placeholder {0}: progress.filesTotal
-#: src/lib/main-action.ts
-msgid "{0, plural, one {{done} of # file} other {{done} of # files}}"
-msgstr "{0, plural, one {{done} of # file} other {{done} of # files}}"
-
-#. placeholder {0}: preview.files
-#: src/pages/library/components/import-tab.tsx
-msgid "{0, plural, one {{site} · {version} · {game} · # file} other {{site} · {version} · {game} · # files}}"
-msgstr "{0, plural, one {{site} · {version} · {game} · # file} other {{site} · {version} · {game} · # files}}"
-
-#. placeholder {0}: schematic.blocks
-#: src/lib/schematics.ts
-msgid "{0, plural, one {{size} · # block} other {{size} · # blocks}}"
-msgstr "{0, plural, one {{size} · # block} other {{size} · # blocks}}"
-
-#. placeholder {0}: from.count
-#: src/pages/modpack/schematics/components/swap-picker.tsx
-msgid "{0, plural, one {# block} other {# blocks}}"
-msgstr "{0, plural, one {# block} other {# blocks}}"
-
-#. placeholder {0}: scan.found.length
-#: src/pages/library/components/import-tab.tsx
-msgid "{0, plural, one {# instance} other {# instances}}"
-msgstr "{0, plural, one {# instance} other {# instances}}"
-
-#. placeholder {0}: holding.count
-#: src/lib/importing.ts
-msgid "{0, plural, one {# mod} other {# mods}}"
-msgstr "{0, plural, one {# mod} other {# mods}}"
-
-#. placeholder {0}: skin.players
-#: src/lib/skins.ts
-msgid "{0, plural, one {# player} other {# players}}"
-msgstr "{0, plural, one {# player} other {# players}}"
-
-#. placeholder {0}: made.worlds
-#: src/lib/backups.ts
-msgid "{0, plural, one {# world of {modpack}} other {# worlds of {modpack}}}"
-msgstr "{0, plural, one {# world of {modpack}} other {# worlds of {modpack}}}"
-
-#. placeholder {0}: parts.size
-#: src/lib/skin-model/paint-labels.ts
-msgid "{0, plural, one {Copy # part} other {Copy # parts}}"
-msgstr "{0, plural, one {Copy # part} other {Copy # parts}}"
-
-#. placeholder {0}: skin.players
-#: src/lib/skins.ts
-msgid "{0, plural, one {Worn by # player} other {Worn by # players}}"
-msgstr "{0, plural, one {Worn by # player} other {Worn by # players}}"
-
 #. Name of an icon button: its action (Play, Install, Stop) and the instance
 #: src/pages/library/components/pack-actions.tsx
 msgid "{action} {name}"
@@ -107,6 +52,10 @@ msgstr "{becomes} {unchanged}"
 #: src/pages/modpack/schematics/components/swap-picker.tsx
 msgid "{block} ({count})"
 msgstr "{block} ({count})"
+
+#: src/lib/schematics.ts
+msgid "{blocks, plural, one {{size} · # block} other {{size} · # blocks}}"
+msgstr "{blocks, plural, one {{size} · # block} other {{size} · # blocks}}"
 
 #. Schematic viewer: blocks placed so far, of all blocks
 #: src/lib/schematic/animation.ts
@@ -146,6 +95,10 @@ msgstr "{count, plural, one {# backup} other {# backups}}"
 msgid "{count, plural, one {# block edited} other {# blocks edited}}"
 msgstr "{count, plural, one {# block edited} other {# blocks edited}}"
 
+#: src/pages/modpack/schematics/components/swap-picker.tsx
+msgid "{count, plural, one {# block} other {# blocks}}"
+msgstr "{count, plural, one {# block} other {# blocks}}"
+
 #: src/lib/importing.ts
 msgid "{count, plural, one {# file} other {# files}}"
 msgstr "{count, plural, one {# file} other {# files}}"
@@ -169,6 +122,10 @@ msgstr "{count, plural, one {# update available} other {# updates available}}"
 #: src/lib/backups.ts
 msgid "{count, plural, one {# world} other {# worlds}}"
 msgstr "{count, plural, one {# world} other {# worlds}}"
+
+#: src/lib/skin-model/paint-labels.ts
+msgid "{count, plural, one {Copy # part} other {Copy # parts}}"
+msgstr "{count, plural, one {Copy # part} other {Copy # parts}}"
 
 #: src/lib/launcher.ts
 msgid "{count, plural, one {The launcher closed unexpectedly # time.} other {The launcher closed unexpectedly # times.}}"
@@ -230,6 +187,18 @@ msgstr "{fileName} will be permanently deleted."
 msgid "{fileName}, manual download"
 msgstr "{fileName}, manual download"
 
+#: src/lib/content-import.ts
+msgid "{files, plural, one {{added} of # file will be imported} other {{added} of # files will be imported}}"
+msgstr "{files, plural, one {{added} of # file will be imported} other {{added} of # files will be imported}}"
+
+#: src/lib/main-action.ts
+msgid "{files, plural, one {{done} of # file} other {{done} of # files}}"
+msgstr "{files, plural, one {{done} of # file} other {{done} of # files}}"
+
+#: src/pages/library/components/import-tab.tsx
+msgid "{files, plural, one {{site} · {version} · {game} · # file} other {{site} · {version} · {game} · # files}}"
+msgstr "{files, plural, one {{site} · {version} · {game} · # file} other {{site} · {version} · {game} · # files}}"
+
 #: src/lib/main-action.ts
 msgid "{files} · {size}"
 msgstr "{files} · {size}"
@@ -250,6 +219,10 @@ msgstr "{gigabytes} GB"
 #: src/lib/importing.ts
 msgid "{instances, plural, one {# instance of this modpack is already in your library. Import a new copy or replace it?} other {# instances of this modpack are already in your library. Import a new copy or replace one?}}"
 msgstr "{instances, plural, one {# instance of this modpack is already in your library. Import a new copy or replace it?} other {# instances of this modpack are already in your library. Import a new copy or replace one?}}"
+
+#: src/pages/library/components/import-tab.tsx
+msgid "{instances, plural, one {# instance} other {# instances}}"
+msgstr "{instances, plural, one {# instance} other {# instances}}"
 
 #: src/lib/format.ts
 msgid "{kilobytes} KB"
@@ -315,6 +288,10 @@ msgstr "{modpack} {packUpdate}"
 #: src/screens/hooks/use-update-notices.ts
 msgid "{modpack} {packUpdate} is available."
 msgstr "{modpack} {packUpdate} is available."
+
+#: src/lib/importing.ts
+msgid "{mods, plural, one {# mod} other {# mods}}"
+msgstr "{mods, plural, one {# mod} other {# mods}}"
 
 #: src/lib/importing.ts
 msgid "{more, plural, one {{shown} and # more} other {{shown} and # more}}"
@@ -405,6 +382,14 @@ msgstr "{part}, {face}, outer layer"
 msgid "{picked, plural, one {# of {most} selected} other {# of {most} selected}}"
 msgstr "{picked, plural, one {# of {most} selected} other {# of {most} selected}}"
 
+#: src/lib/skins.ts
+msgid "{players, plural, one {# player} other {# players}}"
+msgstr "{players, plural, one {# player} other {# players}}"
+
+#: src/lib/skins.ts
+msgid "{players, plural, one {Worn by # player} other {Worn by # players}}"
+msgstr "{players, plural, one {Worn by # player} other {Worn by # players}}"
+
 #. Accessible name of a world's button: the button's label (Play, Install, Update), then the world's name
 #: src/pages/modpack/saves/components/world-item.tsx
 msgid "{playLabel} {worldName}"
@@ -484,6 +469,10 @@ msgstr "{waiting, plural, one {Downloads, # waiting} other {Downloads, # waiting
 #: src/lib/backups.ts
 msgid "{worlds, plural, one {# world of {modpack} was backed up} other {# worlds of {modpack} were backed up}}, {failed, plural, one {# world was not} other {# worlds were not}}. {problem}"
 msgstr "{worlds, plural, one {# world of {modpack} was backed up} other {# worlds of {modpack} were backed up}}, {failed, plural, one {# world was not} other {# worlds were not}}. {problem}"
+
+#: src/lib/backups.ts
+msgid "{worlds, plural, one {# world of {modpack}} other {# worlds of {modpack}}}"
+msgstr "{worlds, plural, one {# world of {modpack}} other {# worlds of {modpack}}}"
 
 #: src/pages/modpack/contents/components/delete-content-dialog.tsx
 msgid "<0>{first} and {second}</0> require it and may stop working without it."
@@ -4803,6 +4792,10 @@ msgstr "top"
 #: src/pages/settings/components/usage-breakdown.tsx
 msgid "Total"
 msgstr "Total"
+
+#: src/pages/settings/components/appearance-rows.tsx
+msgid "Translate in a window next to the launcher"
+msgstr "Translate in a window next to the launcher"
 
 #: src/lib/settings-search.ts
 msgid "Translations are written by the community on GitHub"

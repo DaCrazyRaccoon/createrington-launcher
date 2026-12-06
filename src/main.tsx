@@ -1,7 +1,8 @@
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import React from "react";
-import ReactDOM from "react-dom/client";
+import { flushSync } from "react-dom";
+import ReactDOM, { type Root } from "react-dom/client";
 import App from "@/app";
 import { Announcer } from "@/components/announcer";
 import { ErrorBoundary } from "@/components/error-boundary";
@@ -13,6 +14,7 @@ import { loadLanguage } from "@/lib/language";
 import { chooseMotion, followSystemMotion } from "@/lib/motion";
 import { getLauncherSettings } from "@/lib/settings";
 import { chooseTheme, followSystemTheme } from "@/lib/theme";
+import { startTranslateMode } from "@/lib/translate-mode";
 import { logUncaught } from "@/lib/ui-log";
 import { followCloseRequests } from "@/lib/window";
 import "@/index.css";
@@ -33,8 +35,11 @@ getLauncherSettings()
   })
   .catch(() => undefined);
 
+let root: Root | null = null;
+
 function show() {
-  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+  root ??= ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
+  root.render(
     <React.StrictMode>
       <I18nProvider i18n={i18n}>
         <ErrorBoundary>
@@ -47,5 +52,7 @@ function show() {
   );
 }
 
-if (language) void language.then(show);
+const translating = startTranslateMode(() => flushSync(show));
+if (language || translating)
+  void Promise.all([language, translating]).then(show);
 else show();
