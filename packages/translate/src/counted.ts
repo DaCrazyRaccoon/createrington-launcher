@@ -342,14 +342,21 @@ export function madeIn(
   return filled(text, count, parts);
 }
 
-/** The numbers the sentence can change with: the one the English counts by, and every other value the launcher gives as a number. */
-export function countersOf({ shape, model, screen }: Counting): string[] {
+/** The numbers the sentence can change with: the one the English counts by, and every other value the launcher gives as a number. While the launcher does not show the text, which of its values are numbers is not known, and every one of them is offered. */
+export function countersOf({
+  english,
+  shape,
+  model,
+  screen,
+}: Counting): string[] {
   const own = shape.english.by;
   if (own === null) return [];
-  const [first = {}] = screen;
-  const given = Object.keys(first).filter(
-    (name) => typeof first[name] === "number",
-  );
+  const [first] = screen;
+  const given = first
+    ? Object.keys(first).filter((name) => typeof first[name] === "number")
+    : [...english.matchAll(NAMED)]
+        .map(([, name]) => name)
+        .filter((name) => !shape.numbers.includes(name));
   return [
     ...new Set([own, ...given, ...(model.by === null ? [] : [model.by])]),
   ];

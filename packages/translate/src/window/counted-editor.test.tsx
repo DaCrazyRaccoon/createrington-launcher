@@ -115,7 +115,9 @@ test("goes from box to box with Enter, and on to the next text after the last", 
 });
 
 test("puts the number and a value into the box that was typed in last", async () => {
-  const { box, user } = open(TO_DOWNLOAD);
+  const { box, user } = open(TO_DOWNLOAD, {
+    values: [{ fileCount: 2, size: "18 MB" }],
+  });
   const few = box("The sentence for 2, 3, 4");
 
   await user.click(few);
@@ -171,6 +173,16 @@ test("opens a translation of the file in its boxes, with the words of the other 
     "1 z 5 súborov bude importovaný",
     "5 z 5 súborov bude importovaných",
   ]);
+});
+
+test("offers the sentence every value of a text the launcher does not show", () => {
+  open(TO_DOWNLOAD);
+
+  expect(
+    within(screen.getByRole("group", { name: "The sentence changes with" }))
+      .getAllByRole("button")
+      .map((one) => one.textContent),
+  ).toEqual(["{fileCount}", "{size}"]);
 });
 
 test("lets the sentence change with another number the launcher gives, which gives the first words of its own", async () => {
