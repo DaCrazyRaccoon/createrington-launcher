@@ -6,6 +6,7 @@ import {
   englishLines,
   faultsOfCounted,
   formsIn,
+  isEmpty,
   isWhole,
   madeFor,
   neededIn,
@@ -315,6 +316,16 @@ test("shows an apostrophe the file writes twice once in what a box makes", () =>
     seen: false,
   });
   expect(sampleOf(counting(HOURS, typed, [{ amount: 12 }]))).toBe("x'12 y'z");
+});
+
+test("holds nothing once every box is empty, the boxes of another number included", () => {
+  const blank = blankOf(shaped(IMPORTED));
+  const typed = withBox(blank, null, "other", "# z");
+
+  expect(isEmpty(blank)).toBe(true);
+  expect(isEmpty(typed)).toBe(false);
+  expect(isEmpty(withBox(typed, null, "other", ""))).toBe(true);
+  expect(isEmpty({ ...typed, by: "added" })).toBe(false);
 });
 
 test("says that an empty box uses the last one, and that the text stays English until then", () => {

@@ -800,3 +800,16 @@ test("shows a kept text with an apostrophe written twice once, in the list and i
   await user.click(row);
   expect(translation().value).toBe("'{version}' isn't");
 });
+
+test("lets go of a counted text whose boxes were typed in and emptied again", async () => {
+  const { show, files, user } = open();
+  show(SCREEN);
+  await user.click(screen.getByRole("button", { name: /hours played/ }));
+  const one = screen.getByRole("textbox", { name: "The sentence for 1" });
+
+  await user.type(one, "x");
+  await user.clear(one);
+
+  await vi.waitFor(() => expect(files.keep).toHaveBeenLastCalledWith("sk", {}));
+  expect(screen.queryByText(/changed, kept on this computer/)).toBeNull();
+});

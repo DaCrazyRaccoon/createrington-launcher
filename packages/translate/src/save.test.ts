@@ -137,7 +137,7 @@ test("keeps the translation of the build while the boxes written over it are not
     [hours]: { by, parts: {}, sentence: { amount: forms } },
   });
 
-  const emptied = await fileOf(source, boxes("amount", { one: "# hodina" }));
+  const halved = await fileOf(source, boxes("amount", { one: "# hodina" }));
   const switched = await fileOf(
     source,
     boxes("other", { one: "# hodina", other: "# hodín" }),
@@ -147,11 +147,32 @@ test("keeps the translation of the build while the boxes written over it are not
     boxes("amount", { one: "# hodina", other: "# hodiny" }),
   );
 
-  expect(emptied.text).toBe(source.file);
-  expect(emptied).toMatchObject({ translated: 1, fresh: 0, leftOut: 0 });
+  expect(halved.text).toBe(source.file);
+  expect(halved).toMatchObject({ translated: 1, fresh: 0, leftOut: 0 });
   expect(switched.text).toBe(source.file);
   expect(retyped.text).toBe(
     HEAD("sk") + counted("{amount, plural, one {# hodina} other {# hodiny}}"),
   );
   expect(retyped).toMatchObject({ translated: 1, fresh: 0, leftOut: 0 });
+});
+
+test("takes the translation of a counted text away when its boxes were all emptied", async () => {
+  const source = await sourceOf(
+    HEAD("en") +
+      counted("{amount, plural, one {# hour played} other {# hours played}}"),
+    HEAD("sk") + counted("{amount, plural, one {# hodina} other {# hodín}}"),
+    "sk",
+  );
+  const [hours] = [...source.catalogue.keys()];
+
+  const emptied = await fileOf(source, {
+    [hours]: {
+      by: "amount",
+      parts: {},
+      sentence: { amount: { one: "", other: "" } },
+    },
+  });
+
+  expect(emptied.text).toBe(HEAD("sk") + counted(""));
+  expect(emptied).toMatchObject({ translated: 0, fresh: 0, leftOut: 0 });
 });
