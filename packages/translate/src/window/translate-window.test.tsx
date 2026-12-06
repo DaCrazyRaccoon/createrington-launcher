@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Catalogue, Entry } from "../catalogue";
 import { linkedPair, type FromWindow, type Shown } from "../link";
+import type { PickedFile } from "../open";
 import { messagesOf, type Work } from "../work";
 import { TranslateWindow, type Files } from "./translate-window";
 
@@ -87,12 +88,14 @@ function open({
   catalogue = CATALOGUE as Catalogue | null,
   work = {} as Work,
   save = () => Promise.resolve<string | null>("sk.po"),
+  pick = () => Promise.resolve<PickedFile | null>(null),
 } = {}) {
   const links = linkedPair();
   const sent: FromWindow[] = [];
   links.probe.listen((message) => sent.push(message));
   const files = {
     keep: vi.fn<Files["keep"]>(() => Promise.resolve()),
+    open: vi.fn<Files["open"]>(pick),
     save: vi.fn<Files["save"]>(save),
     showSaved: vi.fn(() => Promise.resolve()),
     howToSend: vi.fn(() => Promise.resolve()),
@@ -816,6 +819,133 @@ test("lets go of a counted text whose boxes were typed in and emptied again", as
 
   await vi.waitFor(() => expect(files.keep).toHaveBeenLastCalledWith("sk", {}));
   expect(screen.queryByText(/changed, kept on this computer/)).toBeNull();
+});
+
+const picked = (language: string, texts: Record<string, string>) => ({
+  name: `${language}.po`,
+  text: [
+    `msgid ""\nmsgstr ""\n"Language: ${language}\\n"\n`,
+    ...Object.entries(texts).map(
+      ([id, text]) =>
+        `#. js-lingui-explicit-id\nmsgid "${id}"\nmsgstr "${text}"\n`,
+    ),
+  ].join("\n"),
+});
+
+test("says what a file holds before it is opened, then takes it in and shows it in the launcher", async () => {
+  const { show, texts, files, user } = open({
+    work: { reset: "Aaa" },
+    pick: () =>
+      Promise.resolve(
+        picked("sk", {
+          reset: "Bbb",
+          diag: "Diagnostické informácie",
+          open: "Ccc",
+          download: "Stiahnuť",
+          gone: "Ddd",
+        }),
+      ),
+  });
+  show(WITH_VALUE);
+
+  await user.click(screen.getByRole("button", { name: "Open…" }));
+
+  const dialog = await screen.findByRole("dialog", { name: "Open sk.po?" });
+  within(dialog).getByText("sk.po holds 5 translations.");
+  expect(
+    within(dialog)
+      .getAllByRole("listitem")
+      .map((line) => line.textContent),
+  ).toEqual([
+    "2 are new here.",
+    "1 replaces what you typed here.",
+    "1 belongs to a text this build does not have and is left out.",
+    "1 has a problem and comes in marked red.",
+  ]);
+  expect(files.keep).not.toHaveBeenCalled();
+
+  await user.click(within(dialog).getByRole("button", { name: "Open" }));
+
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(last(files.keep.mock.calls)).toEqual([
+    "sk",
+    { reset: "Bbb", open: "Ccc", download: "Stiahnuť" },
+  ]);
+  expect(Object.keys(last(texts()) ?? {})).toEqual([
+    "reset",
+    "open",
+    "download",
+  ]);
+  screen.getByRole("button", { name: /Reset.*Bbb/ });
+  screen.getByText("3 changed, kept on this computer");
+});
+
+test("takes nothing of a file the translator does not open after all", async () => {
+  const { files, user } = open({
+    pick: () => Promise.resolve(picked("sk", { reset: "Bbb" })),
+  });
+
+  await user.click(screen.getByRole("button", { name: "Open…" }));
+  const dialog = await screen.findByRole("dialog", { name: "Open sk.po?" });
+  within(dialog).getByText("sk.po holds 1 translation.");
+  within(dialog).getByText("1 is new here.");
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(files.keep).not.toHaveBeenCalled();
+});
+
+test("does not open a file of another language, and says which language to switch to", async () => {
+  const { files, user } = open({
+    pick: () => Promise.resolve(picked("cs", { reset: "Bbb" })),
+  });
+
+  await user.click(screen.getByRole("button", { name: "Open…" }));
+
+  const dialog = await screen.findByRole("dialog", {
+    name: "cs.po was not opened",
+  });
+  within(dialog).getByText("This file is Czech. Switch to Czech to open it.");
+  expect(within(dialog).queryByRole("button", { name: "Open" })).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: "OK" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(files.keep).not.toHaveBeenCalled();
+});
+
+test("offers nothing to open when a file says no more than is here", async () => {
+  const { user } = open({
+    pick: () =>
+      Promise.resolve(picked("sk", { diag: "Diagnostické informácie" })),
+  });
+
+  await user.click(screen.getByRole("button", { name: "Open…" }));
+
+  const dialog = await screen.findByRole("dialog", {
+    name: "sk.po has nothing new",
+  });
+  within(dialog).getByText("Nothing in it differs from what is here.");
+  expect(within(dialog).queryByRole("button", { name: "Open" })).toBeNull();
+  within(dialog).getByRole("button", { name: "OK" });
+});
+
+test("says nothing when no file is picked, and why when one cannot be read", async () => {
+  const answers = [
+    () => Promise.resolve(null),
+    () => Promise.reject({ message: "Could not read the file." }),
+  ];
+  const { files, user } = open({
+    pick: () => answers.shift()?.() ?? Promise.resolve(null),
+  });
+
+  await user.click(screen.getByRole("button", { name: "Open…" }));
+  await vi.waitFor(() => expect(files.open).toHaveBeenCalledOnce());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Open…" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Could not read the file.",
+  );
 });
 
 const ALIKE: Catalogue = new Map(

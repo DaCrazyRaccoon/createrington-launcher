@@ -1,4 +1,4 @@
-import type { Work } from "@createrington/translate/window";
+import type { PickedFile, Work } from "@createrington/translate/window";
 import { invoke } from "./invoke";
 import type { Language } from "./language";
 
@@ -15,6 +15,10 @@ export function keepTranslationWork(
   work: TranslationWork,
 ): Promise<void> {
   return invoke<void>("translate_work_keep", { language, work });
+}
+
+export function openTranslationFile(): Promise<PickedFile | null> {
+  return invoke<PickedFile | null>("translate_file_open");
 }
 
 export function saveTranslationAs(

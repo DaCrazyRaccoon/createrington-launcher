@@ -19,6 +19,7 @@ import { openLink } from "@/lib/links";
 import {
   getTranslationWork,
   keepTranslationWork,
+  openTranslationFile,
   revealSavedTranslation,
   saveTranslationAs,
 } from "@/lib/translate-work";
@@ -31,6 +32,7 @@ const link = linkOfWindow();
 const offered = translatedLanguages(LANGUAGES);
 const files: Files = {
   keep: keepTranslationWork,
+  open: openTranslationFile,
   save: saveTranslationAs,
   showSaved: revealSavedTranslation,
   howToSend: () => openLink(TRANSLATING_GUIDE),

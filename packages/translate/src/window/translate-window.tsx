@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Switch } from "@createrington/ui";
-import { Download, MousePointerClick } from "lucide-react";
+import { Download, FolderOpen, MousePointerClick } from "lucide-react";
 import { alikeIn, type Entry, type Source } from "../catalogue";
 import type { WindowLink } from "../link";
+import {
+  fileRead,
+  isRefused,
+  takingOf,
+  type PickedFile,
+  type Taking,
+} from "../open";
 import { fileOf } from "../save";
 import { numberLabel } from "../wording";
 import {
@@ -19,6 +26,7 @@ import { languageName } from "../languages";
 import { AllTexts } from "./all-texts";
 import { EVERYTHING, listedIn, nextIn, type Listing } from "./listing";
 import { OnScreen } from "./on-screen";
+import { OpenDialog, type Picked } from "./open-dialog";
 import { Count } from "./parts";
 import { Picker } from "./picker";
 import { SavedDialog, type Saved } from "./saved-dialog";
@@ -29,6 +37,8 @@ import { reasonOf, useWork, type Keep } from "./use-work";
 
 export interface Files {
   keep: Keep;
+  /** Asks which `.po` file to continue from and reads it. Answers `null` when none was picked. */
+  open: () => Promise<PickedFile | null>;
   /** Asks where to save the file of the language and writes it there. Answers the name it was saved under, `null` when nothing was saved. */
   save: (language: string, text: string) => Promise<string | null>;
   showSaved: () => Promise<void>;
@@ -88,6 +98,7 @@ function Translating({
   const [untranslatedOnly, setUntranslatedOnly] = useState(false);
   const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
   const [saved, setSaved] = useState<Saved | null>(null);
+  const [opening, setOpening] = useState<Picked | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
 
   const latest = useRef({ catalogue, work });
@@ -192,6 +203,26 @@ function Translating({
     setSaved({ ...file, savedAs, of: from.catalogue.size });
   }
 
+  async function openFile(from: Source) {
+    const file = await files.open();
+    if (file === null) return;
+    const read = await fileRead(file, from, languages);
+    setOpening(
+      isRefused(read)
+        ? read
+        : { ...read, taking: takingOf(from.catalogue, work, read) },
+    );
+  }
+
+  function take(taking: Taking) {
+    change(taking.work);
+    link.send({
+      type: "texts",
+      messages: messagesOf(taking.changed, taking.work),
+    });
+    setOpening(null);
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col text-sm">
       <div className="flex shrink-0 flex-col gap-3 px-4 pt-3.5 pb-3">
@@ -206,14 +237,25 @@ function Translating({
             className="w-44"
             onPick={onLanguage}
           />
-          <Button
-            size="sm"
-            disabled={!source}
-            onClick={() => source && attempt(saveAs(source))}
-          >
-            <Download />
-            Save as…
-          </Button>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!source}
+              onClick={() => source && attempt(openFile(source))}
+            >
+              <FolderOpen />
+              Open…
+            </Button>
+            <Button
+              size="sm"
+              disabled={!source}
+              onClick={() => source && attempt(saveAs(source))}
+            >
+              <Download />
+              Save as…
+            </Button>
+          </div>
         </div>
         <div className="text-muted-foreground flex items-center gap-2.5 text-xs tabular-nums">
           <div
@@ -325,6 +367,11 @@ function Translating({
           )
         )}
       </div>
+      <OpenDialog
+        picked={opening}
+        onTake={take}
+        onClose={() => setOpening(null)}
+      />
       <SavedDialog
         saved={saved}
         folder={files.folder}
