@@ -8,6 +8,8 @@ import { TextRow } from "./text-row";
 interface OnScreenProps {
   groups: readonly Group[];
   catalogue: Catalogue;
+  /** The texts that read the same in English as another one, each with the others. */
+  alike: ReadonlyMap<string, readonly Entry[]>;
   work: Work;
   language: string;
   picked: string | null;
@@ -23,6 +25,7 @@ interface OnScreenProps {
 export function OnScreen({
   groups,
   catalogue,
+  alike,
   work,
   language,
   picked,
@@ -64,6 +67,7 @@ export function OnScreen({
                       key={row.id}
                       row={row}
                       entry={entry}
+                      alike={alike.get(row.id)}
                       work={work}
                       language={language}
                       open={row.id === picked}

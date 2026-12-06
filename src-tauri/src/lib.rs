@@ -305,6 +305,8 @@ pub fn run() {
             #[cfg(translate)]
             commands::translate::translate_work_keep,
             #[cfg(translate)]
+            commands::translate::translate_file_open,
+            #[cfg(translate)]
             commands::translate::translate_save,
             #[cfg(translate)]
             commands::translate::translate_saved_reveal,

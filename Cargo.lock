@@ -711,6 +711,7 @@ dependencies = [
  "launcher-servers",
  "launcher-shortcuts",
  "launcher-skins",
+ "launcher-testing",
  "log",
  "percent-encoding",
  "serde",

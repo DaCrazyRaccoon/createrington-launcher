@@ -67,3 +67,6 @@ tauri-plugin-log = "2"
 thiserror.workspace = true
 trash.workspace = true
 ts-rs = { workspace = true, optional = true }
+
+[dev-dependencies]
+launcher-testing = { path = "../crates/testing" }

@@ -1,3 +1,4 @@
+import type { Entry } from "./catalogue";
 import type { BoxFault, CountedFault } from "./counted";
 import { exactOf, numberFormsOf } from "./numbers";
 
@@ -6,6 +7,26 @@ const whole = new Intl.NumberFormat("en");
 
 export function numberLabel(count: number): string {
   return whole.format(count);
+}
+
+/** A count with the words for it: `one` for exactly one, `other` for any other number. */
+export function countedLabel(
+  count: number,
+  one: string,
+  other: string,
+): string {
+  return `${numberLabel(count)} ${count === 1 ? one : other}`;
+}
+
+/** What the row of a text says when others read the same in English. The others are named when each has a context to name it by. */
+export function alikeLine(others: readonly Entry[], onScreen: boolean): string {
+  const contexts = others.flatMap(({ context }) => context ?? []);
+  const named = contexts.length === others.length;
+  const same = `Reads the same in English as ${countedLabel(others.length, "other text", "other texts")}`;
+  const which = named ? `${same}: ${contexts.join(", ")}.` : `${same}.`;
+  return onScreen
+    ? `${which} The launcher cannot tell which one it shows, so all are listed until their translations differ.`
+    : which;
 }
 
 function valuesNamed(names: readonly string[]): string {

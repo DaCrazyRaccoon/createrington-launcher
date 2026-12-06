@@ -18,6 +18,7 @@ import {
 const entry = (id: string, english: string, translation = ""): Entry => ({
   id,
   english,
+  context: null,
   notes: [],
   files: [],
   translation,

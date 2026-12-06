@@ -6,6 +6,7 @@ import { EVERYTHING, listedIn, nextIn, wordsIn } from "./listing";
 const entry = (id: string, english: string, translation = ""): Entry => ({
   id,
   english,
+  context: null,
   notes: [],
   files: [],
   translation,

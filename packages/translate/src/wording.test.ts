@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
+import type { Entry } from "./catalogue";
 import { faultsOf } from "./problems.mjs";
-import { problemOf } from "./wording";
+import { alikeLine, countedLabel, problemOf } from "./wording";
 
 const problems = (english: string, typed: string) =>
   faultsOf(english, typed).map((fault) => problemOf(fault, "sk"));
@@ -51,5 +52,42 @@ test("says which box of a counted text lost what it has to carry", () => {
     ),
   ).toBe(
     "<0> and </0> are missing from the words for {worlds}, the box for 0, 5, 6 …. The launcher puts something there, so the translation needs it too.",
+  );
+});
+
+const named = (context: string | null): Entry => ({
+  id: context ?? "plain",
+  english: "All",
+  context,
+  notes: [],
+  files: [],
+  translation: "",
+});
+
+test("names the other texts that read the same when each has a name", () => {
+  expect(
+    alikeLine([named("Content kinds tab"), named("Instances filter")], false),
+  ).toBe(
+    "Reads the same in English as 2 other texts: Content kinds tab, Instances filter.",
+  );
+  expect(alikeLine([named("Servers tab")], true)).toBe(
+    "Reads the same in English as 1 other text: Servers tab. The launcher cannot tell which one it shows, so all are listed until their translations differ.",
+  );
+});
+
+test("counts the other texts that read the same when one has no name", () => {
+  expect(alikeLine([named(null)], false)).toBe(
+    "Reads the same in English as 1 other text.",
+  );
+  expect(alikeLine([named(null), named("Sort order")], false)).toBe(
+    "Reads the same in English as 2 other texts.",
+  );
+});
+
+test("words a count for one and for any other number", () => {
+  expect(countedLabel(1, "translation", "translations")).toBe("1 translation");
+  expect(countedLabel(0, "translation", "translations")).toBe("0 translations");
+  expect(countedLabel(1192, "is new here.", "are new here.")).toBe(
+    "1,192 are new here.",
   );
 });
