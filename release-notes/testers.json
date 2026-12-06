@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.6.0",
+    "date": "2026-12-06",
+    "summary": "You can now translate the launcher in a window next to it and see your translation in the launcher as you type.",
+    "changes": [
+      {
+        "type": "added",
+        "title": "Translate the launcher in a window",
+        "description": "The Help translate row in Settings has a new button that opens a translate window next to the launcher. What you type shows up in the launcher right away, in the language you are translating."
+      },
+      {
+        "type": "added",
+        "title": "Find any text to translate",
+        "description": "The On screen tab lists the texts the launcher shows right now, and Alt + click on a text in the launcher opens it in the window. The All texts tab lists every text, with a search and filters such as Untranslated and With a problem."
+      },
+      {
+        "type": "added",
+        "title": "Counted texts without braces",
+        "description": "Texts that change with a number, such as \"1 mod\" and \"5 mods\", are written in one box per number form, so there is no special syntax to type."
+      },
+      {
+        "type": "added",
+        "title": "Save your translation and continue later",
+        "description": "Your work is kept between launcher starts. You can save it as a translation file to send in, and open a saved file to continue from where you left off."
+      }
+    ]
+  },
+  {
     "version": "0.5.9",
     "date": "2026-12-05",
     "summary": "You can now pick the launcher's language, add a skin from one button, and uninstalling on Windows frees the space of the shared game files.",

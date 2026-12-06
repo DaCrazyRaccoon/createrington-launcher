@@ -1,3 +1,17 @@
+## v0.6.0 (2026-12-06)
+
+### Added
+
+- Add a translate window beside the launcher, opened from the Help translate row in Settings, that shows each translation in the launcher as it is typed (left out of production builds)
+- List the texts on the launcher's screen in the translate window, with Alt + click to open one, and every text of the launcher with a search and filters
+- Write a counted text in the translate window in one box per number form, without typing braces
+- Keep a translator's work between starts, save it as a `.po` file and open a `.po` file to continue from
+
+### Internal
+
+- Move the translation tooling into a new `@createrington/translate` workspace package, and check in CI that a production build carries no translate window
+- Name the number of every counted text in the language files in place of `{0}`
+
 ## v0.5.9 (2026-12-05)
 
 ### Added
