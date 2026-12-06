@@ -1,5 +1,10 @@
 import { Button } from "@createrington/ui";
-import { FileCheck, GitPullRequest, TriangleAlert } from "lucide-react";
+import {
+  FileCheck,
+  GitPullRequest,
+  History,
+  TriangleAlert,
+} from "lucide-react";
 import type { PoFile } from "../save";
 import { numberLabel } from "../wording";
 import { DialogLine, WindowDialog } from "./dialog";
@@ -67,6 +72,11 @@ export function SavedDialog({
           {leftOutLine(shown.leftOut)}
         </DialogLine>
       )}
+      <DialogLine>
+        <History className="text-muted-foreground" />
+        The file holds the texts of this build. Newer texts are added when it is
+        taken in, and can be translated in a later build.
+      </DialogLine>
       <DialogLine>
         <GitPullRequest className="text-muted-foreground" />
         <span>

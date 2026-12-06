@@ -462,6 +462,9 @@ test("saves the file with what was typed and says what to do with it", async () 
   within(dialog).getByText(
     "1 text with a problem is not in it. It stays kept here until it is right.",
   );
+  within(dialog).getByText(
+    "The file holds the texts of this build. Newer texts are added when it is taken in, and can be translated in a later build.",
+  );
   expect(dialog.textContent).toContain("replaces src/locales/sk.po");
 
   await user.click(
