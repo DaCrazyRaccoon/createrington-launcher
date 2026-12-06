@@ -118,7 +118,12 @@ export function AllTexts({
           onPick={(filter) => list({ ...listing, filter })}
         />
       </div>
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        ref={scroller}
+        role="region"
+        aria-label="Texts"
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
         {entries.length === 0 ? (
           <p className="text-muted-foreground px-4 py-6 text-center text-[13px]">
             No text matches

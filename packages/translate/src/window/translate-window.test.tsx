@@ -739,7 +739,7 @@ test("draws only the rows the list is scrolled to, and the open one", async () =
   expect(drawn().length).toBeLessThan(30);
 
   await user.click(screen.getByRole("button", { name: /^Text 2Not/ }));
-  const list = allTexts().querySelector(".overflow-y-auto") as HTMLElement;
+  const list = within(allTexts()).getByRole("region", { name: "Texts" });
   list.scrollTop = ROW_HEIGHT * 200;
   act(() => {
     list.dispatchEvent(new Event("scroll"));
