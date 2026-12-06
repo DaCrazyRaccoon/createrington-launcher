@@ -1,12 +1,12 @@
 import { fieldOf } from "../apostrophes";
 import { isCounted, type Catalogue, type Entry } from "../catalogue";
 import { countedOf } from "../counted";
-import { isLeftToDo, statusOf, typedOf, type Work } from "../work";
+import { isChanged, isLeftToDo, statusOf, typedOf, type Work } from "../work";
 
 export const FILTERS = [
   { key: "all", label: "All texts" },
   { key: "todo", label: "Untranslated" },
-  { key: "yours", label: "Changed here" },
+  { key: "changed", label: "Changed here" },
   { key: "problem", label: "With a problem" },
   { key: "counted", label: "Counted texts" },
 ] as const;
@@ -55,9 +55,10 @@ function isKept(entry: Entry, work: Work, filter: Filter): boolean {
   switch (filter) {
     case "todo":
       return isLeftToDo(entry, work);
-    case "yours":
+    case "changed":
+      return entry.id in work && isChanged(entry, work);
     case "problem":
-      return statusOf(entry, work) === filter;
+      return statusOf(entry, work) === "problem";
     case "counted":
       return isCounted(entry.english);
     default:

@@ -661,7 +661,10 @@ test("narrows the texts with the filter", async () => {
   ]);
 
   await pick("Changed here");
-  expect(names()).toEqual(["Changed hereResetZahodiť"]);
+  expect(names()).toEqual([
+    "Changed hereResetZahodiť",
+    "Has a problemDownload {version}Stiahnuť",
+  ]);
 
   await pick("With a problem");
   expect(names()).toEqual(["Has a problemDownload {version}Stiahnuť"]);
