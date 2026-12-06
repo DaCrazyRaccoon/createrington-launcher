@@ -1,7 +1,8 @@
 use std::{
     collections::BTreeMap,
-    io,
-    path::PathBuf,
+    fs::File,
+    io::{self, Read},
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, PoisonError},
 };
 
@@ -12,8 +13,8 @@ use launcher_core::{
 };
 use launcher_game::{Language, Settings};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
-use tauri_plugin_dialog::DialogExt;
+use tauri::{AppHandle, Manager, State, Wry};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 use tokio::sync::oneshot;
 
 use crate::{
@@ -23,6 +24,9 @@ use crate::{
 
 const WORK_FOLDER: &str = "translations";
 const LONGEST_FILE: usize = 4 * 1024 * 1024;
+
+// An editor on Windows may start a text file with it, and a `.po` parser reads it as part of the first word.
+const BYTE_ORDER_MARK: char = '﻿';
 
 static SAVED: Mutex<Option<PathBuf>> = Mutex::new(None);
 
@@ -34,6 +38,12 @@ enum TranslateError {
     Keep(#[source] io::Error),
     #[error("Could not save the file.")]
     Save(#[source] io::Error),
+    #[error("Could not read the file.")]
+    Open(#[source] io::Error),
+    #[error("The file is too large to be a translation.")]
+    TooLongToOpen,
+    #[error("The file is not a text file.")]
+    NotText,
     #[error("The file is too large to save.")]
     TooLong,
     #[error("The translations are too many to keep.")]
@@ -165,12 +175,11 @@ pub(crate) async fn translate_work_keep(
     .await
 }
 
-async fn pick_file(app: &AppHandle, language: &Language) -> Option<PathBuf> {
+fn file_dialog(app: &AppHandle, title: &str) -> FileDialogBuilder<Wry> {
     let mut dialog = app
         .dialog()
         .file()
-        .set_title("Save the translation")
-        .set_file_name(format!("{}.po", language.code()))
+        .set_title(title)
         .add_filter("Translation", &["po"]);
     if let Ok(downloads) = app.path().download_dir() {
         dialog = dialog.set_directory(downloads);
@@ -178,11 +187,62 @@ async fn pick_file(app: &AppHandle, language: &Language) -> Option<PathBuf> {
     if let Some(translate) = window::translate(app) {
         dialog = dialog.set_parent(&translate);
     }
+    dialog
+}
+
+async fn pick_file(app: &AppHandle, language: &Language) -> Option<PathBuf> {
+    let dialog =
+        file_dialog(app, "Save the translation").set_file_name(format!("{}.po", language.code()));
     let (sender, receiver) = oneshot::channel();
     dialog.save_file(move |picked| {
         let _ = sender.send(picked);
     });
     receiver.await.ok()??.into_path().ok()
+}
+
+async fn pick_file_to_open(app: &AppHandle) -> Option<PathBuf> {
+    let (sender, receiver) = oneshot::channel();
+    file_dialog(app, "Open a translation").pick_file(move |picked| {
+        let _ = sender.send(picked);
+    });
+    receiver.await.ok()??.into_path().ok()
+}
+
+fn text_of(path: &Path) -> Result<String, TranslateError> {
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|file| file.take(LONGEST_FILE as u64 + 1).read_to_end(&mut bytes))
+        .map_err(TranslateError::Open)?;
+    if bytes.len() > LONGEST_FILE {
+        return Err(TranslateError::TooLongToOpen);
+    }
+    let text = String::from_utf8(bytes).map_err(|_| TranslateError::NotText)?;
+    Ok(match text.strip_prefix(BYTE_ORDER_MARK) {
+        Some(rest) => rest.to_owned(),
+        None => text,
+    })
+}
+
+/// A file a translator picked to continue from: its name and its text.
+#[derive(Debug, Serialize)]
+pub(crate) struct PickedFile {
+    name: String,
+    text: String,
+}
+
+#[tauri::command]
+pub(crate) async fn translate_file_open(
+    app: AppHandle,
+) -> Result<Option<PickedFile>, ShellFailure> {
+    let Some(path) = pick_file_to_open(&app).await else {
+        return Ok(None);
+    };
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let text = blocking(move || text_of(&path)).await?;
+    Ok(Some(PickedFile { name, text }))
 }
 
 #[tauri::command]
@@ -217,7 +277,35 @@ pub(crate) async fn translate_saved_reveal(app: AppHandle) -> Result<(), ShellFa
 
 #[cfg(test)]
 mod tests {
+    use launcher_testing::Scratch;
+
     use super::*;
+
+    #[test]
+    fn a_picked_file_is_read_as_text_up_to_the_longest_file() {
+        let root = Scratch::new("translate-open");
+        let file = root.join("sk.po");
+        let text = "msgid \"Discard\"
+msgstr \"Zahodiť\"
+";
+
+        std::fs::write(&file, text).unwrap();
+        assert_eq!(text_of(&file).unwrap(), text);
+
+        std::fs::write(&file, format!("﻿{text}")).unwrap();
+        assert_eq!(text_of(&file).unwrap(), text);
+
+        std::fs::write(&file, [0xff, 0xfe, 0x00]).unwrap();
+        assert!(matches!(text_of(&file), Err(TranslateError::NotText)));
+
+        std::fs::write(&file, vec![b'a'; LONGEST_FILE + 1]).unwrap();
+        assert!(matches!(text_of(&file), Err(TranslateError::TooLongToOpen)));
+
+        assert!(matches!(
+            text_of(&root.join("none.po")),
+            Err(TranslateError::Open(_))
+        ));
+    }
 
     #[test]
     fn kept_work_holds_messages_and_boxes() {
