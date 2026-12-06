@@ -165,6 +165,9 @@ importers:
       '@messageformat/parser':
         specifier: 5.2.0
         version: 5.2.0
+      '@tanstack/react-virtual':
+        specifier: ^3.14.26
+        version: 3.14.26(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       lucide-react:
         specifier: ^0.563.0
         version: 0.563.0(react@19.3.0)

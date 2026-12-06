@@ -61,6 +61,7 @@ export function isChanged(entry: Entry, work: Work): boolean {
 }
 
 export function statusOf(entry: Entry, work: Work): Status {
+  if (!(entry.id in work)) return entry.translation === "" ? "none" : "done";
   const faulty = faultsIn(entry, work).length > 0;
   if (faulty && boxesIn(entry, work)) return "problem";
   if (typedOf(entry, work) === "") return "none";

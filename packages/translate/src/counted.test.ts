@@ -408,8 +408,7 @@ test("offers the sentence every number the launcher gives the text", () => {
     "files",
     "added",
   ]);
-  expect(countersOf(counting(IMPORTED))).toEqual(["files"]);
-  expect(countersOf(counting(IMPORTED, SK_IMPORTED))).toEqual([
+  expect(countersOf(counting(IMPORTED, SK_IMPORTED, [{ files: 5 }]))).toEqual([
     "files",
     "added",
   ]);
@@ -419,6 +418,13 @@ test("offers the sentence every number the launcher gives the text", () => {
   expect(
     countersOf(counting(PACKS, null, [{ resourcePacks: 1, shaders: 2 }])),
   ).toEqual([]);
+});
+
+test("offers the sentence every value of a text the launcher does not show", () => {
+  expect(countersOf(counting(IMPORTED))).toEqual(["files", "added"]);
+  expect(countersOf(counting(TO_DOWNLOAD))).toEqual(["fileCount", "size"]);
+  expect(countersOf(counting(HOURS))).toEqual(["amount"]);
+  expect(countersOf(counting(PACKS))).toEqual([]);
 });
 
 test("shows the English as the launcher draws it, for one and for several", () => {

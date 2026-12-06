@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Switch } from "@createrington/ui";
-import {
-  ChevronDown,
-  ChevronRight,
-  Download,
-  MousePointerClick,
-} from "lucide-react";
+import { Download, MousePointerClick } from "lucide-react";
 import type { Entry, Source } from "../catalogue";
 import type { WindowLink } from "../link";
 import { fileOf } from "../save";
@@ -20,11 +15,15 @@ import {
   type Typed,
   type Work,
 } from "../work";
-import { LanguageSelect } from "./language-select";
-import { Caption, Count } from "./parts";
+import { languageName } from "../languages";
+import { AllTexts } from "./all-texts";
+import { EVERYTHING, listedIn, nextIn, type Listing } from "./listing";
+import { OnScreen } from "./on-screen";
+import { Count } from "./parts";
+import { Picker } from "./picker";
 import { SavedDialog, type Saved } from "./saved-dialog";
 import { groupsOf } from "./screen";
-import { TextRow } from "./text-row";
+import { Tab, TabBar, TabPanel, Tabs } from "./tabs";
 import { useScreen } from "./use-screen";
 import { reasonOf, useWork, type Keep } from "./use-work";
 
@@ -56,6 +55,16 @@ export interface TranslateWindowProps {
   onLanguage: (code: string) => void;
 }
 
+type Listed = "screen" | "all";
+
+function Waiting({ children }: { children: string }) {
+  return (
+    <p className="text-muted-foreground px-4 py-6 text-center text-[13px]">
+      {children}
+    </p>
+  );
+}
+
 function Translating({
   link,
   languages,
@@ -74,6 +83,8 @@ function Translating({
     current?.work ?? null,
     files.keep,
   );
+  const [tab, setTab] = useState<Listed>("screen");
+  const [listing, setListing] = useState<Listing>(EVERYTHING);
   const [untranslatedOnly, setUntranslatedOnly] = useState(false);
   const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
   const [saved, setSaved] = useState<Saved | null>(null);
@@ -100,6 +111,17 @@ function Translating({
     [rows, catalogue],
   );
   const groups = useMemo(() => groupsOf(known), [known]);
+  const shown = useMemo(
+    () => new Map(known.map((row) => [row.id, row])),
+    [known],
+  );
+  const listed = useMemo(
+    () =>
+      catalogue && tab === "all"
+        ? listedIn(catalogue, work, listing, picked)
+        : [],
+    [catalogue, tab, work, listing, picked],
+  );
   const total = catalogue?.size ?? 0;
   const translated = useMemo(
     () => (catalogue ? translatedIn(catalogue, work) : 0),
@@ -114,22 +136,28 @@ function Translating({
     return !untranslatedOnly || id === picked || isLeftToDo(entry, work);
   }
 
-  function open(id: string) {
+  function open(id: string | null) {
     setPicked(id);
     link.send({ type: "select", id });
   }
 
+  function list(next: Listing) {
+    setListing(next);
+    if (picked !== null) open(null);
+  }
+
   function openNext(from: string) {
-    const ids = groups.flatMap((group) =>
-      group.rows.map((row) => row.id).filter(isListed),
-    );
-    const at = ids.indexOf(from);
-    const after = [...ids.slice(at + 1), ...ids.slice(0, at)];
-    const untranslated = after.find((id) => {
+    const ids =
+      tab === "all"
+        ? listed.map((entry) => entry.id)
+        : groups.flatMap((group) =>
+            group.rows.map((row) => row.id).filter(isListed),
+          );
+    const next = nextIn(ids, from, (id) => {
       const entry = catalogue?.get(id);
-      return entry && statusOf(entry, work) === "none";
+      return entry !== undefined && statusOf(entry, work) === "none";
     });
-    open(untranslated ?? after[0] ?? from);
+    open(next);
   }
 
   function type(entry: Entry, typed: Typed) {
@@ -164,10 +192,15 @@ function Translating({
     <div className="flex min-h-0 flex-1 flex-col text-sm">
       <div className="flex shrink-0 flex-col gap-3 px-4 pt-3.5 pb-3">
         <div className="flex items-center justify-between gap-2">
-          <LanguageSelect
-            languages={languages}
-            language={language}
-            onLanguage={onLanguage}
+          <Picker
+            label="Language"
+            value={language}
+            options={languages.map((code) => ({
+              key: code,
+              label: languageName(code),
+            }))}
+            className="w-44"
+            onPick={onLanguage}
           />
           <Button
             size="sm"
@@ -196,19 +229,30 @@ function Translating({
             `${numberLabel(translated)} of ${numberLabel(total)} translated · ${Math.round((translated / Math.max(total, 1)) * 100)} %`}
         </div>
       </div>
-      <div className="border-border flex h-10 shrink-0 items-center gap-5 border-b px-4">
-        <h2 className="border-primary flex h-full items-center gap-1.5 border-b-2 px-0.5 pt-0.5 font-medium">
-          On screen <Count>{known.length}</Count>
-        </h2>
-        <label className="text-muted-foreground ml-auto flex items-center gap-2 text-[13px]">
-          <Switch
-            checked={untranslatedOnly}
-            onCheckedChange={setUntranslatedOnly}
-          />
-          Untranslated only
-        </label>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <Tabs
+        value={tab}
+        onValueChange={setTab}
+        className="flex min-h-0 flex-1 flex-col gap-0"
+      >
+        <div className="border-border flex h-10 shrink-0 items-center border-b px-4">
+          <TabBar>
+            <Tab value="screen">
+              On screen <Count>{known.length}</Count>
+            </Tab>
+            <Tab value="all">
+              All texts <Count>{numberLabel(total)}</Count>
+            </Tab>
+          </TabBar>
+          {tab === "screen" && (
+            <label className="text-muted-foreground ml-auto flex items-center gap-2 text-[13px]">
+              <Switch
+                checked={untranslatedOnly}
+                onCheckedChange={setUntranslatedOnly}
+              />
+              Untranslated only
+            </label>
+          )}
+        </div>
         {unread !== null && catalogue === null ? (
           <div className="flex flex-col items-center gap-3 px-4 py-6 text-center text-[13px]">
             <p role="alert">{reasonOf(unread.error)}</p>
@@ -216,56 +260,48 @@ function Translating({
               Try again
             </Button>
           </div>
-        ) : rows === null || catalogue === null ? (
-          <p className="text-muted-foreground px-4 py-6 text-center text-[13px]">
-            Waiting for the launcher&apos;s window
-          </p>
         ) : (
-          groups.map((group) => {
-            const holdsPicked = group.rows.some((row) => row.id === picked);
-            const closed =
-              !holdsPicked && group.closed !== toggled.has(group.key);
-            return (
-              <section key={group.key} aria-label={group.label}>
-                <button
-                  type="button"
-                  aria-expanded={!closed}
-                  className="hover:bg-hover flex w-full items-center gap-2 px-4 pt-3.5 pb-1.5 text-left outline-none"
-                  onClick={() => toggle(group.key)}
-                >
-                  {closed ? (
-                    <ChevronRight className="text-muted-foreground size-3.5" />
-                  ) : (
-                    <ChevronDown className="text-muted-foreground size-3.5" />
-                  )}
-                  <Caption>{group.label}</Caption>
-                  <Count>{group.rows.length}</Count>
-                </button>
-                {!closed &&
-                  group.rows.map((row) => {
-                    const entry = catalogue.get(row.id);
-                    return (
-                      entry &&
-                      isListed(row.id) && (
-                        <TextRow
-                          key={row.id}
-                          row={row}
-                          entry={entry}
-                          work={work}
-                          language={language}
-                          open={row.id === picked}
-                          onOpen={() => open(row.id)}
-                          onType={(typed) => type(entry, typed)}
-                          onNext={() => openNext(row.id)}
-                        />
-                      )
-                    );
-                  })}
-              </section>
-            );
-          })
+          <>
+            <TabPanel value="screen">
+              {rows === null || catalogue === null ? (
+                <Waiting>Waiting for the launcher&apos;s window</Waiting>
+              ) : (
+                <OnScreen
+                  groups={groups}
+                  catalogue={catalogue}
+                  work={work}
+                  language={language}
+                  picked={picked}
+                  toggled={toggled}
+                  isListed={isListed}
+                  onToggle={toggle}
+                  onOpen={open}
+                  onType={type}
+                  onNext={openNext}
+                />
+              )}
+            </TabPanel>
+            <TabPanel value="all">
+              {catalogue === null ? (
+                <Waiting>Reading the texts</Waiting>
+              ) : (
+                <AllTexts
+                  entries={listed}
+                  listing={listing}
+                  work={work}
+                  language={language}
+                  shown={shown}
+                  picked={picked}
+                  onListing={list}
+                  onOpen={open}
+                  onType={type}
+                  onNext={openNext}
+                />
+              )}
+            </TabPanel>
+          </>
         )}
-      </div>
+      </Tabs>
       <div className="bg-card border-border text-muted-foreground flex shrink-0 items-center gap-2 border-t px-4 py-2 text-xs">
         <MousePointerClick className="size-4 shrink-0" />
         <span className="min-w-0 flex-1 truncate">
