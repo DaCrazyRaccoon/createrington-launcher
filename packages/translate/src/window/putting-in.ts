@@ -30,7 +30,7 @@ export function tokensOf(english: string): Token[] {
   );
 }
 
-/** The text with a token put in at the selection. A value takes the selection's place, a pair of marks goes around it. */
+/** The text with a token put in at the selection. A value takes the selection's place, a pair of marks goes around it, and with nothing selected the caret stays between the two marks. */
 export function withToken(
   text: string,
   start: number,
@@ -39,5 +39,9 @@ export function withToken(
 ): Typed {
   const inside = close === "" ? "" : text.slice(start, end);
   const put = `${text.slice(0, start)}${open}${inside}${close}`;
-  return { text: put + text.slice(end), caret: put.length };
+  const between = close !== "" && inside === "";
+  return {
+    text: put + text.slice(end),
+    caret: between ? put.length - close.length : put.length,
+  };
 }

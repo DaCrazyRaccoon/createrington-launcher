@@ -45,3 +45,12 @@ test("puts the marks of an element around the selection", () => {
     caret: 22,
   });
 });
+
+test("leaves the caret between the marks of an element when nothing is selected", () => {
+  const [, marks] = tokensOf("Delete <0>{replaced}</0>");
+
+  expect(withToken("ab", 1, 1, marks)).toEqual({
+    text: "a<0></0>b",
+    caret: 4,
+  });
+});
