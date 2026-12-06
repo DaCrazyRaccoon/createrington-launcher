@@ -81,9 +81,10 @@ function ClosedRow(props: TextRowProps) {
     <button
       type="button"
       className={cn(
-        "hover:bg-hover focus-visible:bg-hover border-edge flex h-14 w-full items-start gap-2.5 border-b px-4 py-2 text-left outline-none",
+        "hover:bg-hover focus-visible:bg-hover border-edge flex w-full items-start gap-2.5 border-b px-4 py-2 text-left outline-none",
         faded && "opacity-60",
       )}
+      style={{ height: CLOSED_ROW_HEIGHT }}
       onClick={onOpen}
     >
       <Dot status={status} />
