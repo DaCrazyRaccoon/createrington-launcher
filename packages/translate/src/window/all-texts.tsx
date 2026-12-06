@@ -17,6 +17,8 @@ interface AllTextsProps {
   /** The texts the search and the filter keep, in the order of the file. */
   entries: readonly Entry[];
   listing: Listing;
+  /** The texts that read the same in English as another one, each with the others. */
+  alike: ReadonlyMap<string, readonly Entry[]>;
   work: Work;
   language: string;
   /** The rows of the texts the launcher shows right now, by id. */
@@ -41,6 +43,7 @@ function gapsAbove(drawn: readonly VirtualItem[]): number[] {
 export function AllTexts({
   entries,
   listing,
+  alike,
   work,
   language,
   shown,
@@ -143,6 +146,7 @@ export function AllTexts({
                     <TextRow
                       row={shown.get(entry.id) ?? rowOffScreen(entry.id)}
                       entry={entry}
+                      alike={alike.get(entry.id)}
                       work={work}
                       language={language}
                       open={item.index === open}

@@ -13,6 +13,7 @@ const entry = (
 ): Entry => ({
   id,
   english,
+  context: null,
   notes: [],
   files: ["src/pages/settings/components/troubleshooting-rows.tsx"],
   translation: "",
@@ -815,4 +816,49 @@ test("lets go of a counted text whose boxes were typed in and emptied again", as
 
   await vi.waitFor(() => expect(files.keep).toHaveBeenLastCalledWith("sk", {}));
   expect(screen.queryByText(/changed, kept on this computer/)).toBeNull();
+});
+
+const ALIKE: Catalogue = new Map(
+  [
+    entry("all-servers", "All", { context: "Servers tab" }),
+    entry("all-kinds", "All", { context: "Content kinds tab" }),
+    entry("play", "Play"),
+  ].map((one) => [one.id, one]),
+);
+const PAGE = place("page", "Page");
+
+test("tells texts that read the same in English apart by what the source names them", async () => {
+  const { show, user } = open({ catalogue: ALIKE });
+  show([
+    { id: "all-servers", kind: "text", place: PAGE, values: [{}] },
+    { id: "all-kinds", kind: "text", place: PAGE, values: [{}] },
+    { id: "play", kind: "text", place: PAGE, values: [{}] },
+  ]);
+
+  const rows = within(screen.getByRole("region", { name: "Page" }))
+    .getAllByRole("button")
+    .slice(1)
+    .map((row) => row.textContent);
+  expect(rows).toEqual([
+    "AllNot translatedServers tab",
+    "AllNot translatedContent kinds tab",
+    "PlayNot translated",
+  ]);
+
+  await user.click(screen.getByRole("button", { name: /Servers tab$/ }));
+
+  within(screen.getByRole("group", { name: "All" })).getByText(
+    "Reads the same in English as 1 other text: Content kinds tab. The launcher cannot tell which one it shows, so all are listed until their translations differ.",
+  );
+});
+
+test("says under All texts too that a text reads the same as another, without a word on the screen", async () => {
+  const { user } = open({ catalogue: ALIKE });
+  await user.click(screen.getByRole("tab", { name: /^All texts/ }));
+
+  await user.click(screen.getByRole("button", { name: /Servers tab$/ }));
+
+  within(screen.getByRole("group", { name: "All" })).getByText(
+    "Reads the same in English as 1 other text: Content kinds tab.",
+  );
 });

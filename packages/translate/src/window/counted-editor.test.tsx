@@ -28,6 +28,7 @@ function open(
   const entry: Entry = {
     id: "text",
     english,
+    context: null,
     notes: [],
     files: [],
     translation,

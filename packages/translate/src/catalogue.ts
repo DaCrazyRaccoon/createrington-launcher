@@ -3,6 +3,8 @@ import { formatter } from "@lingui/format-po";
 export interface Entry {
   id: string;
   english: string;
+  /** What the source names a text by when another one reads the same in English. */
+  context: string | null;
   notes: string[];
   files: string[];
   translation: string;
@@ -52,12 +54,36 @@ export async function sourceOf(
     entries.set(id, {
       id,
       english: message.message ?? id,
+      context: message.context ?? null,
       notes: message.comments ?? [],
       files: (message.origin ?? []).map(([file]) => file),
       translation: target?.[id]?.translation ?? "",
     });
   }
   return { language, catalogue: entries, file: translated };
+}
+
+/** The texts that read the same in English as another one, each with the others. */
+export function alikeIn(
+  catalogue: Catalogue,
+): ReadonlyMap<string, readonly Entry[]> {
+  const reading = new Map<string, Entry[]>();
+  for (const entry of catalogue.values()) {
+    const same = reading.get(entry.english);
+    if (same) same.push(entry);
+    else reading.set(entry.english, [entry]);
+  }
+  const alike = new Map<string, Entry[]>();
+  for (const same of reading.values()) {
+    if (same.length < 2) continue;
+    for (const entry of same) {
+      alike.set(
+        entry.id,
+        same.filter((other) => other !== entry),
+      );
+    }
+  }
+  return alike;
 }
 
 export function isCounted(english: string): boolean {

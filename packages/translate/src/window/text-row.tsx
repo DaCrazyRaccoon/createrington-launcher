@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useRef } from "react";
 import { Button, cn } from "@createrington/ui";
-import { EyeOff, Info, Volume2 } from "lucide-react";
+import { Copy, EyeOff, Info, Volume2 } from "lucide-react";
 import { fieldOf } from "../apostrophes";
 import { isCounted, type Entry } from "../catalogue";
 import { englishLines, isWhole, sampleOf, shapeOf, shortOf } from "../counted";
 import { drawnTextOf } from "../probe/record";
+import { alikeLine } from "../wording";
 import { boxesOf, statusOf, typedOf, type Typed, type Work } from "../work";
 import { CountedEditor } from "./counted-editor";
 import { Editor } from "./editor";
@@ -14,6 +15,8 @@ import type { Row } from "./screen";
 interface TextRowProps {
   row: Row;
   entry: Entry;
+  /** The other texts that read the same in English. */
+  alike?: readonly Entry[];
   work: Work;
   language: string;
   open: boolean;
@@ -61,9 +64,12 @@ function Marked({ text }: { text: string }) {
   );
 }
 
-function Pills({ row, entry }: { row: Row; entry: Entry }) {
+function Pills({ row, entry, alike = [] }: TextRowProps) {
   return (
     <>
+      {alike.length > 0 && entry.context !== null && (
+        <Pill>{entry.context}</Pill>
+      )}
       {row.kind === "spoken" && (
         <Pill>
           <Volume2 />
@@ -76,7 +82,7 @@ function Pills({ row, entry }: { row: Row; entry: Entry }) {
 }
 
 function ClosedRow(props: TextRowProps) {
-  const { row, entry, work, faded, onOpen } = props;
+  const { entry, work, faded, onOpen } = props;
   const status = statusOf(entry, work);
   return (
     <button
@@ -102,12 +108,13 @@ function ClosedRow(props: TextRowProps) {
           {shortTyped(props) || "Not translated"}
         </span>
       </span>
-      <Pills row={row} entry={entry} />
+      <Pills {...props} />
     </button>
   );
 }
 
-function OpenRow({ row, entry, work, language, onType, onNext }: TextRowProps) {
+function OpenRow(props: TextRowProps) {
+  const { row, entry, alike = [], work, language, onType, onNext } = props;
   const whole = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const text = typedOf(entry, work);
@@ -143,8 +150,14 @@ function OpenRow({ row, entry, work, language, onType, onNext }: TextRowProps) {
             <Marked text={entry.english} />
           )}
         </p>
-        <Pills row={row} entry={entry} />
+        <Pills {...props} />
       </div>
+      {alike.length > 0 && (
+        <p className="text-muted-foreground flex items-start gap-1.5 text-[13px]">
+          <Copy className="mt-0.5 size-4 shrink-0" />
+          {alikeLine(alike, !row.gone)}
+        </p>
+      )}
       {entry.notes.map((note) => (
         <p
           key={note}

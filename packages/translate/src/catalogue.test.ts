@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isCounted, sourceOf } from "./catalogue";
+import { alikeIn, isCounted, sourceOf } from "./catalogue";
 
 const ENGLISH = `msgid ""
 msgstr ""
@@ -81,4 +81,39 @@ test("knows a counted text", () => {
     isCounted("{0, plural, one {{done} of # file} other {{done} of # files}}"),
   ).toBe(true);
   expect(isCounted("Download {version}")).toBe(false);
+});
+
+const ALIKE = `msgid ""
+msgstr ""
+"Language: en\\n"
+
+#: src/lib/viewer-keys.ts
+msgid "Reset"
+msgstr "Reset"
+
+#: src/pages/settings/components/troubleshooting-rows.tsx
+msgctxt "section heading"
+msgid "Reset"
+msgstr "Reset"
+
+#: src/components/save-bar.tsx
+msgid "Discard"
+msgstr "Discard"
+`;
+
+test("reads what the source names a text by, and finds the texts that read the same", async () => {
+  const { catalogue } = await sourceOf(ALIKE, 'msgid ""\nmsgstr ""\n', "sk");
+  const [button, heading, discard] = [...catalogue.values()];
+
+  expect([button.context, heading.context, discard.context]).toEqual([
+    null,
+    "section heading",
+    null,
+  ]);
+  expect(alikeIn(catalogue)).toEqual(
+    new Map([
+      [button.id, [heading]],
+      [heading.id, [button]],
+    ]),
+  );
 });

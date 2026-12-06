@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Switch } from "@createrington/ui";
 import { Download, MousePointerClick } from "lucide-react";
-import type { Entry, Source } from "../catalogue";
+import { alikeIn, type Entry, type Source } from "../catalogue";
 import type { WindowLink } from "../link";
 import { fileOf } from "../save";
 import { numberLabel } from "../wording";
@@ -121,6 +121,10 @@ function Translating({
         ? listedIn(catalogue, work, listing, picked)
         : [],
     [catalogue, tab, work, listing, picked],
+  );
+  const alike = useMemo(
+    () => (catalogue ? alikeIn(catalogue) : new Map<string, Entry[]>()),
+    [catalogue],
   );
   const total = catalogue?.size ?? 0;
   const translated = useMemo(
@@ -269,6 +273,7 @@ function Translating({
                 <OnScreen
                   groups={groups}
                   catalogue={catalogue}
+                  alike={alike}
                   work={work}
                   language={language}
                   picked={picked}
@@ -288,6 +293,7 @@ function Translating({
                 <AllTexts
                   entries={listed}
                   listing={listing}
+                  alike={alike}
                   work={work}
                   language={language}
                   shown={shown}
