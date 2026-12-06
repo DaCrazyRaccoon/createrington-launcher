@@ -1,4 +1,5 @@
 import { parse, type Select, type Token } from "@messageformat/parser";
+import { fieldOf } from "./apostrophes";
 import { madeOf } from "./made";
 import {
   boxOf,
@@ -330,15 +331,18 @@ export function madeIn(
     own: number | null,
     named: string[],
   ): string =>
-    within.replace(NAMED_OR_NUMBER, (token, name?: string): string => {
-      if (name === undefined) return own === null ? token : shown.format(own);
-      if (named.includes(name)) {
-        const of = Number(values[name]);
-        const words = wordsFor(wordsOf(model, name), language, of);
-        return words === "" ? `${shown.format(of)} …` : filled(words, of, []);
-      }
-      return name in values ? String(values[name]) : token;
-    });
+    fieldOf(within).shown.replace(
+      NAMED_OR_NUMBER,
+      (token, name?: string): string => {
+        if (name === undefined) return own === null ? token : shown.format(own);
+        if (named.includes(name)) {
+          const of = Number(values[name]);
+          const words = wordsFor(wordsOf(model, name), language, of);
+          return words === "" ? `${shown.format(of)} …` : filled(words, of, []);
+        }
+        return name in values ? String(values[name]) : token;
+      },
+    );
   return filled(text, count, parts);
 }
 

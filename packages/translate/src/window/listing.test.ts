@@ -55,6 +55,13 @@ test("searches the words of a counted text, not its braces", () => {
   ).toEqual(["hours"]);
 });
 
+test("finds an apostrophe the file writes twice by typing it once", () => {
+  expect(wordsIn("''{version}' isn't")).toBe("'{version}' isn't");
+  expect(
+    listed({ query: "'{version}'" }, { download: "''{version}''" }),
+  ).toEqual(["download"]);
+});
+
 test("narrows the list to what is left, what was changed here, a problem, or the counted texts", () => {
   const work = { download: "Stiahnuť", discard: "Zahodiť" };
 

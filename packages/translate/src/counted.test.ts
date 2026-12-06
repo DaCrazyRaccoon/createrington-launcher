@@ -306,6 +306,17 @@ test("says what a box makes with a number of its form, one from the screen when 
   });
 });
 
+test("shows an apostrophe the file writes twice once in what a box makes", () => {
+  const typed = withBox(blankOf(shaped(HOURS)), null, "other", "x''# y'z");
+
+  expect(previewOf(counting(HOURS, typed), null, OTHER)).toEqual({
+    kind: "makes",
+    text: "x'5 y'z",
+    seen: false,
+  });
+  expect(sampleOf(counting(HOURS, typed, [{ amount: 12 }]))).toBe("x'12 y'z");
+});
+
 test("says that an empty box uses the last one, and that the text stays English until then", () => {
   const shape = shaped(HOURS);
   const last = withBox(blankOf(shape), null, "other", "# hodín");

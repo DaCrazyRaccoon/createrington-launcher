@@ -1,3 +1,4 @@
+import { fieldOf } from "../apostrophes";
 import { isCounted, type Catalogue, type Entry } from "../catalogue";
 import { countedOf } from "../counted";
 import { isLeftToDo, statusOf, typedOf, type Work } from "../work";
@@ -20,13 +21,15 @@ export interface Listing {
 
 export const EVERYTHING: Listing = { query: "", filter: "all" };
 
-/** The words of a message as a translator reads them: a counted one without the braces around its forms. */
+/** The words of a message as a translator reads them: a counted one without the braces around its forms, an apostrophe once. */
 export function wordsIn(message: string): string {
   const counted = isCounted(message) ? countedOf(message) : null;
-  if (!counted) return message;
-  return [...Object.values(counted.parts), ...Object.values(counted.sentence)]
-    .flatMap((forms) => Object.values(forms))
-    .join(" ");
+  const words = counted
+    ? [...Object.values(counted.parts), ...Object.values(counted.sentence)]
+        .flatMap((forms) => Object.values(forms))
+        .join(" ")
+    : message;
+  return fieldOf(words).shown;
 }
 
 const english = new WeakMap<Entry, string>();
