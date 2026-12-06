@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef } from "react";
 import { Button, cn } from "@createrington/ui";
 import { EyeOff, Info, Volume2 } from "lucide-react";
+import { fieldOf } from "../apostrophes";
 import { isCounted, type Entry } from "../catalogue";
 import { englishLines, isWhole, sampleOf, shapeOf, shortOf } from "../counted";
 import { drawnTextOf } from "../probe/record";
@@ -31,7 +32,7 @@ function shortEnglish(entry: Entry): string {
 function shortTyped({ row, entry, work, language }: TextRowProps): string {
   const shape = shapeOf(entry.english);
   const model = boxesOf(entry, work);
-  if (!shape || !model) return typedOf(entry, work);
+  if (!shape || !model) return fieldOf(typedOf(entry, work)).shown;
   if (!isWhole(shape, model)) return "";
   const screen = row.gone ? [] : row.values;
   return drawnTextOf(

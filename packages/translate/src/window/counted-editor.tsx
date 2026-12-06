@@ -5,6 +5,7 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
+import { fieldOf } from "../apostrophes";
 import type { Entry } from "../catalogue";
 import {
   countersOf,
@@ -130,6 +131,9 @@ export function CountedEditor({
   const written = writtenOf(shape, model);
   const tries = triesOf(counted);
 
+  const fieldIn = ({ part, form }: Box) =>
+    fieldOf(wordsOf(model, part)[form.key] ?? "");
+
   useLayoutEffect(() => {
     if (caret.current === null) return;
     const { box, at } = caret.current;
@@ -151,7 +155,8 @@ export function CountedEditor({
     );
     caret.current = { box: keyOf(box), at: typed.caret };
     field.focus();
-    onChange(withBox(model, box.part, box.form.key, typed.text));
+    const message = fieldIn(box).messageOf(typed.text);
+    onChange(withBox(model, box.part, box.form.key, message));
   }
 
   function onKeyDown(event: KeyboardEvent, box: Box) {
@@ -265,7 +270,7 @@ export function CountedEditor({
                     else fields.current.delete(key);
                   }}
                   autoFocus={key === keyOf(boxes[0])}
-                  value={wordsOf(model, part)[form.key] ?? ""}
+                  value={fieldIn(box).shown}
                   rows={1}
                   lang={language}
                   placeholder={placeholderOf(box)}
@@ -276,9 +281,10 @@ export function CountedEditor({
                   onFocus={() => {
                     last.current = box;
                   }}
-                  onChange={(event) =>
-                    onChange(withBox(model, part, form.key, event.target.value))
-                  }
+                  onChange={(event) => {
+                    const message = fieldIn(box).messageOf(event.target.value);
+                    onChange(withBox(model, part, form.key, message));
+                  }}
                   onKeyDown={(event) => onKeyDown(event, box)}
                 />
                 <p className="text-muted-foreground col-start-2 min-h-5 text-[13px]">

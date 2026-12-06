@@ -175,6 +175,22 @@ test("opens a translation of the file in its boxes, with the words of the other 
   ]);
 });
 
+test("takes an apostrophe as a letter: written twice before the number, shown once", async () => {
+  const { box, under, last, user } = open(HOURS, { values: [{ amount: 12 }] });
+  const other = box("The sentence for 0, 5, 6 …");
+
+  await user.type(other, "x'# y'z");
+
+  expect(other.value).toBe("x'# y'z");
+  expect(last().sentence.amount.other).toBe("x''# y'z");
+  expect(under("The sentence for 0, 5, 6 …")).toBe(
+    "Makes x'12 y'z (on screen now)",
+  );
+
+  await user.click(screen.getByRole("button", { name: "In the file" }));
+  screen.getByText("{amount, plural, other {x''# y'z}}");
+});
+
 test("offers the sentence every value of a text the launcher does not show", () => {
   open(TO_DOWNLOAD);
 

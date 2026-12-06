@@ -5,6 +5,7 @@ import {
   boxesOf,
   changedIn,
   faultsIn,
+  isHalfWritten,
   isLeftToDo,
   messagesOf,
   shownOf,
@@ -164,4 +165,36 @@ test("says what a typed text makes with the launcher's values", () => {
     "Delete old.jar",
   );
   expect(madeOf("Stiahnuť {version", "sk", { version: "0.5.9" })).toBeNull();
+});
+
+test("boxes that were all emptied take the translation of the build away", () => {
+  const built = { ...HOURS, translation: WRITTEN };
+  const emptied = {
+    by: "amount",
+    parts: {},
+    sentence: { amount: { one: "", few: "", other: "" } },
+  };
+  const work = withTyped({}, built, emptied);
+
+  expect(work).toEqual({ hours: emptied });
+  expect(typedOf(built, work)).toBe("");
+  expect(statusOf(built, work)).toBe("none");
+  expect(isHalfWritten(built, work)).toBe(false);
+  expect(isHalfWritten(built, { hours: HALF })).toBe(true);
+  expect(shownOf(built, work)).toBe(HOURS.english);
+  expect(changedIn(new Map([["hours", built]]), work)).toEqual([built]);
+});
+
+test("keeps no boxes that say no more than the build does", () => {
+  const emptied = {
+    by: "amount",
+    parts: {},
+    sentence: { amount: { one: "" } },
+  };
+  const switched = { ...emptied, by: "other" };
+
+  expect(withTyped({ hours: HALF }, HOURS, emptied)).toEqual({});
+  expect(withTyped({}, HOURS, switched)).toEqual({ hours: switched });
+  expect(withTyped({}, HOURS, HALF)).toEqual({ hours: HALF });
+  expect(withTyped({}, { ...HOURS, translation: WRITTEN }, WHOLE)).toEqual({});
 });

@@ -5,6 +5,7 @@ import {
   blankOf,
   countedOf,
   faultsOfCounted,
+  isEmpty,
   shapeOf,
   writtenOf,
   type Counted,
@@ -43,9 +44,10 @@ export function typedOf(entry: Entry, work: Work): string {
   return shape ? writtenOf(shape, typed) : "";
 }
 
-/** Whether a counted text is being written in boxes that are not whole yet. It makes no message then, and the saved file keeps what the build has for it. */
+/** Whether a counted text is being written in boxes that are not whole yet. It makes no message then, and the saved file keeps what the build has for it. Boxes that were all emptied are not being written: they take the translation away, as an emptied text does. */
 export function isHalfWritten(entry: Entry, work: Work): boolean {
-  return boxesIn(entry, work) !== null && typedOf(entry, work) === "";
+  const boxes = boxesIn(entry, work);
+  return boxes !== null && typedOf(entry, work) === "" && !isEmpty(boxes);
 }
 
 export function faultsIn(entry: Entry, work: Work): CountedFault[] {
@@ -74,13 +76,23 @@ export function isLeftToDo(entry: Entry, work: Work): boolean {
   return status === "none" || status === "problem";
 }
 
+function isAsBuilt(entry: Entry, typed: Typed): boolean {
+  if (typeof typed === "string") return typed === entry.translation;
+  const shape = shapeOf(entry.english);
+  if (!shape) return false;
+  const written = writtenOf(shape, typed);
+  if (written !== "") return written === entry.translation;
+  return (
+    entry.translation === "" && typed.by === shape.english.by && isEmpty(typed)
+  );
+}
+
+/** The work with what was typed for a text. What says no more than the build does is not kept. */
 export function withTyped(work: Work, entry: Entry, typed: Typed): Work {
   const others = Object.fromEntries(
     Object.entries(work).filter(([id]) => id !== entry.id),
   );
-  return typed === entry.translation
-    ? others
-    : { ...others, [entry.id]: typed };
+  return isAsBuilt(entry, typed) ? others : { ...others, [entry.id]: typed };
 }
 
 function entriesIn(catalogue: Catalogue, work: Work): Entry[] {

@@ -55,11 +55,26 @@ test("searches the words of a counted text, not its braces", () => {
   ).toEqual(["hours"]);
 });
 
-test("narrows the list to what is left, what was changed here, a problem, or the counted texts", () => {
-  const work = { download: "Stiahnuť", discard: "Zahodiť" };
+test("finds an apostrophe the file writes twice by typing it once", () => {
+  expect(wordsIn("''{version}' isn't")).toBe("'{version}' isn't");
+  expect(
+    listed({ query: "'{version}'" }, { download: "''{version}''" }),
+  ).toEqual(["download"]);
+});
 
-  expect(listed({ filter: "todo" }, work)).toEqual(["hours", "download"]);
-  expect(listed({ filter: "yours" }, work)).toEqual(["discard"]);
+test("narrows the list to what is left, what was changed here, a problem, or the counted texts", () => {
+  const work = { download: "Stiahnuť", discard: "Zahodiť", failed: "" };
+
+  expect(listed({ filter: "todo" }, work)).toEqual([
+    "hours",
+    "download",
+    "failed",
+  ]);
+  expect(listed({ filter: "changed" }, work)).toEqual([
+    "download",
+    "failed",
+    "discard",
+  ]);
   expect(listed({ filter: "problem" }, work)).toEqual(["download"]);
   expect(listed({ filter: "counted" }, work)).toEqual(["hours"]);
   expect(listed({ filter: "todo", query: "hour" }, work)).toEqual(["hours"]);

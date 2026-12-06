@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { fieldOf } from "../apostrophes";
 import type { Entry } from "../catalogue";
 import { languageName } from "../languages";
 import type { Values } from "../probe/record";
@@ -29,6 +30,7 @@ export function Editor({
 }: EditorProps) {
   const box = useRef<HTMLTextAreaElement>(null);
   const caret = useRef<number | null>(null);
+  const field = fieldOf(text);
   const tokens = tokensOf(entry.english);
   const faults = text === "" ? [] : faultsOf(entry.english, text);
   const made =
@@ -43,17 +45,17 @@ export function Editor({
   }, [text]);
 
   function put(token: Token) {
-    const field = box.current;
-    if (!field) return;
+    const area = box.current;
+    if (!area) return;
     const typed = withToken(
-      text,
-      field.selectionStart,
-      field.selectionEnd,
+      field.shown,
+      area.selectionStart,
+      area.selectionEnd,
       token,
     );
     caret.current = typed.caret;
-    field.focus();
-    onType(typed.text);
+    area.focus();
+    onType(field.messageOf(typed.text));
   }
 
   function onKeyDown(event: KeyboardEvent) {
@@ -68,7 +70,7 @@ export function Editor({
       <textarea
         ref={box}
         autoFocus
-        value={text}
+        value={field.shown}
         rows={entry.english.length > LONG_ENGLISH ? 3 : 1}
         lang={language}
         placeholder={languageName(language)}
@@ -76,7 +78,7 @@ export function Editor({
         aria-invalid={faults.length > 0}
         spellCheck={false}
         className="border-input bg-input/30 placeholder:text-muted-foreground/60 focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive/60 field-sizing-content w-full resize-none rounded-md border px-2.5 py-1.5 outline-none focus-visible:ring-[3px]"
-        onChange={(event) => onType(event.target.value)}
+        onChange={(event) => onType(field.messageOf(event.target.value))}
         onKeyDown={onKeyDown}
       />
       {tokens.length > 0 && (

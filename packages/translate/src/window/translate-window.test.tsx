@@ -661,7 +661,10 @@ test("narrows the texts with the filter", async () => {
   ]);
 
   await pick("Changed here");
-  expect(names()).toEqual(["Changed hereResetZahodiť"]);
+  expect(names()).toEqual([
+    "Changed hereResetZahodiť",
+    "Has a problemDownload {version}Stiahnuť",
+  ]);
 
   await pick("With a problem");
   expect(names()).toEqual(["Has a problemDownload {version}Stiahnuť"]);
@@ -749,4 +752,67 @@ test("draws only the rows the list is scrolled to, and the open one", async () =
   expect(drawn()).not.toContain("Text 0");
   expect(drawn().length).toBeLessThan(30);
   screen.getByRole("group", { name: "Text 2" });
+});
+
+test("takes an apostrophe as a letter: written twice before a value, shown once, and the value stays", async () => {
+  const { show, texts, files, user } = open();
+  show(WITH_VALUE);
+  await user.click(screen.getByRole("button", { name: /^Download/ }));
+
+  await user.type(translation(), "'{{version}' isn't");
+
+  expect(translation().value).toBe("'{version}' isn't");
+  expect(last(texts())).toEqual({
+    download: ["'", ["version"], "' isn't"],
+  });
+  expect(screen.queryByRole("status")).toBeNull();
+  screen.getByText("'0.5.9' isn't");
+  await vi.waitFor(() =>
+    expect(files.keep).toHaveBeenLastCalledWith("sk", {
+      download: "''{version}' isn't",
+    }),
+  );
+});
+
+test("puts a value in after an apostrophe at the caret", async () => {
+  const { show, files, user } = open();
+  show(WITH_VALUE);
+  await user.click(screen.getByRole("button", { name: /^Download/ }));
+
+  await user.type(translation(), "a' isn't");
+  translation().setSelectionRange(2, 2);
+  await user.click(screen.getByRole("button", { name: "{version}" }));
+
+  expect(translation().value).toBe("a'{version} isn't");
+  expect(translation().selectionStart).toBe("a'{version}".length);
+  await vi.waitFor(() =>
+    expect(files.keep).toHaveBeenLastCalledWith("sk", {
+      download: "a''{version} isn't",
+    }),
+  );
+});
+
+test("shows a kept text with an apostrophe written twice once, in the list and in its box", async () => {
+  const { show, user } = open({ work: { download: "''{version}' isn't" } });
+  show(WITH_VALUE);
+
+  const row = screen.getByRole("button", { name: /Download {version}/ });
+  expect(row.textContent).toContain("'{version}' isn't");
+  expect(row.textContent).not.toContain("''");
+
+  await user.click(row);
+  expect(translation().value).toBe("'{version}' isn't");
+});
+
+test("lets go of a counted text whose boxes were typed in and emptied again", async () => {
+  const { show, files, user } = open();
+  show(SCREEN);
+  await user.click(screen.getByRole("button", { name: /hours played/ }));
+  const one = screen.getByRole("textbox", { name: "The sentence for 1" });
+
+  await user.type(one, "x");
+  await user.clear(one);
+
+  await vi.waitFor(() => expect(files.keep).toHaveBeenLastCalledWith("sk", {}));
+  expect(screen.queryByText(/changed, kept on this computer/)).toBeNull();
 });

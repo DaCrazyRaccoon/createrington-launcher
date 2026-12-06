@@ -1,4 +1,5 @@
 import { parse, type Select, type Token } from "@messageformat/parser";
+import { fieldOf } from "./apostrophes";
 import { madeOf } from "./made";
 import {
   boxOf,
@@ -192,6 +193,13 @@ export function partsOf(shape: Shape, model: Counted): string[] {
   return [...shape.numbers, ...written].filter((name) => name !== model.by);
 }
 
+/** Whether no box holds a text, the boxes of a number the sentence changed with before included. */
+export function isEmpty(model: Counted): boolean {
+  return [...Object.values(model.parts), ...Object.values(model.sentence)]
+    .flatMap((forms) => Object.values(forms))
+    .every((text) => text === "");
+}
+
 export function sentenceOf(model: Counted): Forms {
   return model.sentence[model.by ?? ALONE] ?? {};
 }
@@ -330,15 +338,18 @@ export function madeIn(
     own: number | null,
     named: string[],
   ): string =>
-    within.replace(NAMED_OR_NUMBER, (token, name?: string): string => {
-      if (name === undefined) return own === null ? token : shown.format(own);
-      if (named.includes(name)) {
-        const of = Number(values[name]);
-        const words = wordsFor(wordsOf(model, name), language, of);
-        return words === "" ? `${shown.format(of)} …` : filled(words, of, []);
-      }
-      return name in values ? String(values[name]) : token;
-    });
+    fieldOf(within).shown.replace(
+      NAMED_OR_NUMBER,
+      (token, name?: string): string => {
+        if (name === undefined) return own === null ? token : shown.format(own);
+        if (named.includes(name)) {
+          const of = Number(values[name]);
+          const words = wordsFor(wordsOf(model, name), language, of);
+          return words === "" ? `${shown.format(of)} …` : filled(words, of, []);
+        }
+        return name in values ? String(values[name]) : token;
+      },
+    );
   return filled(text, count, parts);
 }
 
