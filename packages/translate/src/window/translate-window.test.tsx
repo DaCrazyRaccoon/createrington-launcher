@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Catalogue, Entry } from "../catalogue";
 import { linkedPair, type FromWindow, type Shown } from "../link";
 import { messagesOf, type Work } from "../work";
@@ -522,4 +522,231 @@ test("keeps every change at once, one write at a time, and ends with the latest"
 
   await act(async () => written[1]());
   expect(files.keep).toHaveBeenCalledTimes(2);
+});
+
+Element.prototype.scrollIntoView ??= () => undefined;
+Element.prototype.hasPointerCapture ??= () => false;
+
+const ROW_HEIGHT = 56;
+const ROWS_IN_VIEW = 10;
+
+// The list of every text draws the rows that fit its height, and jsdom lays
+// nothing out.
+beforeEach(() => {
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(
+    ROWS_IN_VIEW * ROW_HEIGHT,
+  );
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(
+    ROW_HEIGHT,
+  );
+});
+afterEach(() => vi.restoreAllMocks());
+
+const translation = () =>
+  screen.getByRole<HTMLTextAreaElement>("textbox", {
+    name: "Slovak translation",
+  });
+const allTexts = () => screen.getByRole("tabpanel", { name: /All texts/ });
+const rowsOf = (panel: HTMLElement) =>
+  within(panel)
+    .queryAllByRole("button")
+    .filter((row) => !row.hasAttribute("aria-label"))
+    .map((row) => row.textContent);
+
+async function openAllTexts(opened: ReturnType<typeof open>) {
+  await opened.user.click(screen.getByRole("tab", { name: /All texts/ }));
+  return opened;
+}
+
+test("lists every text of the file under All texts, on the launcher's screen or not", async () => {
+  const { show } = await openAllTexts(open());
+  show(SCREEN);
+
+  expect(screen.getByRole("tab", { name: /All texts/ }).textContent).toBe(
+    "All texts 7",
+  );
+  expect(rowsOf(allTexts())).toEqual([
+    "ResetNot translated",
+    "Diagnostic infoDiagnostické informácie",
+    "Open the log folderNot translatedRead aloud",
+    "PlayNot translated",
+    "Download {version}Not translated",
+    "# hours playedNot translatedCounted",
+    "Never on this screenNikdy",
+  ]);
+  expect(screen.queryByRole("switch")).toBeNull();
+});
+
+test("lists every text before the launcher's window has answered", async () => {
+  await openAllTexts(open());
+
+  expect(rowsOf(allTexts())).toHaveLength(7);
+});
+
+test("says in the editor of a text that the launcher does not show it", async () => {
+  const { show, user } = await openAllTexts(open());
+  show(SCREEN);
+
+  await user.click(screen.getByRole("button", { name: /^Never on this/ }));
+  within(screen.getByRole("group", { name: "Never on this screen" })).getByText(
+    "Not on the launcher's screen right now",
+  );
+
+  await user.click(screen.getByRole("button", { name: /^Reset/ }));
+  expect(
+    within(screen.getByRole("group", { name: "Reset" })).queryByText(
+      "Not on the launcher's screen right now",
+    ),
+  ).toBeNull();
+});
+
+test("keeps what is typed for a text the launcher does not show, and tells the launcher", async () => {
+  const { show, texts, files, user } = await openAllTexts(open());
+  show(SCREEN);
+  await user.click(screen.getByRole("button", { name: /^Download/ }));
+
+  await user.type(translation(), "Stiahnuť {{version}");
+
+  expect(last(texts())).toEqual({ download: ["Stiahnuť ", ["version"]] });
+  await vi.waitFor(() =>
+    expect(files.keep).toHaveBeenLastCalledWith("sk", {
+      download: "Stiahnuť {version}",
+    }),
+  );
+});
+
+test("searches the English and the translations", async () => {
+  const { user } = await openAllTexts(open());
+  const search = screen.getByRole("textbox", { name: "Search the texts" });
+
+  await user.type(search, "LOG");
+  expect(rowsOf(allTexts())).toEqual(["Open the log folderNot translated"]);
+
+  await user.clear(search);
+  await user.type(search, "nikdy");
+  expect(
+    within(allTexts()).getByRole("button", { name: /^Never on this/ }),
+  ).toBeTruthy();
+
+  await user.clear(search);
+  await user.type(search, "no such text");
+  within(allTexts()).getByText("No text matches");
+
+  await user.click(screen.getByRole("button", { name: "Clear the search" }));
+  expect(search).toHaveProperty("value", "");
+  expect(document.activeElement).toBe(search);
+  expect(rowsOf(allTexts())).toHaveLength(7);
+});
+
+test("narrows the texts with the filter", async () => {
+  const { user } = await openAllTexts(
+    open({ work: { reset: "Zahodiť", download: "Stiahnuť" } }),
+  );
+  const names = () =>
+    rowsOf(allTexts()).map((row) => row?.replace(/Not translated.*$/, ""));
+  const pick = async (filter: string) => {
+    await user.click(screen.getByRole("combobox", { name: "Filter" }));
+    await user.click(screen.getByRole("option", { name: filter }));
+  };
+
+  await pick("Counted texts");
+  expect(names()).toEqual(["# hours played"]);
+
+  await pick("Untranslated");
+  expect(names()).toEqual([
+    "Open the log folder",
+    "Play",
+    "Has a problemDownload {version}Stiahnuť",
+    "# hours played",
+  ]);
+
+  await pick("Changed here");
+  expect(names()).toEqual(["Changed hereResetZahodiť"]);
+
+  await pick("With a problem");
+  expect(names()).toEqual(["Has a problemDownload {version}Stiahnuť"]);
+});
+
+test("closes the open text when another is searched for, and lets go of it in the launcher", async () => {
+  const { sent, user } = await openAllTexts(open());
+  await user.click(screen.getByRole("button", { name: /^Reset/ }));
+
+  await user.type(
+    screen.getByRole("textbox", { name: "Search the texts" }),
+    "play",
+  );
+
+  expect(screen.queryByRole("group", { name: "Reset" })).toBeNull();
+  expect(rowsOf(allTexts())).toEqual([
+    "PlayNot translated",
+    "# hours playedNot translatedCounted",
+  ]);
+  expect(last(sent)).toEqual({ type: "select", id: null });
+});
+
+test("keeps the open text in the list when what is typed in it no longer fits the search", async () => {
+  const { user } = await openAllTexts(open());
+  await user.type(
+    screen.getByRole("textbox", { name: "Search the texts" }),
+    "diagnostické",
+  );
+  await user.click(screen.getByRole("button", { name: /^Diagnostic info/ }));
+
+  await user.clear(translation());
+
+  screen.getByRole("group", { name: "Diagnostic info" });
+});
+
+test("Enter goes down the file to the next text nobody translated", async () => {
+  const { user } = await openAllTexts(open());
+  await user.click(screen.getByRole("button", { name: /^Reset/ }));
+
+  await user.type(translation(), "{Enter}");
+  screen.getByRole("group", { name: "Open the log folder" });
+
+  await user.type(translation(), "{Enter}");
+  screen.getByRole("group", { name: "Play" });
+});
+
+test("opens the row of a text picked in the launcher under All texts too, whatever is searched for", async () => {
+  const { show, links, user } = await openAllTexts(open());
+  show(SCREEN);
+  await user.type(
+    screen.getByRole("textbox", { name: "Search the texts" }),
+    "log",
+  );
+
+  act(() => links.probe.send({ type: "picked", id: "play" }));
+
+  within(allTexts()).getByRole("group", { name: "Play" });
+  within(allTexts()).getByRole("button", { name: /^Open the log folder/ });
+});
+
+test("draws only the rows the list is scrolled to, and the open one", async () => {
+  const catalogue: Catalogue = new Map(
+    Array.from({ length: 300 }, (_, at) => [
+      `text-${at}`,
+      entry(`text-${at}`, `Text ${at}`),
+    ]),
+  );
+  const { user } = await openAllTexts(open({ catalogue }));
+  const drawn = () =>
+    within(allTexts())
+      .getAllByRole("button", { name: /^Text \d+/ })
+      .map((row) => row.textContent?.replace("Not translated", ""));
+
+  expect(drawn()[0]).toBe("Text 0");
+  expect(drawn().length).toBeLessThan(30);
+
+  await user.click(screen.getByRole("button", { name: /^Text 2Not/ }));
+  const list = allTexts().querySelector(".overflow-y-auto") as HTMLElement;
+  list.scrollTop = ROW_HEIGHT * 200;
+  act(() => {
+    list.dispatchEvent(new Event("scroll"));
+  });
+
+  expect(drawn()).toContain("Text 200");
+  expect(drawn()).not.toContain("Text 0");
+  expect(drawn().length).toBeLessThan(30);
+  screen.getByRole("group", { name: "Text 2" });
 });

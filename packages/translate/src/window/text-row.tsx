@@ -16,6 +16,8 @@ interface TextRowProps {
   work: Work;
   language: string;
   open: boolean;
+  /** Drawn pale: the row of a toast that has left the screen. */
+  faded?: boolean;
   onOpen: () => void;
   onType: (typed: Typed) => void;
   onNext: () => void;
@@ -36,6 +38,9 @@ function shortTyped({ row, entry, work, language }: TextRowProps): string {
     sampleOf({ english: entry.english, shape, model, language, screen }),
   );
 }
+
+/** The height of a row that is not open, which the list of every text places its rows by. */
+export const CLOSED_ROW_HEIGHT = 56;
 
 const TOKEN = /(\{\w+\}|<\/?\d+\/?>|#)/;
 
@@ -70,14 +75,14 @@ function Pills({ row, entry }: { row: Row; entry: Entry }) {
 }
 
 function ClosedRow(props: TextRowProps) {
-  const { row, entry, work, onOpen } = props;
+  const { row, entry, work, faded, onOpen } = props;
   const status = statusOf(entry, work);
   return (
     <button
       type="button"
       className={cn(
-        "hover:bg-hover focus-visible:bg-hover border-edge flex w-full items-start gap-2.5 border-b px-4 py-2 text-left outline-none",
-        row.gone && "opacity-60",
+        "hover:bg-hover focus-visible:bg-hover border-edge flex h-14 w-full items-start gap-2.5 border-b px-4 py-2 text-left outline-none",
+        faded && "opacity-60",
       )}
       onClick={onOpen}
     >
@@ -102,14 +107,18 @@ function ClosedRow(props: TextRowProps) {
 
 function OpenRow({ row, entry, work, language, onType, onNext }: TextRowProps) {
   const whole = useRef<HTMLDivElement>(null);
+  const top = useRef<HTMLDivElement>(null);
   const text = typedOf(entry, work);
   const shape = shapeOf(entry.english);
   const boxes = boxesOf(entry, work);
   const screen = row.gone ? [] : row.values;
   const [file, ...others] = entry.files;
 
+  // A row taller than the list, with both its ends outside it, is left where
+  // it is by the first call: the second brings its English into view.
   useEffect(() => {
     whole.current?.scrollIntoView?.({ block: "nearest" });
+    top.current?.scrollIntoView?.({ block: "nearest" });
   }, []);
 
   return (
@@ -119,7 +128,7 @@ function OpenRow({ row, entry, work, language, onType, onNext }: TextRowProps) {
       aria-label={shortEnglish(entry)}
       className="border-primary/35 bg-card mx-2 my-1.5 flex flex-col gap-2.5 rounded-xl border p-3.5"
     >
-      <div className="flex items-start gap-2.5">
+      <div ref={top} className="flex scroll-mt-6 items-start gap-2.5">
         <Dot status={statusOf(entry, work)} />
         <p className="min-w-0 flex-1 text-[15px] font-semibold select-text">
           {shape ? (

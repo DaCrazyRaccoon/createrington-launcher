@@ -61,6 +61,13 @@ export function rowsAfter(
   return all;
 }
 
+const NOWHERE: Place = { key: "", label: "", closed: false, passing: false };
+
+/** The row of a text the launcher does not show right now. */
+export function rowOffScreen(id: string): Row {
+  return { id, kind: "text", place: NOWHERE, values: [], gone: true };
+}
+
 /** The rows once another one is opened: a row that had stayed only because it was open goes. */
 export function rowsWithOpen(rows: readonly Row[], open: string | null): Row[] {
   return rows.filter(

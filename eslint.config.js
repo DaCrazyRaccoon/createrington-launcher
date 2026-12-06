@@ -187,19 +187,21 @@ export default defineConfig([
       "src/components/ui/dialog.tsx",
       "src/components/ui/tabs.tsx",
       "src/components/ui/select.tsx",
-      "packages/translate/src/window/language-select.tsx",
+      "packages/translate/src/window/picker.tsx",
       "packages/translate/src/window/saved-dialog.tsx",
+      "packages/translate/src/window/tabs.tsx",
     ],
     rules: {
       "no-restricted-imports": "off",
     },
   },
   {
-    // The two homes of TanStack Virtual. The rule only says the React Compiler
+    // The homes of TanStack Virtual. The rule only says the React Compiler
     // would skip them, and the launcher does not run the compiler.
     files: [
       "src/components/ui/use-virtual-rows.ts",
       "src/components/ui/tile-grid.tsx",
+      "packages/translate/src/window/all-texts.tsx",
     ],
     rules: {
       "react-hooks/incompatible-library": "off",
