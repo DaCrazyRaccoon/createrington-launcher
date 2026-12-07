@@ -3752,7 +3752,7 @@ msgstr "Réparer"
 
 #: src/lib/downloads.ts
 msgid "Repair · {file}"
-msgstr "Réparation · {file}"
+msgstr "Réparer · {file}"
 
 #: src/lib/main-action.ts
 msgid "Repairing"
