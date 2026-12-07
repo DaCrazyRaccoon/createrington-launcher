@@ -9,698 +9,698 @@ msgstr ""
 
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 msgid ".jar and .zip files"
-msgstr ""
+msgstr "Fichiers .jar et .zip"
 
 #: src/pages/skins/components/add-skin-dialog.tsx
 msgid ".png file"
-msgstr ""
+msgstr "Fichier .png"
 
 #. Name of an icon button: its action (Play, Install, Stop) and the instance
 #: src/pages/library/components/pack-actions.tsx
 msgid "{action} {name}"
-msgstr ""
+msgstr "{action} {name}"
 
 #: src/components/site-search/search-filters.tsx
 msgid "{active, plural, one {Filters, # active} other {Filters, # active}}"
-msgstr ""
+msgstr "{active, plural, one {Filtres, # actif} other {Filtres, # actifs}}"
 
 #: src/lib/saves.ts
 msgid "{amount, plural, one {# hour played} other {# hours played}}"
-msgstr ""
+msgstr "{amount, plural, one {# heure jouée} other {# heures jouées}}"
 
 #: src/lib/overview.ts
 msgid "{amount, plural, one {# hour} other {# hours}}"
-msgstr ""
+msgstr "{amount, plural, one {# heure} other {# heures}}"
 
 #: src/lib/saves.ts
 msgid "{amount, plural, one {# minute played} other {# minutes played}}"
-msgstr ""
+msgstr "{amount, plural, one {# minute jouée} other {# minutes jouées}}"
 
 #: src/lib/overview.ts
 msgid "{amount, plural, one {# minute} other {# minutes}}"
-msgstr ""
+msgstr "{amount, plural, one {# minute} other {# minutes}}"
 
 #: src/lib/memory.ts
 msgid "{amount} GB"
-msgstr ""
+msgstr "{amount} Go"
 
 #: src/lib/importing.ts
 msgid "{becomes} {unchanged}"
-msgstr ""
+msgstr "{becomes} {unchanged}"
 
 #. A block and how many the schematic has of it
 #: src/pages/modpack/schematics/components/swap-picker.tsx
 msgid "{block} ({count})"
-msgstr ""
+msgstr "{block} ({count})"
 
 #: src/lib/schematics.ts
 msgid "{blocks, plural, one {{size} · # block} other {{size} · # blocks}}"
-msgstr ""
+msgstr "{blocks, plural, one {{size} · # bloc} other {{size} · # blocs}}"
 
 #. Schematic viewer: blocks placed so far, of all blocks
 #: src/lib/schematic/animation.ts
 msgid "{built} / {total}"
-msgstr ""
+msgstr "{built} / {total}"
 
 #. The block swaps to save, as in: Oak Planks to Spruce Planks.
 #: src/pages/modpack/schematics/components/schematic-viewer.tsx
 msgid "{changes}."
-msgstr ""
+msgstr "{changes}."
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "{changing, plural, one {Replace {colour} on # pixel} other {Replace {colour} on # pixels}}"
-msgstr ""
+msgstr "{changing, plural, one {Remplacer {colour} sur # pixel} other {Remplacer {colour} sur # pixels}}"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "{changing, plural, one {Replace {colour} on # visible pixel} other {Replace {colour} on # visible pixels}}"
-msgstr ""
+msgstr "{changing, plural, one {Remplacer {colour} sur # pixel visible} other {Remplacer {colour} sur # pixels visibles}}"
 
 #: src/screens/hooks/use-update-notices.ts
 msgid "{contentUpdates, plural, one {{modpack} has # content update.} other {{modpack} has # content updates.}}"
-msgstr ""
+msgstr "{contentUpdates, plural, one {{modpack} a # mise à jour de contenu.} other {{modpack} a # mises à jour de contenu.}}"
 
 #: src/screens/hooks/use-update-notices.ts
 msgid "{contentUpdates, plural, one {# update for {modpack}} other {# updates for {modpack}}}"
-msgstr ""
+msgstr "{contentUpdates, plural, one {# mise à jour pour {modpack}} other {# mises à jour pour {modpack}}}"
 
 #: src/lib/importing.ts
 msgid "{count, plural, =0 {No worlds} one {# world} other {# worlds}}"
-msgstr ""
+msgstr "{count, plural, =0 {Aucun monde} one {# monde} other {# mondes}}"
 
 #: src/lib/backups.ts
 msgid "{count, plural, one {# backup} other {# backups}}"
-msgstr ""
+msgstr "{count, plural, one {# sauvegarde} other {# sauvegardes}}"
 
 #: src/lib/schematics.ts
 msgid "{count, plural, one {# block edited} other {# blocks edited}}"
-msgstr ""
+msgstr "{count, plural, one {# bloc modifié} other {# blocs modifiés}}"
 
 #: src/pages/modpack/schematics/components/swap-picker.tsx
 msgid "{count, plural, one {# block} other {# blocks}}"
-msgstr ""
+msgstr "{count, plural, one {# bloc} other {# blocs}}"
 
 #: src/lib/importing.ts
 msgid "{count, plural, one {# file} other {# files}}"
-msgstr ""
+msgstr "{count, plural, one {# fichier} other {# fichiers}}"
 
 #: src/screens/components/sidebar/sidebar-head.tsx
 msgid "{count, plural, one {# instance} other {# instances}}"
-msgstr ""
+msgstr "{count, plural, one {# instance} other {# instances}}"
 
 #: src/lib/importing.ts
 msgid "{count, plural, one {# picture} other {# pictures}}"
-msgstr ""
+msgstr "{count, plural, one {# image} other {# images}}"
 
 #: src/pages/downloads/components/selection-bar.tsx
 msgid "{count, plural, one {# selected} other {# selected}}"
-msgstr ""
+msgstr "{count, plural, one {# sélectionné} other {# sélectionnés}}"
 
 #: src/screens/components/sidebar/sidebar.tsx
 msgid "{count, plural, one {# update available} other {# updates available}}"
-msgstr ""
+msgstr "{count, plural, one {# mise à jour disponible} other {# mises à jour disponibles}}"
 
 #: src/lib/backups.ts
 msgid "{count, plural, one {# world} other {# worlds}}"
-msgstr ""
+msgstr "{count, plural, one {# monde} other {# mondes}}"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "{count, plural, one {Copy # part} other {Copy # parts}}"
-msgstr ""
+msgstr "{count, plural, one {Copier # partie} other {Copier # parties}}"
 
 #: src/lib/launcher.ts
 msgid "{count, plural, one {The launcher closed unexpectedly # time.} other {The launcher closed unexpectedly # times.}}"
-msgstr ""
+msgstr "{count, plural, one {Le lanceur s’est fermé de façon inattendue # fois.} other {Le lanceur s’est fermé de façon inattendue # fois.}}"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "{count, plural, one {The world is moved to the recycle bin. Its backup is kept.} other {The world is moved to the recycle bin. Its # backups are kept.}}"
-msgstr ""
+msgstr "{count, plural, one {Le monde est déplacé dans la corbeille. Sa sauvegarde est conservée.} other {Le monde est déplacé dans la corbeille. Ses # sauvegardes sont conservées.}}"
 
 #. The placeholder is a sentence that says why the game crashed
 #: src/screens/components/main-notice.tsx
 msgid "{crash} Share log uploads the log of your last game to mclo.gs, where anyone with the link can read it."
-msgstr ""
+msgstr "{crash} Partager le journal téléverse le journal de la dernière partie sur mclo.gs, où toute personne ayant le lien peut le lire."
 
 #: src/lib/format.ts
 msgid "{date}, {time}"
-msgstr ""
+msgstr "{date}, {time}"
 
 #: src/lib/format.ts
 msgid "{day}, {time}"
-msgstr ""
+msgstr "{day}, {time}"
 
 #: src/lib/update.ts
 msgid "{done} MB"
-msgstr ""
+msgstr "{done} Mo"
 
 #: src/lib/main-action.ts
 #: src/lib/update.ts
 msgid "{done} of {total} MB"
-msgstr ""
+msgstr "{done} sur {total} Mo"
 
 #: src/components/content-detail/detail-versions.tsx
 msgid "{downloads, plural, one {{shown} download} other {{shown} downloads}}"
-msgstr ""
+msgstr "{downloads, plural, one {{shown} téléchargement} other {{shown} téléchargements}}"
 
 #: src/lib/backups.ts
 msgid "{failed, plural, one {Could not back up # world of {modpack}. {problem}} other {Could not back up # worlds of {modpack}. {problem}}}"
-msgstr ""
+msgstr "{failed, plural, one {Impossible de sauvegarder # monde de {modpack}. {problem}} other {Impossible de sauvegarder # mondes de {modpack}. {problem}}}"
 
 #. Under the screenshot's date: its file name, then where it is in the list
 #: src/pages/modpack/screenshots/components/screenshot-viewer.tsx
 msgid "{file} · {position} of {count}"
-msgstr ""
+msgstr "{file} · {position} sur {count}"
 
 #: src/pages/modpack/saves/saves-page.tsx
 #: src/pages/modpack/screenshots/components/screenshot-viewer.tsx
 msgid "{file} is moved to the recycle bin."
-msgstr ""
+msgstr "{file} est déplacé dans la corbeille."
 
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 msgid "{fileCount, plural, one {# file, {size} to download} other {# files, {size} to download}}"
-msgstr ""
+msgstr "{fileCount, plural, one {# fichier, {size} à télécharger} other {# fichiers, {size} à télécharger}}"
 
 #: src/pages/modpack/contents/components/delete-content-dialog.tsx
 msgid "{fileName} will be permanently deleted."
-msgstr ""
+msgstr "{fileName} sera supprimé définitivement."
 
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 msgid "{fileName}, manual download"
-msgstr ""
+msgstr "{fileName}, téléchargement manuel"
 
 #: src/lib/content-import.ts
 msgid "{files, plural, one {{added} of # file will be imported} other {{added} of # files will be imported}}"
-msgstr ""
+msgstr "{files, plural, one {{added} sur # fichier sera importé} other {{added} sur # fichiers seront importés}}"
 
 #: src/lib/main-action.ts
 msgid "{files, plural, one {{done} of # file} other {{done} of # files}}"
-msgstr ""
+msgstr "{files, plural, one {{done} sur # fichier} other {{done} sur # fichiers}}"
 
 #: src/pages/library/components/import-tab.tsx
 msgid "{files, plural, one {{site} · {version} · {game} · # file} other {{site} · {version} · {game} · # files}}"
-msgstr ""
+msgstr "{files, plural, one {{site} · {version} · {game} · # fichier} other {{site} · {version} · {game} · # fichiers}}"
 
 #: src/lib/main-action.ts
 msgid "{files} · {size}"
-msgstr ""
+msgstr "{files} · {size}"
 
 #: src/pages/modpack/schematics/components/schematic-viewer.tsx
 msgid "{from} to {to}"
-msgstr ""
+msgstr "{from} à {to}"
 
 #. An instance's game (Minecraft and loader version), then its state
 #: src/screens/components/sidebar/instance-menu.tsx
 msgid "{game} · {state}"
-msgstr ""
+msgstr "{game} · {state}"
 
 #: src/lib/format.ts
 msgid "{gigabytes} GB"
-msgstr ""
+msgstr "{gigabytes} Go"
 
 #: src/lib/importing.ts
 msgid "{instances, plural, one {# instance of this modpack is already in your library. Import a new copy or replace it?} other {# instances of this modpack are already in your library. Import a new copy or replace one?}}"
-msgstr ""
+msgstr "{instances, plural, one {# instance de ce modpack est déjà dans la bibliothèque. Importer une nouvelle copie ou la remplacer?} other {# instances de ce modpack sont déjà dans la bibliothèque. Importer une nouvelle copie ou en remplacer une?}}"
 
 #: src/pages/library/components/import-tab.tsx
 msgid "{instances, plural, one {# instance} other {# instances}}"
-msgstr ""
+msgstr "{instances, plural, one {# instance} other {# instances}}"
 
 #: src/lib/format.ts
 msgid "{kilobytes} KB"
-msgstr ""
+msgstr "{kilobytes} Ko"
 
 #: src/lib/contents/kinds.ts
 msgid "{kind} on {site}"
-msgstr ""
+msgstr "{kind} sur {site}"
 
 #: src/lib/contents/kinds.ts
 msgid "{kind} on {site} for {target}"
-msgstr ""
+msgstr "{kind} sur {site} pour {target}"
 
 #. Spoken while an instance is busy: the action, then its step
 #: src/lib/announce.ts
 msgid "{label}, {shown}"
-msgstr ""
+msgstr "{label}, {shown}"
 
 #: src/pages/skins/components/skin-tile.tsx
 msgid "{label}, applied"
-msgstr ""
+msgstr "{label}, appliqué"
 
 #. A sidebar entry's name, then its state (Update launcher: Downloading)
 #: src/screens/components/sidebar/sidebar-item.tsx
 msgid "{label}: {note}"
-msgstr ""
+msgstr "{label}: {note}"
 
 #: src/lib/loaders.ts
 msgid "{loader} · Minecraft {minecraftVersion}"
-msgstr ""
+msgstr "{loader} · Minecraft {minecraftVersion}"
 
 #: src/lib/loaders.ts
 msgid "{loader} {loaderVersion} · Minecraft {minecraftVersion}"
-msgstr ""
+msgstr "{loader} {loaderVersion} · Minecraft {minecraftVersion}"
 
 #. A loader and the Minecraft version it runs on: NeoForge 1.21.1
 #: src/lib/loaders.ts
 msgid "{loader} {minecraftVersion}"
-msgstr ""
+msgstr "{loader} {minecraftVersion}"
 
 #: src/pages/modpack/saves/components/rename-world-dialog.tsx
 msgid "{MAX_WORLD_NAME, plural, one {{length} of # character} other {{length} of # characters}}"
-msgstr ""
+msgstr "{MAX_WORLD_NAME, plural, one {{length} sur # caractère} other {{length} sur # caractères}}"
 
 #: src/lib/format.ts
 msgid "{megabytes} MB"
-msgstr ""
+msgstr "{megabytes} Mo"
 
 #: src/pages/modpack/schematics/components/viewer-header.tsx
 msgid "{meta} · {position} of {count}"
-msgstr ""
+msgstr "{meta} · {position} sur {count}"
 
 #: src/pages/library/components/import-pick-step.tsx
 #: src/pages/library/components/import-tab.tsx
 msgid "{modpack} · {game}"
-msgstr ""
+msgstr "{modpack} · {game}"
 
 #. A modpack's name and the version it can update to
 #: src/screens/hooks/use-update-notices.ts
 msgid "{modpack} {packUpdate}"
-msgstr ""
+msgstr "{modpack} {packUpdate}"
 
 #: src/screens/hooks/use-update-notices.ts
 msgid "{modpack} {packUpdate} is available."
-msgstr ""
+msgstr "{modpack} {packUpdate} est disponible."
 
 #: src/lib/importing.ts
 msgid "{mods, plural, one {# mod} other {# mods}}"
-msgstr ""
+msgstr "{mods, plural, one {# mod} other {# mods}}"
 
 #: src/lib/importing.ts
 msgid "{more, plural, one {{shown} and # more} other {{shown} and # more}}"
-msgstr ""
+msgstr "{more, plural, one {{shown} et # autre} other {{shown} et # autres}}"
 
 #: src/lib/downloads.ts
 msgid "{more, plural, one {Install · {file} and # more} other {Install · {file} and # more}}"
-msgstr ""
+msgstr "{more, plural, one {Installer · {file} et # autre} other {Installer · {file} et # autres}}"
 
 #: src/lib/downloads.ts
 msgid "{more, plural, one {Repair · {file} and # more} other {Repair · {file} and # more}}"
-msgstr ""
+msgstr "{more, plural, one {Réparer · {file} et # autre} other {Réparer · {file} et # autres}}"
 
 #: src/lib/downloads.ts
 msgid "{more, plural, one {Update · {file} and # more} other {Update · {file} and # more}}"
-msgstr ""
+msgstr "{more, plural, one {Mettre à jour · {file} et # autre} other {Mettre à jour · {file} et # autres}}"
 
 #: src/lib/java-options.ts
 msgid "{name} · {instance}"
-msgstr ""
+msgstr "{name} · {instance}"
 
 #. A language and how much of the launcher is translated into it
 #: src/lib/languages.ts
 msgid "{name} ({share})"
-msgstr ""
+msgstr "{name} ({share})"
 
 #: src/lib/schematics.ts
 #: src/lib/skins.ts
 msgid "{name} (edited)"
-msgstr ""
+msgstr "{name} (modifié)"
 
 #: src/lib/loaders.ts
 msgid "{name} {version}"
-msgstr ""
+msgstr "{name} {version}"
 
 #: src/pages/modpack/contents/components/content-row-controls.tsx
 msgid "{name} enabled"
-msgstr ""
+msgstr "{name} activé"
 
 #: src/lib/importing.ts
 msgid "{name} is already in your library. Import a new copy or replace it?"
-msgstr ""
+msgstr "{name} est déjà dans la bibliothèque. Importer une nouvelle copie ou la remplacer?"
 
 #: src/pages/skins/skins-page.tsx
 msgid "{name} is removed from the launcher. The skin on your account stays."
-msgstr ""
+msgstr "{name} est retiré du lanceur. Le skin du compte reste."
 
 #: src/pages/skins/skins-page.tsx
 msgid "{name}, {note}"
-msgstr ""
+msgstr "{name}, {note}"
 
 #: src/pages/skins/components/skin-stage.tsx
 msgid "{name}, shown from all sides"
-msgstr ""
+msgstr "{name}, vu sous tous les angles"
 
 #: src/hooks/use-session.ts
 msgid "{name}'s sign-in expired. Add the account again."
-msgstr ""
+msgstr "La connexion de {name} a expiré. Ajoute le compte de nouveau."
 
 #: src/lib/importing.ts
 msgid "{off, plural, one {Added by you, # disabled} other {Added by you, # disabled}}"
-msgstr ""
+msgstr "{off, plural, one {Ajouté manuellement, # désactivé} other {Ajouté manuellement, # désactivés}}"
 
 #: src/screens/components/sidebar/sidebar.tsx
 msgid "{offeredVersion} is available"
-msgstr ""
+msgstr "{offeredVersion} est disponible"
 
 #. Players online out of the most the server takes
 #: src/lib/servers.ts
 msgid "{online}/{max}"
-msgstr ""
+msgstr "{online}/{max}"
 
 #: src/pages/settings/components/own-values.tsx
 msgid "{owners, plural, one {# instance uses its own value} other {# instances use their own value}}"
-msgstr ""
+msgstr "{owners, plural, one {# instance utilise sa propre valeur} other {# instances utilisent leur propre valeur}}"
 
 #. Skin editor: the body part and its face under the pointer
 #: src/lib/skin-model/paint-labels.ts
 msgid "{part}, {face}"
-msgstr ""
+msgstr "{part}, {face}"
 
 #. Skin editor: the body part and its face under the pointer
 #: src/lib/skin-model/paint-labels.ts
 msgid "{part}, {face}, outer layer"
-msgstr ""
+msgstr "{part}, {face}, couche externe"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "{picked, plural, one {# of {most} selected} other {# of {most} selected}}"
-msgstr ""
+msgstr "{picked, plural, one {# sur {most} sélectionné} other {# sur {most} sélectionnés}}"
 
 #: src/lib/skins.ts
 msgid "{players, plural, one {# player} other {# players}}"
-msgstr ""
+msgstr "{players, plural, one {# joueur} other {# joueurs}}"
 
 #: src/lib/skins.ts
 msgid "{players, plural, one {Worn by # player} other {Worn by # players}}"
-msgstr ""
+msgstr "{players, plural, one {Porté par # joueur} other {Porté par # joueurs}}"
 
 #. Accessible name of a world's button: the button's label (Play, Install, Update), then the world's name
 #: src/pages/modpack/saves/components/world-item.tsx
 msgid "{playLabel} {worldName}"
-msgstr ""
+msgstr "{playLabel} {worldName}"
 
 #: src/pages/modpack/schematics/components/viewer-header.tsx
 #: src/screens/components/release-notes-dialog.tsx
 msgid "{position} of {count}"
-msgstr ""
+msgstr "{position} sur {count}"
 
 #: src/lib/hooks.ts
 msgid "{problem} The game ended normally."
-msgstr ""
+msgstr "{problem} La partie s’est terminée normalement."
 
 #: src/lib/hooks.ts
 msgid "{problem} The game was not started."
-msgstr ""
+msgstr "{problem} La partie n’a pas été lancée."
 
 #: src/lib/importing.ts
 msgid "{resourcePacks, plural, one {# resource pack} other {# resource packs}}, {shaders, plural, one {# shader} other {# shaders}}"
-msgstr ""
+msgstr "{resourcePacks, plural, one {# pack de ressources} other {# packs de ressources}}, {shaders, plural, one {# shader} other {# shaders}}"
 
 #: src/lib/schematics.ts
 msgid "{rest} and {last}"
-msgstr ""
+msgstr "{rest} et {last}"
 
 #: src/lib/downloads.ts
 msgid "{running, plural, one {Downloads, # running, {share}} other {Downloads, # running, {share}}}"
-msgstr ""
+msgstr "{running, plural, one {Téléchargements, # en cours, {share}} other {Téléchargements, # en cours, {share}}}"
 
 #: src/lib/importing.ts
 msgid "{site} modpack"
-msgstr ""
+msgstr "Modpack {site}"
 
 #: src/lib/importing.ts
 msgid "{site} modpack {version}"
-msgstr ""
+msgstr "Modpack {site} {version}"
 
 #: src/pages/settings/components/storage-rows.tsx
 msgid "{size} freed"
-msgstr ""
+msgstr "{size} libérés"
 
 #. Playback speed, as in 2x
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "{speed}x"
-msgstr ""
+msgstr "{speed}x"
 
 #: src/lib/announce.ts
 msgid "{stage}, {share} percent"
-msgstr ""
+msgstr "{stage}, {share} pour cent"
 
 #: src/pages/library/components/continue-banner.tsx
 msgid "{summary} · {game}"
-msgstr ""
+msgstr "{summary} · {game}"
 
 #. An instance's state and how far its install is, as in: Installing 40%
 #: src/screens/components/sidebar/instance-menu.tsx
 msgid "{summary} {share}"
-msgstr ""
+msgstr "{summary} {share}"
 
 #: src/pages/modpack/versions/components/paginator.tsx
 msgid "{total, plural, one {Showing {start}-{end} of # version} other {Showing {start}-{end} of # versions}}"
-msgstr ""
+msgstr "{total, plural, one {Affichage de {start}-{end} sur # version} other {Affichage de {start}-{end} sur # versions}}"
 
 #: src/pages/modpack/versions/components/paginator.tsx
 msgid "{total, plural, one {Showing # version} other {Showing # versions}}"
-msgstr ""
+msgstr "{total, plural, one {Affichage de # version} other {Affichage de # versions}}"
 
 #: src/pages/modpack/contents/components/delete-content-dialog.tsx
 msgid "{unused, plural, one {Also delete this unused dependency?} other {Also delete these unused dependencies?}}"
-msgstr ""
+msgstr "{unused, plural, one {Supprimer aussi cette dépendance inutilisée?} other {Supprimer aussi ces dépendances inutilisées?}}"
 
 #: src/lib/downloads.ts
 msgid "{waiting, plural, one {Downloads, # waiting} other {Downloads, # waiting}}"
-msgstr ""
+msgstr "{waiting, plural, one {Téléchargements, # en attente} other {Téléchargements, # en attente}}"
 
 #: src/lib/backups.ts
 msgid "{worlds, plural, one {# world of {modpack} was backed up} other {# worlds of {modpack} were backed up}}, {failed, plural, one {# world was not} other {# worlds were not}}. {problem}"
-msgstr ""
+msgstr "{worlds, plural, one {# monde de {modpack} a été sauvegardé} other {# mondes de {modpack} ont été sauvegardés}}, {failed, plural, one {# ne l’a pas été} other {# ne l’ont pas été}}. {problem}"
 
 #: src/lib/backups.ts
 msgid "{worlds, plural, one {# world of {modpack}} other {# worlds of {modpack}}}"
-msgstr ""
+msgstr "{worlds, plural, one {# monde de {modpack}} other {# mondes de {modpack}}}"
 
 #: src/pages/modpack/contents/components/delete-content-dialog.tsx
 msgid "<0>{first} and {second}</0> require it and may stop working without it."
-msgstr ""
+msgstr "<0>{first} et {second}</0> en dépendent et pourraient cesser de fonctionner sans lui."
 
 #: src/pages/modpack/contents/components/delete-content-dialog.tsx
 msgid "<0>{first}, {second} and {third}</0> require it and may stop working without it."
-msgstr ""
+msgstr "<0>{first}, {second} et {third}</0> en dépendent et pourraient cesser de fonctionner sans lui."
 
 #: src/pages/modpack/contents/components/delete-content-dialog.tsx
 msgid "<0>{first}, {second}, {third} and {fourth}</0> require it and may stop working without it."
-msgstr ""
+msgstr "<0>{first}, {second}, {third} et {fourth}</0> en dépendent et pourraient cesser de fonctionner sans lui."
 
 #: src/pages/modpack/contents/components/delete-content-dialog.tsx
 msgid "<0>{first}</0> requires it and may stop working without it."
-msgstr ""
+msgstr "<0>{first}</0> en dépend et pourrait cesser de fonctionner sans lui."
 
 #: src/pages/modpack/contents/components/delete-content-dialog.tsx
 msgid "<0>{more, plural, one {{first}, {second}, {third} and # more} other {{first}, {second}, {third} and # more}}</0> require it and may stop working without it."
-msgstr ""
+msgstr "<0>{more, plural, one {{first}, {second}, {third} et # autre} other {{first}, {second}, {third} et # autres}}</0> en dépendent et pourraient cesser de fonctionner sans lui."
 
 #: src/components/content-detail/detail-gallery.tsx
 msgid "A picture of the project at full size"
-msgstr ""
+msgstr "Une image du projet en pleine taille"
 
 #: src/pages/modpack/schematics/components/save-schematic-dialog.tsx
 msgid "A schematic with this name already exists."
-msgstr ""
+msgstr "Une schématique portant ce nom existe déjà."
 
 #: src/pages/skins/hooks/use-skins.ts
 msgid "A skin must be a PNG file."
-msgstr ""
+msgstr "Un skin doit être un fichier PNG."
 
 #: src/pages/skins/components/add-skin-dialog.tsx
 #: src/pages/skins/components/take-part-dialog.tsx
 msgid "A trending skin"
-msgstr ""
+msgstr "Un skin tendance"
 
 #: src/pages/modpack/saves/components/save-row.tsx
 msgid "A world is being changed"
-msgstr ""
+msgstr "Un monde est en cours de modification"
 
 #: src/pages/settings/settings-dialog.tsx
 msgid "Account"
-msgstr ""
+msgstr "Compte"
 
 #: src/components/ui/data-table-rows.tsx
 #: src/pages/library/components/pack-table.tsx
 #: src/pages/modpack/contents/components/content-table.tsx
 msgid "Actions"
-msgstr ""
+msgstr "Actions"
 
 #: src/pages/modpack/contents/components/content-row-controls.tsx
 #: src/pages/modpack/saves/components/save-row.tsx
 msgid "Actions for {name}"
-msgstr ""
+msgstr "Actions pour {name}"
 
 #. Marks the account that is signed in now
 #: src/pages/settings/components/account-rows.tsx
 msgid "Active"
-msgstr ""
+msgstr "Actif"
 
 #. Button: adds an instance
 #: src/pages/library/library-page.tsx
 #: src/pages/modpack/contents/contents-page.tsx
 #: src/pages/skins/skins-page.tsx
 msgid "Add"
-msgstr ""
+msgstr "Ajouter"
 
 #: src/pages/servers/servers-page.tsx
 msgid "Add a server in the game to see it here."
-msgstr ""
+msgstr "Ajouter un serveur dans le jeu pour le voir ici."
 
 #: src/pages/settings/components/account-rows.tsx
 #: src/screens/components/add-account-dialog.tsx
 msgid "Add account"
-msgstr ""
+msgstr "Ajouter un compte"
 
 #: src/pages/modpack/contents/components/add-content-dialog.tsx
 msgid "Add content"
-msgstr ""
+msgstr "Ajouter du contenu"
 
 #: src/pages/library/components/add-instance-dialog.tsx
 msgid "Add instance"
-msgstr ""
+msgstr "Ajouter une instance"
 
 #: src/pages/modpack/contents/components/add-content-dialog.tsx
 msgid "Add mods, resource packs and shaders from files on this computer"
-msgstr ""
+msgstr "Ajouter des mods, packs de ressources et shaders à partir de fichiers sur cet ordinateur"
 
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 msgid "Add more"
-msgstr ""
+msgstr "Ajouter plus"
 
 #: src/pages/skins/components/add-skin-dialog.tsx
 msgid "Add skin"
-msgstr ""
+msgstr "Ajouter un skin"
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "Add, update, disable and delete content"
-msgstr ""
+msgstr "Ajouter, mettre à jour, désactiver et supprimer du contenu"
 
 #. Heading of the changes a release added
 #: src/pages/modpack/versions/components/changelog-dialog.tsx
 #: src/screens/components/release-notes-dialog.tsx
 msgid "Added"
-msgstr ""
+msgstr "Ajouté"
 
 #: src/lib/game-settings.ts
 msgid "Added after the launcher's own arguments"
-msgstr ""
+msgstr "Ajouté après les arguments propres au lanceur"
 
 #: src/lib/importing.ts
 msgid "Added by you"
-msgstr ""
+msgstr "Ajouté manuellement"
 
 #: src/lib/importing.ts
 msgid "Added mods"
-msgstr ""
+msgstr "Mods ajoutés"
 
 #: src/pages/servers/servers-page.tsx
 msgid "Address copied"
-msgstr ""
+msgstr "Adresse copiée"
 
 #: src/lib/settings-search.ts
 msgid "Address of the server you join from the launcher"
-msgstr ""
+msgstr "Adresse du serveur à rejoindre depuis le lanceur"
 
 #: src/lib/saves.ts
 msgid "Adventure"
-msgstr ""
+msgstr "Aventure"
 
 #. The Minecraft block
 #: src/pages/modpack/schematics/components/schematic-viewer.tsx
 msgid "Air"
-msgstr ""
+msgstr "Air"
 
 #. Tab: every kind of content
 #: src/pages/modpack/contents/contents-page.tsx
 msgctxt "Content kinds tab"
 msgid "All"
-msgstr ""
+msgstr "Tous"
 
 #. Filter: every instance
 #: src/pages/library/components/library-toolbar.tsx
 msgctxt "Instances filter"
 msgid "All"
-msgstr ""
+msgstr "Tous"
 
 #. Tab: every server
 #: src/pages/servers/servers-page.tsx
 msgctxt "Servers tab"
 msgid "All"
-msgstr ""
+msgstr "Tous"
 
 #: src/lib/settings-search.ts
 msgid "All accounts share instances, settings and playtime"
-msgstr ""
+msgstr "Tous les comptes partagent les instances, les paramètres et le temps de jeu"
 
 #: src/screens/components/downloads.tsx
 msgid "All downloads"
-msgstr ""
+msgstr "Tous les téléchargements"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "All rights reserved"
-msgstr ""
+msgstr "Tous droits réservés"
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "All settings are back to their defaults"
-msgstr ""
+msgstr "Tous les paramètres sont revenus à leurs valeurs par défaut"
 
 #: src/lib/contents/versions.ts
 msgid "Alpha"
-msgstr ""
+msgstr "Alpha"
 
 #: src/pages/modpack/contents/components/manual-download-dialog.tsx
 msgid "Also available on {twinSite}."
-msgstr ""
+msgstr "Aussi disponible sur {twinSite}."
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "Animation"
-msgstr ""
+msgstr "Animation"
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "Animation, {animation}"
-msgstr ""
+msgstr "Animation, {animation}"
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "Another instance is running"
-msgstr ""
+msgstr "Une autre instance est en cours d’exécution"
 
 #: src/screens/hooks/use-pending-requests.ts
 msgid "Another instance is running."
-msgstr ""
+msgstr "Une autre instance est en cours d’exécution."
 
 #: src/components/site-search/filters-dialog.tsx
 msgctxt "Environment"
 msgid "Any"
-msgstr ""
+msgstr "Tous"
 
 #: src/components/site-search/filters-dialog.tsx
 msgctxt "Loader"
 msgid "Any"
-msgstr ""
+msgstr "Tous"
 
 #: src/components/site-search/filters-dialog.tsx
 msgctxt "Minecraft version"
 msgid "Any"
-msgstr ""
+msgstr "Toutes"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "Any license"
-msgstr ""
+msgstr "Toute licence"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "Any time"
-msgstr ""
+msgstr "N’importe quand"
 
 #: src/pages/settings/settings-dialog.tsx
 msgid "Appearance"
-msgstr ""
+msgstr "Apparence"
 
 #. Button state: this skin is on the account
 #. Under a skin tile: this skin is on the account
 #: src/pages/skins/components/skin-stage.tsx
 #: src/pages/skins/components/skin-tile.tsx
 msgid "Applied"
-msgstr ""
+msgstr "Appliqué"
 
 #. Button: put this skin on the account
 #. Button: put this skin on the account
@@ -708,131 +708,131 @@ msgstr ""
 #: src/pages/skins/components/skin-editor.tsx
 #: src/pages/skins/components/skin-stage.tsx
 msgid "Apply"
-msgstr ""
+msgstr "Appliquer"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "Apply <0>({total})</0>"
-msgstr ""
+msgstr "Appliquer <0>({total})</0>"
 
 #: src/lib/main-action.ts
 #: src/pages/library/components/featured-rows.tsx
 msgid "Apply to join"
-msgstr ""
+msgstr "Demander à rejoindre"
 
 #. Button state: the skin is being put on the account
 #: src/pages/skins/components/skin-stage.tsx
 msgid "Applying"
-msgstr ""
+msgstr "Application"
 
 #: src/pages/skins/components/arms-toggle.tsx
 msgid "Arms"
-msgstr ""
+msgstr "Bras"
 
 #: src/pages/settings/components/preferences-rows.tsx
 msgid "Ask first"
-msgstr ""
+msgstr "Demander d’abord"
 
 #: src/pages/settings/components/content-rows.tsx
 msgid "At least one site must be shown"
-msgstr ""
+msgstr "Au moins un site doit être affiché"
 
 #. Tag of a backup the launcher made by itself
 #: src/pages/modpack/saves/components/backup-item.tsx
 msgctxt "Backup tag"
 msgid "Automatic"
-msgstr ""
+msgstr "Automatique"
 
 #. Launcher updates install without asking
 #: src/pages/settings/components/preferences-rows.tsx
 msgctxt "Launcher updates"
 msgid "Automatic"
-msgstr ""
+msgstr "Automatique"
 
 #. Face of a body part in the skin editor
 #: src/lib/skin-model/paint-labels.ts
 msgid "back"
-msgstr ""
+msgstr "dos"
 
 #: src/components/title-bar/title-bar.tsx
 msgid "Back"
-msgstr ""
+msgstr "Retour"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Back it up from its menu in Worlds."
-msgstr ""
+msgstr "Sauvegardez-la depuis son menu dans Mondes."
 
 #: src/pages/library/components/import-pick-step.tsx
 msgid "Back to the instances"
-msgstr ""
+msgstr "Retour aux instances"
 
 #: src/components/content-detail/content-detail.tsx
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 msgid "Back to the results"
-msgstr ""
+msgstr "Retour aux résultats"
 
 #: src/pages/modpack/saves/components/world-item.tsx
 msgid "Back up"
-msgstr ""
+msgstr "Sauvegarder"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Back up a world from its menu, or with Make Backup in the game."
-msgstr ""
+msgstr "Sauvegardez un monde depuis son menu, ou avec Make Backup dans le jeu."
 
 #: src/lib/game-settings.ts
 msgid "Back up worlds when the game closes"
-msgstr ""
+msgstr "Sauvegarder les mondes à la fermeture du jeu"
 
 #: src/lib/saves.ts
 msgid "Backed up {day}"
-msgstr ""
+msgstr "Sauvegardé {day}"
 
 #: src/lib/main-action.ts
 #: src/pages/modpack/saves/components/save-row.tsx
 msgid "Backing up"
-msgstr ""
+msgstr "Sauvegarde en cours"
 
 #: src/pages/modpack/options/options-page.tsx
 #: src/pages/modpack/saves/components/world-item.tsx
 #: src/pages/modpack/saves/saves-page.tsx
 #: src/pages/settings/components/backup-rows.tsx
 msgid "Backups"
-msgstr ""
+msgstr "Sauvegardes"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Backups of {backupsOfName}"
-msgstr ""
+msgstr "Sauvegardes de {backupsOfName}"
 
 #. Skin layer: the one under the outer layer
 #: src/lib/skin-model/paint-labels.ts
 msgid "Base"
-msgstr ""
+msgstr "Base"
 
 #: src/lib/contents/versions.ts
 msgid "Beta"
-msgstr ""
+msgstr "Bêta"
 
 #. Tile: start from an empty skin
 #: src/pages/skins/components/add-skin-dialog.tsx
 msgid "Blank"
-msgstr ""
+msgstr "Vierge"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Body"
-msgstr ""
+msgstr "Corps"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Body is hidden. Show it to paint."
-msgstr ""
+msgstr "Le corps est masqué. Affichez-le pour peindre."
 
 #. Skin layers: the base and the outer one
 #: src/lib/skin-model/paint-labels.ts
 msgid "Both"
-msgstr ""
+msgstr "Les deux"
 
 #. Face of a body part in the skin editor
 #: src/lib/skin-model/paint-labels.ts
 msgid "bottom"
-msgstr ""
+msgstr "dessous"
 
 #. Button: picks a modpack file
 #: src/components/java-select.tsx
@@ -840,37 +840,37 @@ msgstr ""
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 #: src/pages/skins/components/add-skin-dialog.tsx
 msgid "Browse"
-msgstr ""
+msgstr "Parcourir"
 
 #: src/pages/library/components/add-instance-dialog.tsx
 msgid "Browse modpacks, import an instance of another launcher or a modpack file, or set up an instance of your own"
-msgstr ""
+msgstr "Parcourez des modpacks, importez une instance d’un autre lanceur ou un fichier de modpack, ou créez votre propre instance"
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Bug report"
-msgstr ""
+msgstr "Rapport de bogue"
 
 #. Heading of the animations that build the schematic
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "Build"
-msgstr ""
+msgstr "Construction"
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "By layer"
-msgstr ""
+msgstr "Par couche"
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "By material"
-msgstr ""
+msgstr "Par matériau"
 
 #: src/lib/settings-search.ts
 #: src/pages/settings/components/usage-breakdown.tsx
 msgid "Cache"
-msgstr ""
+msgstr "Cache"
 
 #: src/pages/settings/components/storage-rows.tsx
 msgid "Cache cleared"
-msgstr ""
+msgstr "Cache vidé"
 
 #: src/components/duplicate-instance-dialog.tsx
 #: src/components/site-search/filters-dialog.tsx
@@ -892,130 +892,130 @@ msgstr ""
 #: src/screens/components/downloads.tsx
 #: src/screens/sign-in-screen.tsx
 msgid "Cancel"
-msgstr ""
+msgstr "Annuler"
 
 #: src/lib/downloads.ts
 msgid "Canceled"
-msgstr ""
+msgstr "Annulé"
 
 #: src/lib/schematics.ts
 msgid "Cannot contain / \\ : * ? \" < > | or start or end with a dot."
-msgstr ""
+msgstr "Ne peut pas contenir / \\ : * ? \" < > | ni commencer ou finir par un point."
 
 #. Button: takes a picture of the schematic
 #: src/lib/viewer-keys.ts
 msgid "Capture"
-msgstr ""
+msgstr "Capturer"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "Categories"
-msgstr ""
+msgstr "Catégories"
 
 #. Heading of the changes a release made
 #: src/screens/components/release-notes-dialog.tsx
 msgid "Changed"
-msgstr ""
+msgstr "Modifié"
 
 #: src/components/content-detail/detail-versions.tsx
 #: src/pages/modpack/versions/components/versions-table.tsx
 msgid "Changelog"
-msgstr ""
+msgstr "Journal des modifications"
 
 #: src/components/content-detail/detail-versions.tsx
 msgid "Changelog of {version}"
-msgstr ""
+msgstr "Journal des modifications de {version}"
 
 #: src/pages/modpack/versions/components/changelog-dialog.tsx
 msgid "Changes since {previous}"
-msgstr ""
+msgstr "Modifications depuis {previous}"
 
 #: src/pages/modpack/schematics/components/schematic-viewer.tsx
 #: src/pages/skins/components/skin-editor.tsx
 msgid "Changes since the last save will be lost."
-msgstr ""
+msgstr "Les modifications depuis la dernière sauvegarde seront perdues."
 
 #: src/pages/modpack/saves/components/rename-world-dialog.tsx
 msgid "Changes the name in the game. The folder stays {folder}."
-msgstr ""
+msgstr "Change le nom dans le jeu. Le dossier reste {folder}."
 
 #. Tag of a world with cheats on
 #: src/pages/modpack/saves/components/world-item.tsx
 msgid "Cheats"
-msgstr ""
+msgstr "Triche"
 
 #: src/lib/settings-search.ts
 msgid "Check for updates when an instance opens"
-msgstr ""
+msgstr "Vérifier les mises à jour à l’ouverture d’une instance"
 
 #. Status of a server the launcher has not heard from yet
 #: src/lib/main-action.ts
 #: src/pages/servers/components/server-list.tsx
 msgid "Checking"
-msgstr ""
+msgstr "Vérification"
 
 #: src/screens/required-update-screen.tsx
 msgid "Checking for updates"
-msgstr ""
+msgstr "Vérification des mises à jour"
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "Checks game files and downloads damaged ones again"
-msgstr ""
+msgstr "Vérifie les fichiers du jeu et retélécharge ceux qui sont endommagés"
 
 #: src/pages/library/components/import-tab.tsx
 msgid "Choose another file"
-msgstr ""
+msgstr "Choisir un autre fichier"
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "Cinematic camera"
-msgstr ""
+msgstr "Caméra cinématique"
 
 #. Arms of a skin, four pixels wide
 #: src/pages/skins/components/arms-toggle.tsx
 msgid "Classic"
-msgstr ""
+msgstr "Classique"
 
 #. Button: clears the cache
 #: src/pages/settings/components/clear-cache-dialog.tsx
 msgid "Clear"
-msgstr ""
+msgstr "Vider"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "Clear all"
-msgstr ""
+msgstr "Tout effacer"
 
 #: src/pages/settings/components/clear-cache-dialog.tsx
 msgid "Clear cache?"
-msgstr ""
+msgstr "Vider le cache?"
 
 #: src/components/ui/search-field.tsx
 msgid "Clear search"
-msgstr ""
+msgstr "Effacer la recherche"
 
 #: src/pages/downloads/components/selection-bar.tsx
 msgid "Clear selection"
-msgstr ""
+msgstr "Effacer la sélection"
 
 #: src/pages/settings/components/storage-rows.tsx
 msgid "Clear the cache"
-msgstr ""
+msgstr "Vider le cache"
 
 #: src/pages/modpack/schematics/components/keys-popover.tsx
 msgctxt "Mouse gesture"
 msgid "Click"
-msgstr ""
+msgstr "Clic"
 
 #: src/pages/modpack/schematics/components/viewer-hint.tsx
 msgid "Click a block to select its material, right-click to clear"
-msgstr ""
+msgstr "Cliquez sur un bloc pour sélectionner son matériau, clic droit pour effacer"
 
 #: src/pages/modpack/schematics/components/viewer-hint.tsx
 msgid "Click to start"
-msgstr ""
+msgstr "Cliquez pour commencer"
 
 #. Where a mod runs
 #: src/components/site-search/filters-dialog.tsx
 msgid "Client"
-msgstr ""
+msgstr "Client"
 
 #. What the launcher does while the game runs: closes itself
 #: src/components/title-bar/title-bar.tsx
@@ -1028,69 +1028,69 @@ msgstr ""
 #: src/pages/modpack/screenshots/components/screenshot-viewer.tsx
 #: src/pages/settings/settings-dialog.tsx
 msgid "Close"
-msgstr ""
+msgstr "Fermer"
 
 #: src/screens/required-update-screen.tsx
 msgid "Close launcher"
-msgstr ""
+msgstr "Fermer le lanceur"
 
 #: src/pages/skins/components/skin-editor.tsx
 msgid "Close the editor"
-msgstr ""
+msgstr "Fermer l’éditeur"
 
 #: src/pages/settings/settings-dialog.tsx
 msgid "Close the game to change launch hooks"
-msgstr ""
+msgstr "Fermez le jeu pour modifier les hooks de lancement"
 
 #: src/pages/settings/settings-dialog.tsx
 msgid "Close the game to change launch settings"
-msgstr ""
+msgstr "Fermez le jeu pour modifier les paramètres de lancement"
 
 #: src/lib/skins.ts
 msgid "Close the game to change your skin"
-msgstr ""
+msgstr "Fermez le jeu pour changer votre skin"
 
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 msgid "Close the game to import"
-msgstr ""
+msgstr "Fermez le jeu pour importer"
 
 #: src/screens/components/sidebar/sidebar.tsx
 msgid "Collapse or open the sidebar"
-msgstr ""
+msgstr "Réduire ou ouvrir la barre latérale"
 
 #: src/pages/skins/components/editor-side.tsx
 msgid "Color"
-msgstr ""
+msgstr "Couleur"
 
 #: src/pages/skins/components/editor-side.tsx
 msgid "Color {colour}"
-msgstr ""
+msgstr "Couleur {colour}"
 
 #: src/pages/skins/components/editor-side.tsx
 msgid "Color code"
-msgstr ""
+msgstr "Code de couleur"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Color picker"
-msgstr ""
+msgstr "Sélecteur de couleur"
 
 #: src/lib/hooks.ts
 msgid "Command the game is started through"
-msgstr ""
+msgstr "Commande par laquelle le jeu est démarré"
 
 #: src/pages/settings/components/hooks-rows.tsx
 msgid "Commands"
-msgstr ""
+msgstr "Commandes"
 
 #: src/lib/settings-search.ts
 msgid "Commands run in the instance folder, without a shell. These variables work in the command and in its environment."
-msgstr ""
+msgstr "Les commandes s’exécutent dans le dossier de l’instance, sans shell. Ces variables fonctionnent dans la commande et dans son environnement."
 
 #. Tab: the downloads that ended
 #: src/lib/downloads.ts
 #: src/pages/downloads/downloads-page.tsx
 msgid "Completed"
-msgstr ""
+msgstr "Terminés"
 
 #. Section of an instance: its mods, resource packs and shaders
 #: src/lib/sections.ts
@@ -1098,413 +1098,413 @@ msgstr ""
 #: src/pages/modpack/options/options-page.tsx
 #: src/pages/settings/settings-dialog.tsx
 msgid "Content"
-msgstr ""
+msgstr "Contenu"
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "Content management"
-msgstr ""
+msgstr "Gestion du contenu"
 
 #: src/lib/settings-search.ts
 msgid "Content updates"
-msgstr ""
+msgstr "Mises à jour du contenu"
 
 #: src/screens/hooks/use-update-notices.ts
 msgid "Content updates available"
-msgstr ""
+msgstr "Mises à jour du contenu disponibles"
 
 #: src/screens/components/add-account-dialog.tsx
 msgid "Continue in your browser with the Microsoft account you want to add."
-msgstr ""
+msgstr "Continuez dans votre navigateur avec le compte Microsoft que vous voulez ajouter."
 
 #: src/screens/sign-in-screen.tsx
 msgid "Continue in your browser."
-msgstr ""
+msgstr "Continuez dans votre navigateur."
 
 #: src/pages/library/components/continue-banner.tsx
 msgid "Continue playing · {played}"
-msgstr ""
+msgstr "Continuer à jouer · {played}"
 
 #: src/components/log-share-result.tsx
 #: src/pages/modpack/screenshots/components/screenshot-viewer.tsx
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Copied"
-msgstr ""
+msgstr "Copié"
 
 #: src/lib/importing.ts
 msgid "Copies {size}"
-msgstr ""
+msgstr "Copie {size}"
 
 #: src/lib/importing.ts
 msgid "Copies what you select"
-msgstr ""
+msgstr "Copie ce que vous sélectionnez"
 
 #: src/pages/modpack/screenshots/components/screenshot-viewer.tsx
 msgid "Copy"
-msgstr ""
+msgstr "Copier"
 
 #: src/pages/servers/servers-page.tsx
 msgid "Copy address"
-msgstr ""
+msgstr "Copier l’adresse"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Copy all"
-msgstr ""
+msgstr "Tout copier"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Copy body"
-msgstr ""
+msgstr "Copier le corps"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Copy head"
-msgstr ""
+msgstr "Copier la tête"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Copy left arm"
-msgstr ""
+msgstr "Copier le bras gauche"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Copy left leg"
-msgstr ""
+msgstr "Copier la jambe gauche"
 
 #: src/components/log-share-result.tsx
 msgid "Copy link"
-msgstr ""
+msgstr "Copier le lien"
 
 #: src/lib/skin-model/paint-labels.ts
 #: src/pages/skins/components/skin-editor.tsx
 #: src/pages/skins/components/take-part-dialog.tsx
 msgid "Copy parts"
-msgstr ""
+msgstr "Copier les parties"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Copy right arm"
-msgstr ""
+msgstr "Copier le bras droit"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Copy right leg"
-msgstr ""
+msgstr "Copier la jambe droite"
 
 #: src/pages/modpack/saves/components/world-item.tsx
 msgid "Copy seed"
-msgstr ""
+msgstr "Copier le seed"
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Copy the diagnostic info"
-msgstr ""
+msgstr "Copier les infos de diagnostic"
 
 #: src/lib/main-action.ts
 msgid "Copying"
-msgstr ""
+msgstr "Copie en cours"
 
 #: src/lib/backups.ts
 msgid "Could not back up the worlds of {modpack}. {problem}"
-msgstr ""
+msgstr "Impossible de sauvegarder les mondes de {modpack}. {problem}"
 
 #: src/pages/modpack/contents/contents-page.tsx
 msgid "Could not check for updates."
-msgstr ""
+msgstr "Impossible de vérifier les mises à jour."
 
 #: src/pages/modpack/contents/contents-page.tsx
 msgid "Could not check for updates. {reason}"
-msgstr ""
+msgstr "Impossible de vérifier les mises à jour. {reason}"
 
 #: src/lib/main-action.ts
 msgid "Could not check the game files."
-msgstr ""
+msgstr "Impossible de vérifier les fichiers du jeu."
 
 #: src/lib/main-action.ts
 msgid "Could not check the instance."
-msgstr ""
+msgstr "Impossible de vérifier l’instance."
 
 #: src/pages/library/hooks/use-custom-instance.ts
 msgid "Could not create the instance."
-msgstr ""
+msgstr "Impossible de créer l’instance."
 
 #: src/pages/modpack/schematics/components/schematic-canvas.tsx
 msgid "Could not draw the schematic."
-msgstr ""
+msgstr "Impossible de dessiner la schématique."
 
 #: src/screens/required-update-screen.tsx
 msgid "Could not find the update. Check your connection and try again."
-msgstr ""
+msgstr "Impossible de trouver la mise à jour. Vérifiez votre connexion et réessayez."
 
 #: src/pages/modpack/contents/hooks/use-content-import.ts
 msgid "Could not import the files."
-msgstr ""
+msgstr "Impossible d’importer les fichiers."
 
 #: src/pages/library/hooks/use-pack-file.ts
 msgid "Could not import the modpack."
-msgstr ""
+msgstr "Impossible d’importer le modpack."
 
 #: src/pages/modpack/contents/hooks/use-add-content.ts
 msgid "Could not install the content."
-msgstr ""
+msgstr "Impossible d’installer le contenu."
 
 #: src/pages/library/components/add-instance-dialog.tsx
 #: src/pages/library/hooks/use-add-instance.ts
 msgid "Could not install the modpack."
-msgstr ""
+msgstr "Impossible d’installer le modpack."
 
 #: src/lib/main-action.ts
 msgid "Could not install the release."
-msgstr ""
+msgstr "Impossible d’installer la version."
 
 #: src/hooks/use-launcher-update.ts
 msgid "Could not install the update."
-msgstr ""
+msgstr "Impossible d’installer la mise à jour."
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "Could not load the categories."
-msgstr ""
+msgstr "Impossible de charger les catégories."
 
 #: src/hooks/use-version-changelog.ts
 msgid "Could not load the changelog."
-msgstr ""
+msgstr "Impossible de charger le journal des modifications."
 
 #: src/pages/modpack/contents/contents-page.tsx
 msgid "Could not load the content."
-msgstr ""
+msgstr "Impossible de charger le contenu."
 
 #: src/pages/library/components/featured-rows.tsx
 msgid "Could not load the Createrington modpacks."
-msgstr ""
+msgstr "Impossible de charger les modpacks Createrington."
 
 #: src/pages/downloads/components/history-table.tsx
 msgid "Could not load the downloads."
-msgstr ""
+msgstr "Impossible de charger les téléchargements."
 
 #: src/pages/modpack/contents/hooks/use-add-content.ts
 msgid "Could not load the file."
-msgstr ""
+msgstr "Impossible de charger le fichier."
 
 #: src/pages/library/hooks/use-import.ts
 msgid "Could not load the instance."
-msgstr ""
+msgstr "Impossible de charger l’instance."
 
 #: src/hooks/use-instances.ts
 #: src/pages/library/hooks/use-import.ts
 msgid "Could not load the instances."
-msgstr ""
+msgstr "Impossible de charger les instances."
 
 #: src/pages/library/library-page.tsx
 msgid "Could not load the library."
-msgstr ""
+msgstr "Impossible de charger la bibliothèque."
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "Could not load the options."
-msgstr ""
+msgstr "Impossible de charger les options."
 
 #: src/components/content-detail/use-content-detail.ts
 msgid "Could not load the project."
-msgstr ""
+msgstr "Impossible de charger le projet."
 
 #: src/hooks/use-site-search.ts
 msgid "Could not load the results."
-msgstr ""
+msgstr "Impossible de charger les résultats."
 
 #: src/pages/modpack/schematics/hooks/use-schematic-view.ts
 msgid "Could not load the schematic."
-msgstr ""
+msgstr "Impossible de charger la schématique."
 
 #: src/pages/modpack/schematics/schematics-page.tsx
 msgid "Could not load the schematics."
-msgstr ""
+msgstr "Impossible de charger les schématiques."
 
 #: src/pages/modpack/screenshots/screenshots-page.tsx
 msgid "Could not load the screenshots."
-msgstr ""
+msgstr "Impossible de charger les captures d’écran."
 
 #: src/pages/servers/servers-page.tsx
 msgid "Could not load the servers."
-msgstr ""
+msgstr "Impossible de charger les serveurs."
 
 #: src/pages/settings/settings-dialog.tsx
 msgid "Could not load the settings."
-msgstr ""
+msgstr "Impossible de charger les paramètres."
 
 #: src/pages/skins/components/add-skin-dialog.tsx
 #: src/pages/skins/components/take-part-dialog.tsx
 msgid "Could not load the skin. Try again."
-msgstr ""
+msgstr "Impossible de charger le skin. Réessayez."
 
 #: src/components/content-detail/use-content-detail.ts
 #: src/pages/library/components/custom-tab.tsx
 #: src/pages/modpack/versions/components/versions-table.tsx
 msgid "Could not load the versions."
-msgstr ""
+msgstr "Impossible de charger les versions."
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Could not load the worlds."
-msgstr ""
+msgstr "Impossible de charger les mondes."
 
 #: src/pages/skins/skins-page.tsx
 msgid "Could not load your skins."
-msgstr ""
+msgstr "Impossible de charger tes skins."
 
 #: src/lib/downloads.ts
 msgid "Could not place files"
-msgstr ""
+msgstr "Impossible de placer les fichiers"
 
 #: src/screens/components/main-notice.tsx
 msgid "Could not reach Createrington"
-msgstr ""
+msgstr "Impossible de joindre Createrington"
 
 #: src/lib/skins.ts
 msgid "Could not reach Minecraft"
-msgstr ""
+msgstr "Impossible de joindre Minecraft"
 
 #: src/pages/modpack/saves/components/world-item.tsx
 msgid "Could not read level.dat"
-msgstr ""
+msgstr "Impossible de lire level.dat"
 
 #: src/pages/library/hooks/use-pack-file.ts
 msgid "Could not read the file."
-msgstr ""
+msgstr "Impossible de lire le fichier."
 
 #: src/pages/modpack/contents/hooks/use-content-import.ts
 msgid "Could not read the files."
-msgstr ""
+msgstr "Impossible de lire les fichiers."
 
 #: src/lib/settings.ts
 msgid "Could not read the launcher settings, so the defaults apply. The old file is kept as {kept}."
-msgstr ""
+msgstr "Impossible de lire les paramètres du lanceur, les valeurs par défaut s’appliquent. L’ancien fichier est conservé sous {kept}."
 
 #: src/pages/modpack/contents/contents-page.tsx
 msgid "Could not refresh the list."
-msgstr ""
+msgstr "Impossible d’actualiser la liste."
 
 #: src/lib/main-action.ts
 msgid "Could not remove the instance."
-msgstr ""
+msgstr "Impossible de retirer l’instance."
 
 #: src/pages/modpack/contents/hooks/use-content-actions.ts
 msgid "Could not save the change."
-msgstr ""
+msgstr "Impossible de sauvegarder la modification."
 
 #: src/lib/draft.ts
 msgid "Could not save the settings."
-msgstr ""
+msgstr "Impossible de sauvegarder les paramètres."
 
 #: src/hooks/use-share.ts
 msgid "Could not share the log."
-msgstr ""
+msgstr "Impossible de partager le journal."
 
 #: src/lib/main-action.ts
 msgid "Could not start the game."
-msgstr ""
+msgstr "Impossible de démarrer le jeu."
 
 #: src/pages/library/hooks/use-import.ts
 msgid "Could not start the import."
-msgstr ""
+msgstr "Impossible de démarrer l’importation."
 
 #: src/lib/downloads.ts
 msgid "Could not write files"
-msgstr ""
+msgstr "Impossible d’écrire les fichiers"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "Counting results"
-msgstr ""
+msgstr "Décompte des résultats"
 
 #: src/pages/library/components/custom-tab.tsx
 #: src/pages/skins/components/add-skin-dialog.tsx
 msgid "Create"
-msgstr ""
+msgstr "Create"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Create one in the game under Singleplayer."
-msgstr ""
+msgstr "Crée-en un dans le jeu sous Solo."
 
 #: src/pages/library/library-page.tsx
 #: src/pages/modpack/saves/components/world-item.tsx
 #: src/pages/servers/servers-page.tsx
 msgid "Create shortcut"
-msgstr ""
+msgstr "Créer un raccourci"
 
 #: src/pages/servers/components/join-server-dialog.tsx
 msgid "Create shortcut to {server}"
-msgstr ""
+msgstr "Créer un raccourci vers {server}"
 
 #: src/components/content-detail/content-detail.tsx
 msgid "Created"
-msgstr ""
+msgstr "Créé"
 
 #: src/pages/modpack/saves/components/backup-item.tsx
 msgid "Created when the game closed"
-msgstr ""
+msgstr "Créé à la fermeture du jeu"
 
 #: src/lib/settings-search.ts
 msgid "Createrington"
-msgstr ""
+msgstr "Createrington"
 
 #: src/lib/downloads.ts
 msgid "Createrington error"
-msgstr ""
+msgstr "Erreur Createrington"
 
 #: src/pages/library/components/featured-rows.tsx
 msgid "Createrington modpacks are for members only."
-msgstr ""
+msgstr "Les modpacks Createrington sont réservés aux membres."
 
 #: src/lib/settings-search.ts
 msgid "Createrington tab in Add instance"
-msgstr ""
+msgstr "Onglet Createrington dans Ajouter une instance"
 
 #: src/lib/downloads.ts
 msgid "Createrington unreachable"
-msgstr ""
+msgstr "Createrington injoignable"
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "Creates a copy of this instance"
-msgstr ""
+msgstr "Crée une copie de cette instance"
 
 #: src/lib/importing.ts
 msgid "Creates a custom instance with {loaderWithVersion} for Minecraft {minecraftVersion} and copies what you select."
-msgstr ""
+msgstr "Crée une instance personnalisée avec {loaderWithVersion} pour Minecraft {minecraftVersion} et copie ce que tu sélectionnes."
 
 #: src/lib/importing.ts
 msgid "Creates a custom instance with Minecraft {minecraftVersion} and copies what you select."
-msgstr ""
+msgstr "Crée une instance personnalisée avec Minecraft {minecraftVersion} et copie ce que tu sélectionnes."
 
 #: src/components/duplicate-instance-dialog.tsx
 msgid "Creates a separate copy with the same mods, config and options."
-msgstr ""
+msgstr "Crée une copie distincte avec les mêmes mods, la même config et les mêmes options."
 
 #: src/lib/saves.ts
 msgid "Creative"
-msgstr ""
+msgstr "Créatif"
 
 #: src/lib/settings-search.ts
 msgid "CurseForge"
-msgstr ""
+msgstr "CurseForge"
 
 #: src/pages/library/components/import-tab.tsx
 msgid "CurseForge .zip or Modrinth .mrpack"
-msgstr ""
+msgstr "CurseForge .zip ou Modrinth .mrpack"
 
 #: src/lib/settings-search.ts
 msgid "CurseForge API key"
-msgstr ""
+msgstr "Clé d’API CurseForge"
 
 #: src/lib/importing.ts
 msgid "CurseForge app"
-msgstr ""
+msgstr "Application CurseForge"
 
 #: src/lib/curseforge.ts
 msgid "CurseForge needs an API key. Add yours in Settings."
-msgstr ""
+msgstr "CurseForge requiert une clé d’API. Ajoute la tienne dans les paramètres."
 
 #: src/pages/settings/components/curseforge-key-row.tsx
 msgid "CurseForge refused this key"
-msgstr ""
+msgstr "CurseForge a refusé cette clé"
 
 #: src/lib/curseforge.ts
 msgid "CurseForge unavailable"
-msgstr ""
+msgstr "CurseForge indisponible"
 
 #. Tab of the Add instance dialog: set up your own instance
 #: src/pages/library/components/add-instance-dialog.tsx
 msgctxt "Add instance tab"
 msgid "Custom"
-msgstr ""
+msgstr "Personnalisée"
 
 #. The player added this content, the modpack did not bring it
 #. The player added this content, the modpack did not bring it
@@ -1512,39 +1512,39 @@ msgstr ""
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 msgctxt "Content origin"
 msgid "Custom"
-msgstr ""
+msgstr "Personnalisé"
 
 #. The instance sets a value of its own
 #: src/pages/modpack/options/components/override-row.tsx
 msgctxt "Instance setting source"
 msgid "Custom"
-msgstr ""
+msgstr "Personnalisé"
 
 #. Theme
 #: src/pages/settings/components/theme-cards.tsx
 msgid "Dark"
-msgstr ""
+msgstr "Sombre"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Darken"
-msgstr ""
+msgstr "Assombrir"
 
 #: src/lib/settings-search.ts
 msgid "Data folder"
-msgstr ""
+msgstr "Dossier de données"
 
 #. Heading of the group of skins Minecraft comes with
 #: src/pages/skins/skins-page.tsx
 msgid "Default"
-msgstr ""
+msgstr "Par défaut"
 
 #: src/lib/skins.ts
 msgid "Default skin"
-msgstr ""
+msgstr "Skin par défaut"
 
 #: src/lib/settings-search.ts
 msgid "Default source"
-msgstr ""
+msgstr "Source par défaut"
 
 #. Button: deletes the old logs
 #: src/pages/modpack/contents/components/content-row-controls.tsx
@@ -1557,117 +1557,117 @@ msgstr ""
 #: src/pages/modpack/screenshots/components/screenshot-viewer.tsx
 #: src/pages/settings/components/storage-rows.tsx
 msgid "Delete"
-msgstr ""
+msgstr "Supprimer"
 
 #: src/pages/modpack/contents/components/content-row-controls.tsx
 msgid "Delete {name}"
-msgstr ""
+msgstr "Supprimer {name}"
 
 #: src/pages/modpack/contents/components/delete-content-dialog.tsx
 #: src/pages/modpack/schematics/components/schematic-viewer.tsx
 msgid "Delete {name}?"
-msgstr ""
+msgstr "Supprimer {name}?"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Delete {worldName}?"
-msgstr ""
+msgstr "Supprimer {worldName}?"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Delete backup?"
-msgstr ""
+msgstr "Supprimer la sauvegarde?"
 
 #: src/pages/settings/components/storage-rows.tsx
 msgid "Delete old logs?"
-msgstr ""
+msgstr "Supprimer les anciens journaux?"
 
 #: src/pages/modpack/screenshots/components/screenshot-viewer.tsx
 msgid "Delete screenshot?"
-msgstr ""
+msgstr "Supprimer la capture d’écran?"
 
 #: src/pages/modpack/contents/components/manual-download-dialog.tsx
 msgid "Delete the old file, <0>{replaced}</0>"
-msgstr ""
+msgstr "Supprimer l’ancien fichier, <0>{replaced}</0>"
 
 #: src/pages/settings/components/storage-rows.tsx
 msgid "Delete the old logs"
-msgstr ""
+msgstr "Supprimer les anciens journaux"
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "Deletes the instance with its worlds and settings"
-msgstr ""
+msgstr "Supprime l’instance avec ses mondes et ses paramètres"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Deselect the body"
-msgstr ""
+msgstr "Désélectionner le corps"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Deselect the head"
-msgstr ""
+msgstr "Désélectionner la tête"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Deselect the left arm"
-msgstr ""
+msgstr "Désélectionner le bras gauche"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Deselect the left leg"
-msgstr ""
+msgstr "Désélectionner la jambe gauche"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Deselect the right arm"
-msgstr ""
+msgstr "Désélectionner le bras droit"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Deselect the right leg"
-msgstr ""
+msgstr "Désélectionner la jambe droite"
 
 #: src/lib/settings-search.ts
 msgid "Desktop notifications"
-msgstr ""
+msgstr "Notifications de bureau"
 
 #. Release channel of the launcher
 #: src/lib/launcher.ts
 msgid "dev"
-msgstr ""
+msgstr "dev"
 
 #: src/lib/settings-search.ts
 msgid "Diagnostic info"
-msgstr ""
+msgstr "Infos de diagnostic"
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Diagnostic info saved"
-msgstr ""
+msgstr "Infos de diagnostic enregistrées"
 
 #: src/screens/hooks/use-crash-notice.ts
 msgid "Diagnostics"
-msgstr ""
+msgstr "Diagnostics"
 
 #: src/screens/components/main-notice.tsx
 msgid "Disable arguments"
-msgstr ""
+msgstr "Désactiver les arguments"
 
 #: src/pages/modpack/versions/components/changelog-dialog.tsx
 msgid "Disabled"
-msgstr ""
+msgstr "Désactivé"
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "Disassemble"
-msgstr ""
+msgstr "Désassembler"
 
 #: src/components/save-bar.tsx
 #: src/pages/modpack/schematics/components/schematic-viewer.tsx
 #: src/pages/modpack/schematics/components/viewer-header.tsx
 #: src/pages/skins/components/skin-editor.tsx
 msgid "Discard"
-msgstr ""
+msgstr "Abandonner"
 
 #: src/pages/modpack/schematics/components/schematic-viewer.tsx
 #: src/pages/skins/components/skin-editor.tsx
 msgid "Discard changes?"
-msgstr ""
+msgstr "Abandonner les modifications?"
 
 #: src/lib/downloads.ts
 msgid "Disk full"
-msgstr ""
+msgstr "Disque plein"
 
 #: src/components/content-detail/failure-strip.tsx
 #: src/components/site-search/search-results.tsx
@@ -1677,120 +1677,120 @@ msgstr ""
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 #: src/pages/modpack/contents/contents-page.tsx
 msgid "Dismiss"
-msgstr ""
+msgstr "Fermer"
 
 #. Button: downloads the launcher's update
 #. Button: downloads the launcher's update
 #: src/screens/hooks/use-update-notices.ts
 msgid "Download"
-msgstr ""
+msgstr "Télécharger"
 
 #: src/screens/required-update-screen.tsx
 msgid "Download {version}"
-msgstr ""
+msgstr "Télécharger {version}"
 
 #: src/lib/downloads.ts
 msgid "Download failed"
-msgstr ""
+msgstr "Échec du téléchargement"
 
 #: src/screens/required-update-screen.tsx
 msgid "Download installer"
-msgstr ""
+msgstr "Télécharger l’installateur"
 
 #: src/lib/downloads.ts
 msgid "Download refused"
-msgstr ""
+msgstr "Téléchargement refusé"
 
 #: src/pages/modpack/contents/components/manual-download-dialog.tsx
 msgid "Download the file from {site}"
-msgstr ""
+msgstr "Télécharger le fichier depuis {site}"
 
 #: src/screens/components/sidebar/sidebar.tsx
 msgid "Download update"
-msgstr ""
+msgstr "Télécharger la mise à jour"
 
 #. Under "Java will be reinstalled": Java is what is downloaded, later
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Downloaded again when an instance needs it"
-msgstr ""
+msgstr "Retéléchargé quand une instance en a besoin"
 
 #: src/lib/main-action.ts
 #: src/screens/components/sidebar/sidebar.tsx
 #: src/screens/gate.tsx
 #: src/screens/required-update-screen.tsx
 msgid "Downloading"
-msgstr ""
+msgstr "Téléchargement en cours"
 
 #: src/lib/announce.ts
 msgid "Downloading update"
-msgstr ""
+msgstr "Téléchargement de la mise à jour"
 
 #: src/lib/downloads.ts
 #: src/pages/downloads/downloads-page.tsx
 #: src/screens/components/downloads.tsx
 msgid "Downloads"
-msgstr ""
+msgstr "Téléchargements"
 
 #: src/components/content-detail/content-detail.tsx
 msgctxt "Project stat"
 msgid "Downloads"
-msgstr ""
+msgstr "Téléchargements"
 
 #: src/components/site-search/search-filters.tsx
 msgctxt "Sort order"
 msgid "Downloads"
-msgstr ""
+msgstr "Téléchargements"
 
 #: src/lib/downloads.ts
 msgid "Downloads, {running, plural, one {# running} other {# running}}, {waiting, plural, one {# waiting} other {# waiting}}, {share}"
-msgstr ""
+msgstr "Téléchargements, {running, plural, one {# en cours} other {# en cours}}, {waiting, plural, one {# en attente} other {# en attente}}, {share}"
 
 #. What a click does in the schematic viewer: moves the view
 #: src/lib/viewer-keys.ts
 msgid "Drag"
-msgstr ""
+msgstr "Glisser"
 
 #: src/pages/modpack/schematics/components/keys-popover.tsx
 msgctxt "Mouse gesture"
 msgid "Drag"
-msgstr ""
+msgstr "Glisser"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Drag beside the player to rotate, scroll to zoom"
-msgstr ""
+msgstr "Glisse à côté du joueur pour pivoter, défile pour zoomer"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Drag here to rotate, scroll to zoom"
-msgstr ""
+msgstr "Glisse ici pour pivoter, défile pour zoomer"
 
 #: src/pages/modpack/schematics/components/viewer-hint.tsx
 msgid "Drag to rotate, scroll to zoom"
-msgstr ""
+msgstr "Glisse pour pivoter, défile pour zoomer"
 
 #: src/lib/viewer-keys.ts
 msgid "Drag, Select"
-msgstr ""
+msgstr "Glisser, Sélectionner"
 
 #: src/pages/library/components/import-tab.tsx
 msgid "Drop a modpack file here"
-msgstr ""
+msgstr "Dépose un fichier de modpack ici"
 
 #: src/pages/skins/components/add-skin-dialog.tsx
 msgid "Drop a skin file here"
-msgstr ""
+msgstr "Dépose un fichier de skin ici"
 
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 msgid "Drop mods, resource packs or shaders here"
-msgstr ""
+msgstr "Dépose des mods, packs de ressources ou shaders ici"
 
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 msgid "Drop to add more"
-msgstr ""
+msgstr "Dépose pour en ajouter d’autres"
 
 #: src/pages/modpack/contents/contents-page.tsx
 #: src/pages/skins/skins-page.tsx
 msgid "Drop to import"
-msgstr ""
+msgstr "Dépose pour importer"
 
 #. Button: makes the copy
 #. Menu item: copies the instance
@@ -1798,102 +1798,102 @@ msgstr ""
 #: src/pages/library/library-page.tsx
 #: src/pages/modpack/saves/components/world-item.tsx
 msgid "Duplicate"
-msgstr ""
+msgstr "Dupliquer"
 
 #. Option that copies the instance
 #: src/pages/modpack/options/options-page.tsx
 msgctxt "Option name"
 msgid "Duplicate"
-msgstr ""
+msgstr "Dupliquer"
 
 #: src/components/duplicate-instance-dialog.tsx
 msgid "Duplicate {instanceName}"
-msgstr ""
+msgstr "Dupliquer {instanceName}"
 
 #: src/pages/modpack/saves/components/save-row.tsx
 msgid "Duplicating"
-msgstr ""
+msgstr "Duplication en cours"
 
 #: src/pages/settings/components/storage-rows.tsx
 msgid "Earlier launcher logs and archived game logs will be permanently deleted. The latest are kept."
-msgstr ""
+msgstr "Les anciens journaux du lanceur et les journaux de jeu archivés seront supprimés définitivement. Les plus récents sont conservés."
 
 #: src/lib/settings-search.ts
 msgid "Earlier launcher logs and archived game logs. The latest are kept"
-msgstr ""
+msgstr "Anciens journaux du lanceur et journaux de jeu archivés. Les plus récents sont conservés"
 
 #: src/pages/skins/components/skin-stage.tsx
 #: src/pages/skins/skins-page.tsx
 msgid "Edit"
-msgstr ""
+msgstr "Modifier"
 
 #: src/pages/skins/components/skin-editor.tsx
 msgid "Edit skin"
-msgstr ""
+msgstr "Modifier le skin"
 
 #: src/lib/rich-text/html.ts
 msgid "Embedded page on {host}"
-msgstr ""
+msgstr "Page intégrée sur {host}"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Enlarge model"
-msgstr ""
+msgstr "Agrandir le modèle"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Enlarge sheet"
-msgstr ""
+msgstr "Agrandir la feuille"
 
 #: src/lib/schematics.ts
 msgid "Enter a name."
-msgstr ""
+msgstr "Entre un nom."
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "Environment"
-msgstr ""
+msgstr "Environnement"
 
 #: src/lib/game-settings.ts
 msgid "Environment variables"
-msgstr ""
+msgstr "Variables d’environnement"
 
 #: src/pages/settings/components/typed-row.tsx
 msgid "Environment variables on"
-msgstr ""
+msgstr "Variables d’environnement activées"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Eraser"
-msgstr ""
+msgstr "Gomme"
 
 #: src/pages/library/library-page.tsx
 msgid "Everything is up to date"
-msgstr ""
+msgstr "Tout est à jour"
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "Exploded view"
-msgstr ""
+msgstr "Vue éclatée"
 
 #: src/pages/skins/components/skin-editor.tsx
 msgid "Export"
-msgstr ""
+msgstr "Exporter"
 
 #: src/lib/downloads.ts
 msgid "Failed"
-msgstr ""
+msgstr "Échec"
 
 #: src/lib/settings-search.ts
 msgid "Failed installs"
-msgstr ""
+msgstr "Installations échouées"
 
 #: src/lib/settings-search.ts
 msgid "Fewer animations and transitions"
-msgstr ""
+msgstr "Moins d’animations et de transitions"
 
 #: src/lib/downloads.ts
 msgid "File already exists"
-msgstr ""
+msgstr "Le fichier existe déjà"
 
 #: src/lib/downloads.ts
 msgid "File mismatch"
-msgstr ""
+msgstr "Fichier non concordant"
 
 #. Button: opens the folder the file goes into
 #. Button: opens the instance's folder
@@ -1913,178 +1913,178 @@ msgstr ""
 #: src/pages/modpack/screenshots/screenshots-page.tsx
 #: src/screens/components/main-notice.tsx
 msgid "Files"
-msgstr ""
+msgstr "Fichiers"
 
 #: src/lib/settings-search.ts
 msgid "Files downloaded at once"
-msgstr ""
+msgstr "Fichiers téléchargés simultanément"
 
 #: src/lib/downloads.ts
 msgid "Files in the way"
-msgstr ""
+msgstr "Fichiers en conflit"
 
 #. Skin editor tool: fills an area
 #: src/lib/skin-model/editor-keys.ts
 msgid "Fill"
-msgstr ""
+msgstr "Remplir"
 
 #: src/pages/library/components/library-toolbar.tsx
 msgid "Filter"
-msgstr ""
+msgstr "Filtre"
 
 #: src/components/site-search/filters-dialog.tsx
 #: src/components/site-search/search-filters.tsx
 msgid "Filters"
-msgstr ""
+msgstr "Filtres"
 
 #. Column: when a download ended
 #: src/pages/downloads/components/history-table.tsx
 msgid "Finished"
-msgstr ""
+msgstr "Terminé"
 
 #: src/lib/settings-search.ts
 msgid "Finished installs"
-msgstr ""
+msgstr "Installations terminées"
 
 #: src/pages/modpack/versions/components/changelog-dialog.tsx
 msgid "First version"
-msgstr ""
+msgstr "Première version"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Fit to view"
-msgstr ""
+msgstr "Ajuster à la vue"
 
 #. Heading of the bugs a release fixed
 #: src/screens/components/release-notes-dialog.tsx
 msgid "Fixed"
-msgstr ""
+msgstr "Corrigé"
 
 #. Camera mode of the schematic viewer
 #: src/lib/viewer-keys.ts
 msgid "Fly"
-msgstr ""
+msgstr "Vol"
 
 #: src/lib/hooks.ts
 msgid "Folder name"
-msgstr ""
+msgstr "Nom du dossier"
 
 #: src/pages/modpack/saves/components/backup-item.tsx
 msgid "Folder: {folder}"
-msgstr ""
+msgstr "Dossier: {folder}"
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Folders"
-msgstr ""
+msgstr "Dossiers"
 
 #: src/components/content-detail/content-detail.tsx
 msgid "Followers"
-msgstr ""
+msgstr "Abonnés"
 
 #: src/components/content-detail/detail-versions.tsx
 msgid "For {label}, newest first"
-msgstr ""
+msgstr "Pour {label}, du plus récent au plus ancien"
 
 #: src/pages/modpack/contents/components/search-content-tab.tsx
 msgid "For {target}"
-msgstr ""
+msgstr "Pour {target}"
 
 #: src/components/title-bar/title-bar.tsx
 msgid "Forward"
-msgstr ""
+msgstr "Avancer"
 
 #: src/pages/settings/components/storage-rows.tsx
 msgid "Free up space"
-msgstr ""
+msgstr "Libérer de l’espace"
 
 #. Face of a body part in the skin editor
 #: src/lib/skin-model/paint-labels.ts
 msgid "front"
-msgstr ""
+msgstr "avant"
 
 #: src/lib/hooks.ts
 msgid "Full path of the folder, also $INST_MC_DIR"
-msgstr ""
+msgstr "Chemin complet du dossier, aussi $INST_MC_DIR"
 
 #: src/lib/game-settings.ts
 msgid "Fullscreen"
-msgstr ""
+msgstr "Plein écran"
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "Game"
-msgstr ""
+msgstr "Jeu"
 
 #: src/screens/components/main-notice.tsx
 msgid "Game crashed"
-msgstr ""
+msgstr "Le jeu a planté"
 
 #: src/lib/settings-search.ts
 msgid "Game crashes"
-msgstr ""
+msgstr "Plantages du jeu"
 
 #: src/components/toasts/show.ts
 msgid "Game files repaired"
-msgstr ""
+msgstr "Fichiers du jeu réparés"
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "Game folder"
-msgstr ""
+msgstr "Dossier du jeu"
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "Game log"
-msgstr ""
+msgstr "Journal du jeu"
 
 #: src/pages/modpack/versions/components/paginator.tsx
 msgid "Go to next page"
-msgstr ""
+msgstr "Aller à la page suivante"
 
 #: src/pages/modpack/versions/components/paginator.tsx
 msgid "Go to previous page"
-msgstr ""
+msgstr "Aller à la page précédente"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "GPL 3.0 or later"
-msgstr ""
+msgstr "GPL 3.0 ou ultérieure"
 
 #. View as tiles
 #: src/pages/library/components/library-toolbar.tsx
 msgid "Grid"
-msgstr ""
+msgstr "Grille"
 
 #: src/pages/modpack/saves/components/world-item.tsx
 msgid "Hardcore"
-msgstr ""
+msgstr "Hardcore"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Head"
-msgstr ""
+msgstr "Tête"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Head is hidden. Show it to paint."
-msgstr ""
+msgstr "La tête est masquée. Affichez-la pour peindre."
 
 #: src/components/window-size-fields.tsx
 msgid "Height"
-msgstr ""
+msgstr "Hauteur"
 
 #: src/lib/settings-search.ts
 msgid "Help translate the launcher"
-msgstr ""
+msgstr "Aider à traduire le lanceur"
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "How far the animation is"
-msgstr ""
+msgstr "Avancement de l’animation"
 
 #: src/lib/game-settings.ts
 msgid "How much memory Minecraft may use"
-msgstr ""
+msgstr "Mémoire que Minecraft peut utiliser"
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "How much memory this instance may use"
-msgstr ""
+msgstr "Mémoire que cette instance peut utiliser"
 
 #: src/pages/modpack/schematics/components/viewer-toolbar.tsx
 msgid "How to move"
-msgstr ""
+msgstr "Comment se déplacer"
 
 #. Tab: add a skin from a file
 #: src/pages/modpack/contents/components/add-content-dialog.tsx
@@ -2092,7 +2092,7 @@ msgstr ""
 #: src/pages/modpack/schematics/schematics-page.tsx
 #: src/pages/skins/components/add-skin-dialog.tsx
 msgid "Import"
-msgstr ""
+msgstr "Importer"
 
 #. Button: starts the import
 #. Button: starts the import
@@ -2100,62 +2100,62 @@ msgstr ""
 #: src/pages/library/components/import-tab.tsx
 msgctxt "button"
 msgid "Import"
-msgstr ""
+msgstr "Importer"
 
 #. Tab of the Add instance dialog: import from elsewhere
 #: src/pages/library/components/add-instance-dialog.tsx
 msgctxt "tab"
 msgid "Import"
-msgstr ""
+msgstr "Importer"
 
 #: src/pages/library/components/import-pick-step.tsx
 #: src/pages/library/components/import-tab.tsx
 msgid "Import {name}"
-msgstr ""
+msgstr "Importer {name}"
 
 #: src/pages/skins/components/add-skin-dialog.tsx
 msgid "Import a skin file, open the skin of a player, or start a new skin"
-msgstr ""
+msgstr "Importer un fichier de skin, ouvrir le skin d’un joueur ou en créer un nouveau"
 
 #. Label of the list of launchers and the modpack file
 #: src/pages/library/components/import-tab.tsx
 msgid "Import from"
-msgstr ""
+msgstr "Importer depuis"
 
 #. Heading of the changes a release improved
 #: src/screens/components/release-notes-dialog.tsx
 msgid "Improved"
-msgstr ""
+msgstr "Améliorations"
 
 #. Tag of the world the running game has open
 #: src/pages/modpack/saves/components/world-item.tsx
 msgid "In game"
-msgstr ""
+msgstr "En jeu"
 
 #: src/pages/library/components/add-instance-dialog.tsx
 #: src/pages/library/components/featured-rows.tsx
 #: src/pages/library/components/modpacks-tab.tsx
 msgid "In library"
-msgstr ""
+msgstr "Dans la bibliothèque"
 
 #: src/components/content-detail/detail-header.tsx
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 #: src/pages/modpack/contents/components/search-content-tab.tsx
 msgid "In modpack"
-msgstr ""
+msgstr "Dans le modpack"
 
 #: src/pages/downloads/downloads-page.tsx
 msgid "In progress"
-msgstr ""
+msgstr "En cours"
 
 #: src/pages/modpack/schematics/components/swap-picker.tsx
 msgid "Includes {included}"
-msgstr ""
+msgstr "Comprend {included}"
 
 #: src/components/duplicate-instance-dialog.tsx
 msgid "Including backups"
-msgstr ""
+msgstr "Sauvegardes comprises"
 
 #. Button: installs the modpack
 #. Button: installs the modpack
@@ -2170,38 +2170,38 @@ msgstr ""
 #: src/pages/modpack/contents/components/search-content-tab.tsx
 #: src/pages/modpack/versions/components/versions-table.tsx
 msgid "Install"
-msgstr ""
+msgstr "Installer"
 
 #: src/lib/downloads.ts
 msgid "Install · {file}"
-msgstr ""
+msgstr "Installer · {file}"
 
 #: src/pages/library/components/featured-rows.tsx
 #: src/pages/library/components/modpacks-tab.tsx
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 #: src/pages/modpack/contents/components/search-content-tab.tsx
 msgid "Install {name}"
-msgstr ""
+msgstr "Installer {name}"
 
 #: src/pages/modpack/versions/components/versions-table.tsx
 msgid "Install {olderVersion}?"
-msgstr ""
+msgstr "Installer {olderVersion}?"
 
 #: src/components/content-detail/detail-versions.tsx
 msgid "Install {version}"
-msgstr ""
+msgstr "Installer {version}"
 
 #: src/components/content-detail/detail-header.tsx
 msgid "Install {version} of {name}"
-msgstr ""
+msgstr "Installer {version} de {name}"
 
 #: src/pages/modpack/contents/components/manual-download-dialog.tsx
 msgid "Install from {twinSite}"
-msgstr ""
+msgstr "Installer depuis {twinSite}"
 
 #: src/lib/settings-search.ts
 msgid "Install updates automatically or ask first"
-msgstr ""
+msgstr "Installer les mises à jour automatiquement ou demander d’abord"
 
 #. Install status
 #: src/components/content-detail/content-detail.tsx
@@ -2211,370 +2211,370 @@ msgstr ""
 #: src/pages/modpack/contents/components/search-content-tab.tsx
 #: src/pages/modpack/versions/components/version-badges.tsx
 msgid "Installed"
-msgstr ""
+msgstr "Installé"
 
 #. Heading of the shelf of installed instances
 #: src/pages/library/library-page.tsx
 msgctxt "Library shelf"
 msgid "Installed"
-msgstr ""
+msgstr "Installées"
 
 #. Install status
 #: src/components/content-detail/content-detail.tsx
 msgid "Installed {version}"
-msgstr ""
+msgstr "{version} installée"
 
 #: src/pages/modpack/options/components/jvm-rows.tsx
 msgid "Installed with the modpack"
-msgstr ""
+msgstr "Installé avec le modpack"
 
 #: src/lib/update.ts
 msgid "Installer saved to {folder}. Run it to update."
-msgstr ""
+msgstr "Installateur enregistré dans {folder}. Lancez-le pour mettre à jour."
 
 #: src/components/install-status.tsx
 #: src/lib/main-action.ts
 #: src/pages/library/hooks/use-library.ts
 msgid "Installing"
-msgstr ""
+msgstr "Installation"
 
 #: src/lib/announce.ts
 #: src/lib/update.ts
 msgid "Installing update"
-msgstr ""
+msgstr "Installation de la mise à jour"
 
 #: src/lib/importing.ts
 msgid "Installs {modpack} from {site} as a new instance and copies what you select."
-msgstr ""
+msgstr "Installe {modpack} depuis {site} comme nouvelle instance et copie ce que vous sélectionnez."
 
 #: src/lib/importing.ts
 msgid "Installs the modpack and copies {size}"
-msgstr ""
+msgstr "Installe le modpack et copie {size}"
 
 #: src/lib/importing.ts
 msgid "Installs the modpack and copies what you select"
-msgstr ""
+msgstr "Installe le modpack et copie ce que vous sélectionnez"
 
 #: src/lib/importing.ts
 msgid "Installs the modpack only"
-msgstr ""
+msgstr "Installe seulement le modpack"
 
 #: src/pages/library/library-page.tsx
 msgid "Instance"
-msgstr ""
+msgstr "Instance"
 
 #: src/components/toasts/show.ts
 msgid "Instance checked"
-msgstr ""
+msgstr "Instance vérifiée"
 
 #: src/components/duplicate-instance-dialog.tsx
 msgid "Instance duplicated"
-msgstr ""
+msgstr "Instance dupliquée"
 
 #: src/components/duplicate-instance-dialog.tsx
 #: src/lib/hooks.ts
 msgid "Instance name"
-msgstr ""
+msgstr "Nom de l’instance"
 
 #: src/lib/settings-search.ts
 msgid "Instance name and icon"
-msgstr ""
+msgstr "Nom et icône de l’instance"
 
 #: src/components/toasts/show.ts
 msgid "Instance removed"
-msgstr ""
+msgstr "Instance retirée"
 
 #: src/pages/library/components/existing-instance-dialog.tsx
 msgid "Instance to replace"
-msgstr ""
+msgstr "Instance à remplacer"
 
 #. Group of settings sections that apply to every instance
 #: src/pages/settings/components/usage-breakdown.tsx
 #: src/pages/settings/settings-dialog.tsx
 #: src/screens/components/sidebar/instance-menu.tsx
 msgid "Instances"
-msgstr ""
+msgstr "Instances"
 
 #: src/screens/instances-failed-screen.tsx
 msgid "Instances unavailable"
-msgstr ""
+msgstr "Instances indisponibles"
 
 #: src/pages/settings/components/overridden-row.tsx
 msgid "Instances with their own environment variables"
-msgstr ""
+msgstr "Instances avec leurs propres variables d’environnement"
 
 #: src/pages/settings/components/overridden-row.tsx
 msgid "Instances with their own fullscreen setting"
-msgstr ""
+msgstr "Instances avec leur propre réglage de plein écran"
 
 #: src/pages/settings/components/overridden-row.tsx
 msgid "Instances with their own Java arguments"
-msgstr ""
+msgstr "Instances avec leurs propres arguments Java"
 
 #: src/pages/settings/components/overridden-row.tsx
 msgid "Instances with their own Java runtime"
-msgstr ""
+msgstr "Instances avec leur propre runtime Java"
 
 #: src/pages/settings/components/overridden-row.tsx
 msgid "Instances with their own memory allocation"
-msgstr ""
+msgstr "Instances avec leur propre allocation de mémoire"
 
 #: src/pages/settings/components/overridden-row.tsx
 msgid "Instances with their own number of kept backups"
-msgstr ""
+msgstr "Instances avec leur propre nombre de sauvegardes conservées"
 
 #: src/pages/settings/components/overridden-row.tsx
 msgid "Instances with their own post-exit command"
-msgstr ""
+msgstr "Instances avec leur propre commande de post-sortie"
 
 #: src/pages/settings/components/overridden-row.tsx
 msgid "Instances with their own pre-launch command"
-msgstr ""
+msgstr "Instances avec leur propre commande de pré-lancement"
 
 #: src/pages/settings/components/overridden-row.tsx
 msgid "Instances with their own setting for backing up worlds"
-msgstr ""
+msgstr "Instances avec leur propre réglage de sauvegarde des mondes"
 
 #: src/pages/settings/components/overridden-row.tsx
 msgid "Instances with their own window size"
-msgstr ""
+msgstr "Instances avec leur propre taille de fenêtre"
 
 #: src/pages/settings/components/overridden-row.tsx
 msgid "Instances with their own wrapper command"
-msgstr ""
+msgstr "Instances avec leur propre commande d’enveloppe"
 
 #: src/lib/settings-search.ts
 msgid "Instances, Java, settings and the cache"
-msgstr ""
+msgstr "Instances, Java, paramètres et cache"
 
 #: src/pages/settings/settings-dialog.tsx
 msgid "Integrations"
-msgstr ""
+msgstr "Intégrations"
 
 #: src/lib/settings-search.ts
 msgid "Interface scale"
-msgstr ""
+msgstr "Échelle de l’interface"
 
 #: src/lib/downloads.ts
 msgid "Interrupted"
-msgstr ""
+msgstr "Interrompu"
 
 #: src/components/content-detail/content-detail.tsx
 msgid "Issues"
-msgstr ""
+msgstr "Problèmes"
 
 #: src/lib/jvm.ts
 msgid "Java {version} by {vendor}"
-msgstr ""
+msgstr "Java {version} par {vendor}"
 
 #: src/lib/game-settings.ts
 msgid "Java arguments"
-msgstr ""
+msgstr "Arguments Java"
 
 #: src/pages/settings/components/typed-row.tsx
 msgid "Java arguments on"
-msgstr ""
+msgstr "Arguments Java activés"
 
 #: src/lib/crash.ts
 msgid "Java rejected the argument {flag} (exit code {code}). Disable arguments to start without them, or fix it in Options."
-msgstr ""
+msgstr "Java a rejeté l’argument {flag} (code de sortie {code}). Désactivez les arguments pour démarrer sans eux, ou corrigez-le dans les options."
 
 #: src/lib/crash.ts
 msgid "Java rejected the argument {flag}. Disable arguments to start without them, or fix it in Options."
-msgstr ""
+msgstr "Java a rejeté l’argument {flag}. Désactivez les arguments pour démarrer sans eux, ou corrigez-le dans les options."
 
 #: src/lib/crash.ts
 msgid "Java rejected the arguments it was started with (exit code {code}). Disable arguments to start without them, or fix them in Options."
-msgstr ""
+msgstr "Java a rejeté les arguments avec lesquels il a été démarré (code de sortie {code}). Désactivez les arguments pour démarrer sans eux, ou corrigez-les dans les options."
 
 #: src/lib/crash.ts
 msgid "Java rejected the arguments it was started with. Disable arguments to start without them, or fix them in Options."
-msgstr ""
+msgstr "Java a rejeté les arguments avec lesquels il a été démarré. Désactivez les arguments pour démarrer sans eux, ou corrigez-les dans les options."
 
 #: src/lib/game-settings.ts
 msgid "Java runtime"
-msgstr ""
+msgstr "Runtime Java"
 
 #: src/pages/settings/components/usage-breakdown.tsx
 msgid "Java runtimes"
-msgstr ""
+msgstr "Runtimes Java"
 
 #: src/lib/hooks.ts
 msgid "Java that runs the game"
-msgstr ""
+msgstr "Java qui exécute le jeu"
 
 #: src/lib/game-settings.ts
 msgid "Java used to run the game"
-msgstr ""
+msgstr "Java utilisé pour exécuter le jeu"
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Java will be reinstalled"
-msgstr ""
+msgstr "Java sera réinstallé"
 
 #: src/pages/servers/components/server-list.tsx
 #: src/pages/servers/servers-page.tsx
 msgid "Join"
-msgstr ""
+msgstr "Rejoindre"
 
 #: src/pages/servers/components/join-server-dialog.tsx
 msgid "Join {server}"
-msgstr ""
+msgstr "Rejoindre {server}"
 
 #: src/pages/modpack/schematics/components/keys-popover.tsx
 msgid "Jump"
-msgstr ""
+msgstr "Saut"
 
 #. What the launcher does while the game runs: stays open
 #: src/lib/game-window.ts
 msgid "Keep open"
-msgstr ""
+msgstr "Garder ouvert"
 
 #: src/lib/game-settings.ts
 msgid "Keep the last"
-msgstr ""
+msgstr "Garder les derniers"
 
 #: src/pages/modpack/schematics/components/save-schematic-dialog.tsx
 msgid "Keeps {shownFile} unchanged."
-msgstr ""
+msgstr "Garde {shownFile} inchangé."
 
 #. Button: shows the keys of the schematic viewer
 #: src/pages/modpack/schematics/components/keys-popover.tsx
 msgid "Keys"
-msgstr ""
+msgstr "Touches"
 
 #: src/lib/importing.ts
 msgid "KubeJS scripts"
-msgstr ""
+msgstr "Scripts KubeJS"
 
 #: src/lib/settings-search.ts
 msgid "Language"
-msgstr ""
+msgstr "Langue"
 
 #. Start page: the page that was open when the launcher closed
 #: src/pages/settings/components/preferences-rows.tsx
 msgid "Last opened"
-msgstr ""
+msgstr "Dernière ouverture"
 
 #: src/pages/library/components/pack-table.tsx
 #: src/pages/modpack/overview/overview-page.tsx
 msgid "Last played"
-msgstr ""
+msgstr "Dernière partie"
 
 #. Label of the newest version of a modpack
 #: src/pages/library/components/add-instance-dialog.tsx
 #: src/pages/modpack/versions/components/version-badges.tsx
 msgid "Latest"
-msgstr ""
+msgstr "Plus récente"
 
 #: src/pages/modpack/options/options-page.tsx
 #: src/pages/settings/settings-dialog.tsx
 msgid "Launch hooks"
-msgstr ""
+msgstr "Hooks de lancement"
 
 #. Takes the value from the launcher settings
 #: src/pages/modpack/options/components/override-row.tsx
 msgctxt "Instance setting source"
 msgid "Launcher"
-msgstr ""
+msgstr "Lanceur"
 
 #. Group of settings sections about the launcher itself
 #: src/pages/settings/settings-dialog.tsx
 msgctxt "Settings group"
 msgid "Launcher"
-msgstr ""
+msgstr "Lanceur"
 
 #: src/lib/downloads.ts
 msgid "Launcher closed"
-msgstr ""
+msgstr "Lanceur fermé"
 
 #: src/lib/settings-search.ts
 msgid "Launcher colors"
-msgstr ""
+msgstr "Couleurs du lanceur"
 
 #: src/lib/settings-search.ts
 msgid "Launcher log"
-msgstr ""
+msgstr "Journal du lanceur"
 
 #: src/lib/settings-search.ts
 msgid "Launcher log files"
-msgstr ""
+msgstr "Fichiers journaux du lanceur"
 
 #: src/screens/hooks/use-update-notices.ts
 msgid "Launcher update available"
-msgstr ""
+msgstr "Mise à jour du lanceur disponible"
 
 #: src/screens/hooks/use-update-notices.ts
 msgid "Launcher update downloaded"
-msgstr ""
+msgstr "Mise à jour du lanceur téléchargée"
 
 #: src/lib/settings-search.ts
 msgid "Launcher updates"
-msgstr ""
+msgstr "Mises à jour du lanceur"
 
 #: src/lib/settings-search.ts
 msgid "Launcher, system, instance and log details"
-msgstr ""
+msgstr "Détails du lanceur, du système, de l’instance et du journal"
 
 #: src/lib/jvm.ts
 msgid "Launcher's Java"
-msgstr ""
+msgstr "Java du lanceur"
 
 #: src/pages/library/components/import-tab.tsx
 msgid "Launchers"
-msgstr ""
+msgstr "Lanceurs"
 
 #: src/pages/skins/components/editor-side.tsx
 msgid "Layer"
-msgstr ""
+msgstr "Couche"
 
 #: src/lib/schematic/animation.ts
 msgid "Layer {layer} / {layers}"
-msgstr ""
+msgstr "Couche {layer} / {layers}"
 
 #: src/lib/viewer-keys.ts
 msgid "Layer down"
-msgstr ""
+msgstr "Couche vers le bas"
 
 #: src/lib/viewer-keys.ts
 msgid "Layer down or up"
-msgstr ""
+msgstr "Couche vers le bas ou le haut"
 
 #: src/pages/skins/components/take-part-dialog.tsx
 msgid "Layer to copy"
-msgstr ""
+msgstr "Couche à copier"
 
 #: src/lib/viewer-keys.ts
 msgid "Layer up"
-msgstr ""
+msgstr "Couche vers le haut"
 
 #. Face of a body part in the skin editor
 #: src/lib/skin-model/paint-labels.ts
 msgid "left"
-msgstr ""
+msgstr "gauche"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Left arm"
-msgstr ""
+msgstr "Bras gauche"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Left arm is hidden. Show it to paint."
-msgstr ""
+msgstr "Le bras gauche est masqué. Affichez-le pour peindre."
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Left leg"
-msgstr ""
+msgstr "Jambe gauche"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Left leg is hidden. Show it to paint."
-msgstr ""
+msgstr "La jambe gauche est masquée. Affichez-la pour peindre."
 
 #: src/pages/settings/components/clear-cache-dialog.tsx
 msgid "Leftover downloads"
-msgstr ""
+msgstr "Téléchargements résiduels"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "LGPL 3.0 or later"
-msgstr ""
+msgstr "LGPL 3.0 ou ultérieure"
 
 #: src/pages/library/library-page.tsx
 #: src/pages/settings/components/preferences-rows.tsx
@@ -2582,294 +2582,294 @@ msgstr ""
 #: src/screens/components/sidebar/sidebar-head.tsx
 #: src/screens/components/sidebar/sidebar.tsx
 msgid "Library"
-msgstr ""
+msgstr "Bibliothèque"
 
 #: src/components/content-detail/content-detail.tsx
 #: src/components/site-search/filters-dialog.tsx
 msgid "License"
-msgstr ""
+msgstr "Licence"
 
 #. Theme
 #: src/pages/settings/components/theme-cards.tsx
 msgid "Light"
-msgstr ""
+msgstr "Clair"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Lighten"
-msgstr ""
+msgstr "Éclaircir"
 
 #: src/lib/viewer-keys.ts
 msgid "Lighting"
-msgstr ""
+msgstr "Éclairage"
 
 #. View as rows
 #: src/pages/library/components/library-toolbar.tsx
 msgid "List"
-msgstr ""
+msgstr "Liste"
 
 #: src/components/site-search/filters-dialog.tsx
 #: src/pages/library/components/custom-tab.tsx
 #: src/pages/modpack/versions/components/versions-table.tsx
 msgid "Loader"
-msgstr ""
+msgstr "Loader"
 
 #: src/lib/downloads.ts
 msgid "Loader setup failed"
-msgstr ""
+msgstr "Échec de la configuration du loader"
 
 #: src/pages/library/components/custom-tab.tsx
 msgid "Loader version"
-msgstr ""
+msgstr "Version du loader"
 
 #: src/pages/settings/components/usage-breakdown.tsx
 msgid "Loaders"
-msgstr ""
+msgstr "Loaders"
 
 #: src/pages/library/components/custom-tab.tsx
 msgid "Loading"
-msgstr ""
+msgstr "Chargement"
 
 #: src/pages/modpack/schematics/components/schematic-canvas.tsx
 msgid "Loading blocks"
-msgstr ""
+msgstr "Chargement des blocs"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "Loading categories"
-msgstr ""
+msgstr "Chargement des catégories"
 
 #: src/lib/loading.ts
 msgid "Loading resources"
-msgstr ""
+msgstr "Chargement des ressources"
 
 #: src/lib/settings-search.ts
 msgid "Log folder"
-msgstr ""
+msgstr "Dossier des journaux"
 
 #: src/pages/settings/components/usage-breakdown.tsx
 msgid "Logs"
-msgstr ""
+msgstr "Journaux"
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "Loop"
-msgstr ""
+msgstr "Boucle"
 
 #: src/pages/settings/settings-dialog.tsx
 msgid "Maintenance"
-msgstr ""
+msgstr "Maintenance"
 
 #: src/pages/modpack/contents/components/manual-download-dialog.tsx
 msgid "Manual download"
-msgstr ""
+msgstr "Téléchargement manuel"
 
 #: src/screens/components/main-notice.tsx
 msgid "Manual downloads required"
-msgstr ""
+msgstr "Téléchargements manuels requis"
 
 #: src/lib/importing.ts
 msgid "Map data and waypoints"
-msgstr ""
+msgstr "Données de carte et points de passage"
 
 #: src/pages/modpack/schematics/components/materials-list.tsx
 msgid "Materials"
-msgstr ""
+msgstr "Matériaux"
 
 #: src/components/title-bar/title-bar.tsx
 msgid "Maximize"
-msgstr ""
+msgstr "Agrandir"
 
 #: src/lib/importing.ts
 msgid "Memory"
-msgstr ""
+msgstr "Mémoire"
 
 #: src/lib/game-settings.ts
 msgid "Memory allocation"
-msgstr ""
+msgstr "Allocation de mémoire"
 
 #: src/lib/hooks.ts
 msgid "Memory and Java arguments"
-msgstr ""
+msgstr "Mémoire et arguments Java"
 
 #: src/lib/settings-search.ts
 msgid "Microsoft accounts"
-msgstr ""
+msgstr "Comptes Microsoft"
 
 #. Settings section of the game; the name of the game
 #: src/pages/settings/settings-dialog.tsx
 msgid "Minecraft"
-msgstr ""
+msgstr "Minecraft"
 
 #: src/lib/loaders.ts
 msgid "Minecraft {minecraftVersion}"
-msgstr ""
+msgstr "Minecraft {minecraftVersion}"
 
 #: src/lib/custom.ts
 msgid "Minecraft {minecraftVersion} with {loaderWithVersion}"
-msgstr ""
+msgstr "Minecraft {minecraftVersion} avec {loaderWithVersion}"
 
 #: src/lib/contents/versions.ts
 msgid "Minecraft {version} and {loader}"
-msgstr ""
+msgstr "Minecraft {version} et {loader}"
 
 #: src/lib/crash.ts
 msgid "Minecraft exited with code {code}."
-msgstr ""
+msgstr "Minecraft s’est fermé avec le code {code}."
 
 #: src/lib/crash.ts
 msgid "Minecraft ran out of memory (exit code {code}). Allocate more in Options."
-msgstr ""
+msgstr "Minecraft a manqué de mémoire (code de sortie {code}). Allouer plus de mémoire dans les options."
 
 #: src/lib/crash.ts
 msgid "Minecraft ran out of memory. Allocate more in Options."
-msgstr ""
+msgstr "Minecraft a manqué de mémoire. Allouer plus de mémoire dans les options."
 
 #: src/components/site-search/filters-dialog.tsx
 #: src/pages/library/components/custom-tab.tsx
 msgid "Minecraft version"
-msgstr ""
+msgstr "Version de Minecraft"
 
 #: src/lib/settings-search.ts
 msgid "Minecraft versions, loaders and Java runtimes no instance uses. Downloaded again when needed"
-msgstr ""
+msgstr "Versions de Minecraft, lanceurs de mods et environnements Java qu’aucune instance n’utilise. Retéléchargés au besoin"
 
 #: src/lib/crash.ts
 msgid "Minecraft was stopped from outside."
-msgstr ""
+msgstr "Minecraft a été arrêté de l’extérieur."
 
 #: src/pages/settings/components/usage-breakdown.tsx
 msgid "Minecraft, libraries and assets"
-msgstr ""
+msgstr "Minecraft, bibliothèques et ressources"
 
 #. What the launcher does while the game runs: minimizes itself
 #: src/components/title-bar/title-bar.tsx
 #: src/lib/game-window.ts
 msgid "Minimize"
-msgstr ""
+msgstr "Réduire"
 
 #. Skin editor toggle: paints the other side of the player too
 #: src/lib/skin-model/editor-keys.ts
 msgid "Mirror"
-msgstr ""
+msgstr "Miroir"
 
 #: src/lib/contents/kinds.ts
 msgid "Mod"
-msgstr ""
+msgstr "Mod"
 
 #: src/lib/importing.ts
 msgid "Mod configs"
-msgstr ""
+msgstr "Configs des mods"
 
 #: src/lib/contents/kinds.ts
 #: src/lib/modpacks.ts
 msgid "Modpack"
-msgstr ""
+msgstr "Modpack"
 
 #. This content came with the modpack
 #: src/pages/modpack/contents/components/content-table.tsx
 msgctxt "Content origin"
 msgid "Modpack"
-msgstr ""
+msgstr "Modpack"
 
 #: src/pages/library/components/existing-instance-dialog.tsx
 msgid "Modpack already in library"
-msgstr ""
+msgstr "Modpack déjà dans la bibliothèque"
 
 #: src/pages/library/components/import-tab.tsx
 msgid "Modpack file"
-msgstr ""
+msgstr "Fichier du modpack"
 
 #: src/lib/downloads.ts
 msgid "Modpack file missing"
-msgstr ""
+msgstr "Fichier du modpack manquant"
 
 #: src/components/toasts/show.ts
 msgid "Modpack installed"
-msgstr ""
+msgstr "Modpack installé"
 
 #: src/lib/downloads.ts
 msgid "Modpack no longer offered"
-msgstr ""
+msgstr "Modpack plus offert"
 
 #: src/screens/hooks/use-update-notices.ts
 msgid "Modpack update available"
-msgstr ""
+msgstr "Mise à jour du modpack disponible"
 
 #: src/components/toasts/show.ts
 msgid "Modpack updated"
-msgstr ""
+msgstr "Modpack mis à jour"
 
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 msgid "Modpack, import it in the Library"
-msgstr ""
+msgstr "Modpack, l’importer dans la bibliothèque"
 
 #: src/lib/contents/kinds.ts
 #: src/pages/library/components/add-instance-dialog.tsx
 msgid "Modpacks"
-msgstr ""
+msgstr "Modpacks"
 
 #: src/lib/contents/kinds.ts
 msgid "Modpacks on {site}"
-msgstr ""
+msgstr "Modpacks sur {site}"
 
 #: src/lib/contents/kinds.ts
 msgid "Modpacks on {site} for {target}"
-msgstr ""
+msgstr "Modpacks sur {site} pour {target}"
 
 #: src/lib/settings-search.ts
 msgid "Modrinth"
-msgstr ""
+msgstr "Modrinth"
 
 #. Name of a launcher
 #: src/lib/importing.ts
 msgid "Modrinth App"
-msgstr ""
+msgstr "Modrinth App"
 
 #: src/lib/contents/kinds.ts
 msgid "Mods"
-msgstr ""
+msgstr "Mods"
 
 #: src/lib/contents/kinds.ts
 msgid "Mods on {site}"
-msgstr ""
+msgstr "Mods sur {site}"
 
 #: src/lib/contents/kinds.ts
 msgid "Mods on {site} for {target}"
-msgstr ""
+msgstr "Mods sur {site} pour {target}"
 
 #: src/lib/content-import.ts
 msgid "Mods, resource packs and shaders"
-msgstr ""
+msgstr "Mods, packs de ressources et shaders"
 
 #: src/lib/settings-search.ts
 msgid "Mods, resource packs, shaders and modpacks from CurseForge"
-msgstr ""
+msgstr "Mods, packs de ressources, shaders et modpacks de CurseForge"
 
 #: src/lib/settings-search.ts
 msgid "Mods, resource packs, shaders and modpacks from Modrinth"
-msgstr ""
+msgstr "Mods, packs de ressources, shaders et modpacks de Modrinth"
 
 #: src/lib/settings-search.ts
 msgid "More detail in the launcher log"
-msgstr ""
+msgstr "Plus de détails dans le journal du lanceur"
 
 #: src/pages/modpack/schematics/components/keys-popover.tsx
 msgid "Move"
-msgstr ""
+msgstr "Déplacer"
 
 #: src/pages/modpack/contents/components/manual-download-dialog.tsx
 msgid "Move it to the {folder} folder"
-msgstr ""
+msgstr "Le déplacer dans le dossier {folder}"
 
 #: src/pages/modpack/schematics/components/materials-list.tsx
 msgid "Moving parts, built by hand"
-msgstr ""
+msgstr "Mécanismes bâtis à la main"
 
 #: src/lib/skins.ts
 msgid "My skin"
-msgstr ""
+msgstr "Mon skin"
 
 #: src/pages/skins/skins-page.tsx
 msgid "My skins"
-msgstr ""
+msgstr "Mes skins"
 
 #. Column of the library table
 #: src/components/duplicate-instance-dialog.tsx
@@ -2880,151 +2880,151 @@ msgstr ""
 #: src/pages/modpack/contents/components/content-table.tsx
 #: src/pages/modpack/schematics/components/save-schematic-dialog.tsx
 msgid "Name"
-msgstr ""
+msgstr "Nom"
 
 #. Sort order: by name
 #: src/pages/library/components/library-toolbar.tsx
 msgctxt "Sort order"
 msgid "Name"
-msgstr ""
+msgstr "Nom"
 
 #: src/pages/skins/components/skin-name.tsx
 msgid "Name of the skin"
-msgstr ""
+msgstr "Nom du skin"
 
 #: src/lib/game-settings.ts
 msgid "NAME=value pairs set for the game"
-msgstr ""
+msgstr "Paires NOM=valeur définies pour le jeu"
 
 #: src/lib/downloads.ts
 msgid "Needs manual download"
-msgstr ""
+msgstr "Téléchargement manuel requis"
 
 #: src/pages/library/components/modpacks-tab.tsx
 msgid "NeoForge, Forge, Fabric and Quilt modpacks, Minecraft 1.19 and newer"
-msgstr ""
+msgstr "Modpacks NeoForge, Forge, Fabric et Quilt, Minecraft 1.19 et plus récent"
 
 #. Tab: start a new skin
 #: src/pages/skins/components/add-skin-dialog.tsx
 msgid "New"
-msgstr ""
+msgstr "Nouveau"
 
 #: src/pages/library/components/existing-instance-dialog.tsx
 msgid "New copy"
-msgstr ""
+msgstr "Nouvelle copie"
 
 #: src/lib/skins.ts
 msgid "New skin"
-msgstr ""
+msgstr "Nouveau skin"
 
 #: src/pages/modpack/saves/components/world-item.tsx
 msgid "Newer than this instance's Minecraft {instanceVersion}. It may not load."
-msgstr ""
+msgstr "Plus récent que le Minecraft {instanceVersion} de cette instance. Il pourrait ne pas se charger."
 
 #: src/components/site-search/search-filters.tsx
 msgctxt "Sort order"
 msgid "Newest"
-msgstr ""
+msgstr "Plus récent"
 
 #: src/components/content-detail/detail-versions.tsx
 msgid "Newest first"
-msgstr ""
+msgstr "Plus récents en premier"
 
 #: src/components/paging-footer.tsx
 #: src/screens/components/release-notes-dialog.tsx
 msgid "Next"
-msgstr ""
+msgstr "Suivant"
 
 #: src/components/content-detail/detail-gallery.tsx
 msgid "Next picture"
-msgstr ""
+msgstr "Image suivante"
 
 #: src/pages/modpack/schematics/components/schematic-viewer.tsx
 msgid "Next schematic"
-msgstr ""
+msgstr "Schématique suivante"
 
 #: src/pages/modpack/screenshots/components/screenshot-viewer.tsx
 msgid "Next screenshot"
-msgstr ""
+msgstr "Capture d’écran suivante"
 
 #: src/pages/downloads/components/active-table.tsx
 #: src/screens/components/downloads.tsx
 msgid "No active downloads"
-msgstr ""
+msgstr "Aucun téléchargement en cours"
 
 #: src/pages/modpack/saves/components/world-item.tsx
 msgid "No backup"
-msgstr ""
+msgstr "Aucune sauvegarde"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "No backups of {backupsOfName} yet"
-msgstr ""
+msgstr "Aucune sauvegarde de {backupsOfName} pour l’instant"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "No backups yet"
-msgstr ""
+msgstr "Aucune sauvegarde pour l’instant"
 
 #: src/components/version-changelog-dialog.tsx
 msgid "No changelog for this version"
-msgstr ""
+msgstr "Aucun journal des modifications pour cette version"
 
 #: src/components/content-detail/content-detail.tsx
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 msgid "No compatible versions"
-msgstr ""
+msgstr "Aucune version compatible"
 
 #: src/lib/downloads.ts
 msgid "No connection"
-msgstr ""
+msgstr "Aucune connexion"
 
 #: src/pages/modpack/contents/contents-page.tsx
 msgid "No content yet"
-msgstr ""
+msgstr "Aucun contenu pour l’instant"
 
 #: src/components/content-detail/detail-description.tsx
 msgid "No description"
-msgstr ""
+msgstr "Aucune description"
 
 #: src/pages/downloads/components/history-table.tsx
 #: src/screens/components/downloads.tsx
 msgid "No downloads yet"
-msgstr ""
+msgstr "Aucun téléchargement pour l’instant"
 
 #: src/pages/modpack/versions/components/changelog-dialog.tsx
 msgid "No earlier version to compare with"
-msgstr ""
+msgstr "Aucune version antérieure à comparer"
 
 #: src/pages/settings/components/storage-rows.tsx
 msgid "No instance uses these. They are downloaded again when needed."
-msgstr ""
+msgstr "Aucune instance ne les utilise. Ils sont retéléchargés au besoin."
 
 #: src/pages/library/components/import-tab.tsx
 msgid "No instances"
-msgstr ""
+msgstr "Aucune instance"
 
 #: src/pages/library/library-page.tsx
 msgid "No instances yet"
-msgstr ""
+msgstr "Aucune instance pour l’instant"
 
 #: src/lib/downloads.ts
 msgid "No Java for this system"
-msgstr ""
+msgstr "Aucun Java pour ce système"
 
 #: src/lib/importing.ts
 msgid "No linked modpack"
-msgstr ""
+msgstr "Aucun modpack lié"
 
 #: src/pages/modpack/versions/components/changelog-dialog.tsx
 msgid "No mod changes"
-msgstr ""
+msgstr "Aucun changement de mods"
 
 #: src/lib/servers.ts
 msgid "No players"
-msgstr ""
+msgstr "Aucun joueur"
 
 #: src/lib/downloads.ts
 msgid "No release yet"
-msgstr ""
+msgstr "Aucune version publiée pour l’instant"
 
 #: src/components/site-search/search-results.tsx
 #: src/pages/library/components/featured-rows.tsx
@@ -3038,430 +3038,430 @@ msgstr ""
 #: src/pages/settings/components/settings-nav.tsx
 #: src/screens/components/sidebar/instance-menu.tsx
 msgid "No results"
-msgstr ""
+msgstr "Aucun résultat"
 
 #: src/pages/modpack/schematics/schematics-page.tsx
 msgid "No schematics yet"
-msgstr ""
+msgstr "Aucune schématique pour l’instant"
 
 #: src/pages/modpack/screenshots/screenshots-page.tsx
 msgid "No screenshots yet"
-msgstr ""
+msgstr "Aucune capture d’écran pour l’instant"
 
 #: src/pages/servers/servers-page.tsx
 msgid "No servers yet"
-msgstr ""
+msgstr "Aucun serveur pour l’instant"
 
 #: src/pages/library/components/add-instance-dialog.tsx
 #: src/pages/modpack/versions/pack-versions-tab.tsx
 msgid "No versions"
-msgstr ""
+msgstr "Aucune version"
 
 #: src/pages/modpack/versions/versions-tab.tsx
 msgid "No versions yet"
-msgstr ""
+msgstr "Aucune version pour l’instant"
 
 #: src/pages/modpack/saves/components/backup-item.tsx
 msgid "No world in this zip"
-msgstr ""
+msgstr "Aucun monde dans ce zip"
 
 #: src/components/duplicate-instance-dialog.tsx
 msgid "No worlds"
-msgstr ""
+msgstr "Aucun monde"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "No worlds yet"
-msgstr ""
+msgstr "Aucun monde pour l’instant"
 
 #. Nothing of this kind to import
 #: src/lib/importing.ts
 msgctxt "Import holding"
 msgid "None"
-msgstr ""
+msgstr "Aucun"
 
 #. An instance sets no value of its own here
 #: src/lib/settings.ts
 msgctxt "Instance setting value"
 msgid "None"
-msgstr ""
+msgstr "Aucun"
 
 #. No loader version to pick
 #: src/pages/library/components/custom-tab.tsx
 msgctxt "Loader version"
 msgid "None"
-msgstr ""
+msgstr "Aucune"
 
 #. No mod loader
 #: src/pages/library/components/custom-tab.tsx
 msgctxt "Mod loader"
 msgid "None"
-msgstr ""
+msgstr "Aucun"
 
 #: src/pages/modpack/saves/components/backup-item.tsx
 msgid "Not a world"
-msgstr ""
+msgstr "Pas un monde"
 
 #: src/lib/importing.ts
 msgid "Not in the modpack"
-msgstr ""
+msgstr "Absent du modpack"
 
 #: src/lib/main-action.ts
 msgid "Not installed"
-msgstr ""
+msgstr "Non installé"
 
 #: src/lib/importing.ts
 #: src/pages/library/library-page.tsx
 #: src/pages/modpack/saves/components/world-item.tsx
 msgid "Not played yet"
-msgstr ""
+msgstr "Jamais joué"
 
 #. No memory setting to import
 #: src/lib/importing.ts
 msgid "Not set"
-msgstr ""
+msgstr "Non défini"
 
 #: src/lib/storage.ts
 msgid "Nothing"
-msgstr ""
+msgstr "Rien"
 
 #: src/lib/importing.ts
 msgid "Nothing changes in Prism Launcher."
-msgstr ""
+msgstr "Rien ne change dans Prism Launcher."
 
 #: src/lib/importing.ts
 msgid "Nothing changes in the CurseForge app."
-msgstr ""
+msgstr "Rien ne change dans l’application CurseForge."
 
 #: src/lib/importing.ts
 msgid "Nothing changes in the Modrinth App."
-msgstr ""
+msgstr "Rien ne change dans Modrinth App."
 
 #: src/lib/importing.ts
 msgid "Nothing to copy"
-msgstr ""
+msgstr "Rien à copier"
 
 #: src/pages/settings/components/storage-rows.tsx
 msgid "Nothing to remove"
-msgstr ""
+msgstr "Rien à retirer"
 
 #: src/pages/settings/settings-dialog.tsx
 msgid "Notifications"
-msgstr ""
+msgstr "Notifications"
 
 #. State of a switch an instance sets
 #: src/lib/settings.ts
 msgid "Off"
-msgstr ""
+msgstr "Désactivé"
 
 #. Reduce motion is off
 #: src/pages/settings/components/appearance-rows.tsx
 msgctxt "Reduce motion"
 msgid "Off"
-msgstr ""
+msgstr "Désactivée"
 
 #. Tab: the servers that do not answer
 #: src/pages/servers/components/server-list.tsx
 #: src/pages/servers/servers-page.tsx
 msgid "Offline"
-msgstr ""
+msgstr "Hors ligne"
 
 #: src/lib/settings-search.ts
 msgid "Old logs"
-msgstr ""
+msgstr "Anciens journaux"
 
 #: src/pages/settings/components/storage-rows.tsx
 msgid "Old logs deleted"
-msgstr ""
+msgstr "Anciens journaux supprimés"
 
 #: src/lib/game-settings.ts
 msgid "Older automatic backups of a world are deleted"
-msgstr ""
+msgstr "Les anciennes sauvegardes automatiques d’un monde sont supprimées"
 
 #. Theme: black for OLED screens
 #: src/pages/settings/components/theme-cards.tsx
 msgid "OLED"
-msgstr ""
+msgstr "OLED"
 
 #. State of a switch an instance sets
 #: src/lib/settings.ts
 msgid "On"
-msgstr ""
+msgstr "Activé"
 
 #. Reduce motion is on
 #: src/pages/settings/components/appearance-rows.tsx
 msgctxt "Reduce motion"
 msgid "On"
-msgstr ""
+msgstr "Activée"
 
 #. Tab: the servers that answer
 #: src/pages/servers/components/server-list.tsx
 #: src/pages/servers/servers-page.tsx
 msgid "Online"
-msgstr ""
+msgstr "En ligne"
 
 #: src/lib/settings-search.ts
 msgid "Only for instances with schematics"
-msgstr ""
+msgstr "Seulement pour les instances avec schématiques"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Only the outer layer can be erased"
-msgstr ""
+msgstr "Seule la couche extérieure peut être effacée"
 
 #: src/pages/settings/components/window-rows.tsx
 msgid "Only when the launcher is minimized while playing"
-msgstr ""
+msgstr "Seulement quand le lanceur est réduit pendant le jeu"
 
 #. Button: opens the instance
 #. Button: opens the skin of the named player in the editor
 #: src/pages/library/components/continue-banner.tsx
 #: src/pages/skins/components/add-skin-dialog.tsx
 msgid "Open"
-msgstr ""
+msgstr "Ouvrir"
 
 #: src/pages/library/components/pack-tile.tsx
 msgid "Open {name}"
-msgstr ""
+msgstr "Ouvrir {name}"
 
 #: src/screens/instances-failed-screen.tsx
 msgid "Open data folder"
-msgstr ""
+msgstr "Ouvrir le dossier de données"
 
 #: src/components/error-boundary.tsx
 #: src/screens/components/main-notice.tsx
 #: src/screens/gate.tsx
 msgid "Open logs"
-msgstr ""
+msgstr "Ouvrir les journaux"
 
 #: src/components/content-detail/content-detail.tsx
 msgid "Open on {siteName}"
-msgstr ""
+msgstr "Ouvrir sur {siteName}"
 
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 #: src/pages/modpack/contents/components/manual-download-dialog.tsx
 msgid "Open page"
-msgstr ""
+msgstr "Ouvrir la page"
 
 #: src/components/curseforge-unavailable.tsx
 msgid "Open Settings"
-msgstr ""
+msgstr "Ouvrir les paramètres"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "Open source only"
-msgstr ""
+msgstr "Libre seulement"
 
 #: src/screens/components/main-notice.tsx
 msgid "Open the {folder} folder"
-msgstr ""
+msgstr "Ouvrir le dossier {folder}"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Open the backups folder"
-msgstr ""
+msgstr "Ouvrir le dossier des sauvegardes"
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Open the data folder"
-msgstr ""
+msgstr "Ouvrir le dossier de données"
 
 #: src/components/site-search/project-row.tsx
 msgid "Open the detail of {name}"
-msgstr ""
+msgstr "Ouvrir le détail de {name}"
 
 #: src/pages/settings/components/usage-breakdown.tsx
 msgid "Open the folder of {name}"
-msgstr ""
+msgstr "Ouvrir le dossier de {name}"
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "Open the game folder"
-msgstr ""
+msgstr "Ouvrir le dossier du jeu"
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Open the log folder"
-msgstr ""
+msgstr "Ouvrir le dossier des journaux"
 
 #: src/screens/components/main-notice.tsx
 msgid "Open the page of {fileName}"
-msgstr ""
+msgstr "Ouvrir la page de {fileName}"
 
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 msgid "Open the page of {name}"
-msgstr ""
+msgstr "Ouvrir la page de {name}"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Open the saves folder"
-msgstr ""
+msgstr "Ouvrir le dossier des sauvegardes"
 
 #: src/pages/modpack/schematics/schematics-page.tsx
 msgid "Open the schematic {name}"
-msgstr ""
+msgstr "Ouvrir la schématique {name}"
 
 #: src/pages/modpack/schematics/schematics-page.tsx
 msgid "Open the schematics folder"
-msgstr ""
+msgstr "Ouvrir le dossier des schématiques"
 
 #: src/pages/modpack/screenshots/screenshots-page.tsx
 msgid "Open the screenshots folder"
-msgstr ""
+msgstr "Ouvrir le dossier des captures d’écran"
 
 #: src/pages/settings/components/appearance-rows.tsx
 msgid "Open the translations on GitHub"
-msgstr ""
+msgstr "Ouvrir les traductions sur GitHub"
 
 #: src/lib/settings-search.ts
 msgid "Opened first in Add content and Add instance"
-msgstr ""
+msgstr "Ouvert en premier dans Ajouter du contenu et Ajouter une instance"
 
 #: src/pages/skins/components/add-skin-dialog.tsx
 msgid "Opens a copy of the player's skin in the editor"
-msgstr ""
+msgstr "Ouvre une copie du skin du joueur dans l’éditeur"
 
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 msgid "Optional"
-msgstr ""
+msgstr "Facultatif"
 
 #: src/lib/settings-search.ts
 msgid "Optional, for direct access to CurseForge"
-msgstr ""
+msgstr "Facultatif, pour un accès direct à CurseForge"
 
 #: src/lib/sections.ts
 #: src/pages/modpack/options/options-page.tsx
 msgid "Options"
-msgstr ""
+msgstr "Options"
 
 #: src/lib/importing.ts
 msgid "Options and keybinds"
-msgstr ""
+msgstr "Options et touches"
 
 #: src/pages/modpack/contents/components/manual-download-dialog.tsx
 msgid "Or download it manually:"
-msgstr ""
+msgstr "Ou le télécharger manuellement:"
 
 #. Camera mode of the schematic viewer
 #: src/lib/viewer-keys.ts
 msgid "Orbit"
-msgstr ""
+msgstr "Orbite"
 
 #: src/lib/viewer-keys.ts
 msgid "Orbit, Fly, Walk"
-msgstr ""
+msgstr "Orbite, Vol, Marche"
 
 #: src/pages/modpack/contents/components/content-table.tsx
 msgid "Origin"
-msgstr ""
+msgstr "Origine"
 
 #. Kind of a download that is not a modpack, mod, resource pack or shader
 #: src/lib/downloads.ts
 msgid "Other"
-msgstr ""
+msgstr "Autre"
 
 #: src/pages/modpack/schematics/components/swap-picker.tsx
 msgid "Other blocks"
-msgstr ""
+msgstr "Autres blocs"
 
 #: src/lib/importing.ts
 msgid "Other files"
-msgstr ""
+msgstr "Autres fichiers"
 
 #. Skin layer: the one over the base layer
 #: src/lib/skin-model/paint-labels.ts
 msgid "Outer"
-msgstr ""
+msgstr "Externe"
 
 #: src/components/content-detail/content-detail.tsx
 #: src/lib/sections.ts
 msgid "Overview"
-msgstr ""
+msgstr "Aperçu"
 
 #: src/pages/modpack/schematics/components/save-schematic-dialog.tsx
 msgid "Overwrite"
-msgstr ""
+msgstr "Écraser"
 
 #: src/pages/modpack/schematics/components/save-schematic-dialog.tsx
 msgid "Overwrite {shownFile}"
-msgstr ""
+msgstr "Écraser {shownFile}"
 
 #: src/lib/update.ts
 msgid "Package saved to {folder}. Install it over this launcher."
-msgstr ""
+msgstr "Paquet sauvegardé dans {folder}. À installer par-dessus ce lanceur."
 
 #. Button: opens the file's page on its site
 #: src/screens/components/main-notice.tsx
 msgid "Page"
-msgstr ""
+msgstr "Page"
 
 #: src/lib/settings-search.ts
 msgid "Page shown when the launcher opens"
-msgstr ""
+msgstr "Page affichée à l’ouverture du lanceur"
 
 #: src/pages/skins/components/editor-side.tsx
 msgid "Palette"
-msgstr ""
+msgstr "Palette"
 
 #: src/lib/settings-search.ts
 msgid "Parallel downloads"
-msgstr ""
+msgstr "Téléchargements parallèles"
 
 #: src/pages/skins/components/part-figure.tsx
 msgid "Parts of the player"
-msgstr ""
+msgstr "Parties du joueur"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "Past 3 months"
-msgstr ""
+msgstr "3 derniers mois"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "Past month"
-msgstr ""
+msgstr "Dernier mois"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "Past week"
-msgstr ""
+msgstr "Dernière semaine"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "Past year"
-msgstr ""
+msgstr "Dernière année"
 
 #: src/pages/settings/components/curseforge-key-row.tsx
 msgid "Paste your key"
-msgstr ""
+msgstr "Coller votre clé"
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "Pause"
-msgstr ""
+msgstr "Pause"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Pencil"
-msgstr ""
+msgstr "Crayon"
 
 #: src/pages/skins/components/add-skin-dialog.tsx
 msgid "Pick a starting point"
-msgstr ""
+msgstr "Choisir un point de départ"
 
 #: src/pages/library/components/import-pick-step.tsx
 msgid "Pick what comes along from the CurseForge app"
-msgstr ""
+msgstr "Choisir ce qui provient de l’application CurseForge"
 
 #: src/pages/library/components/import-pick-step.tsx
 msgid "Pick what comes along from the Modrinth App"
-msgstr ""
+msgstr "Choisir ce qui provient de l’application Modrinth"
 
 #: src/pages/library/components/import-pick-step.tsx
 msgid "Pick what comes along from the Prism Launcher"
-msgstr ""
+msgstr "Choisir ce qui provient de Prism Launcher"
 
 #: src/pages/skins/components/skin-stage.tsx
 msgid "Picked skin"
-msgstr ""
+msgstr "Skin choisi"
 
 #: src/components/content-detail/detail-gallery.tsx
 msgid "Picture {number} of {count}"
-msgstr ""
+msgstr "Image {number} sur {count}"
 
 #: src/lib/main-action.ts
 msgid "Pinned to {version}"
-msgstr ""
+msgstr "Épinglé à {version}"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Pixel grid"
-msgstr ""
+msgstr "Grille de pixels"
 
 #. Button in a toast: starts the game
 #: src/components/toasts/show.ts
@@ -3469,215 +3469,215 @@ msgstr ""
 #: src/pages/modpack/saves/saves-page.tsx
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "Play"
-msgstr ""
+msgstr "Jouer"
 
 #: src/lib/viewer-keys.ts
 msgid "Play or pause"
-msgstr ""
+msgstr "Lecture ou pause"
 
 #: src/pages/modpack/overview/overview-page.tsx
 msgid "Played"
-msgstr ""
+msgstr "Joué"
 
 #: src/lib/saves.ts
 msgid "Played under a minute"
-msgstr ""
+msgstr "Joué moins d’une minute"
 
 #. Tab: add the skin of another player, found by name
 #: src/pages/skins/components/add-skin-dialog.tsx
 msgid "Player"
-msgstr ""
+msgstr "Joueur"
 
 #: src/pages/skins/components/add-skin-dialog.tsx
 #: src/pages/skins/components/take-part-dialog.tsx
 msgid "Player name"
-msgstr ""
+msgstr "Nom du joueur"
 
 #: src/lib/hooks.ts
 msgid "Post-exit command"
-msgstr ""
+msgstr "Commande après la fermeture"
 
 #: src/pages/settings/components/typed-row.tsx
 msgid "Post-exit command on"
-msgstr ""
+msgstr "Commande après la fermeture activée"
 
 #: src/lib/hooks.ts
 msgid "Pre-launch command"
-msgstr ""
+msgstr "Commande avant le lancement"
 
 #: src/pages/settings/components/typed-row.tsx
 msgid "Pre-launch command on"
-msgstr ""
+msgstr "Commande avant le lancement activée"
 
 #: src/pages/settings/settings-dialog.tsx
 msgid "Preferences"
-msgstr ""
+msgstr "Préférences"
 
 #: src/lib/downloads.ts
 #: src/lib/main-action.ts
 msgid "Preparing"
-msgstr ""
+msgstr "Préparation"
 
 #: src/pages/modpack/screenshots/screenshots-page.tsx
 msgid "Press F2 in the game to take one."
-msgstr ""
+msgstr "Appuyer sur F2 dans le jeu pour en prendre une."
 
 #. Release channel of the launcher
 #: src/lib/launcher.ts
 msgid "preview"
-msgstr ""
+msgstr "préversion"
 
 #: src/components/paging-footer.tsx
 #: src/screens/components/release-notes-dialog.tsx
 msgid "Previous"
-msgstr ""
+msgstr "Précédent"
 
 #: src/components/content-detail/detail-gallery.tsx
 msgid "Previous picture"
-msgstr ""
+msgstr "Image précédente"
 
 #: src/pages/modpack/schematics/components/schematic-viewer.tsx
 msgid "Previous schematic"
-msgstr ""
+msgstr "Schématique précédente"
 
 #: src/pages/modpack/screenshots/components/screenshot-viewer.tsx
 msgid "Previous screenshot"
-msgstr ""
+msgstr "Capture d’écran précédente"
 
 #. Name of a launcher
 #: src/lib/importing.ts
 msgid "Prism Launcher"
-msgstr ""
+msgstr "Prism Launcher"
 
 #: src/pages/library/components/import-tab.tsx
 msgid "Prism Launcher is not installed."
-msgstr ""
+msgstr "Prism Launcher n’est pas installé."
 
 #. Release channel of the launcher
 #: src/lib/launcher.ts
 msgid "production"
-msgstr ""
+msgstr "production"
 
 #: src/pages/downloads/components/active-table.tsx
 msgid "Progress"
-msgstr ""
+msgstr "Progression"
 
 #: src/pages/settings/components/clear-cache-dialog.tsx
 msgid "Project data"
-msgstr ""
+msgstr "Données du projet"
 
 #: src/lib/troubleshooting.ts
 msgid "Project data, web cache, leftover downloads and thumbnails"
-msgstr ""
+msgstr "Données du projet, cache web, téléchargements restants et miniatures"
 
 #: src/lib/troubleshooting.ts
 msgid "Project data, web cache, leftover downloads and thumbnails. The web cache is cleared at the next launcher start."
-msgstr ""
+msgstr "Données du projet, cache web, téléchargements restants et miniatures. Le cache web est vidé au prochain démarrage du lanceur."
 
 #: src/lib/downloads.ts
 msgid "Queued"
-msgstr ""
+msgstr "En file"
 
 #: src/pages/skins/components/editor-side.tsx
 msgid "Recent colors"
-msgstr ""
+msgstr "Couleurs récentes"
 
 #: src/pages/library/components/library-toolbar.tsx
 msgid "Recently played"
-msgstr ""
+msgstr "Joués récemment"
 
 #: src/pages/modpack/schematics/components/viewer-actions.tsx
 msgid "Record"
-msgstr ""
+msgstr "Enregistrer"
 
 #: src/pages/modpack/schematics/components/schematic-canvas.tsx
 msgid "Recording"
-msgstr ""
+msgstr "Enregistrement"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Redo"
-msgstr ""
+msgstr "Rétablir"
 
 #: src/lib/settings-search.ts
 msgid "Reduce motion"
-msgstr ""
+msgstr "Réduire les animations"
 
 #: src/pages/modpack/saves/saves-page.tsx
 #: src/pages/servers/servers-page.tsx
 msgid "Refresh"
-msgstr ""
+msgstr "Actualiser"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Refresh the backups"
-msgstr ""
+msgstr "Actualiser les sauvegardes"
 
 #: src/pages/servers/servers-page.tsx
 msgid "Refresh the servers"
-msgstr ""
+msgstr "Actualiser les serveurs"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Refresh the worlds"
-msgstr ""
+msgstr "Actualiser les mondes"
 
 #: src/lib/settings-search.ts
 msgid "Reinstall Java"
-msgstr ""
+msgstr "Réinstaller Java"
 
 #. Release type of a file
 #: src/lib/contents/versions.ts
 msgid "Release"
-msgstr ""
+msgstr "Version"
 
 #: src/lib/settings-search.ts
 #: src/screens/components/release-notes-dialog.tsx
 msgid "Release notes"
-msgstr ""
+msgstr "Notes de version"
 
 #: src/screens/components/sidebar/account-menu.tsx
 msgid "Release notes of version {version}"
-msgstr ""
+msgstr "Notes de la version {version}"
 
 #: src/lib/settings-search.ts
 msgid "Release types offered as updates"
-msgstr ""
+msgstr "Types de versions proposés comme mises à jour"
 
 #: src/lib/downloads.ts
 msgid "Release unavailable"
-msgstr ""
+msgstr "Version indisponible"
 
 #: src/pages/modpack/versions/components/versions-table.tsx
 msgid "Released"
-msgstr ""
+msgstr "Publié"
 
 #: src/components/version-changelog-dialog.tsx
 msgid "Released {date}"
-msgstr ""
+msgstr "Publié le {date}"
 
 #: src/pages/modpack/versions/components/changelog-dialog.tsx
 #: src/screens/components/release-notes-dialog.tsx
 msgid "Released {day}"
-msgstr ""
+msgstr "Publié {day}"
 
 #: src/pages/modpack/versions/components/changelog-dialog.tsx
 msgid "Released {day}, changes since {previous}"
-msgstr ""
+msgstr "Publié {day}, changements depuis {previous}"
 
 #: src/pages/settings/components/content-rows.tsx
 msgid "Releases and betas"
-msgstr ""
+msgstr "Versions et bêtas"
 
 #: src/pages/settings/components/content-rows.tsx
 msgid "Releases only"
-msgstr ""
+msgstr "Versions stables seulement"
 
 #: src/pages/settings/components/content-rows.tsx
 msgid "Releases, betas and alphas"
-msgstr ""
+msgstr "Versions, bêtas et alphas"
 
 #: src/components/site-search/search-filters.tsx
 msgctxt "Sort order"
 msgid "Relevance"
-msgstr ""
+msgstr "Pertinence"
 
 #. Button: removes the instance
 #. Button: removes the unused game files
@@ -3688,106 +3688,106 @@ msgstr ""
 #: src/pages/skins/components/skin-stage.tsx
 #: src/pages/skins/skins-page.tsx
 msgid "Remove"
-msgstr ""
+msgstr "Retirer"
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "Remove {modpackName}?"
-msgstr ""
+msgstr "Retirer {modpackName}?"
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "Remove instance"
-msgstr ""
+msgstr "Retirer l’instance"
 
 #: src/pages/skins/skins-page.tsx
 msgid "Remove skin?"
-msgstr ""
+msgstr "Retirer le skin?"
 
 #: src/pages/settings/components/curseforge-key-row.tsx
 msgid "Remove the CurseForge API key"
-msgstr ""
+msgstr "Retirer la clé API CurseForge"
 
 #: src/pages/settings/components/storage-rows.tsx
 msgid "Remove the unused game files"
-msgstr ""
+msgstr "Retirer les fichiers de jeu inutilisés"
 
 #: src/pages/settings/components/storage-rows.tsx
 msgid "Remove unused game files?"
-msgstr ""
+msgstr "Retirer les fichiers de jeu inutilisés?"
 
 #. Heading of what a release removed
 #: src/pages/modpack/versions/components/changelog-dialog.tsx
 #: src/screens/components/release-notes-dialog.tsx
 msgid "Removed"
-msgstr ""
+msgstr "Retiré"
 
 #: src/lib/settings-search.ts
 msgid "Removes the Java installed by the launcher. Downloaded again when needed"
-msgstr ""
+msgstr "Retire le Java installé par le lanceur. Retéléchargé au besoin"
 
 #: src/lib/main-action.ts
 msgid "Removing"
-msgstr ""
+msgstr "Retrait"
 
 #: src/pages/modpack/saves/components/rename-world-dialog.tsx
 #: src/pages/modpack/saves/components/world-item.tsx
 #: src/pages/skins/skins-page.tsx
 msgid "Rename"
-msgstr ""
+msgstr "Renommer"
 
 #: src/pages/modpack/saves/components/rename-world-dialog.tsx
 msgid "Rename {worldName}"
-msgstr ""
+msgstr "Renommer {worldName}"
 
 #. Button: repairs the instance's files
 #: src/pages/modpack/versions/components/versions-table.tsx
 #: src/screens/components/main-notice.tsx
 msgid "Repair"
-msgstr ""
+msgstr "Réparer"
 
 #. Option that checks the game files and fixes them
 #: src/pages/modpack/options/options-page.tsx
 msgctxt "Option name"
 msgid "Repair"
-msgstr ""
+msgstr "Réparer"
 
 #: src/lib/downloads.ts
 msgid "Repair · {file}"
-msgstr ""
+msgstr "Réparation · {file}"
 
 #: src/lib/main-action.ts
 msgid "Repairing"
-msgstr ""
+msgstr "Réparation"
 
 #. Button: replaces the existing instance with the import
 #. Button: restores a backup in place of its world
 #: src/pages/library/components/existing-instance-dialog.tsx
 #: src/pages/modpack/saves/components/restore-backup-dialog.tsx
 msgid "Replace"
-msgstr ""
+msgstr "Remplacer"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Replace color"
-msgstr ""
+msgstr "Remplacer la couleur"
 
 #: src/components/toasts/show.ts
 msgid "Replaced custom content: {files}"
-msgstr ""
+msgstr "Contenu personnalisé remplacé : {files}"
 
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 msgid "Replaces {replaced}"
-msgstr ""
+msgstr "Remplace {replaced}"
 
 #: src/pages/modpack/schematics/components/save-schematic-dialog.tsx
 msgid "Replaces the original file."
-msgstr ""
+msgstr "Remplace le fichier original."
 
 #: src/lib/importing.ts
 msgid "Replacing removes the old instance with its worlds, settings and screenshots after the import."
-msgstr ""
+msgstr "Le remplacement retire l’ancienne instance avec ses mondes, ses paramètres et ses captures d’écran après l’importation."
 
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 msgid "Required"
-msgstr ""
+msgstr "Obligatoire"
 
 #. Button: puts the window size back to the game's own
 #. Button: resets all settings
@@ -3795,485 +3795,485 @@ msgstr ""
 #: src/pages/settings/components/troubleshooting-rows.tsx
 #: src/pages/settings/components/window-rows.tsx
 msgid "Reset"
-msgstr ""
+msgstr "Réinitialiser"
 
 #. Heading of the section that resets Java or the settings
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgctxt "section heading"
 msgid "Reset"
-msgstr ""
+msgstr "Réinitialiser"
 
 #: src/lib/settings-search.ts
 msgid "Reset all settings"
-msgstr ""
+msgstr "Réinitialiser tous les paramètres"
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Reset all settings?"
-msgstr ""
+msgstr "Réinitialiser tous les paramètres?"
 
 #: src/lib/game-settings.ts
 msgid "Reset Java settings"
-msgstr ""
+msgstr "Réinitialiser les paramètres Java"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Reset rotation"
-msgstr ""
+msgstr "Réinitialiser la rotation"
 
 #: src/lib/contents/kinds.ts
 msgid "Resource pack"
-msgstr ""
+msgstr "Pack de ressources"
 
 #: src/lib/contents/kinds.ts
 msgid "Resource packs"
-msgstr ""
+msgstr "Packs de ressources"
 
 #: src/lib/importing.ts
 msgid "Resource packs and shaders"
-msgstr ""
+msgstr "Packs de ressources et shaders"
 
 #: src/lib/contents/kinds.ts
 msgid "Resource packs on {site}"
-msgstr ""
+msgstr "Packs de ressources sur {site}"
 
 #: src/lib/contents/kinds.ts
 msgid "Resource packs on {site} for {target}"
-msgstr ""
+msgstr "Packs de ressources sur {site} pour {target}"
 
 #. Title bar button: brings the maximized window back to its size
 #: src/components/title-bar/title-bar.tsx
 #: src/pages/modpack/saves/components/backup-item.tsx
 #: src/pages/modpack/saves/components/restore-backup-dialog.tsx
 msgid "Restore"
-msgstr ""
+msgstr "Restaurer"
 
 #: src/pages/modpack/saves/components/backup-item.tsx
 msgid "Restore {name}"
-msgstr ""
+msgstr "Restaurer {name}"
 
 #: src/pages/modpack/saves/components/restore-backup-dialog.tsx
 msgid "Restore {name}?"
-msgstr ""
+msgstr "Restaurer {name}?"
 
 #: src/pages/modpack/saves/components/restore-backup-dialog.tsx
 msgid "Restore copy"
-msgstr ""
+msgstr "Restaurer la copie"
 
 #: src/lib/game-settings.ts
 msgid "Restore the minimized launcher"
-msgstr ""
+msgstr "Restaurer le lanceur réduit"
 
 #: src/lib/settings-search.ts
 msgid "Restores all defaults. Instance options, accounts and the CurseForge key are kept"
-msgstr ""
+msgstr "Restaure tous les paramètres par défaut. Les options d’instance, les comptes et la clé CurseForge sont conservés"
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Restores all defaults. Instance options, accounts and the CurseForge key are kept."
-msgstr ""
+msgstr "Restaure tous les paramètres par défaut. Les options d’instance, les comptes et la clé CurseForge sont conservés."
 
 #: src/lib/game-settings.ts
 msgid "Restores the default Java, arguments and variables"
-msgstr ""
+msgstr "Restaure le Java, les arguments et les variables par défaut"
 
 #: src/pages/modpack/options/components/jvm-rows.tsx
 msgid "Restores the launcher's Java, arguments and variables"
-msgstr ""
+msgstr "Restaure le Java, les arguments et les variables du lanceur"
 
 #: src/pages/modpack/saves/components/save-row.tsx
 msgid "Restoring"
-msgstr ""
+msgstr "Restauration"
 
 #: src/lib/settings-search.ts
 msgid "Rich Presence"
-msgstr ""
+msgstr "Rich Presence"
 
 #. Face of a body part in the skin editor
 #: src/lib/skin-model/paint-labels.ts
 msgid "right"
-msgstr ""
+msgstr "droite"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Right arm"
-msgstr ""
+msgstr "Bras droit"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Right arm is hidden. Show it to paint."
-msgstr ""
+msgstr "Le bras droit est masqué. L’afficher pour peindre."
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Right drag to rotate, hold Space and drag to move"
-msgstr ""
+msgstr "Clic droit pour pivoter, maintenir Espace et glisser pour déplacer"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Right leg"
-msgstr ""
+msgstr "Jambe droite"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Right leg is hidden. Show it to paint."
-msgstr ""
+msgstr "La jambe droite est masquée. L’afficher pour peindre."
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "Ripple"
-msgstr ""
+msgstr "Ondulation"
 
 #: src/pages/modpack/schematics/components/keys-popover.tsx
 msgid "Rotate"
-msgstr ""
+msgstr "Pivoter"
 
 #: src/lib/main-action.ts
 #: src/pages/library/hooks/use-library.ts
 msgid "Running"
-msgstr ""
+msgstr "En cours"
 
 #: src/lib/hooks.ts
 msgid "Runs after the game closes"
-msgstr ""
+msgstr "S’exécute après la fermeture du jeu"
 
 #: src/lib/hooks.ts
 msgid "Runs before the game starts. A failure cancels the launch"
-msgstr ""
+msgstr "S’exécute avant le démarrage du jeu. Un échec annule le lancement"
 
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 msgid "Same as {twin}"
-msgstr ""
+msgstr "Identique à {twin}"
 
 #: src/components/save-bar.tsx
 #: src/pages/modpack/schematics/components/save-schematic-dialog.tsx
 #: src/pages/modpack/schematics/components/viewer-header.tsx
 #: src/pages/skins/components/skin-editor.tsx
 msgid "Save"
-msgstr ""
+msgstr "Enregistrer"
 
 #: src/pages/modpack/schematics/components/save-schematic-dialog.tsx
 msgid "Save as new"
-msgstr ""
+msgstr "Enregistrer comme nouveau"
 
 #: src/pages/modpack/schematics/schematics-page.tsx
 msgid "Save one in the game with Create's Schematic and Quill, or import a .nbt file."
-msgstr ""
+msgstr "En enregistrer une dans le jeu avec Schematic and Quill de Create, ou importer un fichier .nbt."
 
 #: src/pages/modpack/schematics/components/save-schematic-dialog.tsx
 msgid "Save schematic"
-msgstr ""
+msgstr "Enregistrer la schématique"
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Save the diagnostic info"
-msgstr ""
+msgstr "Enregistrer les infos de diagnostic"
 
 #: src/pages/modpack/schematics/hooks/use-schematic-capture.ts
 msgid "Saved to Screenshots"
-msgstr ""
+msgstr "Enregistré dans Captures d’écran"
 
 #: src/pages/modpack/schematics/hooks/use-canvas-recording.ts
 msgid "Saved to Videos"
-msgstr ""
+msgstr "Enregistré dans Vidéos"
 
 #. Section of an instance: its saved worlds and their backups
 #: src/lib/sections.ts
 #: src/lib/settings-search.ts
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Saves"
-msgstr ""
+msgstr "Sauvegardes"
 
 #: src/lib/announce.ts
 #: src/lib/update.ts
 msgid "Saving update"
-msgstr ""
+msgstr "Sauvegarde de la mise à jour"
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "Scattered"
-msgstr ""
+msgstr "Dispersé"
 
 #: src/lib/schematics.ts
 msgid "Schematic"
-msgstr ""
+msgstr "Schématique"
 
 #: src/pages/modpack/schematics/components/schematic-viewer.tsx
 msgid "Schematic {name}"
-msgstr ""
+msgstr "Schématique {name}"
 
 #: src/pages/modpack/schematics/components/schematic-viewer.tsx
 msgid "Schematic saved"
-msgstr ""
+msgstr "Schématique sauvegardée"
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "Schematicannon"
-msgstr ""
+msgstr "Schematicannon"
 
 #: src/lib/importing.ts
 #: src/lib/sections.ts
 #: src/lib/settings-search.ts
 #: src/pages/modpack/schematics/schematics-page.tsx
 msgid "Schematics"
-msgstr ""
+msgstr "Schématiques"
 
 #: src/screens/gate.tsx
 msgid "Screenshot by MindHardt"
-msgstr ""
+msgstr "Capture d’écran par MindHardt"
 
 #: src/pages/modpack/screenshots/components/screenshot-viewer.tsx
 #: src/pages/modpack/screenshots/screenshots-page.tsx
 msgid "Screenshot from {when}"
-msgstr ""
+msgstr "Capture d’écran du {when}"
 
 #: src/lib/importing.ts
 #: src/lib/sections.ts
 #: src/lib/settings-search.ts
 #: src/pages/modpack/screenshots/screenshots-page.tsx
 msgid "Screenshots"
-msgstr ""
+msgstr "Captures d’écran"
 
 #: src/lib/settings-search.ts
 msgid "Screenshots and videos of the open instance"
-msgstr ""
+msgstr "Captures d’écran et vidéos de l’instance ouverte"
 
 #: src/pages/modpack/schematics/components/keys-popover.tsx
 msgctxt "Mouse gesture"
 msgid "Scroll"
-msgstr ""
+msgstr "Défilement"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Scroll to zoom, hold Space and drag to move"
-msgstr ""
+msgstr "Défiler pour zoomer, maintenir Espace et glisser pour déplacer"
 
 #. Button: look up a player by name
 #: src/components/ui/search-field.tsx
 #: src/pages/skins/components/take-part-dialog.tsx
 msgid "Search"
-msgstr ""
+msgstr "Rechercher"
 
 #: src/lib/contents/kinds.ts
 msgid "Search {kind}"
-msgstr ""
+msgstr "Rechercher {kind}"
 
 #: src/pages/modpack/contents/components/add-content-dialog.tsx
 msgid "Search {site} and install content into the instance"
-msgstr ""
+msgstr "Rechercher sur {site} et installer du contenu dans l’instance"
 
 #: src/pages/modpack/contents/contents-page.tsx
 msgid "Search content"
-msgstr ""
+msgstr "Rechercher du contenu"
 
 #: src/pages/modpack/schematics/components/swap-picker.tsx
 msgid "Search for more blocks"
-msgstr ""
+msgstr "Rechercher d’autres blocs"
 
 #: src/pages/library/components/import-tab.tsx
 msgid "Search instances"
-msgstr ""
+msgstr "Rechercher des instances"
 
 #: src/lib/contents/kinds.ts
 #: src/pages/library/components/modpacks-tab.tsx
 msgid "Search modpacks"
-msgstr ""
+msgstr "Rechercher des modpacks"
 
 #: src/lib/contents/kinds.ts
 msgid "Search mods"
-msgstr ""
+msgstr "Rechercher des mods"
 
 #: src/lib/contents/kinds.ts
 msgid "Search resource packs"
-msgstr ""
+msgstr "Rechercher des packs de ressources"
 
 #: src/lib/contents/kinds.ts
 msgid "Search shaders"
-msgstr ""
+msgstr "Rechercher des shaders"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Search the backups"
-msgstr ""
+msgstr "Rechercher dans les sauvegardes"
 
 #: src/pages/modpack/schematics/components/swap-picker.tsx
 msgid "Search the blocks"
-msgstr ""
+msgstr "Rechercher dans les blocs"
 
 #: src/screens/components/sidebar/instance-menu.tsx
 msgid "Search the instances"
-msgstr ""
+msgstr "Rechercher dans les instances"
 
 #: src/pages/library/library-page.tsx
 msgid "Search the library"
-msgstr ""
+msgstr "Rechercher dans la bibliothèque"
 
 #: src/pages/modpack/schematics/schematics-page.tsx
 msgid "Search the schematics"
-msgstr ""
+msgstr "Rechercher dans les schématiques"
 
 #: src/pages/servers/servers-page.tsx
 msgid "Search the servers"
-msgstr ""
+msgstr "Rechercher dans les serveurs"
 
 #: src/pages/settings/components/settings-nav.tsx
 msgid "Search the settings"
-msgstr ""
+msgstr "Rechercher dans les paramètres"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Search the worlds"
-msgstr ""
+msgstr "Rechercher dans les mondes"
 
 #. Button while a player is being looked up by name
 #: src/pages/skins/components/take-part-dialog.tsx
 msgid "Searching"
-msgstr ""
+msgstr "Recherche en cours"
 
 #: src/screens/components/sidebar/sidebar.tsx
 msgid "Sections of this instance"
-msgstr ""
+msgstr "Sections de cette instance"
 
 #: src/pages/modpack/saves/components/world-item.tsx
 msgid "Seed copied"
-msgstr ""
+msgstr "Seed copié"
 
 #. What a click does in the schematic viewer: picks a block
 #: src/lib/viewer-keys.ts
 msgid "Select"
-msgstr ""
+msgstr "Sélectionner"
 
 #: src/pages/downloads/components/history-table.tsx
 msgid "Select {name}"
-msgstr ""
+msgstr "Sélectionner {name}"
 
 #: src/pages/modpack/schematics/components/materials-list.tsx
 msgid "Select a block"
-msgstr ""
+msgstr "Sélectionner un bloc"
 
 #: src/pages/skins/components/take-part-dialog.tsx
 msgid "Select a skin and the parts to copy onto yours."
-msgstr ""
+msgstr "Sélectionner un skin et les parties à copier sur le tien."
 
 #: src/pages/downloads/components/history-table.tsx
 msgid "Select all"
-msgstr ""
+msgstr "Tout sélectionner"
 
 #: src/pages/library/components/existing-instance-dialog.tsx
 msgid "Select an instance"
-msgstr ""
+msgstr "Sélectionner une instance"
 
 #: src/components/java-select.tsx
 #: src/lib/jvm.ts
 msgid "Select Java"
-msgstr ""
+msgstr "Sélectionner Java"
 
 #: src/lib/options-form.ts
 msgid "Select Java or switch back to Launcher"
-msgstr ""
+msgstr "Sélectionner Java ou revenir au lanceur"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Select the body"
-msgstr ""
+msgstr "Sélectionner le corps"
 
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 msgid "Select the dependencies to install with {name}."
-msgstr ""
+msgstr "Sélectionner les dépendances à installer avec {name}."
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Select the head"
-msgstr ""
+msgstr "Sélectionner la tête"
 
 #: src/pages/servers/components/join-server-dialog.tsx
 msgid "Select the instance the shortcut starts."
-msgstr ""
+msgstr "Sélectionner l’instance que le raccourci démarre."
 
 #: src/pages/servers/components/join-server-dialog.tsx
 msgid "Select the instance to start."
-msgstr ""
+msgstr "Sélectionner l’instance à démarrer."
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Select the left arm"
-msgstr ""
+msgstr "Sélectionner le bras gauche"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Select the left leg"
-msgstr ""
+msgstr "Sélectionner la jambe gauche"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Select the right arm"
-msgstr ""
+msgstr "Sélectionner le bras droit"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Select the right leg"
-msgstr ""
+msgstr "Sélectionner la jambe droite"
 
 #: src/pages/downloads/downloads-page.tsx
 msgid "Selected downloads"
-msgstr ""
+msgstr "Téléchargements sélectionnés"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Separate parts"
-msgstr ""
+msgstr "Séparer les parties"
 
 #. Where a mod runs
 #: src/components/site-search/filters-dialog.tsx
 #: src/pages/servers/servers-page.tsx
 msgid "Server"
-msgstr ""
+msgstr "Serveur"
 
 #: src/lib/downloads.ts
 msgid "Server error"
-msgstr ""
+msgstr "Erreur du serveur"
 
 #: src/lib/importing.ts
 msgid "Server list"
-msgstr ""
+msgstr "Liste des serveurs"
 
 #: src/lib/settings-search.ts
 #: src/pages/servers/servers-page.tsx
 #: src/screens/components/sidebar/sidebar.tsx
 msgid "Servers"
-msgstr ""
+msgstr "Serveurs"
 
 #: src/pages/settings/components/settings-nav.tsx
 #: src/pages/settings/settings-dialog.tsx
 #: src/screens/components/sidebar/sidebar.tsx
 msgid "Settings"
-msgstr ""
+msgstr "Paramètres"
 
 #: src/pages/settings/components/usage-breakdown.tsx
 msgid "Settings and history"
-msgstr ""
+msgstr "Paramètres et historique"
 
 #: src/pages/settings/settings-dialog.tsx
 msgid "Settings of the launcher"
-msgstr ""
+msgstr "Paramètres du lanceur"
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Settings reset"
-msgstr ""
+msgstr "Paramètres réinitialisés"
 
 #: src/lib/contents/kinds.ts
 msgid "Shader"
-msgstr ""
+msgstr "Shader"
 
 #: src/lib/contents/kinds.ts
 msgid "Shaders"
-msgstr ""
+msgstr "Shaders"
 
 #: src/lib/contents/kinds.ts
 msgid "Shaders on {site}"
-msgstr ""
+msgstr "Shaders sur {site}"
 
 #: src/lib/contents/kinds.ts
 msgid "Shaders on {site} for {target}"
-msgstr ""
+msgstr "Shaders sur {site} pour {target}"
 
 #: src/screens/components/main-notice.tsx
 msgid "Share log"
-msgstr ""
+msgstr "Partager le journal"
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "Share the game log"
-msgstr ""
+msgstr "Partager le journal du jeu"
 
 #: src/pages/settings/components/troubleshooting-rows.tsx
 msgid "Share the launcher log"
-msgstr ""
+msgstr "Partager le journal du lanceur"
 
 #: src/screens/components/main-notice.tsx
 msgid "Sharing"
-msgstr ""
+msgstr "Partage"
 
 #: src/components/toasts/show.ts
 msgid "Shortcut created"
-msgstr ""
+msgstr "Raccourci créé"
 
 #. Button in a toast: opens the saved screenshot
 #. Button in a toast: shows the saved video in its folder
@@ -4282,537 +4282,537 @@ msgstr ""
 #: src/pages/modpack/schematics/hooks/use-schematic-capture.ts
 #: src/pages/settings/components/integrations-rows.tsx
 msgid "Show"
-msgstr ""
+msgstr "Afficher"
 
 #: src/pages/skins/components/model-canvas.tsx
 msgid "Show all"
-msgstr ""
+msgstr "Tout afficher"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Show every backup"
-msgstr ""
+msgstr "Afficher toutes les sauvegardes"
 
 #: src/pages/modpack/saves/components/backup-item.tsx
 #: src/pages/modpack/schematics/components/viewer-header.tsx
 #: src/pages/modpack/screenshots/components/screenshot-viewer.tsx
 msgid "Show in folder"
-msgstr ""
+msgstr "Afficher dans le dossier"
 
 #: src/lib/settings-search.ts
 msgid "Show instance on Discord"
-msgstr ""
+msgstr "Afficher l’instance sur Discord"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Show only the body"
-msgstr ""
+msgstr "Afficher seulement le corps"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Show only the head"
-msgstr ""
+msgstr "Afficher seulement la tête"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Show only the left arm"
-msgstr ""
+msgstr "Afficher seulement le bras gauche"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Show only the left leg"
-msgstr ""
+msgstr "Afficher seulement la jambe gauche"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Show only the right arm"
-msgstr ""
+msgstr "Afficher seulement le bras droit"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Show only the right leg"
-msgstr ""
+msgstr "Afficher seulement la jambe droite"
 
 #: src/components/content-detail/detail-gallery.tsx
 msgid "Show picture {number} of {count}"
-msgstr ""
+msgstr "Afficher l’image {number} sur {count}"
 
 #: src/lib/settings-search.ts
 msgid "Show server on Discord"
-msgstr ""
+msgstr "Afficher le serveur sur Discord"
 
 #: src/pages/settings/components/integrations-rows.tsx
 msgid "Show server on Discord?"
-msgstr ""
+msgstr "Afficher le serveur sur Discord?"
 
 #: src/pages/skins/components/model-canvas.tsx
 msgid "Show the whole player"
-msgstr ""
+msgstr "Afficher le joueur en entier"
 
 #: src/lib/settings-search.ts
 msgid "Show what changed after an update"
-msgstr ""
+msgstr "Afficher les changements après une mise à jour"
 
 #: src/lib/settings-search.ts
 msgid "Show what you play on Discord"
-msgstr ""
+msgstr "Afficher ce à quoi tu joues sur Discord"
 
 #: src/pages/settings/components/notifications-rows.tsx
 msgid "Shown only as a desktop notification"
-msgstr ""
+msgstr "Affiché seulement comme notification de bureau"
 
 #: src/lib/settings-search.ts
 msgid "Shown while the launcher is minimized or in the background"
-msgstr ""
+msgstr "Affiché quand le lanceur est réduit ou en arrière-plan"
 
 #: src/pages/skins/hooks/use-skins.ts
 msgid "Shows the next time you start the game."
-msgstr ""
+msgstr "S’affiche au prochain démarrage du jeu."
 
 #: src/pages/settings/components/preferences-rows.tsx
 msgid "Sidebar"
-msgstr ""
+msgstr "Barre latérale"
 
 #: src/screens/sign-in-screen.tsx
 msgid "Sign in with Microsoft"
-msgstr ""
+msgstr "Se connecter avec Microsoft"
 
 #: src/screens/sign-in-screen.tsx
 msgid "Sign in with the Microsoft account you play Minecraft with."
-msgstr ""
+msgstr "Se connecter avec le compte Microsoft utilisé pour jouer à Minecraft."
 
 #: src/screens/components/sidebar/account-menu.tsx
 msgid "Sign out"
-msgstr ""
+msgstr "Se déconnecter"
 
 #: src/pages/settings/components/account-rows.tsx
 msgid "Sign out {name}"
-msgstr ""
+msgstr "Déconnecter {name}"
 
 #: src/lib/downloads.ts
 msgid "Signed out"
-msgstr ""
+msgstr "Déconnecté"
 
 #: src/lib/loading.ts
 #: src/screens/components/add-account-dialog.tsx
 msgid "Signing in"
-msgstr ""
+msgstr "Connexion en cours"
 
 #: src/pages/modpack/schematics/components/swap-picker.tsx
 msgid "Similar blocks"
-msgstr ""
+msgstr "Blocs similaires"
 
 #: src/pages/library/components/modpacks-tab.tsx
 #: src/pages/modpack/contents/components/search-content-tab.tsx
 msgid "Site"
-msgstr ""
+msgstr "Site"
 
 #: src/lib/downloads.ts
 msgid "Site unreachable"
-msgstr ""
+msgstr "Site inaccessible"
 
 #: src/lib/game-window.ts
 msgid "Size after leaving fullscreen"
-msgstr ""
+msgstr "Taille après la sortie du plein écran"
 
 #: src/lib/settings-search.ts
 msgid "Size of text and controls"
-msgstr ""
+msgstr "Taille du texte et des commandes"
 
 #: src/lib/game-window.ts
 msgid "Size the game opens with"
-msgstr ""
+msgstr "Taille d’ouverture du jeu"
 
 #: src/lib/skins.ts
 #: src/pages/skins/skins-page.tsx
 msgid "Skin"
-msgstr ""
+msgstr "Skin"
 
 #: src/pages/skins/hooks/use-skins.ts
 msgid "Skin applied"
-msgstr ""
+msgstr "Skin appliqué"
 
 #: src/pages/skins/components/skin-editor.tsx
 msgid "Skin editor"
-msgstr ""
+msgstr "Éditeur de skin"
 
 #: src/pages/skins/hooks/use-skins.ts
 msgid "Skin exported"
-msgstr ""
+msgstr "Skin exporté"
 
 #: src/pages/skins/hooks/use-skins.ts
 msgid "Skin saved"
-msgstr ""
+msgstr "Skin sauvegardé"
 
 #: src/pages/skins/skins-page.tsx
 #: src/screens/components/sidebar/sidebar.tsx
 msgid "Skins"
-msgstr ""
+msgstr "Skins"
 
 #: src/pages/modpack/schematics/components/materials-list.tsx
 msgid "Skipped by Schematicannon"
-msgstr ""
+msgstr "Ignoré par le Schematicannon"
 
 #. Arms of a skin, three pixels wide
 #: src/pages/skins/components/arms-toggle.tsx
 msgid "Slim"
-msgstr ""
+msgstr "Mince"
 
 #: src/pages/modpack/schematics/components/keys-popover.tsx
 msgid "Sneak"
-msgstr ""
+msgstr "Se faufiler"
 
 #: src/components/toasts/show.ts
 msgid "Something went wrong."
-msgstr ""
+msgstr "Une erreur est survenue."
 
 #: src/components/error-boundary.tsx
 msgid "Something went wrong. Restart the launcher."
-msgstr ""
+msgstr "Une erreur est survenue. Redémarrer le lanceur."
 
 #: src/components/site-search/search-filters.tsx
 msgid "Sort"
-msgstr ""
+msgstr "Trier"
 
 #: src/components/site-search/search-filters.tsx
 msgid "Sort by Downloads"
-msgstr ""
+msgstr "Trier par téléchargements"
 
 #: src/components/site-search/search-filters.tsx
 msgid "Sort by Newest"
-msgstr ""
+msgstr "Trier par plus récent"
 
 #: src/components/site-search/search-filters.tsx
 msgid "Sort by Relevance"
-msgstr ""
+msgstr "Trier par pertinence"
 
 #: src/components/site-search/search-filters.tsx
 msgid "Sort by Updated"
-msgstr ""
+msgstr "Trier par mise à jour"
 
 #. Source code
 #: src/components/content-detail/content-detail.tsx
 msgid "Source"
-msgstr ""
+msgstr "Source"
 
 #: src/pages/settings/components/content-rows.tsx
 msgid "Sources"
-msgstr ""
+msgstr "Sources"
 
 #: src/lib/settings-search.ts
 msgid "Space used by instances, Minecraft, Java, logs and the cache"
-msgstr ""
+msgstr "Espace utilisé par les instances, Minecraft, Java, les journaux et le cache"
 
 #: src/lib/saves.ts
 msgid "Spectator"
-msgstr ""
+msgstr "Spectateur"
 
 #: src/pages/modpack/schematics/components/keys-popover.tsx
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "Speed"
-msgstr ""
+msgstr "Vitesse"
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "Speed {speed}x"
-msgstr ""
+msgstr "Vitesse {speed}x"
 
 #: src/pages/modpack/schematics/components/keys-popover.tsx
 msgid "Sprint"
-msgstr ""
+msgstr "Sprint"
 
 #: src/pages/servers/components/server-list.tsx
 msgid "Star {name}"
-msgstr ""
+msgstr "Mettre {name} en favori"
 
 #: src/pages/servers/servers-page.tsx
 msgid "Starred"
-msgstr ""
+msgstr "En favori"
 
 #. Keys list: a click starts flying or walking
 #: src/pages/modpack/schematics/components/keys-popover.tsx
 msgid "Start"
-msgstr ""
+msgstr "Démarrer"
 
 #: src/lib/settings-search.ts
 msgid "Start page"
-msgstr ""
+msgstr "Page d’accueil"
 
 #: src/lib/game-settings.ts
 msgid "Start the game in fullscreen"
-msgstr ""
+msgstr "Démarrer le jeu en plein écran"
 
 #: src/lib/main-action.ts
 msgid "Starting"
-msgstr ""
+msgstr "Démarrage"
 
 #: src/lib/update.ts
 msgid "Starting download"
-msgstr ""
+msgstr "Démarrage du téléchargement"
 
 #. Column of the library table
 #: src/pages/downloads/components/history-table.tsx
 #: src/pages/library/components/pack-table.tsx
 msgid "Status"
-msgstr ""
+msgstr "Statut"
 
 #. Button: stops the running game
 #: src/lib/main-action.ts
 #: src/pages/library/hooks/use-library.ts
 #: src/screens/components/stop-game-dialog.tsx
 msgid "Stop"
-msgstr ""
+msgstr "Arrêter"
 
 #. Keys list: Esc stops flying or walking
 #: src/pages/modpack/schematics/components/keys-popover.tsx
 msgctxt "Keys list"
 msgid "Stop"
-msgstr ""
+msgstr "Arrêter"
 
 #: src/screens/components/stop-game-dialog.tsx
 msgid "Stop {name}?"
-msgstr ""
+msgstr "Arrêter {name}?"
 
 #: src/pages/modpack/schematics/components/viewer-actions.tsx
 msgid "Stop recording"
-msgstr ""
+msgstr "Arrêter l’enregistrement"
 
 #: src/lib/downloads.ts
 msgid "Stopped unexpectedly"
-msgstr ""
+msgstr "Arrêté de façon inattendue"
 
 #: src/pages/settings/settings-dialog.tsx
 msgid "Storage"
-msgstr ""
+msgstr "Stockage"
 
 #: src/pages/modpack/schematics/components/playback-bar.tsx
 msgid "Sun cycle"
-msgstr ""
+msgstr "Cycle du soleil"
 
 #: src/lib/saves.ts
 msgid "Survival"
-msgstr ""
+msgstr "Survie"
 
 #. Button: swaps a block for another
 #: src/pages/modpack/schematics/components/materials-list.tsx
 msgid "Swap"
-msgstr ""
+msgstr "Remplacer"
 
 #: src/pages/modpack/schematics/components/materials-list.tsx
 #: src/pages/modpack/schematics/components/swap-picker.tsx
 msgid "Swap {name}"
-msgstr ""
+msgstr "Remplacer {name}"
 
 #: src/pages/modpack/schematics/components/swap-picker.tsx
 msgid "Swap all {word} blocks"
-msgstr ""
+msgstr "Remplacer tous les blocs {word}"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Swap views"
-msgstr ""
+msgstr "Permuter les vues"
 
 #: src/pages/modpack/schematics/components/materials-list.tsx
 msgid "Swapped from {wasNames}"
-msgstr ""
+msgstr "Remplacé depuis {wasNames}"
 
 #. Button: makes this account the active one
 #: src/pages/settings/components/account-rows.tsx
 msgid "Switch"
-msgstr ""
+msgstr "Basculer"
 
 #. Reduce motion follows the system setting
 #: src/pages/settings/components/appearance-rows.tsx
 msgctxt "Reduce motion"
 msgid "System"
-msgstr ""
+msgstr "Système"
 
 #. Theme that follows the system setting
 #: src/pages/settings/components/theme-cards.tsx
 msgctxt "Theme"
 msgid "System"
-msgstr ""
+msgstr "Système"
 
 #: src/lib/settings-search.ts
 msgid "System window frame"
-msgstr ""
+msgstr "Cadre de fenêtre du système"
 
 #: src/lib/settings-search.ts
 msgid "Text that is not translated yet stays in English"
-msgstr ""
+msgstr "Le texte non traduit reste en anglais"
 
 #: src/app.tsx
 msgid "That instance is no longer installed."
-msgstr ""
+msgstr "Cette instance n’est plus installée."
 
 #: src/pages/settings/components/integrations-rows.tsx
 msgid "The address of every server you join from the launcher is visible to anyone who can see your Discord activity. That includes private servers and home IPs."
-msgstr ""
+msgstr "L’adresse de chaque serveur que tu rejoins depuis le lanceur est visible par quiconque peut voir ton activité Discord. Cela inclut les serveurs privés et les adresses IP domestiques."
 
 #: src/pages/modpack/contents/components/manual-download-dialog.tsx
 msgid "The author of {name} has disabled third-party downloads for this file."
-msgstr ""
+msgstr "L’auteur de {name} a désactivé les téléchargements tiers pour ce fichier."
 
 #: src/pages/modpack/saves/components/restore-backup-dialog.tsx
 msgid "The backup is from {when}. It is restored as a new world."
-msgstr ""
+msgstr "La sauvegarde date du {when}. Elle est restaurée comme un nouveau monde."
 
 #: src/pages/modpack/saves/components/restore-backup-dialog.tsx
 msgid "The backup is from {when}. Restore it as a copy, or replace {worldName}. Replacing moves the current world to the recycle bin."
-msgstr ""
+msgstr "La sauvegarde date du {when}. La restaurer comme copie, ou remplacer {worldName}. Le remplacement envoie le monde actuel à la corbeille."
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "The base layer is hidden. Select it to paint."
-msgstr ""
+msgstr "La couche de base est masquée. Sélectionnez-la pour peindre."
 
 #: src/pages/library/components/import-tab.tsx
 msgid "The CurseForge app is not installed."
-msgstr ""
+msgstr "L’application CurseForge n’est pas installée."
 
 #: src/screens/components/stop-game-dialog.tsx
 msgid "The game closes immediately. Progress since the last autosave will be lost."
-msgstr ""
+msgstr "Le jeu se ferme immédiatement. La progression depuis la dernière sauvegarde automatique sera perdue."
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "The game folder will be permanently deleted, with its mods, worlds, settings, screenshots and maps. Java and Minecraft stay installed."
-msgstr ""
+msgstr "Le dossier du jeu sera supprimé définitivement, avec ses mods, mondes, paramètres, captures d’écran et cartes. Java et Minecraft restent installés."
 
 #: src/lib/main-action.ts
 msgid "The game is running"
-msgstr ""
+msgstr "Le jeu est en cours d’exécution"
 
 #: src/lib/instances.ts
 msgid "The install was canceled."
-msgstr ""
+msgstr "L’installation a été annulée."
 
 #: src/lib/launcher.ts
 msgid "The launcher closed unexpectedly last time."
-msgstr ""
+msgstr "Le lanceur s’est fermé de façon inattendue la dernière fois."
 
 #: src/lib/main-action.ts
 msgid "The launcher is busy"
-msgstr ""
+msgstr "Le lanceur est occupé"
 
 #: src/pages/library/components/import-tab.tsx
 msgid "The Modrinth App is not installed."
-msgstr ""
+msgstr "L’application Modrinth n’est pas installée."
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "The outer layer is hidden. Select it to paint."
-msgstr ""
+msgstr "La couche extérieure est masquée. Sélectionnez-la pour peindre."
 
 #: src/lib/hooks.ts
 msgid "The post-exit command failed"
-msgstr ""
+msgstr "La commande post-fermeture a échoué"
 
 #: src/lib/hooks.ts
 msgid "The pre-launch command failed"
-msgstr ""
+msgstr "La commande de pré-lancement a échoué"
 
 #: src/pages/modpack/schematics/components/schematic-viewer.tsx
 msgid "The schematic is moved to the recycle bin."
-msgstr ""
+msgstr "La schématique est déplacée dans la corbeille."
 
 #: src/pages/modpack/versions/versions-tab.tsx
 msgid "The server runs the latest release, so you may not be able to join. {version} stays pinned until you install the latest release."
-msgstr ""
+msgstr "Le serveur utilise la dernière version, vous ne pourrez donc peut-être pas vous y connecter. {version} reste épinglée jusqu’à l’installation de la dernière version."
 
 #: src/pages/skins/components/texture-canvas.tsx
 msgid "The skin as a flat picture, to paint on"
-msgstr ""
+msgstr "Le skin en image à plat, pour peindre dessus"
 
 #: src/pages/skins/components/model-canvas.tsx
 msgid "The skin on a player, to paint on"
-msgstr ""
+msgstr "Le skin sur un joueur, pour peindre dessus"
 
 #: src/lib/troubleshooting.ts
 msgid "The web cache is cleared at the next launcher start"
-msgstr ""
+msgstr "Le cache web sera vidé au prochain démarrage du lanceur"
 
 #: src/lib/troubleshooting.ts
 msgid "The web cache is in use, so it is cleared at the next launcher start."
-msgstr ""
+msgstr "Le cache web est en cours d’utilisation; il sera donc vidé au prochain démarrage du lanceur."
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "The world is moved to the recycle bin. It has no backup."
-msgstr ""
+msgstr "Le monde est déplacé dans la corbeille. Il n’a aucune sauvegarde."
 
 #: src/lib/hooks.ts
 msgid "The wrapper command failed"
-msgstr ""
+msgstr "La commande d’encapsulation a échoué"
 
 #: src/screens/components/main-notice.tsx
 msgid "Their authors have disabled third-party downloads. Download each file from its page into the listed folder, then try again."
-msgstr ""
+msgstr "Leurs auteurs ont désactivé les téléchargements tiers. Téléchargez chaque fichier depuis sa page dans le dossier indiqué, puis réessayez."
 
 #: src/lib/settings-search.ts
 msgid "Theme"
-msgstr ""
+msgstr "Thème"
 
 #: src/lib/main-action.ts
 msgid "This account is banned from Createrington"
-msgstr ""
+msgstr "Ce compte est banni de Createrington"
 
 #: src/pages/library/components/featured-rows.tsx
 msgid "This account is banned from Createrington."
-msgstr ""
+msgstr "Ce compte est banni de Createrington."
 
 #: src/pages/library/hooks/use-pack-file.ts
 msgid "This file is not a modpack."
-msgstr ""
+msgstr "Ce fichier n’est pas un modpack."
 
 #: src/pages/modpack/versions/pack-versions-tab.tsx
 msgid "This is not the latest version. It stays installed until you update."
-msgstr ""
+msgstr "Ce n’est pas la dernière version. Elle reste installée jusqu’à la mise à jour."
 
 #: src/screens/required-update-screen.tsx
 msgid "This launcher cannot update itself. Install the downloaded package, then reopen the launcher."
-msgstr ""
+msgstr "Ce lanceur ne peut pas se mettre à jour lui-même. Installez le paquet téléchargé, puis rouvrez le lanceur."
 
 #: src/lib/schematics.ts
 msgid "This name is reserved by Windows."
-msgstr ""
+msgstr "Ce nom est réservé par Windows."
 
 #: src/screens/required-update-screen.tsx
 msgid "This version is no longer supported. Update to continue."
-msgstr ""
+msgstr "Cette version n’est plus prise en charge. Mettez à jour pour continuer."
 
 #: src/pages/settings/components/clear-cache-dialog.tsx
 msgid "Thumbnails"
-msgstr ""
+msgstr "Miniatures"
 
 #: src/lib/format.ts
 msgid "today"
-msgstr ""
+msgstr "aujourd’hui"
 
 #: src/lib/format.ts
 msgid "Today"
-msgstr ""
+msgstr "Aujourd’hui"
 
 #: src/pages/skins/components/editor-rail.tsx
 msgid "Tools"
-msgstr ""
+msgstr "Outils"
 
 #. Face of a body part in the skin editor
 #: src/lib/skin-model/paint-labels.ts
 msgid "top"
-msgstr ""
+msgstr "haut"
 
 #: src/pages/settings/components/usage-breakdown.tsx
 msgid "Total"
-msgstr ""
+msgstr "Total"
 
 #: src/pages/settings/components/appearance-rows.tsx
 msgid "Translate in a window next to the launcher"
-msgstr ""
+msgstr "Traduire dans une fenêtre à côté du lanceur"
 
 #: src/lib/settings-search.ts
 msgid "Translations are written by the community on GitHub"
-msgstr ""
+msgstr "Les traductions sont rédigées par la communauté sur GitHub"
 
 #. Heading of the group of skins trending this week
 #: src/pages/skins/skins-page.tsx
 msgid "Trending"
-msgstr ""
+msgstr "Tendances"
 
 #: src/pages/skins/components/skin-stage.tsx
 msgid "Trending skin"
-msgstr ""
+msgstr "Skin tendance"
 
 #: src/pages/settings/settings-dialog.tsx
 msgid "Troubleshooting"
-msgstr ""
+msgstr "Dépannage"
 
 #: src/components/content-detail/detail-description.tsx
 #: src/components/content-detail/detail-versions.tsx
@@ -4824,130 +4824,130 @@ msgstr ""
 #: src/screens/required-update-screen.tsx
 #: src/screens/sign-in-screen.tsx
 msgid "Try again"
-msgstr ""
+msgstr "Réessayer"
 
 #: src/lib/failure.ts
 msgid "Try again in {minutes} min"
-msgstr ""
+msgstr "Réessayer dans {minutes} min"
 
 #: src/lib/failure.ts
 msgid "Try again in {seconds} s"
-msgstr ""
+msgstr "Réessayer dans {seconds} s"
 
 #: src/screens/components/main-notice.tsx
 #: src/screens/instances-failed-screen.tsx
 msgid "Trying again"
-msgstr ""
+msgstr "Nouvel essai en cours"
 
 #: src/pages/settings/components/integrations-rows.tsx
 msgid "Turn on Rich Presence first"
-msgstr ""
+msgstr "Activez d’abord Rich Presence"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Turn the left arm"
-msgstr ""
+msgstr "Tourner le bras gauche"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Turn the left leg"
-msgstr ""
+msgstr "Tourner la jambe gauche"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Turn the right arm"
-msgstr ""
+msgstr "Tourner le bras droit"
 
 #: src/lib/skin-model/paint-labels.ts
 msgid "Turn the right leg"
-msgstr ""
+msgstr "Tourner la jambe droite"
 
 #: src/pages/downloads/components/active-table.tsx
 #: src/pages/downloads/components/history-table.tsx
 msgid "Type"
-msgstr ""
+msgstr "Type"
 
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 msgid "Unavailable"
-msgstr ""
+msgstr "Indisponible"
 
 #. Main button of a modpack that a banned account cannot install
 #: src/lib/main-action.ts
 msgctxt "Main button"
 msgid "Unavailable"
-msgstr ""
+msgstr "Indisponible"
 
 #. A version that cannot be installed in this instance
 #: src/components/content-detail/content-detail.tsx
 msgctxt "Version"
 msgid "Unavailable"
-msgstr ""
+msgstr "Indisponible"
 
 #. No versions could be loaded
 #. No versions could be loaded
 #: src/pages/library/components/custom-tab.tsx
 msgctxt "Version list"
 msgid "Unavailable"
-msgstr ""
+msgstr "Indisponible"
 
 #: src/lib/overview.ts
 msgid "Under a minute"
-msgstr ""
+msgstr "Moins d’une minute"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Undo"
-msgstr ""
+msgstr "Annuler"
 
 #: src/pages/modpack/schematics/components/materials-list.tsx
 msgid "Undo swap"
-msgstr ""
+msgstr "Annuler l’échange"
 
 #: src/pages/modpack/schematics/components/materials-list.tsx
 msgid "Undo the swap of {wasNames}"
-msgstr ""
+msgstr "Annuler l’échange de {wasNames}"
 
 #: src/lib/downloads.ts
 msgid "Unexpected response"
-msgstr ""
+msgstr "Réponse inattendue"
 
 #. A size that could not be measured
 #: src/pages/settings/components/usage-breakdown.tsx
 msgid "Unknown"
-msgstr ""
+msgstr "Inconnu"
 
 #. Caption of a schematic file that cannot be read
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 #: src/pages/modpack/saves/components/world-item.tsx
 #: src/pages/modpack/schematics/schematics-page.tsx
 msgid "Unreadable"
-msgstr ""
+msgstr "Illisible"
 
 #: src/components/save-bar.tsx
 msgid "Unsaved changes"
-msgstr ""
+msgstr "Modifications non enregistrées"
 
 #: src/pages/servers/components/server-list.tsx
 msgid "Unstar {name}"
-msgstr ""
+msgstr "Retirer {name} des favoris"
 
 #. A modpack version the launcher cannot install
 #: src/pages/library/components/add-instance-dialog.tsx
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 msgid "Unsupported"
-msgstr ""
+msgstr "Non pris en charge"
 
 #: src/lib/settings-search.ts
 msgid "Unused game files"
-msgstr ""
+msgstr "Fichiers de jeu inutilisés"
 
 #: src/pages/settings/components/storage-rows.tsx
 msgid "Unused game files removed"
-msgstr ""
+msgstr "Fichiers de jeu inutilisés supprimés"
 
 #: src/pages/modpack/schematics/components/keys-popover.tsx
 msgid "Up and down"
-msgstr ""
+msgstr "Haut et bas"
 
 #: src/lib/main-action.ts
 msgid "Up to date"
-msgstr ""
+msgstr "À jour"
 
 #. Button: installs the launcher's update
 #. Button: installs the newest version
@@ -4960,51 +4960,51 @@ msgstr ""
 #: src/screens/gate.tsx
 #: src/screens/hooks/use-update-notices.ts
 msgid "Update"
-msgstr ""
+msgstr "Mettre à jour"
 
 #: src/lib/downloads.ts
 msgid "Update · {file}"
-msgstr ""
+msgstr "Mise à jour · {file}"
 
 #: src/lib/main-action.ts
 #: src/screens/components/sidebar/sidebar.tsx
 msgid "Update available"
-msgstr ""
+msgstr "Mise à jour disponible"
 
 #: src/screens/updating-screen.tsx
 msgid "Update later"
-msgstr ""
+msgstr "Mettre à jour plus tard"
 
 #: src/screens/components/sidebar/sidebar.tsx
 msgid "Update launcher"
-msgstr ""
+msgstr "Mettre à jour le lanceur"
 
 #: src/screens/required-update-screen.tsx
 msgid "Update required"
-msgstr ""
+msgstr "Mise à jour requise"
 
 #: src/pages/modpack/contents/components/content-row-controls.tsx
 #: src/screens/required-update-screen.tsx
 msgid "Update to {version}"
-msgstr ""
+msgstr "Mettre à jour vers {version}"
 
 #: src/pages/modpack/versions/components/changelog-dialog.tsx
 msgid "Updated"
-msgstr ""
+msgstr "Mis à jour"
 
 #: src/components/content-detail/content-detail.tsx
 msgctxt "Project stat"
 msgid "Updated"
-msgstr ""
+msgstr "Mis à jour"
 
 #: src/components/site-search/search-filters.tsx
 msgctxt "Sort order"
 msgid "Updated"
-msgstr ""
+msgstr "Mis à jour"
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "Updated within"
-msgstr ""
+msgstr "Mis à jour depuis"
 
 #. Filter: instances with an update
 #. Heading of the shelf of instances with an update
@@ -5013,11 +5013,11 @@ msgstr ""
 #: src/pages/settings/components/content-rows.tsx
 #: src/pages/settings/components/preferences-rows.tsx
 msgid "Updates"
-msgstr ""
+msgstr "Mises à jour"
 
 #: src/lib/settings-search.ts
 msgid "Updates available"
-msgstr ""
+msgstr "Mises à jour disponibles"
 
 #: src/lib/main-action.ts
 #: src/pages/modpack/contents/components/content-table.tsx
@@ -5025,47 +5025,47 @@ msgstr ""
 #: src/screens/gate.tsx
 #: src/screens/required-update-screen.tsx
 msgid "Updating"
-msgstr ""
+msgstr "Mise à jour en cours"
 
 #: src/screens/updating-screen.tsx
 msgid "Updating to {version}"
-msgstr ""
+msgstr "Mise à jour vers {version}"
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "Uploads the last game log to mclo.gs, where anyone with the link can read it"
-msgstr ""
+msgstr "Téléverse le dernier journal du jeu sur mclo.gs, où toute personne ayant le lien peut le lire"
 
 #: src/lib/settings-search.ts
 msgid "Uploads the launcher log to mclo.gs, where anyone with the link can read it"
-msgstr ""
+msgstr "Téléverse le journal du lanceur sur mclo.gs, où toute personne ayant le lien peut le lire"
 
 #: src/lib/settings-search.ts
 msgid "Usage"
-msgstr ""
+msgstr "Utilisation"
 
 #: src/lib/settings-search.ts
 msgid "Use the title bar of the system"
-msgstr ""
+msgstr "Utiliser la barre de titre du système"
 
 #. The launcher's version
 #: src/pages/settings/settings-dialog.tsx
 #: src/screens/components/sidebar/account-menu.tsx
 msgid "v{version}"
-msgstr ""
+msgstr "v{version}"
 
 #. Launcher version and release channel, at the bottom of the window
 #: src/pages/settings/settings-dialog.tsx
 #: src/screens/gate.tsx
 msgid "v{version} · {channel}"
-msgstr ""
+msgstr "v{version} · {channel}"
 
 #: src/lib/settings-search.ts
 msgid "Variables"
-msgstr ""
+msgstr "Variables"
 
 #: src/lib/settings-search.ts
 msgid "Verbose logging"
-msgstr ""
+msgstr "Journalisation détaillée"
 
 #. Column of the library table
 #: src/pages/library/components/pack-table.tsx
@@ -5073,215 +5073,215 @@ msgstr ""
 #: src/pages/modpack/overview/overview-page.tsx
 #: src/pages/modpack/versions/components/versions-table.tsx
 msgid "Version"
-msgstr ""
+msgstr "Version"
 
 #: src/screens/gate.tsx
 msgid "Version {offeredVersion} is available"
-msgstr ""
+msgstr "La version {offeredVersion} est disponible"
 
 #: src/pages/modpack/versions/components/changelog-dialog.tsx
 #: src/screens/hooks/use-update-notices.ts
 msgid "Version {version}"
-msgstr ""
+msgstr "Version {version}"
 
 #: src/screens/hooks/use-update-notices.ts
 msgid "Version {version} of the launcher is available."
-msgstr ""
+msgstr "La version {version} du lanceur est disponible."
 
 #: src/components/content-detail/content-detail.tsx
 #: src/lib/sections.ts
 #: src/pages/modpack/versions/components/versions-table.tsx
 msgid "Versions"
-msgstr ""
+msgstr "Versions"
 
 #. Button: opens the instance's content updates
 #: src/pages/library/components/library-toolbar.tsx
 #: src/screens/hooks/use-update-notices.ts
 msgid "View"
-msgstr ""
+msgstr "Voir"
 
 #: src/pages/modpack/schematics/components/viewer-hint.tsx
 msgid "W A S D to move, Esc to stop"
-msgstr ""
+msgstr "W A S D pour se déplacer, Échap pour arrêter"
 
 #: src/pages/modpack/schematics/components/viewer-hint.tsx
 msgid "W A S D to walk, Esc to stop"
-msgstr ""
+msgstr "W A S D pour marcher, Échap pour arrêter"
 
 #: src/pages/settings/components/account-rows.tsx
 #: src/screens/components/sidebar/account-menu.tsx
 msgid "Wait for the downloads to finish"
-msgstr ""
+msgstr "Attendre la fin des téléchargements"
 
 #: src/pages/settings/components/busy-button.tsx
 msgid "Wait for the game and downloads to finish"
-msgstr ""
+msgstr "Attendre la fin du jeu et des téléchargements"
 
 #: src/lib/main-action.ts
 msgid "Waiting for another instance"
-msgstr ""
+msgstr "En attente d’une autre instance"
 
 #: src/lib/main-action.ts
 msgid "Waiting for another launcher"
-msgstr ""
+msgstr "En attente d’un autre lanceur"
 
 #: src/screens/components/add-account-dialog.tsx
 msgid "Waiting for browser"
-msgstr ""
+msgstr "En attente du navigateur"
 
 #. Camera mode of the schematic viewer
 #: src/lib/viewer-keys.ts
 msgid "Walk"
-msgstr ""
+msgstr "Marche"
 
 #: src/pages/modpack/schematics/components/keys-popover.tsx
 msgctxt "Keys list"
 msgid "Walk"
-msgstr ""
+msgstr "Marcher"
 
 #: src/pages/settings/components/clear-cache-dialog.tsx
 msgid "Web cache"
-msgstr ""
+msgstr "Cache web"
 
 #: src/components/content-detail/content-detail.tsx
 msgid "What {site} says about {name}, and its versions"
-msgstr ""
+msgstr "Ce que {site} dit de {name} et de ses versions"
 
 #: src/pages/modpack/schematics/components/viewer-toolbar.tsx
 msgid "What a click does"
-msgstr ""
+msgstr "Ce que fait un clic"
 
 #: src/pages/library/components/import-pick-step.tsx
 msgid "What comes along"
-msgstr ""
+msgstr "Ce qui vient avec"
 
 #: src/pages/modpack/contents/components/confirmation-step.tsx
 msgid "What comes along with {name}"
-msgstr ""
+msgstr "Ce qui vient avec {name}"
 
 #: src/lib/game-settings.ts
 msgid "What the launcher does while you play"
-msgstr ""
+msgstr "Ce que fait le lanceur pendant que vous jouez"
 
 #: src/lib/settings-search.ts
 msgid "When an install, update or repair fails while the launcher is in the background"
-msgstr ""
+msgstr "Quand une installation, une mise à jour ou une réparation échoue pendant que le lanceur est en arrière-plan"
 
 #: src/lib/settings-search.ts
 msgid "When an install, update or repair finishes"
-msgstr ""
+msgstr "Quand une installation, une mise à jour ou une réparation se termine"
 
 #: src/lib/settings-search.ts
 msgid "When off, updates are checked on the Content page only"
-msgstr ""
+msgstr "Si désactivé, les mises à jour sont vérifiées seulement sur la page Contenu"
 
 #: src/lib/game-settings.ts
 msgid "When the game closes"
-msgstr ""
+msgstr "À la fermeture du jeu"
 
 #: src/lib/settings-search.ts
 msgid "When the game crashes while the launcher is in the background"
-msgstr ""
+msgstr "Quand le jeu plante pendant que le lanceur est en arrière-plan"
 
 #: src/lib/game-settings.ts
 msgid "When the game starts"
-msgstr ""
+msgstr "Au démarrage du jeu"
 
 #: src/lib/settings-search.ts
 msgid "When the launcher, an instance or its content has a newer version"
-msgstr ""
+msgstr "Quand le lanceur, une instance ou son contenu a une version plus récente"
 
 #: src/pages/modpack/schematics/components/save-schematic-dialog.tsx
 msgid "Where to save"
-msgstr ""
+msgstr "Où sauvegarder"
 
 #: src/pages/settings/components/window-rows.tsx
 msgid "While playing"
-msgstr ""
+msgstr "Pendant le jeu"
 
 #: src/components/window-size-fields.tsx
 msgid "Width"
-msgstr ""
+msgstr "Largeur"
 
 #: src/lib/game-window.ts
 msgid "Width and height must be whole numbers."
-msgstr ""
+msgstr "La largeur et la hauteur doivent être des nombres entiers."
 
 #: src/components/content-detail/content-detail.tsx
 msgid "Wiki"
-msgstr ""
+msgstr "Wiki"
 
 #: src/pages/modpack/options/options-page.tsx
 #: src/pages/settings/components/window-rows.tsx
 msgid "Window"
-msgstr ""
+msgstr "Fenêtre"
 
 #: src/lib/game-settings.ts
 msgid "Window size"
-msgstr ""
+msgstr "Taille de la fenêtre"
 
 #: src/pages/modpack/saves/components/backup-item.tsx
 msgid "World deleted"
-msgstr ""
+msgstr "Monde supprimé"
 
 #: src/pages/modpack/saves/components/rename-world-dialog.tsx
 msgid "World name"
-msgstr ""
+msgstr "Nom du monde"
 
 #: src/components/duplicate-instance-dialog.tsx
 #: src/lib/importing.ts
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Worlds"
-msgstr ""
+msgstr "Mondes"
 
 #: src/lib/settings-search.ts
 msgid "Worlds and backups of the open instance"
-msgstr ""
+msgstr "Mondes et sauvegardes de l’instance ouverte"
 
 #: src/components/toasts/show.ts
 msgid "Worlds backed up"
-msgstr ""
+msgstr "Mondes sauvegardés"
 
 #: src/pages/modpack/options/options-page.tsx
 msgid "Worlds, screenshots, resource packs and shaders"
-msgstr ""
+msgstr "Mondes, captures d’écran, packs de ressources et shaders"
 
 #: src/lib/hooks.ts
 msgid "Wrapper command"
-msgstr ""
+msgstr "Commande d’encapsulation"
 
 #: src/pages/settings/components/typed-row.tsx
 msgid "Wrapper command on"
-msgstr ""
+msgstr "Commande d’encapsulation activée"
 
 #: src/lib/format.ts
 msgid "yesterday"
-msgstr ""
+msgstr "hier"
 
 #: src/lib/format.ts
 msgid "Yesterday"
-msgstr ""
+msgstr "Hier"
 
 #: src/lib/settings-search.ts
 msgid "Your servers and who is online"
-msgstr ""
+msgstr "Vos serveurs et qui est en ligne"
 
 #: src/pages/skins/components/take-part-dialog.tsx
 msgid "Your skin with the selected parts"
-msgstr ""
+msgstr "Votre skin avec les parties sélectionnées"
 
 #: src/lib/game-settings.ts
 msgid "Zips every world you played into the backups folder"
-msgstr ""
+msgstr "Compresse tous les mondes joués dans le dossier des sauvegardes"
 
 #: src/pages/modpack/schematics/components/keys-popover.tsx
 msgid "Zoom"
-msgstr ""
+msgstr "Zoom"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Zoom in"
-msgstr ""
+msgstr "Zoomer"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Zoom out"
-msgstr ""
+msgstr "Dézoomer"
