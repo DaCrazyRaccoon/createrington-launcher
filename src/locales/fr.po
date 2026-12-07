@@ -349,7 +349,7 @@ msgstr "{name}, vu sous tous les angles"
 
 #: src/hooks/use-session.ts
 msgid "{name}'s sign-in expired. Add the account again."
-msgstr "La connexion de {name} a expiré. Ajoute le compte de nouveau."
+msgstr "La connexion de {name} a expiré. Ajoutez le compte de nouveau."
 
 #: src/lib/importing.ts
 msgid "{off, plural, one {Added by you, # disabled} other {Added by you, # disabled}}"
@@ -1339,7 +1339,7 @@ msgstr "Impossible de charger les mondes."
 
 #: src/pages/skins/skins-page.tsx
 msgid "Could not load your skins."
-msgstr "Impossible de charger tes skins."
+msgstr "Impossible de charger vos skins."
 
 #: src/lib/downloads.ts
 msgid "Could not place files"
@@ -1458,11 +1458,11 @@ msgstr "Crée une copie de cette instance"
 
 #: src/lib/importing.ts
 msgid "Creates a custom instance with {loaderWithVersion} for Minecraft {minecraftVersion} and copies what you select."
-msgstr "Crée une instance personnalisée avec {loaderWithVersion} pour Minecraft {minecraftVersion} et copie ce que tu sélectionnes."
+msgstr "Crée une instance personnalisée avec {loaderWithVersion} pour Minecraft {minecraftVersion} et copie ce que vous sélectionnez."
 
 #: src/lib/importing.ts
 msgid "Creates a custom instance with Minecraft {minecraftVersion} and copies what you select."
-msgstr "Crée une instance personnalisée avec Minecraft {minecraftVersion} et copie ce que tu sélectionnes."
+msgstr "Crée une instance personnalisée avec Minecraft {minecraftVersion} et copie ce que vous sélectionnez."
 
 #: src/components/duplicate-instance-dialog.tsx
 msgid "Creates a separate copy with the same mods, config and options."
@@ -1490,7 +1490,7 @@ msgstr "Application CurseForge"
 
 #: src/lib/curseforge.ts
 msgid "CurseForge needs an API key. Add yours in Settings."
-msgstr "CurseForge requiert une clé d’API. Ajoute la tienne dans les paramètres."
+msgstr "CurseForge requiert une clé d’API. Ajoutez la vôtre dans les paramètres."
 
 #: src/pages/settings/components/curseforge-key-row.tsx
 msgid "CurseForge refused this key"
@@ -1757,15 +1757,15 @@ msgstr "Glisser"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Drag beside the player to rotate, scroll to zoom"
-msgstr "Glisse à côté du joueur pour pivoter, défile pour zoomer"
+msgstr "Glissez à côté du joueur pour pivoter, défilez pour zoomer"
 
 #: src/lib/skin-model/editor-keys.ts
 msgid "Drag here to rotate, scroll to zoom"
-msgstr "Glisse ici pour pivoter, défile pour zoomer"
+msgstr "Glissez ici pour pivoter, défilez pour zoomer"
 
 #: src/pages/modpack/schematics/components/viewer-hint.tsx
 msgid "Drag to rotate, scroll to zoom"
-msgstr "Glisse pour pivoter, défile pour zoomer"
+msgstr "Glissez pour pivoter, défilez pour zoomer"
 
 #: src/lib/viewer-keys.ts
 msgid "Drag, Select"
@@ -1773,24 +1773,24 @@ msgstr "Glisser, Sélectionner"
 
 #: src/pages/library/components/import-tab.tsx
 msgid "Drop a modpack file here"
-msgstr "Dépose un fichier de modpack ici"
+msgstr "Déposez un fichier de modpack ici"
 
 #: src/pages/skins/components/add-skin-dialog.tsx
 msgid "Drop a skin file here"
-msgstr "Dépose un fichier de skin ici"
+msgstr "Déposez un fichier de skin ici"
 
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 msgid "Drop mods, resource packs or shaders here"
-msgstr "Dépose des mods, packs de ressources ou shaders ici"
+msgstr "Déposez des mods, packs de ressources ou shaders ici"
 
 #: src/pages/modpack/contents/components/import-content-tab.tsx
 msgid "Drop to add more"
-msgstr "Dépose pour en ajouter d’autres"
+msgstr "Déposez pour en ajouter d’autres"
 
 #: src/pages/modpack/contents/contents-page.tsx
 #: src/pages/skins/skins-page.tsx
 msgid "Drop to import"
-msgstr "Dépose pour importer"
+msgstr "Déposez pour importer"
 
 #. Button: makes the copy
 #. Menu item: copies the instance
@@ -1845,7 +1845,7 @@ msgstr "Agrandir la feuille"
 
 #: src/lib/schematics.ts
 msgid "Enter a name."
-msgstr "Entre un nom."
+msgstr "Entrez un nom."
 
 #: src/components/site-search/filters-dialog.tsx
 msgid "Environment"
@@ -3287,7 +3287,7 @@ msgstr "Ouvrir la page de {name}"
 
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Open the saves folder"
-msgstr "Ouvrir le dossier des sauvegardes"
+msgstr "Ouvrir le dossier des mondes"
 
 #: src/pages/modpack/schematics/schematics-page.tsx
 msgid "Open the schematic {name}"
@@ -3972,7 +3972,7 @@ msgstr "Enregistré dans Vidéos"
 #: src/lib/settings-search.ts
 #: src/pages/modpack/saves/saves-page.tsx
 msgid "Saves"
-msgstr "Sauvegardes"
+msgstr "Mondes"
 
 #: src/lib/announce.ts
 #: src/lib/update.ts
@@ -4138,7 +4138,7 @@ msgstr "Sélectionner un bloc"
 
 #: src/pages/skins/components/take-part-dialog.tsx
 msgid "Select a skin and the parts to copy onto yours."
-msgstr "Sélectionner un skin et les parties à copier sur le tien."
+msgstr "Sélectionner un skin et les parties à copier sur le vôtre."
 
 #: src/pages/downloads/components/history-table.tsx
 msgid "Select all"
@@ -4348,7 +4348,7 @@ msgstr "Afficher les changements après une mise à jour"
 
 #: src/lib/settings-search.ts
 msgid "Show what you play on Discord"
-msgstr "Afficher ce à quoi tu joues sur Discord"
+msgstr "Afficher ce à quoi vous jouez sur Discord"
 
 #: src/pages/settings/components/notifications-rows.tsx
 msgid "Shown only as a desktop notification"
@@ -4638,7 +4638,7 @@ msgstr "Cette instance n’est plus installée."
 
 #: src/pages/settings/components/integrations-rows.tsx
 msgid "The address of every server you join from the launcher is visible to anyone who can see your Discord activity. That includes private servers and home IPs."
-msgstr "L’adresse de chaque serveur que tu rejoins depuis le lanceur est visible par quiconque peut voir ton activité Discord. Cela inclut les serveurs privés et les adresses IP domestiques."
+msgstr "L’adresse de chaque serveur que vous rejoignez depuis le lanceur est visible par quiconque peut voir votre activité Discord. Cela inclut les serveurs privés et les adresses IP domestiques."
 
 #: src/pages/modpack/contents/components/manual-download-dialog.tsx
 msgid "The author of {name} has disabled third-party downloads for this file."
